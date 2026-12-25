@@ -122,6 +122,7 @@ import { sections as aceSections } from './drive-ace';
 import { sections as techNewsSections } from './drive-technews';
 // Prisoners (fireline-heroes-design.md G0.5) and the field General captured (F6).
 import { sections as prisonerSections } from './drive-prisoners';
+import { sections as commandoSections } from './drive-commando';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -165,7 +166,11 @@ import {
   BARRAGE_SHELLS,
   BUILDINGS,
   CAPTURE_TICKS,
-  CHARGE_FUSE,
+  CHARGE_PLANT_TICKS,
+  CHARGE_HQ_CHARGES,
+  CHARGE_HQ_SHARE,
+  COMMANDO_SATCHELS,
+  SATCHEL_REFILL_TICKS,
   DIFFICULTIES,
   FLIGHT_TICKS,
   HERO_ABILITY,
@@ -1940,41 +1945,54 @@ function commandoTests(): void {
   const c = heroOf(s, 'commando');
   const g = enemyB(s, 'power');
   refused(s, { type: 'ability', id: c.id, target: g.id }, 'a charge from across the map');
+  refused(s, { type: 'ability', id: c.id }, 'Detonate with no charge set');
   const at = standBy(s, 'commando', g);
   refused(at, { type: 'ability', id: c.id, target: heroOf(at, 'spy').id }, 'a charge on a unit');
-  const t = act(at, { type: 'ability', id: c.id, target: g.id }, 'plant charge');
-  const gb = t.buildings.find(b => b.id === g.id)!;
-  ok(gb.chargeAt === t.tick + CHARGE_FUSE && gb.chargedBy === c.id, 'the charge is set with a three-second fuse');
-  ok(t.effects.some(e => e.kind === 'charge'), 'a charge effect is shown');
-  ok(heroOf(t, 'commando').hero!.abilityCd === HERO_ABILITY.commando.cooldown, 'the charge goes on cooldown');
-  const again = copy(t);
-  heroOf(again, 'commando').hero!.abilityCd = 0;
-  refused(again, { type: 'ability', id: c.id, target: g.id }, 'a second charge on the same structure');
-  const before = processAction(t, { type: 'tick', n: CHARGE_FUSE - 1 });
-  ok(before.buildings.some(b => b.id === g.id), 'nothing happens before the fuse runs out');
-  const boom = processAction(before, { type: 'tick', n: 1 });
-  ok(!boom.buildings.some(b => b.id === g.id), 'then the generator is destroyed');
+  const p = act(at, { type: 'ability', id: c.id, target: g.id }, 'plant charge');
+  ok(heroOf(p, 'commando').hero!.active?.kind === 'plant', 'planting begins (commandos.ts, C1)');
+  refused(p, { type: 'ability', id: c.id, target: g.id }, 'a second plant while planting');
+  const t = processAction(p, { type: 'tick', n: CHARGE_PLANT_TICKS });
+  const ch = (t.charges ?? [])[0];
+  ok(!!ch && ch.b === g.id && ch.by === c.id && ch.fire === undefined, `after ${CHARGE_PLANT_TICKS} ticks the charge is set, with no fuse`);
+  ok(heroOf(t, 'commando').hero!.satchels === COMMANDO_SATCHELS - 1 && heroOf(t, 'commando').hero!.abilityCd === HERO_ABILITY.commando.cooldown, 'a satchel spent, and the next one on its way');
+  ok(HERO_ABILITY.commando.cooldown === SATCHEL_REFILL_TICKS, 'his cooldown is the satchel refill');
+  const later = processAction(t, { type: 'tick', n: 50 });
+  ok(later.buildings.some(b => b.id === g.id), 'nothing happens until he detonates');
+  const det = act(t, { type: 'ability', id: c.id }, 'detonate');
+  const boom = processAction(det, { type: 'tick', n: 1 });
+  ok(!boom.buildings.some(b => b.id === g.id), 'Detonate: the generator is destroyed on the next tick');
   const k = heroOf(boom, 'commando');
   ok(k.kills === 1 && k.hero!.xp === HERO_XP_STRUCTURE, `the Commando is credited (${k.kills} kill, ${k.hero!.xp} xp)`);
   ok(boom.players[0].stats.killed === 1 && boom.players[1].stats.lost === 1, 'the tallies count it');
   ok(boom.mission!.bonus[2].done, 'the destroy objective is done');
-  // Command Yard: loses 60%.
+  ok(!(boom.charges ?? []).length, 'and the charge is spent');
+  // Command Yard: 60% to each charge, the last hit point only to three together.
   {
     const f = quiet(copy(createMissionState(mspec({ player: { credits: 0, structures: [], units: [], heroes: ['commando'] }, enemy: { credits: 0, base: 'full', structures: [], units: [], ai: 'normal' } }), mctx({ heroes: ALL_HEROES }))));
     const hq = enemyB(f, 'hq');
     const st = standBy(f, 'commando', hq);
     heroOf(st, 'commando').stance = 'hold';
-    let x = act(st, { type: 'ability', id: heroOf(f, 'commando').id, target: hq.id }, 'charge command yard');
-    x = processAction(x, { type: 'tick', n: CHARGE_FUSE });
-    const left = x.buildings.find(b => b.id === hq.id)!;
-    ok(!!left && left.hp === BUILDINGS.hq.hp - Math.round(BUILDINGS.hq.hp * 0.6), `a Command Yard loses 60% (${left?.hp})`);
+    const id = heroOf(f, 'commando').id;
+    const plantN = (x: GameState, n: number) => {
+      let y = x;
+      for (let i = 0; i < n; i++) {
+        y = act(y, { type: 'ability', id, target: hq.id }, `charge ${i + 1} on the command yard`);
+        y = processAction(y, { type: 'tick', n: CHARGE_PLANT_TICKS });
+      }
+      return processAction(act(y, { type: 'ability', id }, 'detonate'), { type: 'tick', n: 1 });
+    };
+    const one = plantN(st, 1).buildings.find(b => b.id === hq.id)!;
+    ok(!!one && one.hp === BUILDINGS.hq.hp - Math.round(BUILDINGS.hq.hp * CHARGE_HQ_SHARE), `one charge: a Command Yard loses 60% (${one?.hp})`);
+    const two = plantN(st, 2).buildings.find(b => b.id === hq.id)!;
+    ok(!!two && two.hp === 1, `two charges: it stands, on its last hit point (${two?.hp})`);
+    ok(!plantN(st, 3).buildings.some(b => b.id === hq.id), `${CHARGE_HQ_CHARGES} charges together destroy it`);
   }
   // Levels: a kill that crosses a threshold.
   {
-    const l = copy(at);
+    const l = copy(t);
     heroOf(l, 'commando').hero!.xp = 90;
-    let x = processAction(l, { type: 'ability', id: c.id, target: g.id });
-    x = processAction(x, { type: 'tick', n: CHARGE_FUSE });
+    let x = processAction(l, { type: 'ability', id: c.id });
+    x = processAction(x, { type: 'tick', n: 1 });
     const h = heroOf(x, 'commando');
     ok(h.hero!.level === 2 && h.hero!.xp === 130, `the Commando reaches level 2 (${h.hero!.level})`);
     ok(maxHpOf(h) === Math.round(UNITS.commando.hp * (1 + HERO_HP_PER_LEVEL)) && h.hp === maxHpOf(h), `and his health rises with it (${h.hp}/${maxHpOf(h)})`);
@@ -3413,6 +3431,8 @@ if (!CAMPAIGN_ONLY) {
     ...techNewsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Prisoners and the field General captured, not killed (fireline-heroes-design.md G0.5, F6), from scripts/drive-prisoners.ts.
     ...prisonerSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The Commando's remote charges and talents (fireline-heroes-design.md §1 C1, C7), from scripts/drive-commando.ts.
+    ...commandoSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

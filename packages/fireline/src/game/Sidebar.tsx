@@ -14,6 +14,9 @@ import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 // The Ace's kill marks (ace.ts).
 import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REPAINT_TICKS } from '../sim/rules';
 import { aceShown, asSeen } from '../sim/ace';
+import { abilityProblem } from '../sim/mission';
+import { Button } from '../lib/Kit';
+import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf } from '../sim/commandos';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
@@ -57,6 +60,8 @@ import {
   PROJECTS,
   PROJECT_ORDER,
   TICKS_PER_SECOND,
+  DETONATE_RANGE,
+  DEFUSE_TICKS,
   type Armor,
   type BuildingKind,
   type Category,
@@ -1642,6 +1647,26 @@ function NothingSelected() {
 // round6:D. Formations and squads: the formation row and the touch group chips (fireline-round6-design.md).
 import { FormationControls } from './Formations';
 
+/** The Commando's satchels and charges, and his Detonate button (commandos.ts, C1). */
+function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispatch: (a: GameAction) => boolean }) {
+  const n = satchelsOf(u);
+  const set = liveCharges(state, u);
+  const why = abilityProblem(state, 0, u.id);
+  const plant = u.hero!.active?.kind === 'plant' ? u.hero!.active.progress : null;
+  const refill = n < satchelsMax(u) && u.hero!.abilityCd > 0 ? ` Next in ${Math.ceil(u.hero!.abilityCd / TICKS_PER_SECOND)}s.` : '';
+  return (
+    <span style={{ fontSize: '0.72rem', color: UI.textSoft, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="commando-note">
+      <span>
+        {n} of {satchelsMax(u)} satchels.{refill} {plant !== null ? `Planting: ${Math.round(plant * 100)}%. ` : ''}
+        {set.length ? `${set.length} charge${set.length === 1 ? '' : 's'} set; they die if he goes more than ${DETONATE_RANGE} tiles away.` : 'Right-click an enemy structure to plant a charge.'}
+      </span>
+      <Button size="small" data-testid="commando-detonate" disabled={why !== null} disabledReason={why ?? undefined} onClick={() => dispatch({ type: 'ability', id: u.id })}>
+        Detonate <kbd>F</kbd>
+      </Button>
+    </span>
+  );
+}
+
 /** The Ace's kill marks and colours, in a line (ace.ts); `mine` for our own Ace, else an enemy Ace we know. */
 function aceLine(state: GameState, u: Unit, mine: boolean): string {
   const h = u.hero!;
@@ -1724,6 +1749,12 @@ export function SelectionPanel({
               {spec.blurb}
               {(building.kind === 'barracks' || building.kind === 'factory') && (touch ? ' Tap the map to set where new units gather.' : ' Right-click the map to set where new units gather.')}
             </p>
+            {/* A Commando's charge spotted on it (commandos.ts, C1): how to defuse it. */}
+            {chargesSeenBy(state, 0).some(c => c.b === building.id && c.side !== 0) && (
+              <p style={{ margin: 0, fontSize: '0.72rem', color: UI.bad, lineHeight: 1.4 }} data-testid="charge-spotted">
+                An enemy charge is on it. {touch ? 'Tap it' : 'Right-click it'} with infantry selected: they defuse it in {Math.round(DEFUSE_TICKS / TICKS_PER_SECOND)} seconds, an Engineer at once.
+              </p>
+            )}
             {supplyOn(state) && isProducer(building.kind) && <SupplyNote state={state} building={building} />}
             {territoryOn(state) && CREW[building.kind] !== undefined && <CrewNote state={state} building={building} />}
             {/* round7:structures: its level and the next, a Bunker's garrison, a Cache being taken, a Decoy's look. */}
@@ -1848,6 +1879,8 @@ export function SelectionPanel({
           Any other order, or Stop, ends it.
         </span>
       )}
+      {/* The Commando's satchels, charges and Detonate (commandos.ts, C1). */}
+      {one && mine && one.kind === 'commando' && one.hero && <CommandoNote state={state} u={one} dispatch={dispatch} />}
       {one && one.kind === 'ace' && one.hero && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-marks">
           {aceLine(state, one, mine)}

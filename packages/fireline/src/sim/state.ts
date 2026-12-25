@@ -50,6 +50,8 @@ import {
   // The Ace's kill marks (ace.ts): the bounds a save is held to.
   ACE_GIVEAWAY_HITS,
   ACE_MARKS_MAX,
+  CHARGE_FUSE,
+  COMMANDO_SATCHELS,
   ACE_REPAINT_TICKS,
   UNITS,
   vetFor,
@@ -84,7 +86,7 @@ import {
   type Rank,
 } from './rules';
 import { frontDir, inwardDiagonal, isAlly, normaliseTeams, playedByPerson, sidesOf, startOf, teamsFor } from './sides';
-import type { AiMemory, AiMode, Building, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
+import type { AiMemory, AiMode, Building, Charge, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionAllows, factionOf, isFaction, kindSpec, perksFor, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
 import { migrateSites, placeArsenal, placeSites, relaysOf } from './sites';
@@ -794,6 +796,8 @@ export function cloneState(s: GameState): GameState {
     ...(s.debriefs ? { debriefs: s.debriefs.slice() } : {}),
     // Prisoners (prisoners.ts): replaced whole, never edited in place.
     ...(s.prisoners ? { prisoners: s.prisoners.slice() } : {}),
+    // The Commando's charges (commandos.ts): each replaced, never changed in place.
+    ...(s.charges ? { charges: s.charges.slice() } : {}),
     // Doctrine Generals (doctrine.ts): effects replaced whole; phantoms one object deep (their paths never edited in place).
     ...(s.doctrineFx ? { doctrineFx: s.doctrineFx.slice() } : {}),
     ...(s.phantoms ? { phantoms: s.phantoms.map(p => ({ ...p })) } : {}),
@@ -1197,12 +1201,16 @@ export function migrateState(raw: unknown): GameState | null {
       else {
         const xp = Number.isFinite(h.xp) && h.xp! > 0 ? h.xp! : 0;
         const abilityCd = Number.isFinite(h.abilityCd) && h.abilityCd! > 0 ? Math.round(h.abilityCd!) : 0;
-        const active = migrateActive(h.active);
+        const act = migrateActive(h.active);
+        // A charge being planted only on the Commando (commandos.ts, C1).
+        const active = act?.kind === 'plant' && u.kind !== 'commando' ? undefined : act;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
         // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
         if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
         // The Ace's kill marks, colours, repaint, recent hits and give-away (ace.ts): kept only when sound, on the Ace.
         if (u.kind === 'ace') migrateAceHero(h, out.hero);
+        // The Commando's satchels (commandos.ts, C1): a whole number below the most he can carry, else full.
+        if (u.kind === 'commando' && Number.isInteger(h.satchels) && h.satchels! >= 0 && h.satchels! < COMMANDO_SATCHELS + 1) out.hero.satchels = h.satchels;
       }
     }
     if (u.dread !== undefined && !(Number.isInteger(u.dread) && u.dread >= 0)) delete out.dread;
@@ -1328,6 +1336,8 @@ export function migrateState(raw: unknown): GameState | null {
   // heroes:G0.5. Prisoners (prisoners.ts), kept only when well formed.
   migratePrisoners(out);
   // round7:fortification end.
+  // The Commando's remote charges (commandos.ts, C1), and an older save's fuse turned into one.
+  migrateCharges(out);
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
   // A campaign battle: its mission must at least have its objective lists, or it is not trusted.
@@ -1387,6 +1397,11 @@ function migrateActive(a: unknown): HeroState['active'] {
   if (!a || typeof a !== 'object') return undefined;
   const v = a as Record<string, unknown>;
   if (v.kind === 'overdrive') return Number.isFinite(v.until) ? { kind: 'overdrive', until: v.until as number } : undefined;
+  // The Commando planting (commandos.ts, C1): a structure id, progress 0 to 1 and the health he began at.
+  if (v.kind === 'plant')
+    return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
+      ? { kind: 'plant', target: v.target as number, progress: v.progress as number, hp: v.hp as number }
+      : undefined;
   if (v.kind !== 'capture' || !Number.isInteger(v.target) || !Number.isFinite(v.progress) || (v.progress as number) < 0 || (v.progress as number) > 1) return undefined;
   const hp = Number.isFinite(v.hp) && (v.hp as number) > 0 ? { hp: v.hp as number } : {};
   return { kind: 'capture', target: v.target as number, progress: v.progress as number, ...hp };
@@ -1452,17 +1467,6 @@ function migrateIndustry(out: GameState): void {
     const rubber = ok && out.setup?.chains === true && clean(t!.rubber) > 0 ? { rubber: clean(t!.rubber) } : {};
     return ok ? ({ ...rest, truck: { site: t!.site, hub: t!.hub, credits: clean(t!.credits), fuel: clean(t!.fuel), x: t!.x, y: t!.y, ...rubber } } as Unit) : (rest as Unit);
   });
-  // Demolition charges (fireline-heroes-design.md G0.2): the fuse kept only as a whole tick, the
-  // Commando who set it only as a unit id beside one; anything else is dropped.
-  if (out.buildings.some(b => b && typeof b === 'object' && ('chargeAt' in b || 'chargedBy' in b)))
-    out.buildings = out.buildings.map(b => {
-      if (!b || typeof b !== 'object' || !('chargeAt' in b || 'chargedBy' in b)) return b;
-      const okAt = Number.isInteger(b.chargeAt) && b.chargeAt! >= 0;
-      const okBy = okAt && Number.isInteger(b.chargedBy) && b.chargedBy! > 0;
-      if (okAt && (okBy || !('chargedBy' in b))) return b;
-      const { chargeAt, chargedBy, ...rest } = b;
-      return { ...rest, ...(okAt ? { chargeAt } : {}), ...(okBy ? { chargedBy } : {}) } as Building;
-    });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
   // Spies: a structure's guard after an infiltration, kept only as a whole tick; a listening post
@@ -1512,6 +1516,50 @@ function migrateDebriefs(out: GameState): void {
   const kept = Array.isArray(out.debriefs) ? out.debriefs.filter(ok).map(d => d.slice() as [number, number, number, number]) : [];
   if (kept.length) out.debriefs = kept;
   else delete out.debriefs;
+}
+
+/**
+ * The Commando's remote charges (commandos.ts, fireline-heroes-design.md C1) from a save: each kept only
+ * when well formed (whole ids and ticks, a side that exists, a structure that stands, a point on the map);
+ * junk is dropped. A save from before C1 carries a structure's `chargeAt` fuse (and `chargedBy`, checked
+ * by G0.2): it becomes a charge that goes off at that tick, planted CHARGE_FUSE before it, by that
+ * Commando's side (else the first other side). The list stays once it was there, empty or not.
+ */
+function migrateCharges(out: GameState): void {
+  const n = out.players.length;
+  const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+  const stands = new Map(out.buildings.filter(b => b && typeof b === 'object').map(b => [b.id, b]));
+  const raw = (out as { charges?: unknown }).charges;
+  const kept: Charge[] = [];
+  const ids = new Set<number>();
+  if (Array.isArray(raw)) {
+    for (const c of raw as Partial<Charge>[]) {
+      if (!c || typeof c !== 'object' || !whole(c.id, 1) || ids.has(c.id) || !whole(c.b, 1) || !whole(c.side) || c.side >= n || !whole(c.by) || !whole(c.at)) continue;
+      const b = stands.get(c.b);
+      if (!b || b.owner === c.side || !Number.isFinite(c.x) || !Number.isFinite(c.y) || c.x! < 0 || c.y! < 0 || c.x! > out.mapW || c.y! > out.mapH) continue;
+      if (c.fire !== undefined && !whole(c.fire)) continue;
+      ids.add(c.id);
+      kept.push({ id: c.id, b: c.b, side: c.side as Owner, by: c.by, x: c.x!, y: c.y!, at: c.at, ...(c.fire !== undefined ? { fire: c.fire } : {}) });
+    }
+  }
+  type Old = Building & { chargeAt?: unknown; chargedBy?: unknown };
+  if (out.buildings.some(b => b && typeof b === 'object' && ('chargeAt' in b || 'chargedBy' in b)))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object' || !('chargeAt' in b || 'chargedBy' in b)) return b;
+      const { chargeAt, chargedBy, ...rest } = b as Old;
+      if (whole(chargeAt)) {
+        const by = whole(chargedBy, 1) ? chargedBy : 0;
+        const k = by ? out.units.find(u => u.id === by) : undefined;
+        const side = (k && k.owner !== b.owner ? k.owner : b.owner === 0 ? 1 : 0) as Owner;
+        const spec = BUILDINGS[b.kind];
+        const w = spec?.w ?? 1;
+        const h = spec?.h ?? 1;
+        kept.push({ id: out.nextId++, b: b.id, side, by, x: b.x + w / 2, y: b.y + h / 2, at: Math.max(0, chargeAt - CHARGE_FUSE), fire: chargeAt });
+      }
+      return rest as Building;
+    });
+  if (kept.length || Array.isArray(raw)) out.charges = kept;
+  else delete out.charges;
 }
 
 // round7:fortification begin.

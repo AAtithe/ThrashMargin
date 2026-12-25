@@ -4,8 +4,9 @@ import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
-import { commandoErrandStep, type ErrandHooks } from './heroErrand';
+import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
+import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep } from './commandos';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
 import { aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
@@ -67,7 +68,6 @@ import {
   VET_REPAIR_SHARE,
   VET_REPAIR_TICKS,
   vetFor,
-  CHARGE_HQ_SHARE,
   ENGINEER_REPAIR_PER_TICK,
   ENGINEER_REPAIR_RANGE,
   CAPTURE_TICKS,
@@ -443,7 +443,7 @@ export function step(s: GameState): void {
   // round7:planet begin. A planet battle on battle rules 3: reinforcement waves arrive. A no-op otherwise.
   planetReinforce(s);
   // round7:planet end
-  charges(s);
+  if (s.charges?.length) chargesStep(s, chargeHooks(s));
   // round7:fortification begin. Counter-battery and Point Defence, after every shot of the tick and
   // before any lands. A no-op in a battle without the Fortification line.
   fortificationStep(s);
@@ -527,6 +527,8 @@ function heroes(s: GameState, ctx: Ctx): void {
     }
     // The Ace: a lapsed give-away, the repaint, and her dread while painted (ace.ts).
     if (u.kind === 'ace') aceTick(s, u);
+    // The Commando: a satchel back, and a charge being planted (commandos.ts, C1).
+    else if (u.kind === 'commando') commandoTick(s, u);
     const a = h.active;
     if (a?.kind === 'overdrive' && s.tick >= a.until) delete h.active;
     else if (a?.kind === 'capture') {
@@ -557,26 +559,12 @@ function heroes(s: GameState, ctx: Ctx): void {
   }
 }
 
-/** Demolition charges whose fuse has run out. */
-function charges(s: GameState): void {
-  for (const b of s.buildings) {
-    if (b.chargeAt === undefined || b.hp <= 0 || s.tick < b.chargeAt) continue;
-    const by = b.chargedBy ?? 0;
-    delete b.chargeAt;
-    delete b.chargedBy;
-    const spec = buildingSpecOf(s, b);
-    const damage = b.kind === 'hq' ? Math.round(spec.hp * CHARGE_HQ_SHARE) : b.hp;
-    b.hp -= damage;
-    s.effects.push({ id: s.nextId++, kind: 'boom', x: b.x + spec.w / 2, y: b.y + spec.h / 2, at: s.tick, size: 2 });
-    const commando = s.units.find(v => v.id === by);
-    if (b.hp <= 0) {
-      b.hp = 0;
-      // The Commando's side takes the kill; if he has fallen since, the first enemy of the owner.
-      const side: Owner = commando && isEnemy(s, commando.owner, b.owner) ? commando.owner : (enemiesOf(s, b.owner)[0] ?? b.owner);
-      credit(s, side, b.owner, commando && commando.owner === side ? commando : undefined, { building: b });
-    } else alarmTo(s, b.owner, 'base', 'Our base is under attack.', 300);
-  }
-}
+/** The Commando's remote charges (commandos.ts, C1): dead ones dropped, those set off going off. */
+const chargeHooks = (s: GameState) => ({
+  // The Commando's side takes the kill, and he the credit while he stands.
+  credit: (side: Owner, b: Building, commando: Unit | undefined) => credit(s, side, b.owner, commando && commando.hp > 0 && commando.owner === side ? commando : undefined, { building: b }),
+  alarm: (owner: Owner) => alarmTo(s, owner, 'base', 'Our base is under attack.', 300),
+});
 
 /** A kill: the sides' tallies, and the killer's rank and (for a hero) experience. */
 function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | undefined, t: Target): void {
@@ -1314,8 +1302,11 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   )
     return;
   // The hero errand (fireline-heroes-design.md G0.4, heroErrand.ts): the Engineer told to attack a
-  // structure walks there and captures or mends it; the Commando, his charge ready, walks there and plants it.
-  if (u.hero && u.order.type === 'attack' && (u.kind === 'engineer' || u.kind === 'commando')) {
+  // structure walks there and captures or mends it; the Commando, with a satchel, walks there and plants a charge.
+  // Defusing (commandos.ts, C1): anyone told to attack his own structure walks to a charge he has seen there.
+  const own = s.charges !== undefined && u.order.type === 'attack' ? ctx.buildings.get(u.order.target) : undefined;
+  if (u.defuse !== undefined && !(own && isAlly(s, u.owner, own.owner))) delete u.defuse;
+  if ((own && isAlly(s, u.owner, own.owner)) || (u.hero && u.order.type === 'attack' && (u.kind === 'engineer' || u.kind === 'commando'))) {
     const hooks: ErrandHooks = {
       go: (x, y) => travel(s, ctx, u, x, y),
       stop: () => halt(u),
@@ -1326,9 +1317,11 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
         return why;
       },
     };
+    if (own && isAlly(s, u.owner, own.owner) && defuseErrandStep(s, u, own, hooks, u.kind === 'engineer' && !!u.hero)) return;
+    if (u.hero && u.kind === 'engineer' && engineerErrandStep(s, u, hooks)) return;
     // heroes:G0.5. A Commando sent at a prison holding his side's men gets in and frees them (prisoners.ts).
     if (u.kind === 'commando' && rescueErrandStep(s, u, hooks)) return;
-    if (u.kind === 'engineer' ? engineerErrandStep(s, u, hooks) : commandoErrandStep(s, u, hooks)) return;
+    if (u.hero && u.kind === 'commando' && commandoErrandStep(s, u, hooks)) return;
   }
 
   const order = u.order;

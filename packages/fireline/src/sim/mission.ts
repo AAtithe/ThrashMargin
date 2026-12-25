@@ -36,7 +36,6 @@ import {
   UNITS,
   ORDER_QUEUE_MAX,
   heroLevelFor,
-  CHARGE_FUSE,
   CRUISE_DAMAGE,
   IRON_DOME_SHOTS,
   IRON_DOME_TICKS,
@@ -87,6 +86,7 @@ import { grantUpgrade, stealableUpgrade, upgradeNewUnit } from './research';
 import { intelActive } from './structures';
 import { turnCommander, turnProblem } from './grandDiplomacy';
 import { INTEL_SPY_BOOST, SPY_RESEARCH_SETBACK, SPY_WARY_TICKS, UPGRADES } from './rules';
+import { commandoProblem, doCommando } from './commandos';
 // round7:review end.
 
 /**
@@ -474,6 +474,8 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   if (!u || u.owner !== owner || u.hp <= 0 || !u.hero) return 'No such hero';
   const kind = u.kind as HeroKind;
   const spec = HERO_ABILITY[kind];
+  // The Commando (commandos.ts, C1): Detonate with no target, a charge planted with one.
+  if (kind === 'commando') return commandoProblem(s, u, target);
   if (u.hero.active?.kind === 'capture') return 'Already capturing';
   if (u.hero.abilityCd > 0) return `${spec.name} is not ready`;
   if (spec.target === 'none') return null;
@@ -482,7 +484,6 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   if (kind === 'engineer' && b.kind === 'hq') return 'A Command Yard cannot be captured';
   if (kind === 'spy' && b.kind === 'turret') return 'Nothing to learn in a Gun Turret';
   if (kind === 'spy' && b.wary !== undefined && s.tick < b.wary) return `They are on guard there for ${Math.ceil((b.wary - s.tick) / TICKS_PER_SECOND)}s`;
-  if (kind === 'commando' && b.chargeAt !== undefined) return 'A charge is already set there';
   if (distToBuilding(u.x, u.y, b) > spec.range) return 'Move closer first';
   return null;
 }
@@ -615,6 +616,10 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const h = u.hero!;
   const kind = u.kind as HeroKind;
   const say = (text: string, tone: 'info' | 'good' | 'bad' = 'good') => tell(s, owner, text, tone);
+  if (kind === 'commando') {
+    doCommando(s, u, target);
+    return;
+  }
   if (kind === 'ace') {
     h.active = { kind: 'overdrive', until: s.tick + OVERDRIVE_TICKS };
     h.abilityCd = abilityCooldown(kind, h.level, h.talents);
@@ -638,14 +643,7 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   }
   h.abilityCd = abilityCooldown(kind, h.level, h.talents);
   // round6:B. Heroes in free play: the player hears of an enemy hero at work on their base.
-  if (!s.mission && owner !== 0 && b.owner === 0) log(s, kind === 'commando' ? `Enemy charge set on our ${name}.` : `An enemy Spy got into our ${name}.`, 'bad');
-  if (kind === 'commando') {
-    b.chargeAt = s.tick + CHARGE_FUSE;
-    b.chargedBy = u.id;
-    s.effects.push({ id: s.nextId++, kind: 'charge', x: c.x, y: c.y, at: s.tick, size: 0 });
-    say(`Charge set on the enemy ${name}.`);
-    return;
-  }
+  if (!s.mission && owner !== 0 && b.owner === 0) log(s, `An enemy Spy got into our ${name}.`, 'bad');
   // The Spy. A working Intelligence Centre of his own side makes each of these half as strong again.
   const enemy = b.owner;
   const boost = intelActive(s, owner) ? INTEL_SPY_BOOST : 1;

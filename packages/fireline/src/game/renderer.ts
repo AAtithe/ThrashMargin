@@ -1,3 +1,4 @@
+import { chargesSeenBy } from '../sim/commandos';
 import { chainsOn, chainWorking } from '../sim/chains';
 import { fuelMaxOf } from '../sim/air';
 import { distToBuilding, dockTile } from '../sim/grid';
@@ -734,10 +735,6 @@ export class Renderer {
       // Forged orders of ours waiting in an enemy War Factory come first: they are about to pay out.
       else if (b.owner !== 0 && forgedHeld(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'FORGED', t);
       else if (b.owner !== 0 && buggedFor(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'BUGGED', t);
-      if (b.chargeAt !== undefined && b.chargeAt + 1 > rt) {
-        const left = Math.max(0, Math.min(1, (b.chargeAt - rt) / CHARGE_FUSE));
-        drawChargeOnBuilding(ctx, px, py, spec.w * TILE, spec.h * TILE, left, t);
-      }
       if (selected && b.owner === 0 && b.rally) {
         const cx = px + (spec.w * TILE) / 2;
         const cy = py + spec.h * TILE;
@@ -750,6 +747,17 @@ export class Renderer {
         ctx.stroke();
         ctx.setLineDash([]);
         flag(ctx, b.rally.x * TILE, b.rally.y * TILE);
+      }
+    }
+    // The Commando's remote charges (commandos.ts, C1): ours always, an enemy's on our structures only
+    // once spotted. Waiting, the ring is full; set off (or an old save's fuse), it empties to the blast.
+    if (cur.charges?.length) {
+      for (const c of chargesSeenBy(cur, 0)) {
+        const cx = c.x * TILE;
+        const cy = c.y * TILE;
+        if (!inView(cx, cy, 40)) continue;
+        const left = c.fire === undefined ? 1 : Math.max(0, Math.min(1, (c.fire - rt) / CHARGE_FUSE));
+        drawChargeOnBuilding(ctx, cx, cy, 0, 0, left, t + c.id * 0.31);
       }
     }
 

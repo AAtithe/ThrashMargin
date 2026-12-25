@@ -201,9 +201,9 @@ function freed(ok: Ok): void {
     ok(a !== d && byId(a, cmd.id)!.order.type === 'attack', 'a Commando is sent at the prison');
     let t = a;
     for (let i = 0; i < 400 && t.prisoners; i++) t = processAction(t, { type: 'tick', n: 1 });
-    ok(!t.prisoners && !!generalOf(t, 0), 'he gets in and brings the General out (his charge still recharging)');
+    ok(!t.prisoners && !!generalOf(t, 0), 'he gets in and brings the General out (whatever his satchels)');
     ok(told(t, /^Our General is free: our Commando got him out\./) && told(t, /our Commando got him out/, 1), 'both sides are told');
-    ok(bOf(t, bar1.id)!.hp > 0 && bOf(t, bar1.id)!.chargeAt === undefined, 'the Barracks still stands, no charge set');
+    ok(bOf(t, bar1.id)!.hp > 0 && !(t.charges ?? []).length, 'the Barracks still stands, no charge set');
     ok(byId(t, cmd.id)!.order.type !== 'attack', 'and his order ends there');
     // Any other unit sent at it just shoots.
     const r = copy(s);

@@ -3,7 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
-import { CHARGE_SPOT_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS } from '../sim/rules';
+import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
@@ -464,8 +464,8 @@ export default function HowToPlay() {
             </li>
             <li>
               The hero bar sits at the bottom of the battlefield. <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> select heroes one
-              to four (press twice to jump to the hero). <kbd>F</kbd> uses the selected hero's ability; Infiltrate, Demolition charge
-              and Capture then want a click on an enemy structure. Right-click or <kbd>Esc</kbd> cancels.
+              to four (press twice to jump to the hero). <kbd>F</kbd> uses the selected hero's ability; Infiltrate and Capture then
+              want a click on an enemy structure, and the Commando's Detonate goes at once. Right-click or <kbd>Esc</kbd> cancels.
             </li>
             <li>
               The <strong>Spy</strong> needs no button: select him and right-click an enemy structure, and he walks there and slips
@@ -496,11 +496,24 @@ export default function HowToPlay() {
               is still recharging. Any wound, from a shot, a mine or a blast, breaks his grip and the capture must start again.
               Right-click one of your own damaged structures and he walks there and mends it, free, {ENGINEER_STRUCT_REPAIR * TICKS_PER_SECOND}{' '}
               health a second. Left standing beside your structures for {seconds(ENGINEER_SWEEP_TICKS)} he sweeps them: he finds
-              an enemy listening post in one, voids forged orders in a War Factory, and defuses any demolition charge on your
-              structures within {CHARGE_SPOT_RANGE} tiles of him before it goes off. Park him by your War Factory or Command Yard
-              when he has nothing else to do; the computer's Engineer patrols its own that way. Select the Commando and
-              right-click an enemy structure with his charge ready: he walks there and plants it. With the charge recharging he
-              shoots at it like any soldier.
+              an enemy listening post in one, voids forged orders in a War Factory, and defuses any enemy Commando's charge
+              within {CHARGE_SPOT_RANGE} tiles of him, seen or not. Park him by your War Factory or Command Yard when he has
+              nothing else to do; the computer's Engineer patrols its own that way.
+            </li>
+            <li>
+              The <strong>Commando</strong> plants remote charges. Select him and right-click an enemy structure: he walks there
+              and plants one, {seconds(CHARGE_PLANT_TICKS)} standing beside it (a hit or a step stops him). Shift-click more
+              structures to plant on each in turn. He carries {COMMANDO_SATCHELS} satchels (the hero bar counts them) and gets
+              one back every {seconds(SATCHEL_REFILL_TICKS)}; with none left he shoots like any soldier. A charge has no fuse:
+              press Detonate (<kbd>F</kbd>, or the button in the selection panel) and every charge of his within{' '}
+              {DETONATE_RANGE} tiles goes off at once. One destroys a structure; a Command Yard loses{' '}
+              {Math.round(CHARGE_HQ_SHARE * 100)}% of its health to each, and only {CHARGE_HQ_CHARGES} together bring it down. If
+              he falls, or walks more than {DETONATE_RANGE} tiles from a charge, it is dead. Their charges on your base are
+              hidden: you see one only with a unit of yours within {CHARGE_SPOT_RANGE} tiles of it or your working Intelligence
+              Centre close by. Select infantry and right-click the structure carrying a charge you have seen: they walk to it
+              and defuse it in {seconds(DEFUSE_TICKS)}, an Engineer at once. The computer plants two or three, then blows them as
+              its attack arrives; keep troops among your structures and you will find them first. Talents: Short fuse brings
+              each satchel back sooner, Extra satchel carries one more.
             </li>
             <li>
               The <strong>Ace</strong> keeps a kill mark for every enemy unit she destroys, up to {ACE_MARKS_MAX}, and carries

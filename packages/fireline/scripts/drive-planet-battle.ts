@@ -806,10 +806,13 @@ const STORY_HASHES: Record<string, string> = {
   'hold-the-ford:default:600': 'e8d2d58642ff370c',
   'hold-the-ford:heroes:0': '26a4e11ff53a03e0',
   'hold-the-ford:heroes:600': 'e8d2d58642ff370c',
-  'demolition:default:0': '2fee103b7707df89',
-  'demolition:default:600': '4b22665d6a39adf5',
-  'demolition:heroes:0': '86b5194886c76d68',
-  'demolition:heroes:600': '61e9b6c3aebc4645',
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md C1): Demolition's briefing and summary now say
+  // "plant all three, then blow". With the mission's text as it was, all four hash exactly to their old
+  // values (2fee103b7707df89, 4b22665d6a39adf5, 86b5194886c76d68, 61e9b6c3aebc4645): no battle played differently.
+  'demolition:default:0': '9d7773d066fb9385',
+  'demolition:default:600': '87ade713c9fa5d1a',
+  'demolition:heroes:0': '8f1a99974f67209d',
+  'demolition:heroes:600': 'a5f647f0a66526ff',
   'borrowed-steel:default:0': '94ef218267577b5e',
   'borrowed-steel:default:600': '5f48eae5fd6c2561',
   'borrowed-steel:heroes:0': '195bf3bc3df8846f',

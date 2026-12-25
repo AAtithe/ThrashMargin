@@ -8,14 +8,15 @@
  *   capture (the health it began at is kept, G0.1).
  * - E2, the sweep: standing still ENGINEER_SWEEP_TICKS within ENGINEER_SWEEP_REACH of one of his side's
  *   structures, he sweeps the structures he stands by: a listening post in one is found (dropBug, which
- *   still exposes a turned commander), forged orders in one are voided, and a demolition charge on any of
- *   his side's structures within CHARGE_SPOT_RANGE of him is defused before its fuse runs out. Once
+ *   still exposes a turned commander), forged orders in one are voided, and a Commando's charge
+ *   (commandos.ts) on any of his side's structures within CHARGE_SPOT_RANGE of him is defused. Once
  *   swept, he keeps sweeping every tick for as long as he stands there.
  *
  * Heroes exist only in missions, planet battles and free play with heroes on, so nothing here acts
  * anywhere else. Everything reads only the state and the tick: no clock, no dice.
  */
-import { distToBuilding } from './grid';
+import { dist, distToBuilding } from './grid';
+import { defuseCharge } from './commandos';
 import { approach, type ErrandHooks } from './heroErrand';
 import { CHARGE_SPOT_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_REACH, ENGINEER_SWEEP_TICKS, HERO_ABILITY, type Owner } from './rules';
 import { isAlly, isEnemy, sidesOf } from './sides';
@@ -110,9 +111,11 @@ export function engineerSweepStep(s: GameState, u: Unit): void {
     if (b.bug !== undefined && !isAlly(s, b.owner, b.bug)) dropBug(s, b);
     if (b.forged !== undefined) voidForged(s, b);
   }
-  for (const b of s.buildings) {
-    if (b.chargeAt === undefined || b.hp <= 0 || !isAlly(s, u.owner, b.owner) || distToBuilding(u.x, u.y, b) > CHARGE_SPOT_RANGE) continue;
-    defuse(s, b);
+  // The Commando's charges (commandos.ts, C1) on his side's structures within reach: he finds them himself.
+  for (const c of s.charges ?? []) {
+    if (isAlly(s, u.owner, c.side) || dist(u.x, u.y, c.x, c.y) > CHARGE_SPOT_RANGE) continue;
+    const b = s.buildings.find(x => x.id === c.b);
+    if (b && b.hp > 0 && isAlly(s, u.owner, b.owner)) defuseCharge(s, c, 'The Engineer');
   }
 }
 
@@ -122,16 +125,6 @@ function voidForged(s: GameState, b: Building): void {
   delete b.forged;
   tell(s, b.owner, 'The Engineer found forged orders in our War Factory and voided them.', 'good');
   for (const o of sidesOf(s)) if (o !== b.owner && isAlly(s, by, o) && !isAlly(s, o, b.owner)) tell(s, o, 'Our forged orders in the enemy War Factory have been found.', 'bad');
-}
-
-/** A demolition charge defused before its fuse, in place: the owner hears, and so does the planter's side. */
-function defuse(s: GameState, b: Building): void {
-  const commando = b.chargedBy !== undefined ? s.units.find(v => v.id === b.chargedBy) : undefined;
-  delete b.chargeAt;
-  delete b.chargedBy;
-  const name = buildingSpecOf(s, b).name;
-  tell(s, b.owner, `The Engineer defused a demolition charge on our ${name}.`, 'good');
-  if (commando && !isAlly(s, commando.owner, b.owner)) tell(s, commando.owner, `Our charge on the enemy ${name} was defused.`, 'bad');
 }
 
 /**

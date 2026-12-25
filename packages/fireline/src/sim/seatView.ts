@@ -101,6 +101,8 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.reveals) v.reveals = tuples(s.reveals, 4);
   // Prisoners (prisoners.ts): whose man and who holds him, swapped with the sides.
   if (s.prisoners) v.prisoners = s.prisoners.map(p => ({ ...p, of: sw(p.of), by: sw(p.by) }));
+  // The Commando's remote charges (commandos.ts): the planting side swapped.
+  if (s.charges) v.charges = s.charges.map(c => ({ ...c, side: sw(c.side) }));
   if (s.mines) v.mines = s.mines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.seaMines) v.seaMines = s.seaMines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.wrecks) v.wrecks = s.wrecks.map(w => ({ ...unit(w), ...(w.by !== undefined ? { by: sw(w.by) } : {}) }));

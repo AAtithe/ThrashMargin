@@ -581,7 +581,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 7,
     weapon: { kind: 'bullet', damage: 30, range: 5, cooldown: 7 },
     requires: [],
-    blurb: 'A one-man army against infantry. Plants demolition charges that bring a structure down.',
+    blurb: 'A one-man army against infantry. Plants hidden remote charges and blows them together.',
     hero: true,
   },
   engineer: {
@@ -2524,15 +2524,17 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
     range: 1,
   },
   commando: {
-    name: 'Demolition charge',
-    blurb: 'Right-click an enemy structure with the charge ready: the Commando walks there and plants it. It goes off 3 seconds later: destroys anything but a Command Yard, which loses 60% of its health. An enemy Engineer sweeping close by defuses it.',
+    name: 'Detonate',
+    blurb:
+      'Right-click an enemy structure: the Commando walks there and plants a remote charge, two seconds beside it (a hit stops him). He carries three satchels and gets one back every 30 seconds. Detonate sets off every charge of his within 20 tiles on the next tick: a charge destroys anything but a Command Yard, which loses 60% of its health to each, and three going off together destroy it. Their owner sees a charge only with a unit within 3 tiles of it or a working Intelligence Centre close by; then infantry ordered to it defuse it in 3 seconds, an Engineer at once. Kill him and his charges are dead; drive him more than 20 tiles off and they wait.',
+    // Ticks between satchels (SATCHEL_REFILL_TICKS): Detonate itself never waits.
     cooldown: 300,
-    target: 'building',
+    target: 'none',
     range: 1,
   },
   engineer: {
     name: 'Capture',
-    blurb: 'Right-click an enemy structure: the Engineer walks there and takes it over (not a Command Yard) after 5 seconds beside it, interrupted if he moves or is hurt. Right-click one of your own damaged structures: he walks there and mends it, free. Standing still beside your own structures for 3 seconds he sweeps them: he finds a listening post, voids forged orders and defuses a demolition charge on any of your structures within 3 tiles.',
+    blurb: 'Right-click an enemy structure: the Engineer walks there and takes it over (not a Command Yard) after 5 seconds beside it, interrupted if he moves or is hurt. Right-click one of your own damaged structures: he walks there and mends it, free. Standing still beside your own structures for 3 seconds he sweeps them: he finds a listening post, voids forged orders and defuses any enemy charge within 3 tiles of him, seen or not. Right-click your own structure where a charge has been spotted: he walks to it and defuses it at once.',
     cooldown: 200,
     target: 'building',
     range: 1,
@@ -2546,7 +2548,11 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   },
 };
 
-/** Ticks from planting a charge to its explosion; from starting a capture to owning the structure. */
+/**
+ * The old demolition charge's fuse: a save from before remote charges (C1) keeps its charge, which goes
+ * off at the tick it was due (the renderer draws the fuse over this many ticks). Then the ticks from
+ * starting a capture to owning the structure.
+ */
 export const CHARGE_FUSE = 30;
 export const CAPTURE_TICKS = 50;
 export const OVERDRIVE_TICKS = 100;
@@ -2555,13 +2561,33 @@ export const OVERDRIVE_TICKS = 100;
  * right-click), he walks there and mends it, free, this many hit points a tick.
  * E2: standing still ENGINEER_SWEEP_TICKS within ENGINEER_SWEEP_REACH tiles of one of his own side's
  * structures, he sweeps it: a listening post in it is found, forged orders in it are voided, and a
- * demolition charge on any of his side's structures within CHARGE_SPOT_RANGE tiles of him is defused.
+ * Commando's charge on any of his side's structures within CHARGE_SPOT_RANGE tiles of him is defused.
  * CHARGE_SPOT_RANGE is also the Commando's remote charges' spotting range (§1, C1).
  */
 export const ENGINEER_STRUCT_REPAIR = 1;
 export const ENGINEER_SWEEP_TICKS = 30;
 export const ENGINEER_SWEEP_REACH = 1;
 export const CHARGE_SPOT_RANGE = 3;
+/**
+ * The Commando's remote charges (commandos.ts, fireline-heroes-design.md §1 C1). Told to attack an enemy
+ * structure he walks within his reach of it and plants a charge in CHARGE_PLANT_TICKS standing beside it
+ * (any loss of health stops him). He carries COMMANDO_SATCHELS (one more with the Extra satchel talent)
+ * and gets one back every SATCHEL_REFILL_TICKS (his ability's cooldown, so his level and the Short fuse
+ * talent shorten it). Detonate sets off every charge of his within DETONATE_RANGE on the next tick; one
+ * destroys a structure, a Command Yard loses CHARGE_HQ_SHARE of its full health to each, and
+ * CHARGE_HQ_CHARGES going off together destroy it (fewer never take its last hit point). A charge is
+ * hidden from its structure's side unless one of its team's units stands within CHARGE_SPOT_RANGE of it
+ * or a working Intelligence Centre of the team is within INTEL_SWEEP_RADIUS. Seen, infantry ordered to
+ * the structure defuse it in DEFUSE_TICKS within DEFUSE_REACH of it; an Engineer defuses it at once.
+ * When the Commando dies his charges are dead.
+ */
+export const CHARGE_PLANT_TICKS = 20;
+export const COMMANDO_SATCHELS = 3;
+export const SATCHEL_REFILL_TICKS = 300;
+export const DETONATE_RANGE = 20;
+export const CHARGE_HQ_CHARGES = 3;
+export const DEFUSE_TICKS = 30;
+export const DEFUSE_REACH = 1.5;
 /**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
@@ -2669,7 +2695,8 @@ export const HERO_XP_STRUCTURE = 40;
  * chosen between missions (campaign/progression.ts chooseTalent) and carried in the save. Each talent is
  * one of four plain effects, named for the hero. A hero with no talents plays exactly as before.
  */
-export type TalentEffect = 'hp' | 'cooldown' | 'damage' | 'regen';
+/** 'satchel': the Commando's Extra satchel, one more carried (commandos.ts, C7). */
+export type TalentEffect = 'hp' | 'cooldown' | 'damage' | 'regen' | 'satchel';
 export interface TalentSpec {
   name: string;
   blurb: string;
@@ -2689,8 +2716,8 @@ export const HERO_TALENTS: Record<HeroKind, [[TalentSpec, TalentSpec], [TalentSp
     [T('Sharpshooter', 'damage', '15% more damage.'), T('Field kit', 'regen', 'Recovers 0.5% of full health a second.')],
   ],
   commando: [
-    [T('Hardened', 'hp', '15% more health.'), T('Short fuse', 'cooldown', 'Demolition charges ready again 20% sooner.')],
-    [T('Close quarters', 'damage', '15% more damage.'), T('Second wind', 'regen', 'Recovers 0.5% of full health a second.')],
+    [T('Hardened', 'hp', '15% more health.'), T('Short fuse', 'cooldown', 'A satchel back 20% sooner.')],
+    [T('Extra satchel', 'satchel', 'Carries four satchels instead of three.'), T('Second wind', 'regen', 'Recovers 0.5% of full health a second.')],
   ],
   engineer: [
     [T('Plated vest', 'hp', '15% more health.'), T('Efficient', 'cooldown', 'Capture is ready again 20% sooner.')],
@@ -3576,7 +3603,7 @@ export const FORGED_TICKS = 3000;
 /** Most a Spy steals from a Refinery, and the share of the enemy's credits taken. */
 export const SPY_STEAL_MAX = 1500;
 export const SPY_STEAL_SHARE = 0.5;
-/** Share of a Command Yard's full health a demolition charge takes (anything else is destroyed). */
+/** Share of a Command Yard's full health each demolition charge takes (anything else is destroyed; CHARGE_HQ_CHARGES together destroy it). */
 export const CHARGE_HQ_SHARE = 0.6;
 /** Overdrive: speed multiplier and reload multiplier while it lasts. */
 export const OVERDRIVE_SPEED = 1.5;

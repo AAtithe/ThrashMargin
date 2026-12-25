@@ -57,6 +57,7 @@ import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/missi
 import { radarJammed } from '../sim/doctrine';
 import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
+import { defuseFits, satchelsOf } from '../sim/commandos';
 import { engineerErrandFits } from '../sim/engineers';
 import { unitSpecOf } from '../sim/specs';
 import {
@@ -66,6 +67,7 @@ import {
   MAX_QUEUE,
   POWERS,
   TICKS_PER_SECOND,
+  DEFUSE_TICKS,
   UNITS,
   type BuildingKind,
   type HeroKind,
@@ -837,7 +839,7 @@ export function Battle({
     const problem = abilityProblem(s, 0, t.heroId, b.id);
     // The hero errand (fireline-heroes-design.md G0.4): the hero's own order walks him there and uses
     // the ability on arrival, in the game itself, so a reload keeps it. The Spy and the Engineer wait
-    // beside it for a recharge; the Commando only walks in with his charge ready.
+    // beside it for a recharge. (The Commando's Detonate needs no click: commandos.ts.)
     const waits = t.hero === 'spy' || t.hero === 'engineer';
     if ((problem === 'Move closer first' || (waits && problem?.endsWith('is not ready'))) && dispatch({ type: 'attack', ids: [t.heroId], target: b.id })) {
       const later = problem !== 'Move closer first';
@@ -846,7 +848,7 @@ export function Battle({
           ? later ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in'
           : t.hero === 'engineer'
             ? later ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it'
-            : 'The Commando is going to plant the charge',
+            : 'The Commando is going to plant a charge',
       );
       overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
       setTargeting(null);
@@ -929,7 +931,7 @@ export function Battle({
           const com = mine[0].kind === 'commando' && mine[0].hero ? mine[0] : undefined;
           if (eng) showToast(eng.hero!.abilityCd > 0 ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it');
           else if (mine[0].kind === 'engineer' && mine[0].hero && targetBuilding.kind === 'hq') showToast('The Engineer: a Command Yard cannot be captured');
-          else if (com && com.hero!.abilityCd === 0 && targetBuilding.chargeAt === undefined) showToast('The Commando is going to plant the charge');
+          else if (com) showToast(satchelsOf(com) > 0 ? 'The Commando is going to plant a charge' : 'The Commando has no satchel left: he will shoot at it');
         }
         dispatch({ type: 'attack', ids, target, queue });
         const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u) && !errand.includes(u)).map(u => u.id);
@@ -945,6 +947,17 @@ export function Battle({
           ov.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
         }
         return;
+      }
+      // A Commando's charge we have spotted on one of our structures (commandos.ts, C1): soldiers walk to it and defuse it.
+      if (targetBuilding && targetBuilding.owner === 0) {
+        const defusers = mine.filter(u => defuseFits(s, u, targetBuilding.id)).map(u => u.id);
+        if (defusers.length && dispatch({ type: 'attack', ids: defusers, target: targetBuilding.id, queue })) {
+          showToast(mine.some(u => u.kind === 'engineer' && defusers.includes(u.id)) ? 'The Engineer is going to defuse the charge' : `Defusing the charge: ${Math.round(DEFUSE_TICKS / TICKS_PER_SECOND)} seconds beside it`);
+          const rest = mine.filter(u => !defusers.includes(u.id)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          return;
+        }
       }
       // The Engineer hero on one of our own damaged structures: he walks there and mends it (engineers.ts, E1).
       if (targetBuilding && targetBuilding.owner === 0) {
@@ -1145,6 +1158,8 @@ export function Battle({
       if (building.kind === 'refinery' && mine.some(u => u.kind === 'hauler')) command(w.x, w.y, false);
       // The Engineer hero selected and a damaged structure of ours tapped: he goes to mend it.
       else if (mine.some(u => engineerErrandFits(s, u, building.id))) command(w.x, w.y, false);
+      // Soldiers selected and a structure of ours tapped where a charge has been spotted: they defuse it (commandos.ts).
+      else if (mine.some(u => defuseFits(s, u, building.id))) command(w.x, w.y, false);
       else selectOne(id);
     } else if (id) {
       // An enemy: attack it with what is selected, or look at it when nothing of yours is.
@@ -2820,7 +2835,7 @@ export function Controls({ campaign = false, skirmish = !campaign, touch = false
       ]
     : [
     ['Z X C V', 'Campaign: select hero 1 to 4 in the hero bar; twice to jump to it'],
-    ['F', "Campaign: the selected hero's ability (Infiltrate, Demolition charge and Capture then want a click on an enemy structure)"],
+    ['F', "Campaign: the selected hero's ability (Infiltrate and Capture then want a click on an enemy structure; the Commando's Detonate goes at once)"],
     ['Power button, then click', 'Campaign: call a support power (Recon sweep, Artillery barrage, Reinforcements) on that spot'],
       ];
   const skirmishRows: [string, string][] = [

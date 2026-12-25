@@ -54,6 +54,7 @@ import { highTierQueueable } from './hightiers';
 // round6:B. Heroes in free play: recruit limits (fireline-round6-design.md).
 import { heroesInPlay, heroRecruitProblem } from './heroes';
 import { engineerErrandFits } from './engineers';
+import { defuseFits } from './commandos';
 import type { HeroKind } from './rules';
 import { SIDE_NAMES } from './rules';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
@@ -577,6 +578,8 @@ export function canAttack(s: GameState, owner: Owner, ids: number[], target: num
   const t = enemyTarget(s, owner, target);
   // The Engineer hero's errand (engineers.ts): an enemy structure to capture or his own to mend, though he carries no weapon.
   if (ownUnits(s, owner, ids).some(u => engineerErrandFits(s, u, target) && (!queue || acceptsQueued(u)))) return true;
+  // Defusing (commandos.ts, C1): soldiers told to their own structure, where their side has seen a charge.
+  if (ownUnits(s, owner, ids).some(u => defuseFits(s, u, target) && (!queue || acceptsQueued(u)))) return true;
   if (!t) return false;
   return ownUnits(s, owner, ids).some(u => {
     const w = unitSpecOf(s, u).weapon;
@@ -590,7 +593,7 @@ export function canAttack(s: GameState, owner: Owner, ids: number[], target: num
 export function doAttack(s: GameState, owner: Owner, ids: number[], target: number, queue = false): void {
   const t = enemyTarget(s, owner, target);
   for (const u of ownUnits(s, owner, ids)) {
-    if (engineerErrandFits(s, u, target)) {
+    if (engineerErrandFits(s, u, target) || defuseFits(s, u, target)) {
       give(u, { type: 'attack', target }, queue);
       // Not a target to shoot: the errand walks him there (tick.ts).
       if (u.order.type === 'attack' && u.order.target === target) u.engage = 0;

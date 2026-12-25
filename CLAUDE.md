@@ -377,10 +377,17 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `src/sim/engineers.ts`): a hero's `attack` order on a structure is walked and used in the simulation, never
   the browser (the old `pendingAbility` walk forgot itself on a reload): the Spy goes in, the Engineer captures
   an enemy's or mends his own team's damaged one (`commands.ts` lets him take that order without a weapon),
-  the Commando plants his charge if it is ready and otherwise shoots. A capture keeps the Engineer's health and
+  the Commando plants a remote charge while he has a satchel and otherwise shoots. A capture keeps the Engineer's health and
   any loss breaks it. Standing still beside his structures (`Unit.sweep`, the tick he began) he finds listening
   posts, voids forged orders and defuses charges within `CHARGE_SPOT_RANGE`. Tested in
   `scripts/drive-engineer.ts` (inside `npm run drive`).
+- **Fireline's Commando plants remote charges** (`fireline-heroes-design.md` §1, `src/sim/commandos.ts`): each
+  charge is an entry in `s.charges` (never a field on the structure), planted by the hero errand in
+  `CHARGE_PLANT_TICKS` (any wound stops him), from satchels that refill on his `abilityCd`; his ability is
+  Detonate, which sets off every charge of his within `DETONATE_RANGE` on the next tick. Its owner sees one only by
+  `chargeSeen` (the renderer draws only those); infantry told to attack their own structure defuse a seen one, and
+  every defusal, the Engineer's sweep included, goes through `defuseCharge`. An old save's `chargeAt` fuse migrates
+  to a charge that fires at that tick. Tested in `scripts/drive-commando.ts` (inside `npm run drive`).
 - **Fireline's doctrine Generals' command** (`setup.generalCommand`, `fireline-heroes-design.md` §5): each
   doctrine General's signature power (Hale's Last Stand, Voss's Iron Column, Kade's Feint, Ilse's Radar
   Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's

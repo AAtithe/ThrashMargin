@@ -8,15 +8,14 @@
  *   General and kills him.
  * - The Engineer (engineers.ts, engineerErrandStep): captures an enemy structure, or mends one of his
  *   own side's damaged structures.
- * - The Commando (commandoErrandStep, below): plants his Demolition charge on an enemy structure when it
- *   is ready; otherwise he shoots at it as any soldier would.
+ * - The Commando (commandos.ts, commandoErrandStep): plants a remote charge on an enemy structure while
+ *   he has a satchel; otherwise he shoots at it as any soldier would. Soldiers told to attack their own
+ *   structure defuse a charge they have seen on it (defuseErrandStep, the same file).
  *
  * tick.ts calls each from the unit's update with the same hooks. Everything here reads only the state
  * and the tick: no clock, no dice.
  */
 import { buildingCentre, distToBuilding } from './grid';
-import { HERO_ABILITY } from './rules';
-import { isEnemy } from './sides';
 import { tell } from './state';
 import type { Building, GameState, Unit } from './types';
 
@@ -44,23 +43,4 @@ export function approach(s: GameState, u: Unit, b: Building, range: number, go: 
     done();
   }
   return false;
-}
-
-/**
- * The Commando told to attack an enemy structure, this tick: with his Demolition charge ready and none
- * set there already, he walks to it and plants it. Returns false otherwise (a unit, a charge still
- * recharging, one already set): he shoots, as before.
- */
-export function commandoErrandStep(s: GameState, u: Unit, h: ErrandHooks): boolean {
-  if (u.order.type !== 'attack' || !u.hero) return false;
-  const target = u.order.target;
-  const b = s.buildings.find(x => x.id === target);
-  if (!b || b.hp <= 0 || !isEnemy(s, u.owner, b.owner) || u.hero.abilityCd > 0 || b.chargeAt !== undefined) return false;
-  u.engage = 0;
-  if (!approach(s, u, b, HERO_ABILITY.commando.range, h.go, h.done, 'The Commando cannot reach it.')) return true;
-  h.stop();
-  const why = h.use(b.id);
-  if (why !== null) tell(s, u.owner, `The Commando: ${why}.`, 'info');
-  h.done();
-  return true;
 }

@@ -3,24 +3,25 @@
  * scripts/drive.ts.
  *
  * - The hero errand: an Engineer told to attack an enemy structure walks there in the simulation and
- *   captures it (waiting beside it while Capture recharges); the Commando, his charge ready, walks
- *   there and plants it. Both survive a save, and replay byte-identically.
- * - Any loss of health interrupts a capture, not only a shot (G0.1); junk charges and captures in a
- *   save are dropped (G0.2).
+ *   captures it (waiting beside it while Capture recharges); the Commando, with a satchel, walks there
+ *   and plants a remote charge (commandos.ts, C1; drive-commando.ts tests the rest). Both survive a
+ *   save, and replay byte-identically.
+ * - Any loss of health interrupts a capture, not only a shot (G0.1); junk captures in a save are
+ *   dropped (G0.2), and an old save's charge fuse becomes a remote charge (C1).
  * - Mending: an Engineer told to attack his own damaged structure walks there and mends it, free.
  * - The sweep: standing still beside his own structures, he finds a listening post, voids forged
- *   orders and defuses a demolition charge before its fuse.
+ *   orders and defuses a Commando's charge within reach.
  * - The computer's idle Engineer mends, then patrols its War Factory, Research Lab and Command Yard.
  */
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
 import { buildingCentre, distToBuilding } from '../src/sim/grid';
-import { doAbility } from '../src/sim/mission';
+import { abilityProblem, doAbility } from '../src/sim/mission';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
-  CHARGE_FUSE,
+  CHARGE_PLANT_TICKS,
   CHARGE_SPOT_RANGE,
   ENGINEER_STRUCT_REPAIR,
   ENGINEER_SWEEP_TICKS,
@@ -165,15 +166,20 @@ function commandoErrandTests(ok: Ok): void {
   const c = hero(addUnit(s, 0, 'commando', gc.x, gc.y + 8 * (eng.y > gc.y ? 1 : -1)));
   c.stance = 'hold';
   const a = processAction(s, { type: 'attack', ids: [c.id], target: gen.id });
-  const planted = tickUntil(a, x => bOf(x, gen.id).chargeAt !== undefined, 400);
-  ok(bOf(planted, gen.id).chargeAt === planted.tick - 1 + CHARGE_FUSE || bOf(planted, gen.id).chargeAt === planted.tick + CHARGE_FUSE, `the Commando, charge ready, walks there and plants it (tick ${planted.tick})`);
-  ok(bOf(planted, gen.id).chargedBy === c.id && uOf(planted, c.id).order.type === 'idle', 'his charge, and the order is done');
-  ok(!tick(planted, CHARGE_FUSE + 1).buildings.some(b => b.id === gen.id), 'and it goes off');
-  // Charge recharging: he shoots it, as before.
+  const planting = tickUntil(a, x => uOf(x, c.id).hero!.active?.kind === 'plant', 400);
+  ok(uOf(planting, c.id).hero!.active?.kind === 'plant' && uOf(planting, c.id).order.type === 'idle', `the Commando, with a satchel, walks there and begins to plant (tick ${planting.tick})`);
+  const planted = tickUntil(planting, x => (x.charges ?? []).length > 0, CHARGE_PLANT_TICKS + 2);
+  const ch = (planted.charges ?? [])[0];
+  ok(!!ch && ch.b === gen.id && ch.by === c.id && ch.fire === undefined, `his remote charge, waiting for Detonate (tick ${planted.tick})`);
+  ok(!!tick(planted, 100).buildings.find(b => b.id === gen.id), 'with no fuse it waits');
+  const blown = tick(processAction(planted, { type: 'ability', id: c.id }), 2);
+  ok(!blown.buildings.some(b => b.id === gen.id), 'and Detonate sets it off');
+  // No satchel left: he shoots it, as before.
   const r = copy(s);
-  uOf(r, c.id).hero!.abilityCd = 999;
+  uOf(r, c.id).hero!.satchels = 0;
+  uOf(r, c.id).hero!.abilityCd = 9999;
   const shoot = tick(processAction(r, { type: 'attack', ids: [c.id], target: gen.id }), 200);
-  ok(bOf(shoot, gen.id).chargeAt === undefined && bOf(shoot, gen.id).hp < BUILDINGS.power.hp, 'with the charge recharging he shoots at it instead');
+  ok(!(shoot.charges ?? []).length && bOf(shoot, gen.id).hp < BUILDINGS.power.hp, 'with no satchel left he shoots at it instead');
   ok(json(tick(processAction(copy(s), { type: 'attack', ids: [c.id], target: gen.id }), 200)) === json(tick(a, 200)), 'replays byte-identically');
 }
 
@@ -231,11 +237,10 @@ function sweepTests(ok: Ok): void {
     const k = hero(addUnit(c, 1, 'commando', fc.x, fac0.y - 0.5));
     k.stance = 'hold';
     doAbility(c, 1, k.id, fac0.id);
-    ok(bOf(c, fac0.id).chargeAt === c.tick + CHARGE_FUSE, 'their Commando plants a charge');
-    const x = tick(c, CHARGE_FUSE + 5);
-    ok(bOf(x, fac0.id).hp === bOf(c, fac0.id).hp && bOf(x, fac0.id).chargeAt === undefined, 'a swept Engineer defuses it before its fuse');
-    ok(x.log.some(l => /defused a demolition charge on our War Factory/.test(l.text)), 'and we hear of it');
-    // Out of reach: a charge on a structure further than CHARGE_SPOT_RANGE from him goes off.
+    const set = tick(c, CHARGE_PLANT_TICKS + 1);
+    ok((set.charges ?? []).length === 0, 'a swept Engineer beside it defuses their charge as soon as it is set');
+    ok(set.log.some(l => /The Engineer defused a demolition charge on our War Factory/.test(l.text)), 'and we hear of it');
+    // Out of reach: a charge on a structure further than CHARGE_SPOT_RANGE from him stays, and goes off.
     const far = copy(swept);
     const hq0 = far.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
     const e = uOf(far, eng.id);
@@ -243,8 +248,13 @@ function sweepTests(ok: Ok): void {
     const k2 = hero(addUnit(far, 1, 'commando', buildingCentre(hq0).x, hq0.y - 0.5));
     k2.stance = 'hold';
     doAbility(far, 1, k2.id, hq0.id);
-    const y = tick(far, CHARGE_FUSE + 2);
-    ok(bOf(y, hq0.id).hp < bOf(far, hq0.id).hp, 'a charge beyond his reach still goes off');
+    const y0 = tick(far, CHARGE_PLANT_TICKS + 1);
+    ok((y0.charges ?? []).length === 1, 'a charge beyond his reach stays');
+    const det = copy(y0);
+    ok(abilityProblem(det, 1, k2.id) === null, 'their Commando may detonate it');
+    doAbility(det, 1, k2.id);
+    const y = tick(det, 2);
+    ok(bOf(y, hq0.id).hp < bOf(far, hq0.id).hp, `and it goes off (${bOf(far, hq0.id).hp} to ${bOf(y, hq0.id).hp})`);
   }
   // Only his own side's structures: beside side 1's Generator he sweeps nothing.
   {
@@ -270,20 +280,24 @@ function sweepTests(ok: Ok): void {
 }
 
 function saveTests(ok: Ok): void {
-  // G0.2: demolition charges in a save.
+  // G0.2, then C1: an old save's demolition charge (a structure's fuse) becomes a remote charge that goes off at that tick.
   const { s, gen, eng } = scene('charge-save');
-  const b = bOf(s, gen.id);
-  b.chargeAt = 40;
-  b.chargedBy = 7;
+  const b = bOf(s, gen.id) as Building & { chargeAt?: unknown; chargedBy?: unknown };
+  const k = hero(addUnit(s, 0, 'commando', 3, 3));
+  b.chargeAt = s.tick + 40;
+  b.chargedBy = k.id;
   const back = migrateState(copy(s))!;
-  ok(bOf(back, gen.id).chargeAt === 40 && bOf(back, gen.id).chargedBy === 7, 'a sound charge survives a save');
-  for (const [at, by, keepAt, keepBy] of [
-    [40.5, 7, false, false],
-    [-3, 7, false, false],
-    ['x', 7, false, false],
-    [40, 0, true, false],
-    [40, 'y', true, false],
-    [undefined, 7, false, false],
+  const mc = (back.charges ?? [])[0];
+  ok(!!mc && mc.b === gen.id && mc.by === k.id && mc.side === 0 && mc.fire === s.tick + 40, 'an old fuse becomes a charge that goes off at that tick, by that Commando');
+  ok(!('chargeAt' in bOf(back, gen.id)) && !('chargedBy' in bOf(back, gen.id)), 'and the structure carries the fuse no longer');
+  ok(!!tick(back, 38).buildings.find(x => x.id === gen.id) && !tick(back, 41).buildings.find(x => x.id === gen.id), 'it goes off when the fuse was due, not before');
+  for (const [at, by, keep, side] of [
+    [40.5, k.id, false, 0],
+    [-3, k.id, false, 0],
+    ['x', k.id, false, 0],
+    [40, 0, true, 0],
+    [40, 'y', true, 0],
+    [undefined, k.id, false, 0],
   ] as const) {
     const j = copy(s) as unknown as { buildings: Record<string, unknown>[] };
     const jb = j.buildings.find(x => x.id === gen.id)!;
@@ -291,12 +305,10 @@ function saveTests(ok: Ok): void {
     else jb.chargeAt = at;
     jb.chargedBy = by;
     const m = migrateState(j)!;
-    const mb = bOf(m, gen.id);
-    ok((mb.chargeAt !== undefined) === keepAt && (mb.chargedBy !== undefined) === keepBy, `charge ${json(at)} by ${json(by)}: kept ${keepAt ? 'fuse' : 'nothing'}${keepBy ? ' and planter' : ''}`);
+    const got = (m.charges ?? []).length === 1;
+    ok(got === keep && !('chargeAt' in bOf(m, gen.id)) && !('chargedBy' in bOf(m, gen.id)) && (!got || m.charges![0].side === side), `fuse ${json(at)} by ${json(by)}: ${keep ? 'a charge' : 'nothing'}`);
   }
-  const lone = copy(s);
-  delete bOf(lone, gen.id).chargedBy;
-  ok(bOf(migrateState(lone)!, gen.id).chargeAt === 40, 'a fuse without a planter is kept (older saves)');
+  ok(eng.id > 0, 'scene');
   // A capture in a save: junk dropped.
   for (const bad of [{ kind: 'capture', target: 'x', progress: 0 }, { kind: 'capture', target: gen.id, progress: 2 }, { kind: 'nap' }, 5]) {
     const j = copy(s) as unknown as { units: { id: number; hero?: { active?: unknown } }[] };

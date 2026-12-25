@@ -91,7 +91,7 @@ tests in `scripts/drive-prisoners.ts` (seven sections in `npm run drive`).
 Today: a strong rifle and one Demolition charge with a three-second fuse. Dropped from the ideas: going to
 ground (the Marksman already hides when still).
 
-- [ ] **C1 Remote charges and the right-click order.** Right-click an enemy structure: he walks there and
+- [x] **C1 Remote charges and the right-click order.** Right-click an enemy structure: he walks there and
   plants (`CHARGE_PLANT_TICKS = 20`, cancelled if hit). No fuse: he carries `COMMANDO_SATCHELS = 3`, one
   back every `SATCHEL_REFILL_TICKS = 300`. The F button becomes Detonate: every charge of his within
   `DETONATE_RANGE = 20` goes off on the next tick. Three on a Command Yard destroy it; one takes 60% as
@@ -122,7 +122,44 @@ ground (the Marksman already hides when still).
   into the prisoners module (G0.5). Hurt the Commando and he drops him. In a Grand War with diplomacy, a
   ransom (`RANSOM = 2000`) or a five-minute ceasefire on the Diplomacy panel. He also frees prisoners by
   getting into the building that holds them.
-- [ ] **C7 Talents.** Short fuse becomes refill x0.8; Extra satchel (four carried) replaces Close quarters.
+- [x] **C7 Talents.** Short fuse becomes refill x0.8; Extra satchel (four carried) replaces Close quarters.
+
+### 1.1 C1 and C7 as built (2026-12-25)
+
+The rules live in `src/sim/commandos.ts`; the constants (`CHARGE_PLANT_TICKS`, `COMMANDO_SATCHELS`,
+`SATCHEL_REFILL_TICKS`, `DETONATE_RANGE`, `CHARGE_HQ_CHARGES`, `DEFUSE_TICKS`, `DEFUSE_REACH`) sit with
+`CHARGE_SPOT_RANGE` in `rules.ts`. A charge is an entry in `GameState.charges` (structure, planting side,
+Commando, a point on the footprint on his side of it, the tick planted, and `fire` once set off), not a
+field on the structure, so a structure can carry several and each has a place a sentry must walk near.
+The list appears with the first charge and then stays, empty or not. The right-click is the hero errand's
+`attack`: with a satchel he walks there and plants (`hero.active` kind `plant`, its health kept as G0.1 keeps
+a capture's, so any wound or step stops him); queued orders plant one after another, which is how
+"plant all three" is one shift-click each. His satchels are `hero.satchels` (absent: full) and his
+`abilityCd` is the refill, so his level and Short fuse (the old `cooldown` effect, now x0.8 on the refill)
+shorten it; Extra satchel is a new talent effect, `satchel`. His ability is now Detonate (target `none`):
+every live charge of his within reach gets `fire` for the next tick. One destroys a structure; on a Command
+Yard each takes 60% of its full health, but fewer than three never take its last hit point and three
+together destroy it (the doc's "three destroy it; one takes 60%" made literal). Read as written, "drive him
+past 20 tiles and the charges are dead": a charge whose Commando is dead or more than `DETONATE_RANGE` from
+it is dropped, and his side hears. `chargeSeen` is the owner's rule: its team's unit (not an aircraft)
+within `CHARGE_SPOT_RANGE` of the charge, or a working Intelligence Centre of the team within
+`INTEL_SWEEP_RADIUS`. Seen, any infantry told to attack their own structure take it as a defusing errand
+(`defuseFits` in `commands.ts`, `defuseErrandStep` in `tick.ts`); an unseen charge refuses the order, the
+same state. `defuseCharge` is the one way a charge goes, by order or by the Engineer's sweep (which finds
+charges unseen, within reach of him). Old saves: `migrateState` turns a structure's `chargeAt`/`chargedBy`
+into a charge that goes off at that tick, and checks every charge, the satchels and a plant in progress,
+junk dropped. The computer: its Commando (free-play heroes) walks his errand by the same order, plants on up
+to two more structures within 10 tiles of the first, waits ten tiles back toward home, and detonates when its
+wave reaches a charge, 30 seconds after the newest, when he is hurt, or when an enemy stands defusing one
+(`aiCommandoDetonate`); every computer side sends its nearest Engineer or soldier off a wave to a charge it
+has seen (`aiDefuse`, `ai.ts`). Screen: the renderer draws charges its side can see (its own always, an
+enemy's once spotted); the hero bar counts satchels and charges set and shows Planting; the selection
+panel has the satchel line and a Detonate button, and a structure of ours carrying a spotted charge says how
+to defuse it. Right-click (or a tap) on such a structure with infantry selected defuses. Demolition's briefing is
+now "plant all three, then blow"; campaign-check plants all three and detonates, the Firestorm check plants
+then detonates, and `campaign-player.ts` plants then blows at once. Tests: `scripts/drive-commando.ts` (six
+sections, 116 assertions), the Commando section of `drive.ts` rewritten, `drive-engineer.ts`'s errand, sweep
+and save sections moved to remote charges, and `drive-talents.ts` holding Extra satchel.
 
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
@@ -537,3 +574,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: D2 doctrine talents and D3 the computer in its General's style, behind `setup.generalCommand` (§5.2): `doctrineTalents.ts`, `DoctrineTalents.tsx`, five sections in `drive-doctrine.ts`.
 - 2026-12-25: F2 rank and a choice, F3 morale (`generalRank.ts`, `aiGeneralRank.ts`, the fall through `generalFalls`); six new sections in `scripts/drive-general.ts`.
 - 2026-12-25: G0.5 and F6 built: one prisoners module (`prisoners.ts`, `aiPrisoners.ts`), the field General taken, not killed, freed by his prison taken or destroyed or by a Commando, given up for a replacement; the Spy's debrief shared as `talks` (`scripts/drive-prisoners.ts`).
+- 2026-12-25: C1 and C7 built (§1.1): the Commando's remote charges, satchels and Detonate, hidden from the owner and defused by infantry or an Engineer, the computer planting, detonating and defusing; Short fuse and Extra satchel (`commandos.ts`, `drive-commando.ts`).

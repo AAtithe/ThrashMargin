@@ -214,10 +214,10 @@ export const MISSIONS: MissionSpec[] = [
     title: 'Demolition',
     briefing: [
       'Three Generators power the Combine outpost at Ferris Cut, and everything on that hill runs off them. Command is sending in a specialist.',
-      'The Commando cuts down infantry at range and carries demolition charges that bring a structure down three seconds after they are planted. Take out all three Generators, then get him to the extraction point in the south-east.',
-      'A small squad goes with him. Their Gun Turrets outrange him: let the squad draw their fire, or come round to the north-east, beyond their reach. The Commando must come home.',
+      'The Commando cuts down infantry at range and carries three remote charges. Right-click each Generator in turn to plant one, two seconds beside it, and stay within twenty tiles: then Detonate (F) blows all three at once. Plant all three, then blow, and get him to the extraction point in the south-east.',
+      'A small squad goes with him. Their Gun Turrets outrange him: let the squad draw their fire, or come round to the north-east, beyond their reach. A charge is hard to see, but a sentry who walks past one will find it. The Commando must come home.',
     ],
-    summary: 'Bring down three Generators with the Commando, then extract.',
+    summary: 'Plant a charge on each of three Generators, blow them together, then extract.',
     seed: 'demolition',
     difficulty: 'normal',
     player: { credits: 0, structures: [], units: [...n('rifleman', 4), ...n('rocketeer', 2)], heroes: ['commando'] },

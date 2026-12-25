@@ -205,6 +205,11 @@ export interface Unit {
    * removeDead in the same tick (no boom, no fallen hero): it never reaches a save.
    */
   taken?: true;
+  /**
+   * Defusing a Commando's charge (commandos.ts, C1): ticks spent beside it toward DEFUSE_TICKS, on an
+   * order to attack his own side's structure. Absent: not defusing.
+   */
+  defuse?: number;
 }
 
 /**
@@ -226,6 +231,24 @@ export interface Prisoner {
   at: number;
   /** A hero's record, what he takes home (level, xp, talents, the Ace's marks). Absent for a General. */
   hero?: { level: number; xp: number; talents?: string; marks?: number };
+}
+
+/** A Commando's remote charge on a structure (commandos.ts, C1). */
+export interface Charge {
+  id: number;
+  /** The structure it is on. */
+  b: number;
+  /** The side that planted it. */
+  side: Owner;
+  /** The Commando who planted it (credited with the kill); 0 for an old save's charge with none named. */
+  by: number;
+  /** Where on the structure's footprint it sits: what a unit must stand near to see it. */
+  x: number;
+  y: number;
+  /** The tick it was planted. */
+  at: number;
+  /** Goes off at this tick: set by Detonate (the next tick), or an old save's fuse. Absent: waiting. */
+  fire?: number;
 }
 
 /** A hero's progress and ability state. Level and xp carry between campaign missions. */
@@ -251,7 +274,20 @@ export interface HeroState {
          * interrupts the capture (fireline-heroes-design.md G0.1). Absent in older saves: not checked.
          */
         hp?: number;
+      }
+    | {
+        /** The Commando planting a remote charge (commandos.ts, C1): progress 0 to 1, set at 1. */
+        kind: 'plant';
+        target: number;
+        progress: number;
+        /** His health when he began, raised if he is healed: any loss below it stops him. */
+        hp: number;
       };
+  /**
+   * The Commando only (commandos.ts, C1): satchels carried, 0 to his most. Absent: full. While he
+   * carries fewer than his most, `abilityCd` counts down to the next one.
+   */
+  satchels?: number;
   /** The Ace only (ace.ts): kill marks, 1 to ACE_MARKS_MAX. Absent: none. */
   marks?: number;
   /** The Ace only: her kill marks are painted on (dread). Absent: plain colours, the default. */
@@ -342,10 +378,6 @@ export interface Building {
   /** Turret facing, for buildings with a weapon. */
   tx: number;
   ty: number;
-  /** A demolition charge planted on it: explodes at this tick. */
-  chargeAt?: number;
-  /** Id of the Commando who planted the charge, credited with the kill. */
-  chargedBy?: number;
   /** Production stopped (spy on a factory or barracks) until this tick. */
   sabotagedUntil?: number;
   /** Spies (fireline-spies-design.md): on guard after an infiltration, until this tick; no Spy gets in meanwhile. */
@@ -940,6 +972,12 @@ export interface GameState {
   debriefs?: [number, number, number, number][];
   /** Prisoners held (prisoners.ts). Absent until someone is taken; replaced whole, never edited in place. */
   prisoners?: Prisoner[];
+  /**
+   * The Commando's remote charges (commandos.ts, fireline-heroes-design.md §1 C1). Absent until one is
+   * planted; once there it stays (empty or not), so defusing orders keep their meaning. Each charge is
+   * replaced, never changed in place.
+   */
+  charges?: Charge[];
   /**
    * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
    * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.

@@ -11,7 +11,9 @@
  *   nothing to capture it mends its own structures and patrols its War Factory, Research Lab and
  *   Command Yard, sweeping each (engineerIdle, fireline-heroes-design.md E1 and E2).
  * - The Commando, with a small escort from the reserve, goes for a lone enemy structure (none other
- *   close by, no gun covering it) and plants a charge on it.
+ *   close by, no gun covering it) and plants a remote charge on it, then on up to two more close by
+ *   (commandos.ts, C1); he waits within reach and sets them off as the wave arrives, when they have
+ *   waited long enough, when he is hurt or when an enemy is defusing one.
  * - The Ace joins the main wave like any tank (it is not kept back), and opens Overdrive in a fight.
  * - The Spy waits at home until an attack is about to go, then infiltrates the chosen enemy's base
  *   ahead of it: its Generators first (their power fails), then a War Factory or Barracks.
@@ -34,6 +36,8 @@ import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
 import { mendable } from './engineers';
+import { AI_CHARGES, aiCommandoDetonate, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
+import type { Charge } from './types';
 import { structureMaxHp } from './fortify';
 import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
 import { enemiesOf, isAlly, isEnemy } from './sides';
@@ -62,6 +66,10 @@ const SPY_LEAD = 300;
 /** Going with a wave: targets within this many tiles of its middle, and kept this far behind it. */
 const WAVE_REACH = 10;
 const WAVE_TRAIL = 3;
+/** The Commando's next charge goes on a structure within this many tiles of the last (commandos.ts, C1). */
+const CHAIN_RANGE = 10;
+/** With charges set, he waits this far from them, toward home: within reach to set them off. */
+const WAIT_TILES = 10;
 
 /** True for a unit the hero plan commands, which the wave, raid and retreat code leave alone. */
 export function heroKeptBack(s: GameState, u: Unit): boolean {
@@ -182,21 +190,37 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     if (kind === 'commando') {
       // heroes:F6. His side's General held: he goes to get him out first (aiPrisoners.ts).
       if (commandoRescue(s, owner, u)) continue;
+      // Remote charges (commandos.ts, C1): planting is his own business; he sets them off as the wave
+      // arrives, when they have waited long enough, when he is hurt or when they are being defused.
+      if (u.hero.active?.kind === 'plant') continue;
+      if (aiCommandoDetonate(s, owner, u, mem.waveIds)) doAbility(s, owner, u.id);
+      const set = liveCharges(s, u);
+      const satchels = satchelsOf(u);
+      // Another structure close by, unguarded and not yet charged, while he has a satchel and room to plant.
+      const another = (near: Pt) =>
+        satchels > 0 && set.length < AI_CHARGES
+          ? nearestEnemy(s, owner, u, skip, x => !chargedEnough(s, owner, x) && dist(buildingCentre(x).x, buildingCentre(x).y, near.x, near.y) < CHAIN_RANGE && !guarded(buildingCentre(x), 4))
+          : null;
       if (e) {
         const b = s.buildings.find(x => x.id === e.target);
-        const over = !b || b.hp <= 0 || !isEnemy(s, owner, b.owner) || b.chargeAt !== undefined;
+        const over = !b || b.hp <= 0 || !isEnemy(s, owner, b.owner) || chargedEnough(s, owner, b) || satchels <= 0;
+        const next = over && b ? another(buildingCentre(b)) : null;
+        if (next) {
+          errands = errands.filter(x => x !== e).concat([{ hero: u.id, target: next.id, site: false, since: e.since }]);
+          doAttack(s, owner, [u.id], next.id);
+          continue;
+        }
         if (over || s.tick - e.since > ERRAND_TICKS || u.hp < maxHpOf(u) * 0.35) {
           drop(e, !over);
           if (escort.length) doMove(s, owner, escort, home.x, home.y, true);
           escort = [];
-          goHome(u);
+          // With charges set he waits within reach of them, out of their troops' way; else home.
+          if (liveCharges(s, u).length) waitBy(s, owner, u, liveCharges(s, u), home);
+          else goHome(u);
           continue;
         }
-        if (abilityProblem(s, owner, u.id, b.id) === null) {
-          doAbility(s, owner, u.id, b.id);
-          continue;
-        }
-        if (u.order.type === 'idle' && !u.engage) goBeside(s, owner, u, b);
+        // His own errand walks him there and plants (commandos.ts).
+        if (!(u.order.type === 'attack' && u.order.target === b.id)) doAttack(s, owner, [u.id], b.id);
         const c = buildingCentre(b);
         const idle = escort.filter(id => alive.get(id)!.order.type === 'idle' && !alive.get(id)!.engage);
         if (idle.length) doMove(s, owner, idle, c.x, c.y, true);
@@ -206,16 +230,20 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
         // With the wave: the nearest structure it has reached, unless their troops crowd it.
         const crowded = (p: Pt) => armedFoes.filter(f => dist(f.x, f.y, p.x, p.y) < 4).length > 2;
         const b =
-          u.hero.abilityCd > 0
+          satchels <= 0 || set.length >= AI_CHARGES
             ? null
-            : nearestEnemy(s, owner, u, skip, b => b.chargeAt === undefined && nearFront(buildingCentre(b)) && !crowded(buildingCentre(b)));
+            : nearestEnemy(s, owner, u, skip, b => !chargedEnough(s, owner, b) && nearFront(buildingCentre(b)) && !crowded(buildingCentre(b)));
         if (b) {
           errands = errands.concat([{ hero: u.id, target: b.id, site: false, since: s.tick }]);
-          goBeside(s, owner, u, b);
+          doAttack(s, owner, [u.id], b.id);
         } else follow(u);
         continue;
       }
-      if (u.hero.abilityCd > 0 || u.hp < maxHpOf(u) * 0.7 || dist(u.x, u.y, home.x, home.y) > 20) {
+      if (set.length) {
+        if (u.order.type === 'idle') waitBy(s, owner, u, set, home);
+        continue;
+      }
+      if (satchels < satchelsMax(u) || u.hp < maxHpOf(u) * 0.7 || dist(u.x, u.y, home.x, home.y) > 20) {
         if (u.order.type === 'idle') goHome(u);
         continue;
       }
@@ -244,7 +272,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
       errands = errands.concat([{ hero: u.id, target: target.id, site: false, since: s.tick }]);
       const c = buildingCentre(target);
       doMove(s, owner, escort, c.x, c.y, true);
-      goBeside(s, owner, u, target);
+      doAttack(s, owner, [u.id], target.id);
       continue;
     }
 
@@ -593,4 +621,11 @@ function middle(list: Unit[]): Pt {
 function toward(a: Pt, b: Pt, by: number): Pt {
   const d = dist(a.x, a.y, b.x, b.y) || 1;
   return { x: a.x + ((b.x - a.x) / d) * by, y: a.y + ((b.y - a.y) / d) * by };
+}
+
+/** The Commando with charges set waits WAIT_TILES from their middle toward home, well within Detonate's reach. */
+function waitBy(s: GameState, owner: Owner, u: Unit, set: Charge[], home: Pt): void {
+  const mid = { x: set.reduce((a, c) => a + c.x, 0) / set.length, y: set.reduce((a, c) => a + c.y, 0) / set.length };
+  const at = toward(mid, home, Math.min(WAIT_TILES, dist(mid.x, mid.y, home.x, home.y)));
+  if (dist(u.x, u.y, at.x, at.y) > 3) doMove(s, owner, [u.id], at.x, at.y, false);
 }

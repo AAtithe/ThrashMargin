@@ -1,3 +1,4 @@
+import { aiDefuse } from './commandos';
 import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
 import { CHAIN_BUILDINGS } from './chains';
@@ -335,6 +336,8 @@ export function runAi(s: GameState, owner: Owner): void {
     commander(s, owner);
     // The Ace's kill marks (ace.ts): its own Ace painted for an attack, its units on an enemy Ace they know. A no-op without an Ace.
     aceAi(s, owner);
+    // The Commando's charges (commandos.ts, C1): a soldier sent to defuse one it has seen. A no-op without charges.
+    aiDefuse(s, owner);
   }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);

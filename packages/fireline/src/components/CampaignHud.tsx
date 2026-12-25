@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } f
 import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
 import { engineerStatus } from '../sim/engineers';
+import { commandoStatus, satchelsOf } from '../sim/commandos';
 import { airCommandOn, armourCommandOn, infantryCommandOn, navalCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
@@ -59,6 +60,8 @@ export function levelProgress(xp: number, level: number): number {
 /** Why the ability button is unusable right now, or null. Building-target abilities only need a target later. */
 export function abilityBlock(s: GameState, u: Unit): string | null {
   const kind = u.kind as HeroKind;
+  // The Commando (commandos.ts, C1): his cooldown is the next satchel; Detonate wants only a charge in reach.
+  if (kind === 'commando') return abilityProblem(s, 0, u.id);
   if (u.hero && u.hero.abilityCd > 0) return `Ready in ${Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s`;
   if (HERO_ABILITY[kind].target === 'none') return abilityProblem(s, 0, u.id);
   return null;
@@ -344,7 +347,8 @@ export function HeroBar({
         const aiming = targeting?.kind === 'ability' && targeting.heroId === u.id;
         const busy = u.hero.active;
         // The Engineer's errand and sweep (fireline-heroes-design.md E1, E2): mending, on his way, sweeping.
-        const doing = engineerStatus(s, u);
+        // The Commando's satchels and charges set (commandos.ts, C1).
+        const doing = engineerStatus(s, u) ?? commandoStatus(s, u);
         return (
           <div key={kind} className="fl-hero-slot" data-selected={selected.has(u.id) ? '1' : '0'} data-testid={`hero-${kind}`}>
             <button
@@ -378,6 +382,7 @@ export function HeroBar({
               className="fl-ability"
               data-ready={block ? '0' : '1'}
               data-testid={`ability-${kind}`}
+              data-satchels={kind === 'commando' ? satchelsOf(u) : undefined}
               aria-pressed={aiming}
               disabled={!!block}
               onClick={() => onAbility(kind)}
@@ -385,7 +390,7 @@ export function HeroBar({
               style={{ '--sweep': `${Math.round(sweep * 360)}deg` } as CSSProperties}
             >
               <span>{ab.name}</span>
-              {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
+              {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : busy.kind === 'plant' ? `Planting ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
               {!busy && (u.hero.abilityCd > 0 || doing) && (
                 <small>{[u.hero.abilityCd > 0 ? `${Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s` : null, doing].filter(Boolean).join(' · ')}</small>
               )}
