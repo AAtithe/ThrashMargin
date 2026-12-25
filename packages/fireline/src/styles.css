@@ -10212,6 +10212,9 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-d-side .fl-build-open {
   min-height: 36px;
 }
+@media (max-width: 760px), (pointer: coarse) {
+  .fl-d-side .fl-build-open { min-height: 40px; }
+}
 
 /* The Tech tree button (U2.1): at rest a plain key; lit, an accent border, a dot and one pulse. */
 .fl-tech-open {

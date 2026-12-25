@@ -561,10 +561,10 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
   // on the left): the card moves beside it rather than over it (fireline-heroes-design.md U2.5).
   const dock = !inWin && !narrow ? document.querySelector('#fl-build-window[data-docked="1"]')?.getBoundingClientRect() : undefined;
   if (dock && pos.left < dock.right && dock.left < pos.left + CARD_W && pos.top < dock.bottom && dock.top < pos.top + CARD_H) {
-    const before = dock.left - CARD_W - 16;
-    const after = dock.right + 16;
-    if (before >= 16) pos.left = before;
-    else if (after + CARD_W <= window.innerWidth - 16) pos.left = after;
+    // Never onto the target itself: the ringed control matters more than the window.
+    const clear = (l: number) => l >= 16 && l + CARD_W <= window.innerWidth - 16 && !(rect && l < rect.right && rect.left < l + CARD_W && pos.top < rect.bottom && rect.top < pos.top + CARD_H);
+    const left = [dock.left - CARD_W - 16, dock.right + 16].find(clear);
+    if (left !== undefined) pos.left = left;
   }
   if (!sideways) pos.left = Math.max(16, Math.min(pos.left, window.innerWidth - CARD_W - 16));
   pos.top = Math.max(narrow || short ? 8 : 16, pos.top);

@@ -2132,13 +2132,13 @@ function UnitGrid({ units, counts, onSelect, touch, paged = false }: { units: Un
     <>
     {pages > 1 && (
       <div className="fl-sel-pager" data-testid="selection-pager">
-        <button type="button" className="fl-d-sbtn" aria-label="Previous units" disabled={at === 0} onClick={() => setPage(at - 1)}>
+        <button type="button" className="fl-d-sbtn" aria-label="Earlier units" disabled={at === 0} onClick={() => setPage(at - 1)}>
           ‹
         </button>
         <span>
           {at * GRID_PAGE + 1}-{Math.min(sorted.length, (at + 1) * GRID_PAGE)} of {sorted.length}
         </span>
-        <button type="button" className="fl-d-sbtn" aria-label="Next units" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>
+        <button type="button" className="fl-d-sbtn" aria-label="Later units" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>
           ›
         </button>
       </div>

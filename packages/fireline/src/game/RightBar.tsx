@@ -253,13 +253,13 @@ export function RightBar(p: RightBarProps) {
           ))}
           {pc > 1 && (
             <span className="fl-deck-pager" data-testid="deck-pager">
-              <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => setPage(Math.max(0, page - 1))}>
+              <button type="button" aria-label="Page back" disabled={page === 0} onClick={() => setPage(Math.max(0, page - 1))}>
                 ‹
               </button>
               <span>
                 {Math.min(page, pc - 1) + 1}/{pc}
               </span>
-              <button type="button" aria-label="Next page" disabled={page >= pc - 1} onClick={() => setPage(Math.min(pc - 1, page + 1))}>
+              <button type="button" aria-label="Page forward" disabled={page >= pc - 1} onClick={() => setPage(Math.min(pc - 1, page + 1))}>
                 ›
               </button>
             </span>
