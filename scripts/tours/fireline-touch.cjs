@@ -8,7 +8,8 @@
  * the save holds the Generator, Refinery and Barracks the run built.
  *
  * Quick mode (CI) plays an upright iPhone; the full run adds the iPhone on its side, where the
- * card has to move out of the battlefield's way, and an Android phone. TOUR_DEVICE plays one
+ * card has to move out of the battlefield's way, an Android phone and the 320px iPhone SE. On a step
+ * played on the battlefield the card may cover no more than a third of it. TOUR_DEVICE plays one
  * Playwright device by name.
  *
  * On each of those phones (and, in the full run, both iPhone SEs, 320 and 375px wide) it then opens
@@ -46,7 +47,7 @@ const path = require('path');
 const BASE = process.env.TOUR_BASE || 'http://localhost:5307';
 const OUT = process.env.TOUR_OUT || path.join(require('os').tmpdir(), 'tours', 'fireline-touch');
 const USER = JSON.stringify({ userId: 'local-dev', username: 'local-dev' });
-const DEVICES = process.env.TOUR_DEVICE ? [process.env.TOUR_DEVICE] : process.env.TOUR_QUICK ? ['iPhone 13'] : ['iPhone 13', 'iPhone 13 landscape', 'Pixel 7'];
+const DEVICES = process.env.TOUR_DEVICE ? [process.env.TOUR_DEVICE] : process.env.TOUR_QUICK ? ['iPhone 13'] : ['iPhone 13', 'iPhone 13 landscape', 'Pixel 7', 'iPhone SE'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 
@@ -101,6 +102,16 @@ async function play(browser, name) {
         if (process.env.TOUR_DEBUG) console.log(`  ${name} step ${cs.step} ${cs.title} -> ${cs.target}`);
       }
       if (Date.now() - since > 60000) return await fail(`stuck on step ${cs.step} "${cs.title}"`);
+      if (cs.target === 'fl-battlefield' && !cs.done) {
+        const covered = await page.evaluate(() => {
+          const f = document.getElementById('fl-battlefield').getBoundingClientRect();
+          const c = document.querySelector('[data-tour-step]').getBoundingClientRect();
+          const w = Math.min(f.right, c.right) - Math.max(f.left, c.left);
+          const h = Math.min(f.bottom, c.bottom) - Math.max(f.top, c.top);
+          return w > 0 && h > 0 ? (w * h) / (f.width * f.height) : 0;
+        });
+        if (covered > 1 / 3) return await fail(`step ${cs.step} "${cs.title}": the card covers ${Math.round(covered * 100)}% of the battlefield`);
+      }
       if (cs.done) {
         await sleep(300);
       } else if (cs.manual) {
@@ -838,7 +849,7 @@ if (require.main === module) (async () => {
     const tabletOnly = process.env.TOUR_TABLET;
     if (!tabletOnly) {
       if (!process.env.TOUR_SKIP_TOUR) for (const d of DEVICES) await play(browser, d);
-      const rowDevices = process.env.TOUR_DEVICE || process.env.TOUR_QUICK ? DEVICES : [...DEVICES, 'iPhone SE', 'iPhone SE (3rd gen)'];
+      const rowDevices = process.env.TOUR_DEVICE || process.env.TOUR_QUICK ? DEVICES : [...DEVICES, 'iPhone SE (3rd gen)'];
       for (const d of rowDevices) await barRow(browser, d);
     }
     const tablets = tabletOnly ? (tabletOnly === 'all' ? ALL_TABLETS : [tabletOnly]) : process.env.TOUR_DEVICE ? [] : process.env.TOUR_QUICK ? ['iPad Mini'] : ALL_TABLETS;

@@ -4456,3 +4456,11 @@ The full touch matrix (CI plays only the upright iPhone) then found three older 
 fixed with it: the Menu did not scroll, so on a phone on its side Close was out of reach; a skirmish's
 strip ran 38px past a 320px map; and on a screen under 600px tall the battle feed squeezed the open
 objectives to their header (the feed now keeps to its newest line there).
+
+### 2026-12-25: The tour card on a 320px phone
+
+Under the map of a 320 by 568 iPhone SE there are about 227px, and the guided tour's card needs 264, so on
+"Give them an order" it lay over the map and left no open ground to tap. Where the room under the map is
+short the card now takes a tighter form there, its text scrolling if it must (`tight`, `GuidedTour.tsx`).
+The touch driver plays that phone through, and fails if a card covers more than a third of the battlefield
+on a step played there.
