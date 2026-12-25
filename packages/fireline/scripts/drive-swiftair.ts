@@ -30,7 +30,7 @@ const quiet = (fn: (ok: Ok) => void) => (ok: Ok): void => {
 };
 
 function theSwitch(ok: Ok): void {
-  ok(DEFAULT_SETUP.swiftAir === true && LEGACY_SETUP.swiftAir === false, 'on for a new skirmish, off in the original game');
+  ok(DEFAULT_SETUP.swiftAir === true && !('swiftAir' in LEGACY_SETUP), 'on for a new skirmish, off in the original game');
   ok(Object.values(GRAND_PRESETS).every(p => p.swiftAir === true && normaliseSetup(p).swiftAir === true), 'on in every Grand War preset');
   ok(onlineSetup({ map: 'plains', ore: 'normal', credits: 5000, players: 2, mode: 'ffa' }).swiftAir === true, 'on in an online battle');
   ok(!('swiftAir' in normaliseSetup({})) && !('swiftAir' in normaliseSetup({ map: 'river' }, LEGACY_SETUP)), 'an older setup is left without the key');

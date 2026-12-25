@@ -3208,11 +3208,11 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   navalCommand: true,
   // Round 9: the sharper commander, on for a new skirmish.
   sharpCommander: true,
-  // 2026-12-25: faster aircraft, on for a new skirmish.
-  swiftAir: true,
   // 2026-12-12: long-game plans, on for a new skirmish (aiPlans.ts).
   longPlans: true,
   foe: null,
+  // 2026-12-25: faster aircraft, on for a new skirmish.
+  swiftAir: true,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -3262,10 +3262,10 @@ export const LEGACY_SETUP: SkirmishSetup = {
   armourCommand: false,
   navalCommand: false,
   sharpCommander: false,
-  swiftAir: false,
   // 2026-12-12: long-game plans, off (aiPlans.ts).
   longPlans: false,
   foe: null,
+  // swiftAir (2026-12-25) is written only when on, so the original game has no such key: off.
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -3318,11 +3318,11 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   navalCommand: true,
   // Round 9's sharper commander came after Grand War was balanced too: off until a ladder run measures it there.
   sharpCommander: false,
-  // 2026-12-25: faster aircraft, on in every Grand War preset.
-  swiftAir: true,
   // 2026-12-12: long-game plans, off (aiPlans.ts).
   longPlans: false,
   foe: null,
+  // 2026-12-25: faster aircraft, on in every Grand War preset.
+  swiftAir: true,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {

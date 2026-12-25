@@ -266,10 +266,11 @@ function air(ok: Ok): void {
   ok(airSpeedOf(e, 0) === EXPANSE_AIR_SPEED && airSpeedOf(e, 1) === EXPANSE_AIR_SPEED, `aircraft fly ${EXPANSE_AIR_SPEED} times as fast on the Expanse`);
   e.players[0].upgrades = [...(e.players[0].upgrades ?? []), 'avionics'];
   ok(Math.abs(airSpeedOf(e, 0) - AVIONICS_SPEED * EXPANSE_AIR_SPEED) < 1e-12, 'and Avionics multiplies on top');
-  for (const type of MAP_TYPES.filter(t => t !== 'expanse')) ok(airSpeedOf(fresh({ map: type }, `isle-air-${type}`), 0) === 1, `${type}: aircraft at their own speed`);
+  // Swift aircraft (2026-12-25) off: their own speeds. On, drive-swiftair.ts measures them.
+  for (const type of MAP_TYPES.filter(t => t !== 'expanse')) ok(airSpeedOf(fresh({ map: type, swiftAir: false }, `isle-air-${type}`), 0) === 1, `${type}: aircraft at their own speed`);
   // Measured: a Gunship's ground covered over ten ticks.
   const flown = (type: MapType): number => {
-    let s = fresh({ map: type }, 'isle-fly');
+    let s = fresh({ map: type, swiftAir: false }, 'isle-fly');
     s.units = [];
     for (const m of s.ai) m.nextAttack = 1e9;
     const u = addUnit(s, 0, 'gunship', s.mapW / 2, s.mapH / 2);
