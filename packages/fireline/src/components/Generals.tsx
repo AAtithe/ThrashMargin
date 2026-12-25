@@ -18,7 +18,26 @@ import {
   type SkirmishSetup,
 } from '../sim/rules';
 import { maxHpOf } from '../sim/state';
-import type { GameState, Unit } from '../sim/types';
+import type { GameAction, GameState, Unit } from '../sim/types';
+// heroes:F1. The field General's orders.
+import { generalOrderCooldown, generalOrderProblem } from '../sim/generalOrders';
+import {
+  CHARGE_DAMAGE,
+  CHARGE_SPEED,
+  CHARGE_TAKEN,
+  CHARGE_TICKS,
+  GENERAL_ORDER_CD,
+  GENERAL_ORDER_KINDS,
+  GENERAL_ORDER_NAMES,
+  GENERAL_ORDER_RANGE,
+  HOLD_SPEED,
+  HOLD_TAKEN,
+  HOLD_TICKS,
+  RALLY_HEAL,
+  type GeneralOrderKind,
+} from '../sim/rules';
+import { keyFor } from '../lib/keymap';
+import { Button } from '../lib/Kit';
 import { Label, ManualSection, bodySmall } from './ui';
 
 const pct = (mul: number) => `${Math.round(Math.abs(1 - mul) * 100)}%`;
@@ -87,7 +106,7 @@ export function GeneralsSetup({ value, set }: { value: SkirmishSetup; set: (patc
           {!advanced
             ? 'Advanced tech only.'
             : on
-              ? `Every side may field one General, trained at the Barracks once a Comms Uplink stands. Units within ${GENERAL_AURA_RANGE} tiles of it hit ${pct(GENERAL_AURA_DAMAGE)} harder and fire ${pct(GENERAL_AURA_RELOAD)} faster. Lose it and the doctrine counts at half until a replacement arrives.`
+              ? `Every side may field one General, trained at the Barracks once a Comms Uplink stands. Units within ${GENERAL_AURA_RANGE} tiles of it hit ${pct(GENERAL_AURA_DAMAGE)} harder and fire ${pct(GENERAL_AURA_RELOAD)} faster. Lose it and the doctrine counts at half until a replacement arrives. It gives three field orders, Hold the line, Charge and Rally, one every ${seconds(GENERAL_ORDER_CD)} seconds.`
               : 'No field Generals: the doctrine, if any, holds all battle.'}
         </p>
       </div>
@@ -111,10 +130,13 @@ export function GeneralButton({
   lift = 0,
   inline = false,
   compact = false,
+  onOrder,
 }: {
   s: GameState;
   selected: Set<number>;
   onPress: () => void;
+  /** heroes:F1. Gives a field order; with it, the inline bar shows the three order buttons. */
+  onOrder?: (order: GeneralOrderKind) => void;
   lift?: number;
   /** In the bar row beside the hero and power bars (round 6 integration), rather than in its own corner. */
   inline?: boolean;
@@ -196,19 +218,72 @@ export function GeneralButton({
           {!g && p.generalLostAt !== undefined && doctrine && <span className="fl-genbtn-half">Doctrine at half strength</span>}
         </span>
       </button>
+      {g && onOrder && <OrderButtons s={s} onOrder={onOrder} />}
     </div>
   );
 }
 
-/** The selection panel's note when a General is selected: what its aura does. */
-export function GeneralNote({ units }: { units: Unit[] }) {
+/** The selection panel's note when a General is selected: what its aura does, and (heroes:F1) his three orders. */
+export function GeneralNote({ units, state, dispatch }: { units: Unit[]; state?: GameState; dispatch?: (a: GameAction) => boolean }) {
   if (!units.some(u => u.kind === 'general')) return null;
   return (
-    <p className="fl-gen-note" data-testid="general-note">
-      Command aura: your units within {GENERAL_AURA_RANGE} tiles hit {pct(GENERAL_AURA_DAMAGE)} harder and fire {pct(GENERAL_AURA_RELOAD)} faster. Two auras do not add up.
-    </p>
+    <>
+      <p className="fl-gen-note" data-testid="general-note">
+        Command aura: your units within {GENERAL_AURA_RANGE} tiles hit {pct(GENERAL_AURA_DAMAGE)} harder and fire {pct(GENERAL_AURA_RELOAD)} faster. Two auras do not add up.
+      </p>
+      {state && dispatch && fieldGenerals(state) && units.some(u => u.kind === 'general' && u.owner === 0) && (
+        <OrderButtons s={state} onOrder={order => dispatch({ type: 'generalOrder', order })} panel />
+      )}
+    </>
   );
 }
+
+// heroes:F1 begin. The field General's orders on screen (fireline-heroes-design.md §4 F1).
+
+/** What each order does, in a line, with the numbers from rules.ts. */
+export const ORDER_BLURBS: Record<GeneralOrderKind, string> = {
+  hold: `${seconds(HOLD_TICKS)}s: ${pct(HOLD_TAKEN)} less damage taken, never pinned down, at ${Math.round(HOLD_SPEED * 100)}% speed.`,
+  charge: `${seconds(CHARGE_TICKS)}s: ${pct(CHARGE_SPEED)} faster, ${pct(CHARGE_DAMAGE)} more damage dealt and ${pct(CHARGE_TAKEN)} more taken.`,
+  rally: `At once: suppression cleared, infantry healed by ${Math.round(RALLY_HEAL * 100)}% of their health.`,
+};
+const ORDER_SHORT: Record<GeneralOrderKind, string> = { hold: 'Hold', charge: 'Charge', rally: 'Rally' };
+const ORDER_KEY: Record<GeneralOrderKind, string> = { hold: 'genHold', charge: 'genCharge', rally: 'genRally' };
+
+/** The three order buttons: one shared cooldown, the reason shown as text when they wait. */
+export function OrderButtons({ s, onOrder, panel = false }: { s: GameState; onOrder: (order: GeneralOrderKind) => void; panel?: boolean }) {
+  const why = generalOrderProblem(s, 0, 'hold');
+  const wait = generalOrderCooldown(s, 0);
+  const last = s.players[0]?.fieldOrder;
+  return (
+    <div className={panel ? 'fl-genorders fl-genorders-panel' : 'fl-genorders'} data-testid={panel ? 'general-orders-panel' : 'general-orders'} role="group" aria-label="General's orders">
+      <div className="fl-genorders-row">
+        {GENERAL_ORDER_KINDS.map(k => (
+          <Button
+            key={k}
+            size="small"
+            className="fl-genorder"
+            data-testid={`general-order-${k}`}
+            data-order={k}
+            disabled={why !== null}
+            title={`${GENERAL_ORDER_NAMES[k]} (${keyFor(ORDER_KEY[k])}): ${ORDER_BLURBS[k]}`}
+            aria-label={`${GENERAL_ORDER_NAMES[k]}: ${ORDER_BLURBS[k]}`}
+            onClick={() => onOrder(k)}
+          >
+            {ORDER_SHORT[k]} <kbd>{keyFor(ORDER_KEY[k])}</kbd>
+          </Button>
+        ))}
+      </div>
+      <span className="fl-genorders-state" data-testid="general-orders-state">
+        {why === null
+          ? `Orders ready: units within ${GENERAL_ORDER_RANGE} tiles`
+          : wait > 0 && last
+            ? `${GENERAL_ORDER_NAMES[last.kind]} given; next order in ${seconds(wait)}s`
+            : why}
+      </span>
+    </div>
+  );
+}
+// heroes:F1 end.
 
 /** How to play: Generals. */
 export function GeneralsPanel() {
@@ -236,6 +311,17 @@ export function GeneralsPanel() {
           If your General falls, its aura goes with it and your doctrine counts at half strength until a replacement arrives. A replacement
           may be trained {seconds(GENERAL_REPLACE_TICKS)} seconds after the fall. The computer keeps its General behind its attack and pulls it
           back when it is badly hurt.
+        </li>
+        {/* heroes:F1. The field General's orders. */}
+        <li>
+          Your General gives <strong>field orders</strong> to your ground units within {GENERAL_ORDER_RANGE} tiles of him, himself included,
+          one at a time: after any order the next waits {seconds(GENERAL_ORDER_CD)} seconds. <strong>Hold the line</strong> (<kbd>[</kbd>):{' '}
+          {ORDER_BLURBS.hold} <strong>Charge</strong> (<kbd>]</kbd>): {ORDER_BLURBS.charge} <strong>Rally</strong> (<kbd>\</kbd>):{' '}
+          {ORDER_BLURBS.rally} The buttons are beside his button and in the selection panel; the keys can be moved in the key settings.
+        </li>
+        <li>
+          Anyone who can see a General when he gives an order hears it. The computer charges when its attack meets yours, holds when it is
+          outnumbered at home, rallies a battered wave, and answers a Charge it sees with Hold the line.
         </li>
       </ul>
     </ManualSection>

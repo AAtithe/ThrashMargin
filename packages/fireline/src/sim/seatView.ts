@@ -58,7 +58,12 @@ export function seatView(s: GameState, seat: number): GameState {
       ...(b.capture ? { capture: { ...b.capture, by: sw(b.capture.by) } } : {}),
       ...(b.garrison ? { garrison: b.garrison.map(unit) } : {}),
     })),
-    players: pair(s.players)!.map(p => ({ ...p, owner: sw(p.owner) })),
+    players: pair(s.players)!.map(p => ({
+      ...p,
+      owner: sw(p.owner),
+      // heroes:F1. Who saw the field General's last order: a bit per side, swapped with the sides.
+      ...(p.fieldOrder ? { fieldOrder: { ...p.fieldOrder, seen: s.players.reduce((m, _, o) => (p.fieldOrder!.seen & (1 << o) ? m | (1 << sw(o)) : m), 0) } } : {}),
+    })),
     projectiles: s.projectiles.map(unit),
     ai: pair(s.ai)!,
     winner: s.winner === null ? null : sw(s.winner),

@@ -5009,6 +5009,31 @@ kbd {
   line-height: 1.4;
   color: var(--ui-text-soft);
 }
+/* heroes:F1. The field General's three orders: beside his button, and in the selection panel. */
+.fl-genorders {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  margin-left: 6px;
+  pointer-events: auto;
+}
+.fl-genorders-panel {
+  margin-left: 0;
+}
+.fl-genorders-row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.fl-genorder kbd {
+  font-size: 0.62rem;
+  opacity: 0.75;
+}
+.fl-genorders-state {
+  font-size: 0.66rem;
+  color: var(--ui-text-soft);
+}
 
 /* round6:D. Formations and squads. */
 

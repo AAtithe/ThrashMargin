@@ -148,6 +148,12 @@ export interface Unit {
    */
   aura?: number;
   // round6:C end.
+  // heroes:F1 begin. The field General's orders (generalOrders.ts): the tick each runs to. Absent: none.
+  /** Under Hold the line until this tick. Never set with chargeUntil: a new order replaces the old. */
+  holdUntil?: number;
+  /** Under Charge until this tick. */
+  chargeUntil?: number;
+  // heroes:F1 end.
   // round6:D begin. Formations and squads: optional Unit fields (a slot offset, for instance).
   /** In a squad: this unit's slot, in tiles from the squad's anchor (Squad.x, Squad.y). */
   slotX?: number;
@@ -403,6 +409,14 @@ export interface PlayerState {
    */
   generalLostAt?: number;
   // round6:C end.
+  // heroes:F1 begin.
+  /**
+   * The field General's last order (generalOrders.ts): which, the tick, where he stood, and a bit
+   * per side that saw it (the owner's always set). The next may be given GENERAL_ORDER_CD after
+   * `tick`. Replaced whole, never edited. Absent: no order yet.
+   */
+  fieldOrder?: { kind: import('./rules').GeneralOrderKind; tick: number; x: number; y: number; seen: number };
+  // heroes:F1 end.
   /** Lines battles: the branch each line is committed to. Absent: none chosen. Permanent. */
   doctrines?: Partial<Record</* round7:fortification */ BattleLineId, UpgradeId>>;
   /** Lines battles: the loadout per vehicle kind. Absent or missing kind: no modules. */
@@ -1249,6 +1263,8 @@ export type GameAction =
   /** What a Decoy looks like to enemies. */
   | { type: 'disguise'; id: number; as: BuildingKind }
   // round7:structures end.
+  /** heroes:F1. The field General's order to his units within GENERAL_ORDER_RANGE (generalOrders.ts). */
+  | { type: 'generalOrder'; order: import('./rules').GeneralOrderKind }
   ;
 
 /** Armour Command (round 11, armour.ts): an anti-tank mine. */

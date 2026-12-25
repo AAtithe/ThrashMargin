@@ -4756,6 +4756,31 @@ export const GENERAL_RETREAT_BELOW = 0.4;
 export const GENERAL_RETURN_AT = 0.75;
 // round6:C end.
 
+// heroes:F1 begin. The field General's orders (fireline-heroes-design.md §4 F1, generalOrders.ts),
+// behind setup.generals like the rest of the field General.
+/** A field order: Hold the line, Charge or Rally. */
+export type GeneralOrderKind = 'hold' | 'charge' | 'rally';
+export const GENERAL_ORDER_KINDS: GeneralOrderKind[] = ['hold', 'charge', 'rally'];
+export const GENERAL_ORDER_NAMES: Record<GeneralOrderKind, string> = { hold: 'Hold the line', charge: 'Charge', rally: 'Rally' };
+/** A field order reaches the General's own ground units within this many tiles of him. */
+export const GENERAL_ORDER_RANGE = 8;
+/** One cooldown shared by the three orders: ticks after one before the next (90 seconds). */
+export const GENERAL_ORDER_CD = 900;
+/** Hold the line: 20 seconds of damage taken times HOLD_TAKEN, no suppression, and HOLD_SPEED of the speed. */
+export const HOLD_TICKS = 200;
+export const HOLD_TAKEN = 0.75;
+export const HOLD_SPEED = 0.5;
+/** Charge: 15 seconds of CHARGE_SPEED times the speed, and CHARGE_DAMAGE times the damage dealt and CHARGE_TAKEN times the damage taken. */
+export const CHARGE_TICKS = 150;
+export const CHARGE_SPEED = 1.3;
+export const CHARGE_DAMAGE = 1.15;
+export const CHARGE_TAKEN = 1.15;
+/** Rally, at once: suppression cleared, and infantry healed by this share of their full health. */
+export const RALLY_HEAL = 0.15;
+/** How long the order's ring shows round the General on the battle screen (three seconds). */
+export const GENERAL_ORDER_RING_TICKS = 30;
+// heroes:F1 end.
+
 /** Round 6, workstream D: the shapes a group can move in. */
 export type FormationShape = 'line' | 'column' | 'wedge' | 'box';
 export const FORMATION_SHAPES: FormationShape[] = ['line', 'column', 'wedge', 'box'];

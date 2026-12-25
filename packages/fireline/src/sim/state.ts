@@ -99,6 +99,7 @@ import { markBugs, markDebriefs } from './spies';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
+import { migrateGeneralOrders } from './generalOrders';
 // round7:planet begin
 import { migratePlanetLinks, supportHeld } from './planetLinks';
 // round7:planet end
@@ -1588,6 +1589,8 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   // round6:B end.
   // round6:C begin. Generals: its PlayerState and Unit fields repaired or dropped.
   migrateGenerals(out);
+  // heroes:F1. The field General's orders: junk, and any order without Generals on, dropped.
+  migrateGeneralOrders(out);
   // round6:C end.
   // round6:D begin. Formations and squads: anything more on squads (dead members, a fallen leader).
   // Members must be standing units of the leader's side, each once; a fallen leader gives way to the

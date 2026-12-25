@@ -1900,7 +1900,7 @@ export function SelectionPanel({
       {/* round6:B begin. Heroes in free play: anything of B's in the selection panel. */}
       {/* round6:B end. */}
       {/* round6:C begin. Generals: anything of C's in the selection panel. */}
-      {mine && <GeneralNote units={units} />}
+      {mine && <GeneralNote units={units} state={state} dispatch={dispatch} />}
       {/* round6:C end. */}
       {mine && (
         <span style={{ fontSize: '0.68rem', color: UI.textFaint }}>

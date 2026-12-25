@@ -132,7 +132,7 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
 
 Today: one per side, a 10% damage and reload aura, and the doctrine halves while he is down. No decisions.
 
-- [ ] **F1 Field orders.** `{type:'generalOrder'}` on units within `GENERAL_ORDER_RANGE = 8`, one shared
+- [x] **F1 Field orders.** `{type:'generalOrder'}` on units within `GENERAL_ORDER_RANGE = 8`, one shared
   cooldown `GENERAL_ORDER_CD = 900`: Hold the line (20 s: x0.75 damage taken, not suppressed, half speed),
   Charge (15 s: x1.3 speed, x1.15 damage dealt and taken), Rally (instant: clears suppression, heals
   infantry 15%). Each is shown and logged to anyone in sight. Computer charges in a staged attack, holds
@@ -153,7 +153,22 @@ Today: one per side, a 10% damage and reload aura, and the doctrine halves while
 - [ ] **F6 Captured, not killed.** Falling within three tiles of enemy infantry with no friend within four,
   he is taken prisoner (G0.5). Rescue by taking or destroying the prison or by a Commando; training a
   replacement forfeits him.
-- [ ] **F7 Grand War switch.** A Generals switch beside Heroes in the Grand War lobby; presets stay off.
+- [x] **F7 Grand War switch.** A Generals switch beside Heroes in the Grand War lobby; presets stay off.
+
+**As built (F1 and F7, 2026-12-25).** The orders live in `src/sim/generalOrders.ts` (kept apart from the
+doctrine work in `generals.ts`), the computer's in `src/sim/aiGeneralOrders.ts`, called from `generalPlan`.
+An order marks each own ground unit within reach, the General included (`Unit.holdUntil`, `chargeUntil`;
+a new Hold or Charge replaces the other, and spent marks are taken off each tick), and keeps the order on
+the side as `PlayerState.fieldOrder` with a bit per side that could see the General at that moment (the
+seat view swaps the bits). Readers: `damageTakenMul` (research.ts), `stepAlong` and the unit's shot
+(tick.ts), `suppressHit` (infantry.ts); each looks only at the unit's own fields. Rally heals infantry
+only. The computer gives no field orders on Easy, needs three of its own units in reach, and rallies a
+worn wave only with an enemy near (a pinned one at any time). Keys `[`, `]` and `\` (rebindable, in
+`keymap.ts`); buttons beside the General's button and in the selection panel; a ring round the General
+for three seconds and a mark over each unit under Hold or Charge. In a Grand War the switch brings the
+field General alone: `applyDoctrines` gives the computer powers no doctrine there. The name "Hold the
+line" is also an Infantry Command research doctrine; the two are unrelated. Tests:
+`scripts/drive-general.ts` (seven sections in `npm run drive`).
 
 ## 5. The doctrine Generals (`src/sim/generals.ts`, `aiDoctrine.ts`, `scripts/drive-doctrine.ts`)
 
@@ -250,3 +265,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 ## Build log
 
 - 2026-12-25: design and to-do list (this document).
+- 2026-12-25: F1 field orders (Hold the line, Charge, Rally, the computer's use and its answer to a seen Charge) and F7 the Grand War Generals switch; `generalOrders.ts`, `aiGeneralOrders.ts`, `scripts/drive-general.ts`.

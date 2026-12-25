@@ -76,6 +76,10 @@ import { canDisband } from '../sim/commands';
 import { heroesInPlay, reviveWait } from '../sim/heroes';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { GeneralButton, generalPress } from '../components/Generals';
+// heroes:F1. The field General's orders.
+import { generalOrderProblem } from '../sim/generalOrders';
+import { fieldGenerals } from '../sim/generals';
+import { GENERAL_ORDER_NAMES, type GeneralOrderKind } from '../sim/rules';
 
 const TICK_MS = 1000 / TICKS_PER_SECOND;
 const SAVE_EVERY_MS = 15000;
@@ -1369,6 +1373,11 @@ export function Battle({
         return;
       }
       // round6:C end.
+      // heroes:F1. The field General's orders: [ Hold the line, ] Charge, \ Rally (rebindable; Generals on).
+      if (!cur.current.mission && !e.ctrlKey && !e.metaKey && !e.altKey && (k === '[' || k === ']' || k === '\\') && fieldGenerals(cur.current)) {
+        orderGeneral(k === '[' ? 'hold' : k === ']' ? 'charge' : 'rally');
+        return;
+      }
       // round6:D begin. Formations and squads: the period key (e.code 'Period') sets the selection's
       // formation, cycling line, column, wedge, box and none.
       // Control groups are kept per battle in this browser (game/Formations.tsx): filled in from
@@ -1882,6 +1891,20 @@ export function Battle({
     setHeroDrawer(false);
     if (refocus) heroesButtonRef.current?.focus({ preventScroll: true });
   };
+  // heroes:F1. The field General's orders, from his buttons and keys; a refused one says why.
+  function orderGeneral(order: GeneralOrderKind) {
+    const why = generalOrderProblem(cur.current, 0, order);
+    if (why) {
+      sound.play('denied');
+      showToast(why);
+      return;
+    }
+    if (dispatch({ type: 'generalOrder', order })) {
+      sound.play('select');
+      showToast(`General: ${GENERAL_ORDER_NAMES[order]}`, 1800, 'good');
+      refresh();
+    }
+  }
   const pressGeneral = () => {
     const press = generalPress(cur.current, overlay.current.selected);
     if (press && 'centre' in press) centreOn(press.centre.x, press.centre.y);
@@ -2364,7 +2387,7 @@ export function Battle({
                 ) : (
                   <PowerBar s={s} targeting={targeting} onPower={choosePower} compact />
                 )}
-                {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} />}
+                {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} onOrder={orderGeneral} />}
               </div>
             </div>
           )}
@@ -2390,7 +2413,7 @@ export function Battle({
               )}
               <SkirmishPowerBar s={s} targeting={targeting} onPower={choosePower} />
               {/* round6:integration. C's General button, in the same row as B's hero bar. */}
-              <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} />
+              <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} onOrder={orderGeneral} />
             </div>
           )}
           {/* round6:B end. */}

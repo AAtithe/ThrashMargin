@@ -60,6 +60,8 @@ import {
   upgradeProblem,
 } from './structures';
 // round7:structures end.
+// heroes:F1. The field General's orders.
+import { doGeneralOrder, generalOrderProblem } from './generalOrders';
 import { step } from './tick';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
@@ -314,6 +316,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
     // round6:B end.
     // round6:C begin. Generals: any case of its own (recruiting goes through 'queue').
     // round6:C end.
+    // heroes:F1. The field General's orders (generalOrders.ts).
+    case 'generalOrder': {
+      if (generalOrderProblem(s, side, a.order) !== null) return s;
+      const c = cloneState(s);
+      doGeneralOrder(c, side, a.order);
+      return c;
+    }
     // round6:D begin. Formations and squads: the 'formation' case (until then refused by the
     // default below: the same state back).
     case 'formation': {

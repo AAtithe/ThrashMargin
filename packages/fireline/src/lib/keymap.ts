@@ -23,6 +23,10 @@ export const KEY_COMMANDS: KeyCommand[] = [
   { id: 'repair', label: 'Repair the selected structure', key: 'g' },
   { id: 'mute', label: 'Sound on or off', key: 'm' },
   { id: 'command', label: "The selection's own command (Deploy, a hero's ability)", key: 'f' },
+  // heroes:F1. The field General's orders (Generals on): Hold the line, Charge, Rally.
+  { id: 'genHold', label: 'General: Hold the line', key: '[' },
+  { id: 'genCharge', label: 'General: Charge', key: ']' },
+  { id: 'genRally', label: 'General: Rally', key: '\\' },
 ];
 
 /** Keys a command may not take: modifiers, the arrows, digits (groups) and the handler's fixed keys. */

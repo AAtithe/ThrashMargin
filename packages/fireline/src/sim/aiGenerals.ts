@@ -16,6 +16,7 @@ import { stageDistance } from './aiScale';
 import { canQueue, doMove, doQueue } from './commands';
 import { squadById } from './formations';
 import { fieldGenerals, generalOf, generalQueueable } from './generals';
+import { fieldOrderPlan } from './aiGeneralOrders';
 import { dist, nearestPassable, occupancy } from './grid';
 import { GENERAL_RETREAT_BELOW, GENERAL_RETURN_AT, UNITS, type Owner } from './rules';
 import { costFor, hasBuilding, maxHpOf, unlocked } from './state';
@@ -99,6 +100,8 @@ export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt,
     return;
   }
   const post = generalPost(s, owner, g, home, enemyHome);
+  // heroes:F1. Its field orders: Hold, Charge or Rally when the moment comes (aiGeneralOrders.ts).
+  fieldOrderPlan(s, owner, g, home);
   if (post.back) mem.generalBack = true;
   else if (mem.generalBack !== undefined) delete mem.generalBack;
   // Integration (section 7): leading its wave's squad, the General goes where the squad goes. Pulling

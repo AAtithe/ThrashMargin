@@ -1685,6 +1685,66 @@ export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: 
 }
 // round6:C end.
 
+// heroes:F1 begin. The field General's orders (generalOrders.ts): the order's ring and the marks it leaves.
+import { CHARGE_TICKS, GENERAL_ORDER_RANGE, GENERAL_ORDER_RING_TICKS, HOLD_TICKS } from '../sim/rules';
+
+/**
+ * For GENERAL_ORDER_RING_TICKS after a General drawn gives an order, a ring round him: Hold the line
+ * closes in to his reach, Charge and Rally spread out to it (Rally doubled). Then a small mark over each
+ * unit drawn still under one: a bar for Hold, a forward chevron for Charge, fading as it runs out.
+ * `tick` is the battle's tick (with the frame's share), so the ring follows the game clock.
+ */
+export function drawGeneralOrders(
+  ctx: Ctx,
+  drawn: { u: { kind: UnitKind; owner: Owner; holdUntil?: number; chargeUntil?: number }; x: number; y: number }[],
+  orders: ({ kind: 'hold' | 'charge' | 'rally'; tick: number } | undefined)[],
+  tick: number,
+) {
+  const reach = GENERAL_ORDER_RANGE * TILE;
+  for (const { u, x, y } of drawn) {
+    if (u.kind === 'general') {
+      const f = orders[u.owner];
+      const age = f ? tick - f.tick : Infinity;
+      if (f && age >= 0 && age < GENERAL_ORDER_RING_TICKS) {
+        const k = age / GENERAL_ORDER_RING_TICKS;
+        const team = TEAM[u.owner];
+        ctx.save();
+        ctx.strokeStyle = team.light;
+        ctx.globalAlpha = 0.85 * (1 - k);
+        ctx.lineWidth = f.kind === 'hold' ? 4 : 2.5;
+        if (f.kind === 'charge') ctx.setLineDash([14, 6]);
+        circle(ctx, x, y, f.kind === 'hold' ? reach * (1.4 - 0.4 * k) : reach * (0.2 + 0.8 * k));
+        ctx.stroke();
+        if (f.kind === 'rally') {
+          circle(ctx, x, y, reach * (0.1 + 0.6 * k));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    const holdLeft = u.holdUntil !== undefined ? u.holdUntil - tick : 0;
+    const chargeLeft = u.chargeUntil !== undefined ? u.chargeUntil - tick : 0;
+    if (holdLeft <= 0 && chargeLeft <= 0) continue;
+    const team = TEAM[u.owner];
+    ctx.save();
+    ctx.strokeStyle = team.light;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.4 + 0.5 * Math.min(1, holdLeft > 0 ? holdLeft / HOLD_TICKS : chargeLeft / CHARGE_TICKS);
+    ctx.beginPath();
+    if (holdLeft > 0) {
+      ctx.moveTo(x - 5, y - 15);
+      ctx.lineTo(x + 5, y - 15);
+    } else {
+      ctx.moveTo(x - 4, y - 13);
+      ctx.lineTo(x, y - 17);
+      ctx.lineTo(x + 4, y - 13);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+// heroes:F1 end.
+
 // ---- The naval war (2026-11-11) ----------------------------------------------------------------
 
 type ShipKind = 'gunboat' | 'destroyer' | 'submarine' | 'battleship' | 'landingcraft' | /* Naval Command (round 12) */ 'frigate' | 'cruiser' | 'minesweeper' | /* round two */ 'aircraftcarrier';

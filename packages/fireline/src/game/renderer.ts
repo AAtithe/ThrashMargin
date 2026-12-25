@@ -69,6 +69,7 @@ import { seaMineSeen } from '../sim/navalcommand';
 import { drawSeaMine } from './fx/naval';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
+import { drawGeneralOrders } from './art';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
 import { drawBatteryMark, drawIntercept, INTERCEPT_LIFT } from './fx/fortification';
 import { structureMaxHp } from '../sim/fortify';
@@ -921,6 +922,8 @@ export class Renderer {
 
     // round6:C. Generals (fireline-round6-design.md): the command aura's ring round each General drawn.
     drawGeneralAuras(ctx, drawn, t);
+    // heroes:F1. The field General's orders: the order's ring round him, and a mark on each unit under one.
+    if (cur.players.some(p => p.fieldOrder)) drawGeneralOrders(ctx, drawn, cur.players.map(p => p.fieldOrder), cur.tick + alpha);
 
     // 5b. Aircraft, in one pass over every ground unit: the shadow on the ground, then the craft
     // lifted above it with its rotor turning or a contrail behind it.

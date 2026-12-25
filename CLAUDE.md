@@ -361,6 +361,12 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   his side's listening posts in the captor's base are found and his commander's next attack wave is shown until it is
   spent (`GameState.debriefs`, `markDebriefs`; absent until a Spy is taken). At a War Factory he also leaves forged orders
   (`Building.forged`, `forgedFor` read by `spawnFromQueue`): after the stop, its next vehicle comes out on his side.
+- **Fireline's field General's orders** (`fireline-heroes-design.md` §4, `src/sim/generalOrders.ts`, behind
+  `setup.generals`): Hold the line, Charge and Rally on his ground units within `GENERAL_ORDER_RANGE`, one
+  shared cooldown, kept as `PlayerState.fieldOrder` with a bit per side that saw it; the marks
+  (`holdUntil`, `chargeUntil`) are read only where they exist, so battles without Generals replay unchanged.
+  The computer's use and its answer to a seen Charge are in `aiGeneralOrders.ts`; the Grand War lobby's
+  Generals switch brings the field General without doctrines. Tested in `scripts/drive-general.ts`.
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

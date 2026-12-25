@@ -154,6 +154,8 @@ import { seenBy, sitesStep } from './sites';
 import { buildingSpec, buildingSpecOf, perksFor, unitSpec, unitSpecOf } from './specs';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { auraWeapon, generalsStep, inAura } from './generals';
+// heroes:F1. The field General's orders.
+import { generalOrdersStep, orderDamageMul, orderSpeedMul } from './generalOrders';
 import { lostAboard, transportStep } from './transport';
 import { canReach, isShip, launchTile, navalStep } from './naval';
 // round7:planet begin
@@ -350,6 +352,8 @@ export function step(s: GameState): void {
 
   // round6:C begin. Generals (fireline-round6-design.md): the command aura scan, one call under this line.
   generalsStep(s);
+  // heroes:F1. The field General's orders: spent Hold and Charge marks taken off (generalOrders.ts).
+  generalOrdersStep(s);
   // round6:C end.
   {
     const arr = s.units;
@@ -781,6 +785,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   // round6:D end.
   // Infantry Command (round 10): a pinned-down soldier crawls (u.suppress exists only with it).
   if (u.suppress !== undefined && suppressed(u)) sp *= SUPPRESS_SPEED;
+  // heroes:F1. The field General's Hold the line (half speed) or Charge (faster); generalOrders.ts.
+  if (u.holdUntil !== undefined || u.chargeUntil !== undefined) sp *= orderSpeedMul(s, u);
   // Armour Command (round 11): Breakthrough's vehicles on an attack-move (1 without it).
   if (s.setup?.armourCommand && u.order.type === 'attackMove') {
     const bt = breakthroughSpeed(s, u);
@@ -1335,7 +1341,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
-          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
+          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;

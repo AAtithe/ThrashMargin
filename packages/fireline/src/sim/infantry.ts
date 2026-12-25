@@ -18,6 +18,8 @@
  * before round 10 without the toggle (1, false, or nothing done), so battles without it replay as before.
  * The cover mask is a cache of a pure function of the map's tiles.
  */
+// heroes:F1. The field General's orders.
+import { holding } from './generalOrders';
 import { infantryCommandOn } from './fortify';
 import { isWalkable } from './map';
 import {
@@ -163,6 +165,8 @@ const steady = (u: Unit): boolean => {
  */
 export function suppressHit(s: GameState, u: Unit, kind: WeaponKind, points: number | undefined): void {
   if (u.hp <= 0 || !isFoot(u) || !SUPPRESS_KINDS.includes(kind) || steady(u) || !infantryCommandOn(s)) return;
+  // heroes:F1. Under the field General's Hold the line, no hit pins him (generalOrders.ts).
+  if (u.holdUntil !== undefined && holding(s, u)) return;
   let add = points ?? SUPPRESS_HIT;
   if (dugIn(s, u)) add = Math.ceil(add / 2);
   u.suppress = Math.min(SUPPRESS_MAX, (u.suppress ?? 0) + add);

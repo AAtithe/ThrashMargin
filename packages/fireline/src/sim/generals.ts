@@ -89,7 +89,8 @@ export function applyDoctrines(s: GameState, setup: SkirmishSetup): void {
   for (const o of sidesOf(s)) {
     let pick: GeneralId | null = setup.generalPicks?.[o] ?? null;
     if (pick && GENERAL_FACTION[pick] !== factionOf(s, o)) pick = null;
-    if (!pick && setup.generals && o !== 0) {
+    // heroes:F7. Not in a Grand War: its Generals switch brings the field General alone, and no seat has a pick there.
+    if (!pick && setup.generals && o !== 0 && !setup.grand) {
       const own = GENERAL_IDS.filter(g => GENERAL_FACTION[g] === factionOf(s, o));
       const r = next(seed);
       seed = r.seed;
