@@ -98,7 +98,7 @@ function paintGround(season) {
 
 /* What stands where, and since when. */
 const PLACES = [
-  ['mill', 1080, 118, 0, 'Beck mill'], ['cross', 1262, 104, 1, 'Market cross'], ['church', 1420, 142, 0, 'St Catherine’s'], ['hall', 1650, 150, 0, 'Dalegarth'],
+  ['mill', 1080, 118, 0, 'Beck mill'], ['cross', 1262, 104, 1, 'Market cross'], ['church', 1420, 142, 0, 'St Catherine’s'], ['hall', 1660, 156, 0, 'Dalegarth'],
   ['farm', 700, 118, 0, 'Ford End farm'], ['farm', 1960, 112, 1, 'Whahouse farm'], ['farm', 960, -92, 1, 'Low Holme farm'], ['farm', 1760, -98, 2, 'Birker farm'],
   ['bakehouse', 1172, 142, 0, 'Bakehouse'], ['smithy', 1328, 32, 1, 'Smithy'], ['barn', 1500, 52, 1, 'Storehouse'], ['saw', 860, 124, 0, 'Sawpit'],
   ['fulling', 560, 112, 2, 'Fulling mill'], ['bloomery', 2130, 122, 1, 'Bloomery'], ['byre', 1340, -104, 1, 'Vaccary'], ['fold', 1240, 262, 0, 'Sheepfold'],
@@ -120,7 +120,7 @@ const COTS = (() => { // where households settle: along the roads, nearest the g
   for (const [from, p] of ROADS) p.slice(1).forEach((q, i) => { const a = p[i], along = Math.abs(q[0] - a[0]) > 40; for (let t = 0.15; t < 1; t += 0.42) for (const s of [-1, 1]) for (const back of along ? [30, 58] : [34]) { const x = a[0] + (q[0] - a[0]) * t, n = a[1] + (q[1] - a[1]) * t; spots.push({ from, x: along ? x + r() * 12 - 6 : x + s * back, n: along ? n + s * back + r() * 6 : n + r() * 8, d: Math.hypot(x - 1250, (n - 76) * 1.6) + (back > 40 ? 130 : 0) + r() * 150 }); } });
   spots.sort((a, b) => a.d - b.d);
   const roads = eraRoads(3), hit = s => roads.some(([a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((s.x - a[0]) * dx + (s.n - a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(s.x - a[0] - dx * t, (s.n - a[1] - dy * t) * 1.5) < 34; });
-  const room = { hall: [100, 74], farm: [62, 42], church: [72, 44], cross: [58, 36], fulling: [54, 46], barn: [52, 32], byre: [52, 28], bloomery: [58, 38], mill: [54, 34] };
+  const room = { hall: [126, 80], farm: [62, 42], church: [96, 56], cross: [58, 36], fulling: [54, 46], barn: [52, 32], byre: [52, 28], bloomery: [58, 38], mill: [54, 34] };
   for (const s of spots) {
     if (Math.abs(s.n) < 30 || s.n > 186 || s.n < -140 || hit(s) || Math.abs(s.x - 1040) < 22) continue;
     if (PLACES.some(p => { const [w, h] = room[p.k] || [44, 30]; return Math.abs(p.x - s.x) < w && Math.abs(p.n - s.n) < h; }) || out.some(o => Math.abs(o.x - s.x) < 42 && Math.abs(o.n - s.n) < 23)) continue;
@@ -137,7 +137,7 @@ function sprite(key, w, up, down, draw) {
   const c = document.createElement('canvas'); c.width = w * 2 * SPR; c.height = (up + down) * SPR; const g = c.getContext('2d'); g.scale(SPR, SPR); g.translate(w, up); draw(g);
   s = { c, w, up, h: up + down }; sprites.set(key, s); return s;
 }
-const buildingSprite = (k, e, v, season) => { const big = k === 'hall' ? 135 : 80; return sprite(`${k}/${e}/${v}/${season}`, big, big, k === 'hall' ? 56 : 44, g => BUILD[k](new Sketch(g, v * 13 + e + 3, season), e, v)); };
+const buildingSprite = (k, e, v, season) => { const [w, up, down] = { hall: [124, 118, 74], church: [92, 100, 52] }[k] || [80, 80, 44]; return sprite(`${k}/${e}/${v}/${season}`, w, up, down, g => BUILD[k](new Sketch(g, v * 13 + e + 3, season), e, v)); };
 
 /** One dated, seasoned dale, ready to draw. */
 const grounds = [];
@@ -159,9 +159,6 @@ function makeScene(e, season) {
     for (let k = 0; k < w * 7; k++) { const p = P(0.02 + r() * 0.96, 0.02 + r() * 0.96); g.strokeStyle = tone(crop[i % 2], 0.65 + r() * 0.7); g.globalAlpha = 0.5; g.lineWidth = 0.55; g.beginPath(); g.moveTo(...p); g.lineTo(p[0] + 0.4, p[1] - (season === 2 || season === 1 ? 2.6 : 1.1)); g.stroke(); } g.globalAlpha = 1;
     if (e) sides.forEach(l => l.slice(1).forEach((p, k) => dyke(g, S, l[k], p, season))); else sides.forEach(l => l.slice(1).forEach((p, k) => S.ink(l[k], p, 0.8, 0.35)));
   });
-  if (e) { // the trodden court inside the walls
-    const q = at(1650, 150), w = 62 + e * 12, d = (42 + e * 5) * FY; g.fillStyle = season === 3 ? '#dcdcd2' : '#b9a877'; g.globalAlpha = 0.75; g.fillRect(q[0] - w, q[1] - d, w * 2, d * 2); g.globalAlpha = 1;
-  }
   if (e) for (let x = e > 1 ? 180 : 620; x < (e > 1 ? 2280 : 1700); x += 16) { if (Math.abs(x - 1040) < 18) continue; const n = t => 212 + 16 * Math.sin(t * 0.011) + 7 * Math.sin(t * 0.04); dyke(g, S, at(x, n(x)), at(x + 16, n(x + 16)), season); }
   if (e > 1) for (const x0 of [300, 560, 830, 1420, 1700, 2010, 2230]) for (let n = 222, k = 0; n < (e > 2 ? 470 : 360); n += 11, k++) { const X = m => x0 + Math.sin(m * 0.012 + x0) * 24, a = at(X(n), n), b = at(X(n + 11), n + 11); if (b[1] < a[1]) dyke(g, S, a, b, season, 3 - k * 0.05); } // walls that climb the fell
   // Roads.
@@ -180,7 +177,7 @@ function makeScene(e, season) {
   PLACES.filter(p => p.from <= e).forEach(p => add({ s: buildingSprite(p.k, e, p.id, season), p }, p.x, p.n));
   const homes = COTS.filter(c => c.from <= e).slice(0, HOUSES[e]);
   homes.forEach((c, i) => { const v = COTS.indexOf(c); add({ s: buildingSprite('cottage', i < HOUSES[0] || (v * 7) % 4 ? e : Math.max(0, e - 1), v % 24, season), p: { k: 'cottage', name: i < 6 ? 'One of the first six' : 'Cottage', v, first: i < 6 } }, c.x, c.n); });
-  const solid = items.filter(i => i.p && i.p.k !== 'beacon').map(i => [i.x, i.z, i.p.k === 'hall' ? 96 : i.p.k === 'cottage' ? 26 : 56]);
+  const solid = items.filter(i => i.p && i.p.k !== 'beacon').map(i => [i.x, i.z, i.p.k === 'hall' ? 122 : i.p.k === 'church' ? 88 : i.p.k === 'cottage' ? 26 : 56]);
   const clear = (x, y, pad) => !solid.some(o => Math.abs(o[0] - x) < o[2] * pad && Math.abs(o[1] - y) < o[2] * pad * 0.75) && !roads.some(([a, b]) => { for (let q = 0; q <= 1; q += 0.25) { const X = a[0] + (b[0] - a[0]) * q, N = a[1] + (b[1] - a[1]) * q; if (Math.abs(X - x) < 20 && Math.abs(river(X) - N - y) < 17) return true; } return false; }) && !FIELDS.some(f => { const n = river(x) - y; return f[3] <= e && x > f[0] - 8 && x < f[0] + f[2] + 8 && n > f[1] - 8 && n < f[1] + 62; });
   const rt = stream(404);
   for (let i = 0; i < 3300; i++) {
@@ -196,7 +193,8 @@ function makeScene(e, season) {
   if (e) for (let i = 0; i < 5 + e * 3; i++) { const x = 1290 + rt() * 170, n = -128 - rt() * 34, y = river(x) - n; if (clear(x, y, 0.8)) items.push({ beast: cow, x, y: y - height(x, y) + TOP, z: y, f: i % 2 }); }
   // Flags, and the carriers who own the road between each pair.
   const flags = new Map(); roads.forEach(s => s.forEach(p => { const k = p.join(); if (!flags.has(k)) { const q = at(...p); flags.set(k, { flag: 1, x: q[0], y: q[1], z: q[2] + 1, pile: 0, id: flags.size }); } }));
-  const legs = roads.map((s, i) => { const trunk = i < 14, load = Math.min(1.15, (trunk ? [0.2, 0.55, 0.8, 0.92][e] : 0.32) + (r() - 0.5) * 0.3); flags.get(s[0].join()).pile = Math.max(flags.get(s[0].join()).pile, Math.floor(load * 5.4 * (0.5 + r() * 0.6))); return { a: s[0], b: s[1], load, pony: e > 1 && load > 0.78, off: r() * 9, len: Math.hypot(s[0][0] - s[1][0], s[0][1] - s[1][1]), idle: load < 0.22, kind: Math.floor(r() * (e > 1 ? 6 : e ? 5 : 2)), kind2: Math.floor(r() * 4) }; });
+  const legs = roads.map((s, i) => { const trunk = i < 14, ford = s[1].join() === '1258,-66', load = ford ? 1.1 : Math.min(1.15, (trunk ? [0.2, 0.55, 0.8, 0.92][e] : 0.32) + (r() - 0.5) * 0.3); flags.get(s[0].join()).pile = Math.max(flags.get(s[0].join()).pile, Math.floor(load * 5.4 * (0.5 + r() * 0.6))); return { a: s[0], b: s[1], load, pony: e > 1 && load > 0.78, off: r() * 9, len: Math.hypot(s[0][0] - s[1][0], s[0][1] - s[1][1]), idle: load < 0.22, kind: Math.floor(r() * (e > 1 ? 6 : e ? 5 : 2)), kind2: Math.floor(r() * 4) }; });
+  const jam = flags.get('1258,-66'); jam.pile = 8; jam.full = 1; // the oats the mill is waiting for
   items.push(...flags.values()); items.sort((a, b) => a.z - b.z);
   return { e, season, ground, items, legs, homes: homes.length };
 }
@@ -227,18 +225,19 @@ function drawScene(g, sc, cam, w, h, t, view, picked) {
     return { walk: l, x: p[0], y: p[1] - arch, z: p[2] + 2, dir: ((l.b[0] - l.a[0]) * (back ? -1 : 1)) < 0 ? -1 : 1, back, i };
   }).sort((a, b) => a.z - b.z);
   let j = 0; const seen = o => o.x > L - 140 && o.x < R + 140 && o.y > Y - 60 && o.y < B + 140;
-  const drawWalk = o => { if (!seen(o)) return; const l = o.walk, load = o.back ? (l.load > 0.6 ? LOADS[l.kind2] : null) : LOADS[l.kind]; if (l.pony) { pony(g, o.x, o.y, o.dir, t * 8 + o.i, [load, load]); person(g, { x: o.x - o.dir * 14, y: o.y, dir: o.dir, phase: t * 8 + o.i, coat: COATS[o.i % 5] }); } else person(g, { x: o.x, y: o.y, dir: o.dir, phase: t * 8 + o.i, coat: COATS[o.i % 5], hood: COATS[(o.i + 2) % 5], load: l.idle ? null : load, sit: l.idle }); };
+  const size = Math.max(1, 1.24 / Math.sqrt(cam.z)); // held up as the view pulls back
+  const drawWalk = o => { if (!seen(o)) return; const l = o.walk, load = o.back ? (l.load > 0.6 ? LOADS[l.kind2] : null) : LOADS[l.kind], ph = t * 8 + o.i, hood = COATS[o.i % 5]; if (l.pony) { carrier(g, o.x, o.y, o.dir, ph, null, { k: size, ponyLoads: [load || 'sack', load || 'sack'] }); carrier(g, o.x - o.dir * 15 * size, o.y, o.dir, ph, null, { k: size, hood }); } else carrier(g, o.x, o.y, o.dir, ph, l.idle ? null : load, { k: size, idle: l.idle ? 1 : 0, hood }); };
   for (const o of sc.items) {
     while (j < walkers.length && walkers[j].z < o.z) drawWalk(walkers[j++]);
     if (!seen(o)) continue;
     if (o.flag) { flag(g, o, t); continue; }
     if (o.beast) { o.beast(g, o.x, o.y, ...(o.beast === cow ? [o.f ? '#3d3530' : '#6b4a34', o.f] : [o.f])); continue; }
-    if (view === 'ground' && (o.tree || o.p)) g.globalAlpha = 0.5;
+    if (view !== 'normal' && (o.tree || o.p)) g.globalAlpha = view === 'load' ? 0.62 : 0.5;
     g.drawImage(o.s.c, o.x - o.s.w, o.y - o.s.up, o.s.w * 2, o.s.h); g.globalAlpha = 1;
     if (!o.p) continue;
     if (o.p.k === 'mill') wheel(g, o.x - 25, o.y - 3, 12, 0.3); // out of corn, so it stands still
     if (o.p.k === 'fulling') wheel(g, o.x - 26, o.y - 8, 11, t * 1.5);
-    if (o.p === picked) { g.strokeStyle = '#ffd83a'; g.lineWidth = 2.4 / cam.z + 0.6; g.beginPath(); g.ellipse(o.x, o.y, o.p.k === 'hall' ? 112 : o.p.k === 'cottage' ? 25 : 46, o.p.k === 'hall' ? 52 : o.p.k === 'cottage' ? 14 : 25, 0, 0, 7); g.stroke(); }
+    if (o.p === picked) { g.strokeStyle = '#ffd83a'; g.lineWidth = 2.4 / cam.z + 0.6; g.beginPath(); g.ellipse(o.x, o.y, o.p.k === 'hall' ? 122 : o.p.k === 'church' ? 84 : o.p.k === 'cottage' ? 25 : 46, o.p.k === 'hall' ? 62 : o.p.k === 'church' ? 44 : o.p.k === 'cottage' ? 14 : 25, 0, 0, 7); g.stroke(); }
   }
   while (j < walkers.length) drawWalk(walkers[j++]);
   CLOUD ||= (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const q = c.getContext('2d'); for (const [x, y, r] of [[128, 128, 120], [80, 120, 76], [178, 140, 74]]) { const a = q.createRadialGradient(x, y, 0, x, y, r); a.addColorStop(0, 'rgba(24,34,44,.5)'); a.addColorStop(1, 'rgba(24,34,44,0)'); q.fillStyle = a; q.fillRect(0, 0, 256, 256); } return c; })();
@@ -249,10 +248,10 @@ let CLOUD;
 const COATS = ['#75583f', '#7f4336', '#48667a', '#667046', '#8d7443'];
 const SMOKE = { cottage: [6, -21, 0.5, '#f3f3ee'], bakehouse: [12, -30, 0.9, '#f3f3ee'], smithy: [-12, -30, 1, '#77797a'], bloomery: [29, -6, 1.5, '#5f6163'], hall: [30, -44, 0.8, '#f3f3ee'], farm: [-20, -34, 0.6, '#f3f3ee'] };
 function smoke(g, x, y, t, k, c) { g.fillStyle = c; for (let i = 0; i < 8; i++) { const q = ((t * 0.16 + i / 8) % 1); g.globalAlpha = 0.34 * (1 - q) * smooth(q * 7); g.beginPath(); g.ellipse(x + q * 30 * k + Math.sin(q * 7 + i) * 2.5, y - q * 42 * k, (1.6 + q * 9) * k, (1.4 + q * 6.5) * k, 0, 0, 7); g.fill(); } g.globalAlpha = 1; }
-function flag(g, o, t) { // a stone stoop with a pennant; the pile beside it is the real queue
-  g.fillStyle = 'rgba(38,48,66,.25)'; g.fillRect(o.x, o.y - 0.6, 7, 1.6); g.fillStyle = '#c9ccc4'; g.strokeStyle = INK; g.lineWidth = 0.6; g.beginPath(); g.roundRect(o.x - 1.5, o.y - 9, 3, 9, 1); g.fill(); g.stroke();
-  g.beginPath(); g.moveTo(o.x, o.y - 9); g.lineTo(o.x, o.y - 18); g.stroke(); const w = Math.sin(t * 3 + o.id) * 1.2; g.fillStyle = '#3d6c91'; g.beginPath(); g.moveTo(o.x, o.y - 18); g.quadraticCurveTo(o.x + 4, o.y - 18 + w, o.x + 8.5, o.y - 15.6 + w); g.lineTo(o.x, o.y - 13); g.fill(); g.stroke();
-  for (let i = 0; i < o.pile; i++) drawLoad(g, LOADS[(o.id + i * 2) % 5], o.x + 9 + (i % 3) * 6.4 + (i > 2 ? 3 : 0), o.y + 3 - (i > 2 ? 5 : 0));
+function flag(g, o, t) { // a stone stoop and a small pennant; the pile beside it is the real queue, and a full one turns yellow
+  const up = o.full ? 1.5 : 1, top = 9 + 7 * up; g.fillStyle = 'rgba(28,36,36,.25)'; g.fillRect(o.x, o.y - 0.6, 6, 1.4); g.fillStyle = '#a9aaa0'; g.strokeStyle = INK; g.lineWidth = 0.45; g.beginPath(); g.roundRect(o.x - 1.2, o.y - 8, 2.4, 8, 0.8); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(o.x, o.y - 8); g.lineTo(o.x, o.y - top); g.stroke(); const w = Math.sin(t * 3 + o.id); g.fillStyle = o.full ? '#ffd83a' : '#5a7488'; g.beginPath(); g.moveTo(o.x, o.y - top); g.quadraticCurveTo(o.x + 3 * up, o.y - top + w, o.x + 6.4 * up, o.y - top + 1.8 * up + w); g.lineTo(o.x, o.y - top + 3.8 * up); g.fill(); if (o.full) g.stroke();
+  const n = o.full ? 4 : 3; for (let i = 0; i < o.pile; i++) { const r = Math.floor(i / n); g.save(); g.translate(o.x + 8 + (i % n) * 6.2 + r * 2.4, o.y + 4 - r * 5); if (o.full) g.scale(1.1, 1.1); drawLoad(g, o.full ? 'sack' : LOADS[(o.id + i * 2) % 5], 0, 0); g.restore(); }
 }
 function siteMarks(g, sc, L, R) { // what each spot will take: big square, small square, dot, or nothing
   const s = 30; for (let n = -165; n < 330; n += 22) for (let x = Math.floor(L / s) * s; x < R; x += s) {

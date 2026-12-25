@@ -509,6 +509,13 @@ battlefield and the Michaelmas account. `art.js` is written to move into `src/ga
   The fells are separate rounded hills with cast shadow, crag, bracken and walls climbing them. Colours are muted, so yellow still stands out.
   People have real proportions, and the same figures stand in the battle line. The page now shows the whole set: 30 of the 45 or so
   buildings at each date, 20 goods and 12 figures.
+- Third round (same day): the seat of the house, the church and the carriers. The hall is turned to the light and ringed by a wall with a real
+  gate: a fenced timber hall in 1345, a tower and hall in 1388, a stone house with a porch in 1437, and by 1485 a towered gatehouse and a
+  limewashed solar wing. The church goes from chapel, to nave and chancel, to tower, to aisle and clerestory. That is a player's reward for
+  growth, not a record of St Catherine's, which was and is a small plain church.
+- Carriers are the one exception to realism. They wear undyed linen, carry loads a third larger than life, have a thin pale edge and
+  hold their size as the view pulls back. A carrier with no work loses the edge and fades into the scene. A full flag turns yellow
+  and shows its eight loads (the limit in §7). In the road load view the buildings and trees fade.
 - Fabric tells the date: wattle and thatch, then timber and rubble, then limewash and slate. A building keeps its site and gains parts.
 - Panels are slate with lime lettering, in both colour modes. The account alone is paper. Gorse yellow means chosen, or needs you.
 - Lettering: IM Fell English for names and the reeve, Alegreya Sans for figures and orders. Both are open licence and must be

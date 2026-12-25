@@ -31,8 +31,14 @@ class Sketch {
 
   to(p, o) {
     const c = Math.cos(o.a), s = Math.sin(o.a);
-    return [o.x + p[0] * c - p[1] * s, (o.y + p[0] * s + p[1] * c), p[2] + (o.z || 0)];
+    return this.spin([o.x + p[0] * c - p[1] * s, (o.y + p[0] * s + p[1] * c), p[2] + (o.z || 0)]);
   }
+  /** A whole group of buildings turned together: `rot` turns everything drawn while it is set. */
+  spin(p) { if (!this.rot) return p; const c = Math.cos(this.rot), s = Math.sin(this.rot); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]]; }
+  group(rot, parts) { // each part is [x, y, draw]; the furthest is drawn first
+    this.rot = rot; parts.map(p => [this.spin([p[0], p[1], 0])[1], p[2]]).sort((a, b) => a[0] - b[0]).forEach(p => p[1]()); this.rot = 0;
+  }
+  within(x, y, a, p) { return [x + p[0] * Math.cos(a) - p[1] * Math.sin(a), y + p[0] * Math.sin(a) + p[1] * Math.cos(a)]; }
   scr(p) { return [p[0], p[1] * FY - p[2]]; }
 
   /** A flat face. `mid` is the solid's centre, used to tell outside from inside. */
@@ -143,17 +149,19 @@ class Sketch {
   }
 
   /** A gabled building: the unit nearly everything is made of. */
-  house({ x = 0, y = 0, z = 0, L = 40, D = 24, H = 13, R = 13, a = 0, wall = 'lime', roof = 'thatch', door = 0, win = 1, chimney = 0, shade = 1, over = 2.4 }) {
+  house({ x = 0, y = 0, z = 0, L = 40, D = 24, H = 13, R = 13, a = 0, wall = 'lime', roof = 'thatch', door = 0, win = 1, chimney = 0, shade = 1, over = 2.4, lights = null, end = null }) {
     const o = { x, y, z, a }, P = p => this.to(p, o), l = L / 2, d = D / 2, mid = P([0, 0, (H + R) / 2]);
     if (shade) this.shadow(o, L, D, H + R * 0.6);
     const tex = wall + 'Tex';
     const walls = [[[-l, d], [l, d]], [[l, -d], [-l, -d]], [[l, d], [l, -d]], [[-l, -d], [-l, d]]];
-    walls.forEach(([p, q], i) => {
+    walls.forEach(([p, q], i) => { // lights: windows on the long side; end: one in the gable
       const base = [P([...p, H]), P([...q, H]), P([...q, 0]), P([...p, 0])];
       const seen = this.face(base, mid, WALL[wall], tex);
       if (!seen) return;
       const s = base.map(v => this.scr(v));
+      if (i === 0 && lights) { if (door !== null) this.hole(s, 0.5 + door, 5 / L, 0.42, 1); lights.forEach(v => this.window(s, ...v)); return; }
       if (i > 1) this.face([P([...p, H]), P([p[0], 0, H + R]), P([...q, H])], mid, WALL[wall], tex, 0, [P([...p, H + R]), P([...q, H + R]), P([...q, H - 0.1]), P([...p, H - 0.1])]);
+      if (i === 3 && end) end.forEach(v => this.window(s, ...v));
       if (i < 2) {
         this.hole(s, 0.5 + door, 4.6 / L, 0.3, 1);
         for (let k = 0; k < win; k++) { this.hole(s, 0.2 - k * 0.0 + k * 0.6, 3 / L, 0.32, 0.6); }
@@ -165,8 +173,26 @@ class Sketch {
     roofs.map(q => q.map(P)).sort((m, n) => (m[2][1] + m[3][1]) - (n[2][1] + n[3][1]))
       .forEach(q => this.face(q, mid, snow ? '#dfe4e6' : ROOF[roof], snow ? 'snowTex' : roof + 'Tex'));
     
-    if (chimney) this.box({ x: P([l * chimney, 0, 0])[0], y: P([l * chimney, 0, 0])[1], z: z + H + R - 3, L: 5, D: 5, H: 9, a, wall: 'stone', shade: 0 });
+    if (chimney) this.box({ x: this.within(x, y, a, [l * chimney, 0])[0], y: this.within(x, y, a, [l * chimney, 0])[1], z: z + H + R - 3, L: 5, D: 5, H: 9, a, wall: 'stone', shade: 0 });
     return P([l * (chimney || 0.3), 0, H + R + 7]);
+  }
+  /** A dressed window: pale surround, leaded dark, a mullion for each light, and a pointed head if arched. */
+  window(s, u, w, v0, v1, n = 1, arch = 0) {
+    const [L, H] = this.size(s), g = this.g, ex = 1.1 / L, ey = 1.1 / H, shape = (a, b, c, d) => { const p = [[a, d], [a, c + (arch ? (d - c) * 0.3 : 0)]]; if (arch) p.push([a + (b - a) * 0.2, c + (d - c) * 0.1], [(a + b) / 2, c], [b - (b - a) * 0.2, c + (d - c) * 0.1]); p.push([b, c + (arch ? (d - c) * 0.3 : 0)], [b, d]); g.beginPath(); p.forEach((q, i) => { const m = this.on(s, ...q); i ? g.lineTo(...m) : g.moveTo(...m); }); g.closePath(); };
+    shape(u - w / 2 - ex, u + w / 2 + ex, v0 - ey * 1.3, v1 + ey); g.fillStyle = '#c4beab'; g.fill(); g.strokeStyle = 'rgba(30,30,28,.4)'; g.lineWidth = 0.35; g.stroke();
+    shape(u - w / 2, u + w / 2, v0, v1); g.fillStyle = '#2b3338'; g.fill(); g.save(); g.clip(); this.patch(s, u - w / 2, v0, w * 0.5, (v1 - v0) * 0.6, '#7f97a3', 0.3);
+    for (let i = 1; i < n; i++) this.patch(s, u - w / 2 + w * i / n - 0.35 / L, v0, 0.7 / L, v1 - v0, '#c4beab'); if (n > 1) this.patch(s, u - w / 2, v0 + (v1 - v0) * 0.52, w, 0.6 / H, '#c4beab'); g.restore();
+  }
+  /** Trodden or paved ground inside a wall. */
+  court(pts, colour, paved) {
+    const g = this.g, q = pts.map(p => this.scr(this.spin([...p, 0]))), xs = q.map(p => p[0]), ys = q.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+    g.save(); g.beginPath(); q.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.closePath(); g.fillStyle = colour; g.fill(); g.clip();
+    for (let i = 0; i < w * h * 0.11; i++) { g.fillStyle = tone(colour, 0.72 + this.r() * 0.5); g.globalAlpha = 0.45; g.beginPath(); g.ellipse(x0 + this.r() * w, y0 + this.r() * h, paved ? 2.2 : 1.2 + this.r() * 3, paved ? 0.9 : 0.8, 0, 0, 7); g.fill(); } g.restore(); g.globalAlpha = 1;
+  }
+  /** A stretch of curtain wall with a coping, from p to q. */
+  curtain(p, q, H, teeth) {
+    const a = Math.atan2(q[1] - p[1], q[0] - p[0]), L = Math.hypot(q[0] - p[0], q[1] - p[1]), x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2;
+    return [x, y, () => { this.box({ x, y, a, L: L + 3, D: 4.4, H }); if (teeth) for (let d = -L / 2 + 3; d < L / 2; d += 8) { const [X, Y] = this.within(x, y, a, [d, 0]); this.box({ x: X, y: Y, z: H, a, L: 4.4, D: 4.4, H: 3.4, shade: 0 }); } else this.box({ x, y, z: H, a, L: L + 3.6, D: 5.6, H: 1.3, wall: 'dressed', shade: 0 }); }];
   }
   hole(s, u, w, v0, v1) {
     const q = [this.on(s, u - w / 2, v0), this.on(s, u + w / 2, v0), this.on(s, u + w / 2, v1), this.on(s, u - w / 2, v1)], g = this.g;
@@ -182,16 +208,30 @@ class Sketch {
     const c = top || (this.season === 3 ? '#e6eaec' : tone2(WALL[wall]));
     this.face([[-l, -d, H], [l, -d, H], [l, d, H], [-l, d, H]].map(P), mid, c);
   }
-  /** A battlemented tower. */
-  tower({ x = 0, y = 0, z = 0, W = 24, H = 46, a = 0.12, wall = 'stone', cap = 0 }) {
-    this.box({ x, y, z, L: W, D: W, H, a, wall, slits: 3 });
-    const n = 4, m = W / (n * 2 - 1), at = [];
-    for (let i = 0; i < n; i++) { const t = -W / 2 + m / 2 + i * 2 * m; for (const e of [-1, 1]) { at.push([t, e * (W / 2 - m / 2)]); if (i && i < n - 1) at.push([e * (W / 2 - m / 2), t]); } }
-    const P = p => this.to([...p, 0], { x, y, a });
-    const back = at.filter(p => P(p)[1] < y), front = at.filter(p => P(p)[1] >= y), put = p => { const q = P(p); this.box({ x: q[0], y: q[1], z: z + H, L: m, D: m, H: 4.4, a, wall, shade: 0 }); };
-    back.sort((p, q) => P(p)[1] - P(q)[1]).forEach(put);
-    if (cap) this.house({ x, y, z: z + H, L: W * 0.72, D: W * 0.62, H: 3, R: 9, a, wall, roof: 'slate', shade: 0, win: 0, over: 1 });
-    front.sort((p, q) => P(p)[1] - P(q)[1]).forEach(put);
+  /** A battlemented tower: string courses, windows, a corbelled top, and a stair turret if asked. */
+  tower({ x = 0, y = 0, z = 0, W = 24, H = 46, a = 0, wall = 'stone', cap = 0, turret = 0, bell = 0 }) {
+    const at = (p, k) => this.within(x, y, a, [p[0] * k, p[1] * k]);
+    if (turret) { const [X, Y] = at([W / 2, -W / 2], 1); this.box({ x: X, y: Y, z, L: 9, D: 9, H: H + 13, a, wall }); this.house({ x: X, y: Y, z: z + H + 13, L: 8, D: 8, H: 1, R: 8, a, wall, roof: 'slate', shade: 0, win: 0, over: 1 }); }
+    this.box({ x, y, z, L: W + 3, D: W + 3, H: 5, a, wall }); this.box({ x, y, z, L: W, D: W, H, a, wall });
+    const o = { x, y, z, a }, l = W / 2, P = p => this.to(p, o);
+    for (const [p, q] of [[[-l, l], [l, l]], [[-l, -l], [-l, l]], [[l, l], [l, -l]]]) {
+      const f = [P([...p, H]), P([...q, H]), P([...q, 0]), P([...p, 0])];
+      const wx = Math.cos(a) * (p[1] === q[1] ? 0 : Math.sign(p[0])) - Math.sin(a) * (p[1] === q[1] ? 1 : 0), wy = Math.sin(a) * (p[1] === q[1] ? 0 : Math.sign(p[0])) + Math.cos(a) * (p[1] === q[1] ? 1 : 0);
+      if (this.spin([wx, wy, 0])[1] <= 0.05) continue; const v = f.map(k => this.scr(k)), u = 1 / W;
+      if (bell) { this.window(v, 0.5, 7 * u, 0.1, 0.27, 2, 1); this.window(v, 0.5, 3 * u, 0.5, 0.6); } else { this.window(v, 0.5, 5 * u, 0.16, 0.29, 2); this.window(v, 0.42, 2.4 * u, 0.44, 0.54); this.window(v, 0.58, 1.4 * u, 0.7, 0.79); }
+    }
+    for (const h of bell ? [0.36, 0.66] : [0.36]) this.band(x, y, z + H * (1 - h), W + 1, a);
+    this.box({ x, y, z: z + H - 1, L: W + 3, D: W + 3, H: 3, a, wall: 'dressed', shade: 0 });
+    const T = W + 3, m = T / 7, teeth = [];
+    for (let i = 0; i < 4; i++) { const t = -T / 2 + m / 2 + i * 2 * m; for (const e of [-1, 1]) { teeth.push([t, e * (T / 2 - m / 2)]); if (i && i < 3) teeth.push([e * (T / 2 - m / 2), t]); } }
+    const deep = p => this.spin([...this.within(x, y, a, p), 0])[1] - this.spin([x, y, 0])[1], put = p => { const [X, Y] = this.within(x, y, a, p); this.box({ x: X, y: Y, z: z + H + 2, L: m, D: m, H: 5, a, wall, shade: 0 }); };
+    teeth.sort((p, q) => deep(p) - deep(q)); teeth.filter(p => deep(p) < 0).forEach(put);
+    if (cap) this.house({ x, y, z: z + H + 2, L: W * 0.76, D: W * 0.7, H: 3, R: 10, a, wall, roof: 'slate', shade: 0, win: 0, over: 1 });
+    teeth.filter(p => deep(p) >= 0).forEach(put);
+  }
+  band(x, y, z, W, a) { // a string course, only its two near edges
+    const o = { x, y, z, a }, l = W / 2, c = [[-l, -l], [-l, l], [l, l], [l, -l]].map(p => this.scr(this.to([...p, 0], o))).sort((p, q) => q[1] - p[1]).slice(0, 3).sort((p, q) => p[0] - q[0]);
+    const g = this.g; for (const [d, col, w] of [[0.9, 'rgba(24,28,30,.45)', 0.9], [0, '#b8b2a0', 1.2]]) { g.strokeStyle = col; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); c.forEach((p, i) => (i ? g.lineTo(p[0], p[1] + d) : g.moveTo(p[0], p[1] + d))); g.stroke(); }
   }
   /** A dry stone wall along points on the ground. */
   wall(pts, h = 5, close = false) {
@@ -249,28 +289,69 @@ const BUILD = {
       for (let x = -26; x < 26; x += 12.5) s.ink(s.scr([x, y, 11]), s.scr([x, y, 0]), 0.9, 0.8);
     }
   },
-  church(s, e) {
-    if (e === 0) { s.house({ L: 30, D: 17, H: 10, R: 13, wall: 'stone', roof: 'thatch', chimney: 0 }); cross(s, -15, 0, 25); return; }
-    const L = 44 + e * 8;
-    s.house({ x: L / 2 + 4, y: 0, L: 24, D: 17, H: 17, R: 11, wall: 'dressed', roof: 'slate', win: 0 });
-    s.house({ L, D: 23, H: 20 + e, R: 14, wall: 'dressed', roof: 'slate', win: 2 });
-    if (e > 1) s.tower({ x: -L / 2 - 8, y: 1, W: 21, H: 42 + e * 5, a: 0, wall: 'dressed' }); else { s.box({ x: -L / 2 + 2, z: 30, L: 5, D: 7, H: 10, wall: 'dressed', shade: 0 }); }
-    for (const [x, y] of [[-20, 24], [-8, 28], [8, 25], [22, 30]]) s.box({ x, y, L: 2.6, D: 1.4, H: 4, shade: 0 });
-  },
-  hall(s, e) {
-    if (e === 0) { // a timber hall, before anyone needed walls
-      s.house({ L: 48, D: 23, H: 12, R: 17, wall: 'timber', roof: 'thatch' });
-      s.house({ x: -36, y: 10, L: 18, D: 14, H: 8, R: 8, wall: 'wattle', roof: 'thatch', win: 0 }); return;
+  church(s, e) { // chapel, then nave and chancel, then a tower, then an aisle and clerestory
+    const g = s.g, L = [30, 46, 54, 58][e], w = 'dressed', parts = [], yard = e > 1 ? [54 + e * 5, 41] : [46, 34], R = -0.34;
+    s.rot = R; s.court([[-yard[0], -yard[1]], [yard[0], -yard[1]], [yard[0], yard[1]], [-yard[0], yard[1]]], s.season === 3 ? '#c5c9c2' : '#74824c'); s.rot = 0;
+    const house = (x, y, o) => parts.push([x, y, () => s.house({ x, y, wall: w, roof: 'slate', win: 0, ...o })]);
+    if (!e) {
+      house(0, 0, { L, D: 18, H: 11, R: 13, wall: 'stone', roof: 'thatch', door: -0.24, lights: [[0.62, 0.1, 0.24, 0.72, 1, 1], [0.84, 0.1, 0.24, 0.72, 1, 1]], end: [[0.5, 0.2, 0.05, 0.6, 1, 1]] });
+      parts.push([-L / 2 + 0.1, 0, () => { s.box({ x: -L / 2 + 2, z: 21, L: 4, D: 7, H: 7, wall: 'stone', shade: 0 }); const p = s.spin([-L / 2 + 2, 0, 0]); cross(s, p[0], p[1], 28); }]);
+    } else {
+      house(L / 2 + 11, -1, { L: 25, D: 17, H: 15, R: 11, door: null, lights: [[0.3, 0.13, 0.2, 0.7, 1, 1], [0.7, 0.13, 0.2, 0.7, 1, 1]] });
+      const H = [0, 19, 22, 27][e]; house(0, 0, { L, D: 23, H, R: 13, door: null, lights: e === 3 ? [0.14, 0.32, 0.5, 0.68, 0.86].map(u => [u, 0.07, 0.08, 0.26, 2]) : [0.4, 0.62, 0.84].map(u => [u, 0.09, 0.18, 0.66, 2, 1]), end: e === 1 ? [[0.5, 0.36, 0.0, 0.6, 3, 1]] : null });
+      if (e === 1) parts.push([-L / 2, 0.5, () => { s.box({ x: -L / 2 + 2, z: 30, L: 4.6, D: 9, H: 8, wall: w, shade: 0 }); s.house({ x: -L / 2 + 2, z: 38, L: 5, D: 9, H: 0.4, R: 5, wall: w, roof: 'slate', shade: 0, win: 0, over: 0.8 }); }]);
+      if (e === 3) { house(3, 17, { L: L - 6, D: 13, H: 14, R: 7, door: null, lights: [0.36, 0.6, 0.84].map(u => [u, 0.11, 0.2, 0.74, 3, 1]), end: [[0.5, 0.3, 0.2, 0.66, 2, 1]] }); for (const u of [0.24, 0.48, 0.72, 0.98]) parts.push([3 + (u - 0.5) * (L - 6), 25, () => s.box({ x: 3 + (u - 0.5) * (L - 6), y: 25, L: 2.6, D: 4, H: 11, wall: w, shade: 0 })]); }
+      else for (const u of [0.28, 0.51, 0.73, 0.98]) parts.push([(u - 0.5) * L, 13.4, () => s.box({ x: (u - 0.5) * L, y: 13.4, L: 2.6, D: 4, H: H - 5, wall: w, shade: 0 })]);
+      const py = e === 3 ? 27 : 17, px = -L / 2 + 10; house(px, py, { L: 13, D: 11, H: 9, R: 8, a: 1.571, door: null, lights: [] }); // the porch, its gable to the yard
+      parts.push([px, py + 9, () => { const q = [[px - 3, py + 6.8, 8.6], [px + 3, py + 6.8, 8.6], [px + 3, py + 6.8, 0], [px - 3, py + 6.8, 0]].map(p => s.scr(s.spin(p))); g.fillStyle = '#23211f'; g.beginPath(); g.moveTo(...q[3]); g.lineTo(q[0][0], q[0][1] + 3); g.quadraticCurveTo((q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2 - 3, q[1][0], q[1][1] + 3); g.lineTo(...q[2]); g.fill(); }]);
+      if (e > 1) parts.push([-L / 2 - 10, 1, () => { s.tower({ x: -L / 2 - 10, y: 1, W: 21, H: 46 + e * 5, wall: w, bell: 1, cap: e === 3 }); const p = s.scr(s.spin([-L / 2 - 10, 1, 63 + e * 5 + (e === 3 ? -3 : -8)])); if (e === 3) { s.ink(p, [p[0], p[1] - 9], 0.9, 0.8); g.fillStyle = '#b8954a'; g.beginPath(); g.arc(p[0], p[1] - 9.5, 1.3, 0, 7); g.fill(); } }]);
+      for (let i = 0; i < 7 + e * 3; i++) { const x = -yard[0] + 12 + s.r() * (yard[0] * 2 - 20), y = 30 + s.r() * (yard[1] - 33); if (Math.abs(x - px) > 7) parts.push([x, y + 1, () => s.box({ x, y, L: 2.6, D: 1.2, H: 3.4 + s.r() * 1.5, a: (s.r() - 0.5) * 0.3 })]); }
+      parts.push([yard[0] - 9, 22, () => { const p = s.scr(s.spin([yard[0] - 9, 22, 0])); g.save(); g.translate(...p); g.scale(0.72, 0.66); tree(g, 'ash', 21, 1); g.restore(); }]); // the yew
     }
-    const w = 62 + e * 12, d = 42 + e * 5;
-    s.wall([[-w, -d], [w, -d]], 13); s.wall([[-w, -d], [-w, d]], 13);
-    s.tower({ x: -22, y: -14, W: 27 + e * 2, H: 50 + e * 5, a: 0.06, wall: e > 2 ? 'dressed' : 'stone', cap: e > 1 });
-    if (e > 1) s.house({ x: 25, y: -16, L: 58, D: 25, H: 17, R: 16, wall: e > 2 ? 'lime' : 'stone', roof: 'slate', win: 2, chimney: 0.55 });
-    else s.house({ x: 22, y: -12, L: 40, D: 21, H: 11, R: 14, wall: 'timber', roof: 'thatch' });
-    if (e > 2) s.house({ x: 52, y: 16, L: 40, D: 22, H: 17, R: 14, a: 1.5, wall: 'lime', roof: 'slate', win: 2, chimney: -0.7 });
-    s.house({ x: -42, y: 22, L: 28, D: 15, H: 9, R: 9, a: 0.02, wall: 'stone', roof: e > 1 ? 'slate' : 'thatch', win: 0 });
-    s.wall([[w, -d], [w, d]], 13); s.wall([[-w, d], [-12, d]], 13); s.wall([[12, d], [w, d]], 13);
-    if (e > 1) s.house({ x: 0, y: d, L: 24, D: 13, H: 15, R: 9, wall: 'dressed', roof: 'slate', win: 0 });
+    const [X, Y] = yard, h = 5, gate = e ? -[0, 13, 17, 19][e] : -8; // the churchyard wall, with a gate before the porch
+    parts.push(s.curtain([-X, -Y], [X, -Y], h), s.curtain([-X, -Y], [-X, Y], h), s.curtain([X, -Y], [X, Y], h), s.curtain([-X, Y], [gate - 6, Y], h), s.curtain([gate + 6, Y], [X, Y], h));
+    if (e > 1) parts.push([gate, Y + 3, () => s.house({ x: gate, y: Y, L: 14, D: 9, H: 9, R: 7, wall: 'timber', roof: 'slate', win: 0 })]);
+    s.group(R, parts);
+  },
+  hall(s, e) { // a timber hall; a tower to run to; a walled house; the seat of a lordship
+    const g = s.g, parts = [], R = -0.3, snow = s.season === 3, H = (x, y, o) => parts.push([x, y, () => s.house({ x, y, win: 0, ...o })]);
+    const [X, Y] = [[58, 40], [70, 48], [84, 56], [96, 60]][e], ring = [[-X, -Y * 0.72], [-X * 0.5, -Y], [X * 0.72, -Y], [X, -Y * 0.55], [X, Y * 0.72], [X * 0.66, Y], [-X * 0.72, Y], [-X, Y * 0.5]];
+    s.rot = R; s.court(ring, snow ? '#c9cbc4' : ['#8b8258', '#93835c', '#94866a', '#968d79'][e], e > 1); s.rot = 0;
+    const row = (p, q, h, teeth) => parts.push(s.curtain(p, q, h, teeth)), flag = (x, y, z) => { const p = s.scr(s.spin([x, y, z])); s.ink(p, [p[0], p[1] - 19], 1.1, 0.9); g.fillStyle = '#3d6c91'; g.beginPath(); g.moveTo(p[0], p[1] - 19); g.quadraticCurveTo(p[0] + 7, p[1] - 22, p[0] + 15, p[1] - 17.5); g.lineTo(p[0] + 11, p[1] - 14.5); g.lineTo(p[0] + 15, p[1] - 11); g.quadraticCurveTo(p[0] + 7, p[1] - 14, p[0], p[1] - 11); g.fill(); g.strokeStyle = 'rgba(20,30,40,.5)'; g.lineWidth = 0.4; g.stroke(); };
+    const man = (x, y, o) => parts.push([x, y, () => { const p = s.scr(s.spin([x, y, 0])); person(g, { x: p[0], y: p[1], k: 0.86, ...o }); }]);
+    if (e === 0) {
+      H(-4, -8, { L: 60, D: 25, H: 13, R: 17, wall: 'timber', roof: 'thatch', door: -0.2, lights: [[0.52, 0.06, 0.24, 0.62], [0.72, 0.06, 0.24, 0.62], [0.9, 0.06, 0.24, 0.62]] }); H(32, 2, { L: 32, D: 19, H: 12, R: 12, a: 1.571, wall: 'timber', roof: 'thatch' }); H(-38, 14, { L: 23, D: 15, H: 8, R: 9, a: 0.3, wall: 'wattle', roof: 'thatch' });
+      for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], n = Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 4); if (i === 5) continue; parts.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, () => { for (let k = 0; k <= n; k++) { const x = p[0] + (q[0] - p[0]) * k / n, y = p[1] + (q[1] - p[1]) * k / n; s.ink(s.scr(s.spin([x, y, 0])), s.scr(s.spin([x, y, 7 + s.r() * 2])), 1.3, 0.62); } for (const z of [2.5, 5.5]) s.ink(s.scr(s.spin([...p, z])), s.scr(s.spin([...q, z])), 1.1, 0.55); }]); }
+      man(4, 26, { coat: '#7f4336', phase: 1 }); man(-10, 30, { gown: 1, coat: '#75583f', phase: 2 }); s.group(R, parts); return;
+    }
+    const h = [0, 12, 15, 17][e], teeth = e === 3; ring.forEach((p, i) => { if (i !== 5) row(p, ring[(i + 1) % 8], h, teeth); });
+    const gx = -X * 0.03, gp = ring[5], gq = ring[6]; row(gp, [gx + 11, Y], h, teeth); row([gx - 11, Y], gq, h, teeth); // the gate stands in the near wall
+    const stone = e > 1 ? 'stone' : 'timber', W = 28 + e * 2, tx = -X * 0.42, ty = -Y * 0.36;
+    parts.push([tx, ty + 4, () => { s.tower({ x: tx, y: ty, W, H: 50 + e * 7, wall: e > 2 ? 'dressed' : 'stone', cap: e > 1, turret: e > 1 }); flag(tx - (e > 1 ? W * 0.3 : 0), ty, 52 + e * 7 + (e > 1 ? 11 : 0)); }]);
+    if (e === 1) { H(tx + W / 2 + 25, ty - 2, { L: 50, D: 23, H: 14, R: 15, wall: 'timber', roof: 'thatch', door: -0.2, lights: [[0.56, 0.08, 0.24, 0.62], [0.8, 0.08, 0.24, 0.62]] }); H(X * 0.7, Y * 0.3, { L: 31, D: 17, H: 9, R: 10, a: 1.571, wall: 'stone', roof: 'thatch' }); }
+    else {
+      const hx = tx + W / 2 + 33, L = 66; // the great hall: tall lights at the lord's end, a porch at the other
+      H(hx, ty - 2, { L, D: 28, H: 22 + e, R: 18, wall: e > 2 ? 'lime' : 'stone', roof: 'slate', door: null, lights: [[0.42, 0.075, 0.16, 0.66, 2, 1], [0.6, 0.075, 0.16, 0.66, 2, 1], [0.79, e > 2 ? 0.14 : 0.075, 0.12, 0.76, e > 2 ? 4 : 2, 1]] });
+      parts.push([hx - 6, ty - 1, () => { s.box({ x: hx - 6, y: ty - 2, z: 38 + e, L: 7, D: 7, H: 6, wall: 'timber', shade: 0 }); s.house({ x: hx - 6, y: ty - 2, z: 44 + e, L: 8, D: 8, H: 0.4, R: 5, wall: 'timber', roof: 'slate', shade: 0, win: 0 }); }]); // the smoke louvre
+      H(hx - 21, ty + 17, { L: 14, D: 13, H: 13, R: 9, a: 1.571, wall: 'dressed', roof: 'slate', door: null, lights: [] });
+      parts.push([hx - 21, ty + 26, () => { const q = [[-3.4, 11], [3.4, 11], [3.4, 0], [-3.4, 0]].map(p => s.scr(s.spin([hx - 21 + p[0], ty + 24.2, p[1]]))); g.fillStyle = '#23211f'; g.beginPath(); g.moveTo(...q[3]); g.lineTo(q[0][0], q[0][1] + 3); g.quadraticCurveTo((q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2 - 3, q[1][0], q[1][1] + 3); g.lineTo(...q[2]); g.fill(); }]);
+      const wx = Math.min(X - 17, hx + L / 2 + 6); // the solar wing, its lit gable to the court
+      if (e > 2) H(wx, ty + 14, { L: 50, D: 25, H: 25, R: 16, a: 1.571, wall: 'lime', roof: 'slate', chimney: -0.62, end: null, lights: [[0.3, 0.1, 0.14, 0.4, 3], [0.7, 0.1, 0.14, 0.4, 3]], door: null });
+      if (e > 2) parts.push([wx, ty + 40, () => { const q = [[-12.5, 25], [12.5, 25], [12.5, 0], [-12.5, 0]].map(p => s.scr(s.spin([wx + p[0], ty + 39.2, p[1]]))); s.window(q, 0.5, 0.42, 0.12, 0.44, 4); s.window(q, 0.5, 0.3, 0.6, 0.86, 3); }]);
+      H(-X * 0.74, Y * 0.36, { L: 38, D: 18, H: 11, R: 10, a: 1.571, wall: 'stone', roof: 'slate' }); // stables
+      H(-X * 0.34, Y * 0.62, { L: 30, D: 17, H: 11, R: 10, wall: e > 2 ? 'lime' : 'stone', roof: 'slate', chimney: 0.7, win: 1 }); // kitchen
+      if (e === 2) H(X * 0.72, Y * 0.3, { L: 34, D: 18, H: 12, R: 10, a: 1.571, wall: 'stone', roof: 'slate' });
+      for (const [x, y] of [[X * 0.3, Y * 0.52], [X * 0.36, Y * 0.6]]) parts.push([x, y, () => { const p = s.scr(s.spin([x, y, 0])); drawLoad(g, 'ale', p[0], p[1]); }]);
+      parts.push([X * 0.12, Y * 0.18, () => { const p = s.scr(s.spin([X * 0.12, Y * 0.18, 0])); g.save(); g.translate(...p); g.scale(0.8, 0.8); pony(g, 0, 0, -1, 0, []); g.restore(); }]);
+    }
+    parts.push([gx, Y + 5, () => { // the gatehouse
+      if (e === 1) { for (const d of [-10, 10]) s.box({ x: gx + d, y: Y, L: 6, D: 7, H: 16 }); return; }
+      if (e === 2) s.house({ x: gx, y: Y, L: 26, D: 16, H: 20, R: 11, wall: 'dressed', roof: 'slate', door: null, lights: [[0.5, 0.2, 0.1, 0.3, 2]] });
+      else { s.box({ x: gx, y: Y, L: 24, D: 18, H: 27, wall: 'dressed' }); for (const d of [-14, 14]) { s.box({ x: gx + d, y: Y + 3, L: 11, D: 14, H: 31, wall: 'dressed' }); for (const k of [-3.8, 3.8]) for (const m of [-5, 5]) s.box({ x: gx + d + k, y: Y + 3 + m, z: 31, L: 3.4, D: 3.4, H: 4, wall: 'dressed', shade: 0 }); } }
+      const f = Y + (e === 2 ? 8.1 : 9.1), q = [[-5, 14], [5, 14], [5, 0], [-5, 0]].map(p => s.scr(s.spin([gx + p[0], f, p[1]]))); g.fillStyle = '#1d1c1b'; g.beginPath(); g.moveTo(...q[3]); g.lineTo(q[0][0], q[0][1] + 5); g.quadraticCurveTo((q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2 - 5, q[1][0], q[1][1] + 5); g.lineTo(...q[2]); g.fill();
+    }]);
+    man(X * 0.02, Y * 0.36, { arm: 'bill', coat: '#3d6c91', phase: 1 }); man(X * 0.2, Y * 0.42, { arm: 'bow', coat: '#3d6c91', phase: 2 }); if (e > 1) { man(-X * 0.12, Y * 0.2, { gown: 1, coat: '#7f4336', phase: 1 }); man(gx + 24, Y + 11, { arm: 'bill', coat: '#3d6c91', dir: -1, phase: 3 }); }
+    s.group(R, parts);
   },
   bakehouse(s, e) { const [w, r] = fabric(Math.max(1, e), 1); s.house({ L: 28, D: 18, H: 12, R: 9, a: 0.24, wall: w, roof: r, chimney: 0.85 }); s.cone(21, 6, 15, 11, '#94775c'); },
   smithy(s, e) {
@@ -357,7 +438,7 @@ function cow(g, x, y, c = '#4a3c31', flip = 0) {
 /* People. `load` is what is truly on the back; `phase` is the step; a man with no work sits. */
 const LOADS = ['log', 'sack', 'fleece', 'peat', 'cloth', 'iron'];
 const SKIN = ['#c79a77', '#b98a66', '#d0a583'];
-function person(g, { x = 0, y = 0, dir = 1, phase = 0, coat = '#7c5a3c', hood = '#7a4032', load = null, arm = null, sit = 0, k = 1, gown = 0, tool = null }) {
+function person(g, { x = 0, y = 0, dir = 1, phase = 0, coat = '#7c5a3c', hood = '#7a4032', load = null, arm = null, sit = 0, k = 1, gown = 0, tool = null, hands = 0 }) {
   g.save(); g.translate(x, y); g.scale(dir * k, k); g.lineCap = 'round'; g.lineJoin = 'round';
   g.fillStyle = 'rgba(28,36,36,.28)'; g.beginPath(); g.ellipse(2.4, 0.3, 4.4, 1.1, 0, 0, 7); g.fill();
   const st = Math.sin(phase) * 2.1, hose = '#4b443b', cloth = c => { const q = g.createLinearGradient(-3, 0, 3.4, 0); q.addColorStop(0, tone(c, 1.16)); q.addColorStop(0.45, tone(c, 0.94)); q.addColorStop(1, tone(c, 0.54)); return q; };
@@ -370,7 +451,7 @@ function person(g, { x = 0, y = 0, dir = 1, phase = 0, coat = '#7c5a3c', hood = 
   else { g.moveTo(-2.1, -14.2); g.quadraticCurveTo(0, -15, 2, -14.2); g.quadraticCurveTo(2.2, -11, 1.8, -9.6); g.lineTo(2.7, -5.4); g.quadraticCurveTo(0, -4.7, -2.7, -5.4); g.lineTo(-1.8, -9.6); g.quadraticCurveTo(-2.4, -12, -2.1, -14.2); }
   g.fill(); g.strokeStyle = 'rgba(25,24,22,.45)'; g.lineWidth = 0.28; g.stroke(); g.strokeStyle = '#33281e'; g.lineWidth = 0.55; g.beginPath(); g.moveTo(-1.8, -9.5); g.lineTo(1.8, -9.5); g.stroke();
   g.strokeStyle = 'rgba(20,20,20,.22)'; g.lineWidth = 0.35; for (const d of [-1, 0.2, 1.2]) { g.beginPath(); g.moveTo(d * 0.7, -9); g.lineTo(d * 1.2, gown ? -1.2 : -5.6); g.stroke(); }
-  const hand = load ? [1.8, -15.6] : arm || tool ? [3.7, -11] : [1.6 - st * 0.7, -8.2]; // the near arm
+  const hand = load || hands ? [1.8, -15.6] : arm || tool ? [3.7, -11] : [1.6 - st * 0.7, -8.2]; // the near arm
   g.strokeStyle = tone(coat, 0.76); g.lineWidth = 1.35; g.beginPath(); g.moveTo(0.9, -13.4); g.lineTo(2.5, -11.6); g.lineTo(...hand); g.stroke(); const skin = SKIN[Math.abs(Math.round(phase * 3)) % 3]; g.fillStyle = skin; g.beginPath(); g.arc(hand[0], hand[1], 0.6, 0, 7); g.fill();
   g.beginPath(); g.ellipse(0.65, -16.2, 1.15, 1.45, 0.12, 0, 7); g.fill(); g.fillStyle = 'rgba(60,34,20,.28)'; g.beginPath(); g.ellipse(1.1, -15.9, 0.65, 1.1, 0, 0, 7); g.fill();
   if (arm) { g.fillStyle = '#8b9395'; g.beginPath(); g.ellipse(0.35, -16.8, 1.75, 1.45, 0, 3.05, 6.4); g.lineTo(-1.9, -15.7); g.fill(); g.strokeStyle = '#e2e6e4'; g.lineWidth = 0.3; g.beginPath(); g.arc(0, -16.9, 1.1, 3.4, 4.9); g.stroke(); }
@@ -416,4 +497,26 @@ function pony(g, x, y, dir, phase, loads, rider) {
   g.strokeStyle = '#221b17'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(3.6, -12.6); g.quadraticCurveTo(7, -14.6, 8.8, -18.6); g.stroke(); g.beginPath(); g.moveTo(-8.2, -11); g.quadraticCurveTo(-11, -9, -9.8, -3.6); g.stroke();
   if (rider) { g.save(); g.translate(-0.6, -5.2); person(g, { ...rider, sit: 0, gown: 0, phase: 0.01 }); g.restore(); }
   else { g.fillStyle = '#7b6a4c'; g.fillRect(-4.6, -12.4, 8.4, 1.6); drawLoad(g, loads[0], -3, -9); drawLoad(g, loads[1], 2.6, -8.6); } g.restore();
+}
+
+/*
+ * Carriers are what the player must find first, so they break the rules the scenery keeps. They wear undyed
+ * linen, their loads are drawn larger, and a pale edge lifts them off grass and road alike. A man with no work
+ * has no edge and drops back into the scene. Each pose is drawn once and kept.
+ */
+const POSES = new Map(), LINEN = '#cfc2a4';
+function carrier(g, x, y, dir, phase, load, { k = 1, ponyLoads = null, idle = 0, hood = '#7a4032' } = {}) {
+  const step = idle ? 0 : Math.floor((((phase / 6.2832) % 1) + 1) % 1 * 8), key = [step, load, ponyLoads && ponyLoads.join('+'), idle, ponyLoads ? '' : hood].join('/'), q = 5, w = ponyLoads ? 40 : 28, up = 34, h = 40;
+  let c = POSES.get(key);
+  if (!c) {
+    const a = document.createElement('canvas'); a.width = w * q; a.height = h * q; const b = a.getContext('2d'); b.scale(q, q); b.translate(w / 2, up); const ph = step * 0.7854;
+    if (ponyLoads) pony(b, 0, 0, 1, ph || 0.01, ponyLoads); else { person(b, { phase: ph, coat: idle ? '#8a7f69' : LINEN, hood, sit: idle, hands: load ? 1 : 0 }); if (load) { b.save(); b.translate(-0.8, -15.2); b.scale(1.35, 1.35); drawLoad(b, load, 0, 0); b.restore(); } }
+    c = document.createElement('canvas'); c.width = a.width; c.height = a.height; const m = c.getContext('2d');
+    if (!idle) { // the edge: the same outline, in pale, just outside itself (the ground shadow is left out)
+      const t = document.createElement('canvas'); t.width = a.width; t.height = a.height; const u = t.getContext('2d'); u.drawImage(a, 0, 0, a.width, (up - 0.9) * q, 0, 0, a.width, (up - 0.9) * q); u.globalCompositeOperation = 'source-in'; u.fillStyle = '#f3ead0'; u.fillRect(0, 0, t.width, t.height);
+      for (let i = 0; i < 16; i++) m.drawImage(t, Math.cos(i * 0.3927) * 0.5 * q, Math.sin(i * 0.3927) * 0.5 * q);
+    }
+    m.drawImage(a, 0, 0); POSES.set(key, c);
+  }
+  g.save(); g.translate(x, y); g.scale(dir * k, k); g.drawImage(c, -w / 2, -up, w, h); g.restore();
 }
