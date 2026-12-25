@@ -41,13 +41,13 @@ export const ART: Record<Kind, string> = { hall: 'hall', cottage: 'cottage', woo
 /** Room each drawing needs round its foot: half width, above, below. And its scale beside the people. */
 const ROOM: Record<string, [number, number, number]> = { hall: [124, 118, 74], quarry: [70, 60, 40], fishery: [64, 60, 36], chapel: [112, 104, 66], slate: [70, 60, 40], quay: [74, 70, 44] };
 const SCALE: Partial<Record<Kind, number>> = { hall: 0.92, farm: 0.92, quarry: 0.7, fishery: 0.72, store: 0.92, peat: 0.95, chapel: 0.6, slate: 0.7, vaccary: 0.86, sheepfold: 0.8, fulling: 0.86, bloomery: 0.86, charcoal: 0.8, ironpit: 0.85, quay: 0.72, market: 0.86, stable: 0.9 };
-const COATS = ['#75583f', '#7f4336', '#48667a', '#667046', '#8d7443'];
+const COATS = ['#c0392b', '#2f6fd6', '#e0a526', '#3f9142', '#8e44ad'];
 /** Where a chimney stands on each drawing, and how much it smokes. */
 const SMOKE: Partial<Record<Kind, [number, number, number]>> = { cottage: [5, -24, 0.55], bakehouse: [12, -32, 0.95], hall: [26, -44, 0.8], farm: [-18, -36, 0.6], brewhouse: [-12, -32, 0.9], smithy: [-11, -30, 0.9], bloomery: [-17, -30, 1.2], charcoal: [-11, -18, 1.1], malthouse: [22, -24, 0.7] };
 /** Those that smoke only while there is work in hand. */
 const FIRED: ReadonlySet<Kind> = new Set<Kind>(['bakehouse', 'brewhouse', 'smithy', 'bloomery', 'charcoal', 'malthouse']);
 
-const mark = { good: '#ffd83a', edge: '#1c2522' };
+const mark = { good: '#ffd83a', edge: '#1c2522', line: '#1b1713' };
 /** The colour each holder's land is drawn in: yours, Pennington, Hudleston, the abbey. */
 export const HOLDER: Record<number, string> = { 0: '#ffd83a', 1: '#c8553d', 2: '#4f86b5', 3: '#efe9da' };
 /** The sides of a node's brick, by direction (lattice.ts). */
@@ -100,7 +100,6 @@ export class Scene {
   private sites: { key: string; at: [number, number][] } = { key: '', at: [] };
   private readonly flock: { x: number; y: number; d: number; f: number }[] = [];
   private marked = '';
-  private cloud: HTMLCanvasElement | null = null;
   /** The network of the state last drawn: worked out once a state, not once a frame. */
   private nets: { of: GameState; all: { d: GameState; net: Net; house: number }[] } | null = null;
   private readonly spots = new Map<number, Scene['wood']['at'][number]>();
@@ -130,6 +129,7 @@ export class Scene {
     g.scale(res, res);
     g.translate(w, up);
     draw(g);
+    if (!key.startsWith('field')) edge(c, 0.6 * res);
     s = { c, w, up, h: up + down };
     if (this.sprites.size > 700) this.sprites.clear();
     this.sprites.set(key, s);
@@ -368,7 +368,7 @@ export class Scene {
     const R = cam.x + width / cam.z;
     const B = cam.y + height / cam.z;
     g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * dpr * cam.z, -cam.y * dpr * cam.z);
-    g.fillStyle = season === 3 ? '#b7bfc0' : '#78854f';
+    g.fillStyle = season === 3 ? '#cfdbe0' : '#5f9c36';
     g.fillRect(L, T, R - L, B - T);
     g.imageSmoothingQuality = 'high';
     this.store.draw(g, season, L, T, R, B);
@@ -395,8 +395,8 @@ export class Scene {
     const near = all.flatMap(({ d: dale, net: ways, house }) => dale.roads.filter(inView).map(r => ({ r, ways, house, dale })));
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    const mud = season === 3 ? ['#8b8676', '#b9b6a8', '#7a7464'] : ['#7f6d4e', '#95805c', '#6d5b3f'];
-    for (const [w, c, a] of [[8.4, mud[0], 0.2], [6, mud[0], 0.5], [4.4, mud[1], 1], [0.9, mud[2], 0.6]] as [number, string, number][]) {
+    const mud = season === 3 ? ['#7d7466', '#d8d2c0', '#a89f8c'] : ['#5a3f1e', '#c79a56', '#a17a3e'];
+    for (const [w, c, a] of [[6.4, mud[0], 1], [4.6, mud[1], 1], [1, mud[2], 1]] as [number, string, number][]) {
       g.lineWidth = w;
       g.strokeStyle = c;
       g.globalAlpha = a;
@@ -404,7 +404,7 @@ export class Scene {
     }
     g.globalAlpha = 1;
     // Tracks: stone laid over the earth, with a kerb.
-    for (const [w, c, dash] of [[6, '#5f5d54', []], [4.6, season === 3 ? '#cfcfc8' : '#aeaa9b', []], [3.2, '#837f72', [1.6, 3]]] as [number, string, number[]][]) {
+    for (const [w, c, dash] of [[6.8, '#2e2b26', []], [5, season === 3 ? '#e6e8e6' : '#c9c6ba', []], [5, '#77736a', [0.9, 3.4]]] as [number, string, number[]][]) {
       g.lineWidth = w;
       g.strokeStyle = c;
       g.setLineDash(dash);
@@ -481,7 +481,7 @@ export class Scene {
     }
 
     // People. Carriers are held up in size as the view pulls back, so the network can always be read.
-    const size = Math.max(1, 1.2 / Math.sqrt(cam.z));
+    const size = Math.max(1.22, 1.36 / Math.sqrt(cam.z));
     const along = (path: readonly number[], i: number, j: number, t0: number, t1: number): [number, number, number, number] => {
       const k = Math.max(0, Math.min(1, (clock - t0) / Math.max(1, t1 - t0)));
       const p = this.ground.between(path[i], path[j], k);
@@ -510,7 +510,6 @@ export class Scene {
     things.sort((p, q) => p.d - q.d);
     for (const th of things) th.draw();
 
-    if (over.view === 'dale') this.clouds(g, t, season);
     for (const { d: dale } of all) for (const b of dale.buildings) {
       const m = SMOKE[b.kind];
       if (!m || !b.up || (b.kind === 'cottage' && !isHome(b)) || (FIRED.has(b.kind) && b.sown !== 1)) continue;
@@ -588,7 +587,7 @@ export class Scene {
     // Yours last, so that it lies over a neighbour's where the two meet.
     for (const [o, line] of [...lines].sort((p, q) => q[0] - p[0])) {
       if (!whole && o !== 0) continue;
-      g.globalAlpha = whole ? 0.95 : 0.6;
+      g.globalAlpha = 1;
       for (const [w, c] of [[whole ? 5 : 3, mark.edge], [whole ? 2.8 : 1.5, HOLDER[o]]] as [number, string][]) { g.lineWidth = w / Math.sqrt(z); g.strokeStyle = c; g.stroke(line); }
     }
     g.globalAlpha = 1;
@@ -641,26 +640,6 @@ export class Scene {
       if (!stone) for (let i = 0; i <= 4; i++) { const [x, y] = at(i / 4, side); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 5); g.stroke(); }
     }
   }
-
-  private clouds(g: CanvasRenderingContext2D, t: number, season: number): void {
-    if (!this.cloud) {
-      const c = document.createElement('canvas');
-      c.width = c.height = 256;
-      const q = c.getContext('2d')!;
-      for (const [x, y, r] of [[128, 128, 120], [80, 120, 76], [178, 140, 74]]) {
-        const a = q.createRadialGradient(x, y, 0, x, y, r);
-        a.addColorStop(0, 'rgba(24,34,44,.5)');
-        a.addColorStop(1, 'rgba(24,34,44,0)');
-        q.fillStyle = a;
-        q.fillRect(0, 0, 256, 256);
-      }
-      this.cloud = c;
-    }
-    g.globalAlpha = season === 3 ? 0.14 : 0.26;
-    const span = this.ground.w + 1200;
-    for (let i = 0; i < 4; i++) g.drawImage(this.cloud, ((t * 8 + i * 790) % span) - 760, TOP + 40 + i * (this.map.h * TY) / 4.4, 740, 250);
-    g.globalAlpha = 1;
-  }
 }
 
 function ring(g: CanvasRenderingContext2D, x: number, y: number, r: number, z: number, a = 1): void {
@@ -669,22 +648,19 @@ function ring(g: CanvasRenderingContext2D, x: number, y: number, r: number, z: n
   g.globalAlpha = 1;
 }
 
-/** A flag stone with its pennant and the loads waiting there. A full one turns yellow and stands taller. */
+/** A flag on its pole, and the loads waiting there. A full one turns yellow and stands taller. */
 function stoop(g: CanvasRenderingContext2D, x: number, y: number, goods: LoadArt[], t: number): void {
   const full = goods.length >= FLAG_CAP;
-  const up = full ? 1.5 : 1;
-  const top = 9 + 7 * up;
-  g.fillStyle = 'rgba(28,36,36,.25)';
-  g.fillRect(x, y - 0.6, 6, 1.4);
-  g.fillStyle = '#a9aaa0';
-  g.strokeStyle = '#2a2f2e';
-  g.lineWidth = 0.45;
-  g.beginPath(); g.roundRect(x - 1.2, y - 8, 2.4, 8, 0.8); g.fill(); g.stroke();
-  g.beginPath(); g.moveTo(x, y - 8); g.lineTo(x, y - top); g.stroke();
-  const w = Math.sin(t * 3);
-  g.fillStyle = full ? mark.good : '#5a7488';
-  g.beginPath(); g.moveTo(x, y - top); g.quadraticCurveTo(x + 3 * up, y - top + w, x + 6.4 * up, y - top + 1.8 * up + w); g.lineTo(x, y - top + 3.8 * up); g.fill();
-  if (full) g.stroke();
+  const up = full ? 1.45 : 1.1;
+  const top = 12 + 8 * up;
+  g.fillStyle = 'rgba(16,22,30,.42)';
+  g.beginPath(); g.ellipse(x + 3, y + 0.4, 5, 1.5, 0, 0, 7); g.fill();
+  g.lineCap = 'butt';
+  for (const [w, c] of [[2.6, mark.line], [1.2, '#f3e6c0']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x, y + 0.6); g.lineTo(x, y - top - (w > 2 ? 0.7 : 0)); g.stroke(); }
+  const w = Math.sin(t * 3) * 0.8;
+  g.fillStyle = full ? mark.good : '#2f6fd6';
+  g.strokeStyle = mark.line; g.lineWidth = 0.9; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(x + 0.6, y - top); g.quadraticCurveTo(x + 4 * up, y - top + w, x + 8.6 * up, y - top + 2.6 * up + w); g.quadraticCurveTo(x + 4 * up, y - top + 4.2 * up + w, x + 0.6, y - top + 5.4 * up); g.closePath(); g.fill(); g.stroke();
   goods.slice(0, 12).forEach((l, i) => { const r = Math.floor(i / 4); drawLoad(g, l, x + 7 + (i % 4) * 6 + r * 2.4, y + 4 - r * 4.6); });
 }
 
@@ -725,49 +701,60 @@ function works(g: CanvasRenderingContext2D, x: number, y: number, b: Building): 
 }
 
 function smoke(g: CanvasRenderingContext2D, x: number, y: number, t: number, k: number): void {
-  g.fillStyle = '#eeeeea';
-  for (let i = 0; i < 7; i++) {
-    const q = (t * 0.16 + i / 7) % 1;
-    g.globalAlpha = 0.32 * (1 - q) * smooth(q * 7);
-    g.beginPath(); g.ellipse(x + q * 28 * k + Math.sin(q * 7 + i) * 2.5, y - q * 40 * k, (1.6 + q * 9) * k, (1.4 + q * 6.5) * k, 0, 0, 7); g.fill();
+  for (let i = 0; i < 3; i++) {
+    const q = (t * 0.12 + i / 3) % 1;
+    const r = (1.4 + q * 3.6) * k;
+    g.globalAlpha = q > 0.75 ? (1 - q) * 4 : 1;
+    for (const [d, c] of [[0.6, '#8d959a'], [0, '#e2e7e9']] as [number, string][]) { g.fillStyle = c; g.beginPath(); g.ellipse(x + q * 13 * k + Math.sin(q * 7 + i), y - q * 24 * k, r + d, (r + d) * 0.85, 0, 0, 7); g.fill(); }
   }
   g.globalAlpha = 1;
 }
-
-/** One strip of plough land, about a node wide, its ridges in the shallow S an ox team leaves. */
-function field(g: CanvasRenderingContext2D, kind: string, v: number, snow: boolean): void {
-  const r = stream(v * 9 + kind.length);
-  const base: Record<string, string> = { turf: '#7a8450', plough: '#6f5b42', shoot: '#76804a', green: '#7f8d49', gold: '#b0975a', stubble: '#958257', fallow: '#7f8552' };
-  const c = snow ? '#b4afa0' : base[kind];
-  const P = (u: number, w: number): [number, number] => [-19 + u * 38 + (w - 0.5) * 5 + Math.sin(w * 5.6 - 0.4) * 1.8, (w - 0.5) * 22 + Math.sin(u * 3 + v) * 1.2];
-  g.beginPath();
-  for (let i = 0; i <= 8; i++) g.lineTo(...P(i / 8, 0));
-  for (let i = 0; i <= 5; i++) g.lineTo(...P(1, i / 5));
-  for (let i = 8; i >= 0; i--) g.lineTo(...P(i / 8, 1));
-  for (let i = 5; i >= 0; i--) g.lineTo(...P(0, i / 5));
-  g.closePath();
-  g.fillStyle = c; g.globalAlpha = 0.9; g.fill(); g.globalAlpha = 0.45; g.strokeStyle = '#4d4632'; g.lineWidth = 0.8; g.stroke();
-  for (let u = 0.05; u < 0.98; u += 0.095) for (const [d, col, a] of [[0, '#2f2a1e', 0.3], [0.045, '#f0e2b0', 0.17]] as [number, string, number][]) {
-    g.strokeStyle = col; g.globalAlpha = a; g.lineWidth = 1.1; g.beginPath();
-    for (let i = 0; i <= 6; i++) g.lineTo(...P(u + d, 0.05 + i * 0.15));
-    g.stroke();
-  }
-  const tall = kind === 'gold' ? 4.4 : kind === 'green' ? 3 : kind === 'shoot' ? 1.6 : kind === 'stubble' ? 1.2 : 0;
-  if (tall) for (let i = 0; i < 190; i++) { const [x, y] = P(0.02 + r() * 0.96, 0.03 + r() * 0.94); g.strokeStyle = tone(c, 0.62 + r() * 0.75); g.globalAlpha = 0.7; g.lineWidth = 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 0.5, y - tall * (0.7 + r() * 0.5)); g.stroke(); }
+/** A dark line round whatever has been drawn, its shadow left out. */
+function edge(c: HTMLCanvasElement, r: number): void {
+  const g = c.getContext('2d')!;
+  const px = g.getImageData(0, 0, c.width, c.height);
+  const flat = document.createElement('canvas');
+  flat.width = c.width; flat.height = c.height;
+  const f = flat.getContext('2d')!;
+  const d = f.createImageData(c.width, c.height);
+  for (let i = 0; i < px.data.length; i += 4) if (px.data[i + 3] > 190) { d.data[i] = 27; d.data[i + 1] = 23; d.data[i + 2] = 19; d.data[i + 3] = 255; }
+  f.putImageData(d, 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalAlpha = 1;
+  g.globalCompositeOperation = 'destination-over';
+  for (let a = 0; a < 12; a++) g.drawImage(flat, Math.cos((a * Math.PI) / 6) * r, Math.sin((a * Math.PI) / 6) * r);
+  g.globalCompositeOperation = 'source-over';
+}
+
+/** One strip of plough land, about a node wide: flat, with straight hard furrows. */
+function field(g: CanvasRenderingContext2D, kind: string, v: number, snow: boolean): void {
+  const base: Record<string, [string, string]> = { turf: ['#6f9a3a', '#5a8430'], plough: ['#9a6a38', '#6b4522'], shoot: ['#9a6a38', '#6fb03c'], green: ['#8fb844', '#5f9430'], gold: ['#f0c848', '#c08e24'], stubble: ['#d2aa58', '#a07c38'], fallow: ['#94a848', '#768a38'] };
+  const [c, line] = snow ? ['#e2e8ea', '#a89a84'] : base[kind];
+  const P = (u: number, w: number): [number, number] => [-18 + u * 36 + (w - 0.5) * 5, (w - 0.5) * 21];
+  g.beginPath();
+  for (const [u, w] of [[0, 0], [1, 0], [1, 1], [0, 1]]) g.lineTo(...P(u, w));
+  g.closePath();
+  g.fillStyle = c; g.fill();
+  g.lineCap = 'butt';
+  for (let i = 0; i < 7; i++) { g.strokeStyle = line; g.lineWidth = 1.7; g.beginPath(); g.moveTo(...P((i + 0.5) / 7, 0.03)); g.lineTo(...P((i + 0.5) / 7, 0.97)); g.stroke(); }
+  // Standing corn, in rows across the furrows.
+  const tall = kind === 'gold' ? 4 : kind === 'green' ? 3 : kind === 'shoot' ? 1.6 : 0;
+  if (tall && !snow) for (let j = 0; j < 7; j++) for (let i = 0; i < 14; i++) { const [x, y] = P((i + 0.5 + ((j + v) % 2) * 0.5) / 14.6, (j + 0.9) / 7.4); g.strokeStyle = i % 2 ? tone(c, 1.2) : line; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - tall); g.stroke(); }
+  g.strokeStyle = '#3a2a14'; g.lineWidth = 0.9; g.lineJoin = 'miter';
+  g.beginPath(); for (const [u, w] of [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]) g.lineTo(...P(u, w)); g.stroke();
 }
 
 /** Workable stone at the foot of the fell, smaller as it is cut away. */
 function outcrop(g: CanvasRenderingContext2D, v: number, left: number): void {
   const r = stream(v * 31 + 7);
-  g.fillStyle = 'rgba(28,36,36,.28)';
+  g.fillStyle = 'rgba(16,22,30,.42)';
   g.beginPath(); g.ellipse(4, 2, 17, 5, 0, 0, 7); g.fill();
   for (let i = 0; i < 3 + left * 4; i++) {
     const x = -13 + r() * 26;
     const y = 2 - r() * 11 * (1 - Math.abs(x) / 17);
     const q = 3.4 + r() * 4;
-    g.fillStyle = tone('#878a88', 0.68 + r() * 0.45);
+    g.fillStyle = tone('#a3a39c', [0.66, 0.92, 1.14][Math.floor(r() * 3)]);
     g.beginPath(); g.moveTo(x - q, y + 2); g.lineTo(x - q * 0.7, y - q * 0.7); g.lineTo(x + q * 0.3, y - q); g.lineTo(x + q, y - q * 0.2); g.lineTo(x + q * 0.8, y + 2.4); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(30,34,34,.4)'; g.lineWidth = 0.4; g.stroke();
+    g.strokeStyle = '#1b1713'; g.lineWidth = 0.8; g.stroke();
   }
 }

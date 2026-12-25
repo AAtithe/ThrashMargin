@@ -519,6 +519,15 @@ In order: gunners, boats on tarns, traits, the deer park, lawsuits, the third on
 
 ## 15. Look, sound and screen
 
+**The look changed on 2026-12-25, by the owner's word: "too shaded", with harder lines wanted, closer to the old settlement games.** This replaces
+"painted realism" wherever it is described below; plans, buildings, seasons and screens are as they were. All of it is still original and drawn by code.
+
+- Flat colour in three tones, lit, plain and shaded, and nothing between. No washes, stains, grain, haze or cloud shadow. One solid cast shadow.
+- A dark line round everything that stands, and inside it at every corner. Thatch, slate, stone and board are a few bold strokes each.
+- Ground in flat patches with hard edges, light in steps, and tufts for texture. Blue water with a sand bank. Bright greens, golden thatch, blue slate.
+- Flags are blue on white poles, and yellow when full. Carriers wear near white, with hoods in five strong colours, and stand a fifth larger than the scale of the houses. They are to be the brightest things on the map.
+- What is chosen is outlined in yellow along its own shape.
+
 Visual study (2026-12-25): `prototypes/dalegarth/` (open `index.html`; nothing there is deployed). It draws one valley at
 1345, 1388, 1437 and 1485 in four seasons, with carriers, a road load view, a building ground view, the building sheet, a
 battlefield and the Michaelmas account. `art.js` is written to move into `src/game/` at D1. What it settled:

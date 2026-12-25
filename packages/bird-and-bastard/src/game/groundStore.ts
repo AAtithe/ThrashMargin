@@ -59,13 +59,13 @@ export class GroundStore {
   /** Blades of grass over the paint, for sharpness close to. */
   private grass(g: CanvasRenderingContext2D, cx: number, cy: number, season: number): void {
     const r = stream(cx * 71 + cy * 131 + 5);
-    const ink = season === 3 ? ['#6f6c55', '#e9ecec'] : season === 2 ? ['#5d5a30', '#b3a464'] : ['#4c5c2f', '#a3ad68'];
-    g.lineWidth = 0.6;
-    for (let i = 0; i < 620; i++) {
+    const ink = season === 3 ? ['#9fb2bd', '#ffffff'] : season === 2 ? ['#6c6a22', '#d2bc58'] : ['#3f7420', '#a9cf5c'];
+    g.lineWidth = 0.9;
+    for (let i = 0; i < 170; i++) {
       const x = r() * CHUNK;
       const y = r() * CHUNK;
-      const l = 1.2 + r() * 2.2;
-      const a = 0.14 + r() * 0.18;
+      const l = 1.8 + r() * 2;
+      const a = 0.85;
       const lean = (r() - 0.4) * 1.6;
       const gy = cy * CHUNK + y - TOP;
       if (gy < 40 || this.ground.read(this.ground.water, cx * CHUNK + x, gy + this.ground.heightAt(cx * CHUNK + x, gy)) > 0.12) continue;
