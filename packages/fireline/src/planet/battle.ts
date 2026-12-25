@@ -113,6 +113,7 @@ export function buildPlanetBattle(setup: BattleSetup, ids: { id: string; name: s
       heroes: false,
       generals: false,
       generalPicks: setup.sides.map(() => null),
+      generalCommand: false,
       // round7:structures begin. On in a war on battle rules 3; off is a planet battle exactly as before.
       structureUpgrades: rules3,
       strategicBuildings: rules3,

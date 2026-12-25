@@ -11,6 +11,7 @@ import { alloyStore, fuelStore, industryOn, wellDry } from '../sim/industry';
 import { FOUNDRY_ALLOYS, FOUNDRY_CREDITS, FOUNDRY_FUEL, FOUNDRY_RESERVE } from '../sim/rules';
 import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
+import { phantomSeenThrough } from '../sim/doctrine';
 import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
 import {
   BUILDINGS,
@@ -935,6 +936,36 @@ export class Renderer {
     // heroes:F1. The field General's orders: the order's ring round him, and a mark on each unit under one.
     if (cur.players.some(p => p.fieldOrder)) drawGeneralOrders(ctx, drawn, cur.players.map(p => p.fieldOrder), cur.tick + alpha);
 
+    // Doctrine Generals (doctrine.ts): the Feint's phantom tanks. To an enemy who cannot see through
+    // them they are Battle Tanks like any other, on ground it watches; to their own side, and to an
+    // enemy whose Spy or Intelligence Centre has them in reach, they are ghosts with a broken outline.
+    if (cur.phantoms) {
+      const prevPh = new Map((prev.phantoms ?? []).map(p => [p.id, p]));
+      for (const ph of cur.phantoms) {
+        const p = prevPh.get(ph.id) ?? ph;
+        const x = (p.x + (ph.x - p.x) * alpha) * TILE;
+        const y = (p.y + (ph.y - p.y) * alpha) * TILE;
+        if (!inView(x, y)) continue;
+        const own = ph.owner === 0 || isAlly(cur, ph.owner, 0);
+        if (!own && !vis[Math.floor(ph.y) * MAP_W + Math.floor(ph.x)]) continue;
+        const ghost = own || phantomSeenThrough(cur, ph, 0);
+        const hull = Math.atan2(p.fy + (ph.fy - p.fy) * alpha, p.fx + (ph.fx - p.fx) * alpha);
+        const pose: UnitPoseX = { hull, turret: hull, t: t + ph.id * 0.37, moving: true, cargo: 0, sinceShot: 9, hp: 1, firing: false };
+        if (ghost) ctx.globalAlpha = 0.38 + 0.08 * Math.sin(t * 4 + ph.id);
+        drawUnit(ctx, 'tank', ph.owner, x, y, pose);
+        if (ghost) {
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(220,230,255,0.7)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(x, y + 2, 15, 10.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+
     // 5b. Aircraft, in one pass over every ground unit: the shadow on the ground, then the craft
     // lifted above it with its rotor turning or a contrail behind it.
     this.aircraft(ctx, cur, prevById, aloft, ov, alpha, t, dt, now);
@@ -1364,6 +1395,13 @@ export class Renderer {
       for (const [cx, cy, r, until] of cur.smokes) {
         if (until <= cur.tick) continue;
         drawSmoke(ctx, cx * TILE, cy * TILE, r * TILE, t, (until - rt) / TICKS_PER_SECOND, Math.round(cx * 31 + cy * 17));
+      }
+    // Doctrine Generals (doctrine.ts): Radar Jamming, every side's, above the fog: a ring of static over
+    // the point, brightest for the side jammed. The flicker is the screen's own (the simulation has none).
+    if (cur.doctrineFx)
+      for (const e of cur.doctrineFx) {
+        if (e.kind !== 'jamming' || e.until <= cur.tick || e.x === undefined || e.y === undefined) continue;
+        drawJamming(ctx, e.x * TILE, e.y * TILE, (e.r ?? 0) * TILE, t, (e.until - rt) / TICKS_PER_SECOND, e.target === 0);
       }
     // round7:fortification: counter-battery marks on enemy batteries traced by side 0's team, above the fog.
     if (cur.reveals)
@@ -2059,5 +2097,33 @@ function repairFlash(ctx: CanvasRenderingContext2D, x: number, y: number, f: num
   g.addColorStop(1, 'rgba(80,140,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(x - 12, y - 12, 24, 24);
+  ctx.restore();
+}
+
+/**
+ * Radar Jamming (doctrine.ts): a ring of static over the jammed point, broken arcs and specks that
+ * flicker, fading out over its last two seconds. Stronger for the side jammed.
+ */
+function drawJamming(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, t: number, left: number, ours: boolean): void {
+  if (r <= 0) return;
+  const fade = Math.max(0, Math.min(1, left / 2));
+  ctx.save();
+  ctx.globalAlpha = (ours ? 0.85 : 0.55) * fade;
+  ctx.strokeStyle = ours ? 'rgba(255,120,90,0.9)' : 'rgba(170,200,255,0.8)';
+  ctx.lineWidth = 1.5;
+  const arcs = 14;
+  for (let i = 0; i < arcs; i++) {
+    if (Math.sin(t * 9 + i * 2.3) < -0.2) continue;
+    const a0 = (i / arcs) * Math.PI * 2 + t * 0.4;
+    ctx.beginPath();
+    ctx.arc(x, y, r * (0.96 + 0.04 * Math.sin(t * 13 + i)), a0, a0 + (Math.PI * 2) / arcs / 1.6);
+    ctx.stroke();
+  }
+  ctx.fillStyle = ours ? 'rgba(255,170,150,0.8)' : 'rgba(200,220,255,0.7)';
+  for (let i = 0; i < 40; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * r;
+    ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 2, 1);
+  }
   ctx.restore();
 }

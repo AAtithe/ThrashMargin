@@ -883,6 +883,16 @@ export interface GameState {
    * (AiMemory.wave's count when it forms), until]. Absent until a Spy is taken.
    */
   debriefs?: [number, number, number, number][];
+  /**
+   * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
+   * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.
+   */
+  doctrineFx?: import('./doctrine').DoctrineFx[];
+  /**
+   * The Feint's phantom tanks (doctrine.ts): not units, so nothing counts them or fires at them.
+   * Absent until a Feint is called. Copied one object deep by cloneState.
+   */
+  phantoms?: import('./doctrine').Phantom[];
 
   // ---- Round 5 (all optional: absent on older saves, missions and setups without them) ----------
   /** Neutral sites on the map (workstream D). Absent: none. Never present in a mission. */

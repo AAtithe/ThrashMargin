@@ -49,7 +49,8 @@ import type { LockstepLink } from '../online/lockstepClient';
 import { placementProblem } from '../sim/commands';
 import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
-import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
+import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/mission';
+import { radarJammed } from '../sim/doctrine';
 import { assassinTarget } from '../sim/spies';
 import { engineerErrandFits } from '../sim/engineers';
 import { unitSpecOf } from '../sim/specs';
@@ -268,7 +269,7 @@ export interface CampaignBattle {
 
 // round6:D. Formations and squads: the period key and control groups kept per battle (fireline-round6-design.md).
 import { cycleFormation, GROUPS_SYNC_CODE, rememberGroup, restoreGroups } from '../game/Formations';
-import { FORMATION_NAMES } from '../sim/rules';
+import { DOCTRINE_INSTANT, FORMATION_NAMES } from '../sim/rules';
 
 export function Battle({
   initial,
@@ -707,8 +708,21 @@ export function Battle({
       setPlacing(null);
       setAttackMode(false);
       const t = targetingRef.current;
+      // Doctrine Generals (doctrine.ts): Last Stand and Iron Column need no point; they go at once, from the base.
+      if (DOCTRINE_INSTANT.includes(p)) {
+        const s = cur.current;
+        const at = baseCentre(s, 0);
+        const problem = powerProblem(s, 0, p, at.x, at.y);
+        if (problem || !dispatch({ type: 'power', power: p, x: at.x, y: at.y })) {
+          sound.play('denied');
+          showToast(problem ?? 'Not now');
+        }
+        setTargeting(null);
+        return;
+      }
       setTargeting(t?.kind === 'power' && t.power === p ? null : { kind: 'power', power: p });
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [setPlacing, setTargeting],
   );
 
@@ -1733,7 +1747,8 @@ export function Battle({
   noteIncome(s);
   noteScouting(s, vis);
   const power = powerOf(s, 0);
-  const uplinkOnline = s.buildings.some(b => b.owner === 0 && b.kind === 'uplink') && !power.low;
+  // Doctrine Generals (doctrine.ts): an enemy's Radar Jamming takes the radar down while it lasts.
+  const uplinkOnline = s.buildings.some(b => b.owner === 0 && b.kind === 'uplink') && !power.low && !(s.doctrineFx && radarJammed(s, 0) > 0);
   const alert = lastAlert.current && performance.now() - lastAlert.current.at < ALERT_CHIP_MS ? lastAlert.current : null;
   const secs = Math.floor(s.tick / TICKS_PER_SECOND);
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;

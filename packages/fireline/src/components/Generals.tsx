@@ -38,6 +38,25 @@ import {
 } from '../sim/rules';
 import { keyFor } from '../lib/keymap';
 import { Button } from '../lib/Kit';
+import {
+  DOCTRINE_DOWN_RATE,
+  DOCTRINE_FIRST_CHARGE,
+  DOCTRINE_GROUND_RANGE,
+  DOCTRINE_POWER,
+  FEINT_PHANTOMS,
+  IRON_COLUMN_REPAIR,
+  IRON_COLUMN_REPAIR_TICKS,
+  IRON_COLUMN_SPEED,
+  IRON_COLUMN_TICKS,
+  JAMMING_INTEL_SHARE,
+  JAMMING_RELOAD,
+  JAMMING_TICKS,
+  LAST_STAND_TAKEN,
+  LAST_STAND_TICKS,
+  PHANTOM_TICKS,
+  POWERS,
+  type SupportPower,
+} from '../sim/rules';
 import { Label, ManualSection, bodySmall } from './ui';
 
 const pct = (mul: number) => `${Math.round(Math.abs(1 - mul) * 100)}%`;
@@ -85,6 +104,7 @@ export function GeneralsSetup({ value, set }: { value: SkirmishSetup; set: (patc
           {on ? ' With Generals on, a computer seat left on Any fights under one of its army\'s two, chosen by the seed.' : ''}
         </p>
       </div>
+      <GeneralCommandSetup value={value} set={set} />
       <div className="fl-setup-field" data-testid="generals-field">
         <Label>Generals</Label>
         <div className="fl-seg" role="radiogroup" aria-label="Generals">
@@ -307,6 +327,7 @@ export function GeneralsPanel() {
           Barracks once a Comms Uplink stands). Your units within {GENERAL_AURA_RANGE} tiles of it hit {pct(GENERAL_AURA_DAMAGE)} harder and
           fire {pct(GENERAL_AURA_RELOAD)} faster; two Generals&apos; auras do not add up. Press <kbd>0</kbd> to select yours, twice to jump to it.
         </li>
+        <DoctrineSignatures />
         <li>
           If your General falls, its aura goes with it and your doctrine counts at half strength until a replacement arrives. A replacement
           may be trained {seconds(GENERAL_REPLACE_TICKS)} seconds after the fall. The computer keeps its General behind its attack and pulls it
@@ -325,5 +346,81 @@ export function GeneralsPanel() {
         </li>
       </ul>
     </ManualSection>
+  );
+}
+
+// ---- Doctrine Generals' command (fireline-heroes-design.md §5, D1; src/sim/doctrine.ts) -----------
+
+/** A signature power in a sentence, its numbers drawn from the constants. */
+export function doctrineBlurb(p: SupportPower): string {
+  switch (p) {
+    case 'laststand':
+      return `For ${seconds(LAST_STAND_TICKS)} seconds your units and structures on your own ground (within ${DOCTRINE_GROUND_RANGE} tiles of one of your structures) take ${pct(LAST_STAND_TAKEN)} less damage.`;
+    case 'ironcolumn':
+      return `For ${seconds(IRON_COLUMN_TICKS)} seconds your vehicles move ${pct(IRON_COLUMN_SPEED)} faster and mend ${Math.round(IRON_COLUMN_REPAIR * 100)}% of their health every ${IRON_COLUMN_REPAIR_TICKS / 10 === 1 ? 'second' : `${IRON_COLUMN_REPAIR_TICKS / 10} seconds`}.`;
+    case 'feint':
+      return `${FEINT_PHANTOMS} phantom tanks march on the point you click and set off the enemy's alert near its base. They fire no shot, fade on contact or after ${seconds(PHANTOM_TICKS)} seconds, and count for nothing. An enemy Spy or working Intelligence Centre in reach sees through them.`;
+    case 'jamming':
+      return `The enemy nearest the point you click loses its radar and recon for ${seconds(JAMMING_TICKS)} seconds, and its anti-air within ${POWERS.jamming.radius} tiles of the point reloads ${JAMMING_RELOAD} times slower. A working Intelligence Centre halves both (${seconds(Math.round(JAMMING_TICKS * JAMMING_INTEL_SHARE))} seconds).`;
+    default:
+      return POWERS[p].blurb;
+  }
+}
+
+/** The setup's checkbox for the doctrine Generals' command: each General's signature power. */
+export function GeneralCommandSetup({ value, set }: { value: SkirmishSetup; set: (patch: Partial<SkirmishSetup>) => void }) {
+  const advanced = value.tech === 'advanced';
+  const any = value.generals === true || (value.generalPicks ?? []).some(g => g !== null);
+  const usable = advanced && any;
+  const on = usable && value.generalCommand === true;
+  return (
+    <div className="fl-setup-field" data-testid="generals-command">
+      <Label>Generals&apos; command</Label>
+      <div className="fl-seg" role="radiogroup" aria-label="Generals' command: signature powers">
+        {[false, true].map(v => (
+          <button
+            key={v ? 'on' : 'off'}
+            type="button"
+            role="radio"
+            aria-checked={on === v}
+            disabled={!usable && v}
+            data-testid={`generals-command-${v ? 'on' : 'off'}`}
+            onClick={() => set({ generalCommand: v })}
+          >
+            {v ? 'On' : 'Off'}
+          </button>
+        ))}
+      </div>
+      <p className="fl-setup-note">
+        {!advanced
+          ? 'Advanced tech only.'
+          : !any
+            ? 'Pick a doctrine General for a seat, or turn Generals on, to give it a signature power.'
+            : on
+              ? `Each side under a doctrine General holds its signature power, first ready after ${seconds(DOCTRINE_FIRST_CHARGE) / 60} minutes and charging at half speed while its field General is down. The computer uses its own.`
+              : 'Off: the doctrines change prices and rates only.'}
+      </p>
+    </div>
+  );
+}
+
+/** How to play: each General's signature power, behind the Generals' command. */
+export function DoctrineSignatures() {
+  return (
+    <li data-testid="doctrine-signatures">
+      With <strong>Generals&apos; command</strong> on, each doctrine General brings a signature power to your power bar, first ready after{' '}
+      {seconds(DOCTRINE_FIRST_CHARGE) / 60} minutes and charging at {pct(1 - DOCTRINE_DOWN_RATE)} speed while your field General is down. Each is
+      announced under the General&apos;s name.
+      <ul style={{ margin: '4px 0 0', paddingLeft: '1.1rem' }}>
+        {GENERAL_IDS.map(g => (
+          <li key={g}>
+            <strong>
+              {GENERALS[g].name}, {POWERS[DOCTRINE_POWER[g]].name}
+            </strong>
+            : {doctrineBlurb(DOCTRINE_POWER[g])}
+          </li>
+        ))}
+      </ul>
+    </li>
   );
 }

@@ -375,6 +375,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   any loss breaks it. Standing still beside his structures (`Unit.sweep`, the tick he began) he finds listening
   posts, voids forged orders and defuses charges within `CHARGE_SPOT_RANGE`. Tested in
   `scripts/drive-engineer.ts` (inside `npm run drive`).
+- **Fireline's doctrine Generals' command** (`setup.generalCommand`, `fireline-heroes-design.md` §5): each
+  doctrine General's signature power (Hale's Last Stand, Voss's Iron Column, Kade's Feint, Ilse's Radar
+  Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's
+  phantoms are `s.phantoms`, never units, so nothing counts them; what sees through them is the Spy's
+  unmasking rule (`spottedBy`). Off, nothing reads it. Tested in `scripts/drive-doctrine.ts` (inside `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

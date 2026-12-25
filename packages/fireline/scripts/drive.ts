@@ -116,6 +116,7 @@ import { sections as forgedSections } from './drive-forged';
 // Heroes rework F1 and F7 (fireline-heroes-design.md §4): the field General's orders, and the Grand War switch.
 import { sections as generalOrderSections } from './drive-general';
 import { sections as engineerSections } from './drive-engineer';
+import { sections as doctrineSections } from './drive-doctrine';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -241,6 +242,8 @@ const HEAVY: Record<string, number> = {
   Battles: 150,
   'Grand War: construction, whole computer battles': 53,
   'Two armies: whole battles, Ashen against Meridian from each seat': 28,
+  // The doctrine Generals' signature powers (scripts/drive-doctrine.ts): two whole computer battles.
+  'Doctrine Generals: the computer': 28,
   'Variety: a computer battle': 22,
   'Adaptive commander: side 0 fields one category': 21,
   'Sharper commander: whole battles': 20,
@@ -3393,6 +3396,8 @@ if (!CAMPAIGN_ONLY) {
     ...generalOrderSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The Engineer and the hero errand (fireline-heroes-design.md G0, E1, E2), from scripts/drive-engineer.ts.
     ...engineerSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The doctrine Generals' signature powers (fireline-heroes-design.md §5, D1), from scripts/drive-doctrine.ts.
+    ...doctrineSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

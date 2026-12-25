@@ -100,6 +100,7 @@ import { markBugs, markDebriefs } from './spies';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
 import { migrateGeneralOrders } from './generalOrders';
+import { grantDoctrinePowers, migrateDoctrine } from './doctrine';
 // round7:planet begin
 import { migratePlanetLinks, supportHeld } from './planetLinks';
 // round7:planet end
@@ -221,6 +222,9 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
     const pick = isGeneral(rg[i]) || rg[i] === null ? rg[i] : isGeneral(base.generalPicks?.[i]) ? base.generalPicks![i] : null;
     return pick && GENERAL_FACTION[pick] === factions[i] ? pick : null;
   });
+  // Doctrine Generals' command (fireline-heroes-design.md §5): on only when exactly true, with advanced
+  // tech, and only with a doctrine pick or Generals on (without either no side has a doctrine to command).
+  const generalCommand = tech === 'advanced' && r.generalCommand === true && (generals || generalPicks.some(g => g !== null));
   // Industry (2026-11-21): on only when exactly true.
   const industry = typeof r.industry === 'boolean' ? r.industry : (base.industry ?? false);
   // Supply lines (2026-11-21): on only when exactly true, and only with industry.
@@ -286,7 +290,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
   // Naval Command (round 12; navalcommand.ts): likewise.
   const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
-  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, generalCommand, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -580,6 +584,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     placeArsenal(s);
     // round6:C begin. Generals: the doctrine Generals' perks (perks for side 0, sidePerks for the rest).
     if (setup.generals || setup.generalPicks?.some(g => g)) applyDoctrines(s, setup);
+    // Doctrine Generals' command (fireline-heroes-design.md §5): each side's signature power, charging.
+    if (setup.generalCommand) grantDoctrinePowers(s);
     // round6:C end.
     // Industry (2026-11-21): every side's opening fuel and alloys.
     startIndustry(s);
@@ -780,6 +786,9 @@ export function cloneState(s: GameState): GameState {
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
     // Double agent: debriefs, tuples never edited in place.
     ...(s.debriefs ? { debriefs: s.debriefs.slice() } : {}),
+    // Doctrine Generals (doctrine.ts): effects replaced whole; phantoms one object deep (their paths never edited in place).
+    ...(s.doctrineFx ? { doctrineFx: s.doctrineFx.slice() } : {}),
+    ...(s.phantoms ? { phantoms: s.phantoms.map(p => ({ ...p })) } : {}),
     // round5:D begin. Neutral sites: s.sites copied one object deep, only when present.
     ...(s.sites ? { sites: s.sites.map(x => ({ ...x })) } : {}),
     // round5:D end.
@@ -1618,6 +1627,8 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   // heroes:F1. The field General's orders: junk, and any order without Generals on, dropped.
   migrateGeneralOrders(out);
   // round6:C end.
+  // Doctrine Generals' command (doctrine.ts): signature powers, effects and phantoms kept only where they may be.
+  migrateDoctrine(out);
   // round6:D begin. Formations and squads: anything more on squads (dead members, a fallen leader).
   // Members must be standing units of the leader's side, each once; a fallen leader gives way to the
   // first member left; a squad of fewer than two is dissolved. Its optional fields are kept only when

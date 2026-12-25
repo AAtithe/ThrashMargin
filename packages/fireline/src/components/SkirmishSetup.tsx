@@ -235,6 +235,8 @@ export function readStoredSetup(): SkirmishSetup {
       heroes: r6.heroes,
       generals: r6.generals,
       generalPicks: r6.generalPicks,
+      // Doctrine Generals' command (fireline-heroes-design.md §5): kept as the player left it; normaliseSetup drops it without a doctrine.
+      generalCommand: r.generalCommand === true,
       industry: r.industry === true,
       supply: r.industry === true && r.supply === true,
       territory: r.industry === true && r.supply === true && r.territory === true,

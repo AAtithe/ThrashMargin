@@ -1,3 +1,4 @@
+import { columnSpeedMul, doctrineStep, doctrineTakenMul } from './doctrine';
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
@@ -316,7 +317,8 @@ export function step(s: GameState): void {
     pathBudget: pathBudgetFor(s.setup?.size ?? 'standard'),
     power: sidesOf(s).map(o => powerOf(s, o).low),
     keepClear: new Set(),
-    vehicleSpeed: sidesOf(s).map(o => vehicleSpeedOf(s, o)),
+    // Doctrine Generals (doctrine.ts): Iron Column's speed, exactly 1 without it.
+    vehicleSpeed: sidesOf(s).map(o => vehicleSpeedOf(s, o) * columnSpeedMul(s, o)),
     infantrySpeed: sidesOf(s).map(o => infantrySpeedOf(s, o)),
     air: null as unknown as AirHooks,
   };
@@ -395,6 +397,8 @@ export function step(s: GameState): void {
   }
   // round6:B end.
   for (const b of s.buildings) if (b.hp > 0) updateBuilding(s, ctx, b);
+  // Doctrine Generals' signature powers (doctrine.ts): charging, Iron Column, Jamming, the Feint's phantoms. Only with the command.
+  if (s.setup?.generalCommand) doctrineStep(s);
   // Industry (2026-11-21): Fuel Wells pump and Foundries smelt. A no-op without setup.industry.
   // Supply lines (2026-11-21): producers cut off from every yard work for their own site, and what
   // they hold flows home once they are linked again. No-ops without setup.supply.
@@ -1147,6 +1151,11 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   if (armor === 'aircraft' && (p.weapon === 'flak' || p.weapon === 'aamissile')) raw *= antiAirTakenMulOf(s, t.unit!.owner);
   // round7:structures: a structure with an upgrade under way takes more (UPGRADE_DAMAGE_TAKEN).
   if (t.building?.upgrade) raw *= upgradeTakenOf(t.building);
+  // Doctrine Generals (doctrine.ts): Hale's Last Stand on its side's own ground (1 without it, and the product is not taken).
+  if (s.doctrineFx) {
+    const stand = doctrineTakenMul(s, (t.unit ?? t.building!).owner, t.unit);
+    if (stand !== 1) raw *= stand;
+  }
   // High tiers (hightiers.ts): nothing touches a Stratos; a squad out of its carrier takes less;
   // whatever a Stratos marks takes more from its side. No-ops without high tiers.
   if (s.setup?.highTiers) {

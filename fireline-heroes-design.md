@@ -199,7 +199,7 @@ line" is also an Infantry Command research doctrine; the two are unrelated. Test
 Today: passive prices and timings chosen at setup. The computer never reads them; off in Grand War.
 All behind `setup.generalCommand`.
 
-- [ ] **D1 Signature powers.** First charged after five minutes; charging at half speed while the field
+- [x] **D1 Signature powers.** First charged after five minutes; charging at half speed while the field
   General is down; announced under the General's name. Hale, Last Stand (on your ground, x0.6 damage
   taken for 30 s); Voss, Iron Column (vehicles x1.25 speed and repairing for 20 s); Kade, Feint (eight
   phantom tanks march on the enemy and set off its alert; an enemy Spy or Intelligence Centre sees through
@@ -218,6 +218,46 @@ All behind `setup.generalCommand`.
   ("They fear General Voss"), and a Spy's assassination costs renown. Older wars replay unchanged.
 - [ ] **D6 Two more Generals.** Marlow (Meridian, Logistics; Airlift) and Reyes (Ashen, Partisan; Ambush).
   The seeded draw keeps the original four unless `generalCommand` is on, so old replays hold.
+
+### 5.1 D1 as built (2026-12-25)
+
+`src/sim/doctrine.ts`, the computer's use in `src/sim/aiDoctrine.ts`, tests in `scripts/drive-doctrine.ts`
+(inside `npm run drive`). `setup.generalCommand` is stated false in every preset (DEFAULT, LEGACY, the
+Grand War presets, planet battles) and kept by `normaliseSetup` only with advanced tech and a doctrine
+pick or Generals on; the lobby has an On/Off field beside Generals. Off, no battle changes: every reader
+is gated on the toggle or on `s.doctrineFx` / `s.phantoms`, which only a called power creates.
+
+- The four powers are support powers (`POWERS`, `DOCTRINE_POWER`), first ready after
+  `DOCTRINE_FIRST_CHARGE` (five minutes), on the power bar first, under the General's name. Last Stand and
+  Iron Column need no point: the button calls them at once. A field General down (`generalLostAt`) gives
+  back a tick of the countdown every other tick (`DOCTRINE_DOWN_RATE`). A recon sweep is refused while the
+  side is jammed.
+- Last Stand: `LAST_STAND_TAKEN` (0.6) in `hurt` for units within `DOCTRINE_GROUND_RANGE` (12) of one of the
+  side's structures, and for its structures, for `LAST_STAND_TICKS`.
+- Iron Column: `IRON_COLUMN_SPEED` folded into the tick's vehicle speed (exactly 1 without it), and
+  `IRON_COLUMN_REPAIR` of health a second, for `IRON_COLUMN_TICKS`.
+- Feint: no existing decoy unit could carry it (the Decoy is a disguised structure), so the phantoms are
+  their own list, `s.phantoms`, never units: nothing fires at them, victory, the review, the history,
+  upkeep and the armies never see them. They appear `FEINT_SPAWN_DISTANCE` short of the point, walk a path
+  found once, and fade on contact (`PHANTOM_FADE_RANGE`), at the point or after `PHANTOM_TICKS`. Near an
+  enemy's structures they mark it hurt there (`hurtTick`), which is the screen's base alert and the
+  computer's defence trigger, so a computer is fooled exactly as a person is. What sees through them is the
+  rule that unmasks a Spy (`spottedBy`, now exported from `spies.ts`): an enemy Spy within five tiles or a
+  working Intelligence Centre in reach, the same eyes that see through a Decoy's disguise.
+- Radar Jamming: the enemy with the structure nearest the point; its minimap reads "Radar jammed", recon is
+  refused, and its anti-air within the radius reloads `JAMMING_RELOAD` times slower, for `JAMMING_TICKS`;
+  a working Intelligence Centre at the moment of the call halves both.
+- The computer: Last Stand with three or more armed enemies on its ground and its base hit; Iron Column
+  with a wave of three vehicles near the enemy, or three vehicles near its base under attack; Feint as a
+  wave sets out, at the enemy structure farthest from where the wave will strike; Jamming as a wave closes,
+  on the enemy anti-air nearest it. Its counter is the rule above: a Feint draws its defenders unless its
+  Spy or Intelligence Centre sees through it.
+- Screen: phantoms drawn as Battle Tanks (ghosts with a broken ring to their own side and to an enemy who
+  sees through them) and on the minimap; Jamming a ring of static over the point. `seatView` swaps the
+  phantoms' side and the effects' caller and target.
+- Numbers not given by the design (recharges 3600 / 3000 / 3000 / 3000 ticks, Iron Column's repair, the
+  Feint's march and alert distances, the ground radius) are named in `rules.ts`. Not measured by
+  `ladder:fire`: the toggle is off in every preset.
 
 ## 6. The battle screen
 
@@ -291,3 +331,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: design and to-do list (this document).
 - 2026-12-25: F1 field orders (Hold the line, Charge, Rally, the computer's use and its answer to a seen Charge) and F7 the Grand War Generals switch; `generalOrders.ts`, `aiGeneralOrders.ts`, `scripts/drive-general.ts`.
 - 2026-12-25: G0.1 to G0.4, E1 and E2 built: the hero errand in the simulation for the Spy, Engineer and Commando, captures broken by any wound, charges and captures checked in saves, round 6's doctrine numbers corrected, the Engineer's mending and sweep, the computer's mending and patrol (`scripts/drive-engineer.ts`).
+- 2026-12-25: D1, the doctrine Generals' signature powers behind `setup.generalCommand` (§5.1).

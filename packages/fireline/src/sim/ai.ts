@@ -1,3 +1,4 @@
+import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
 import { CHAIN_BUILDINGS } from './chains';
 import { cityWithRoom, grandOn, isDistrict } from './cities';
@@ -1158,6 +1159,8 @@ function commander(s: GameState, owner: Owner): void {
     const follow = units.filter(u => UNITS[u.kind].medic && u.order.type === 'idle' && dist(u.x, u.y, meet.x, meet.y) > near).map(u => u.id);
     if (follow.length) doMove(s, owner, follow, meet.x, meet.y, false);
     useStrikes(s, owner, t, home, enemy, foes, mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : []);
+    // Doctrine Generals' signature power (aiDoctrine.ts): a no-op without the Generals' command.
+    if (s.setup?.generalCommand) doctrinePlan(s, owner, home, enemy, foes, mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : [], threat);
   }
 
   // round4:B. Allies (fireline-round4-design.md, workstream B): one call into aiSides.ts goes on the
