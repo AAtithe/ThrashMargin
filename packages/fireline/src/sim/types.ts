@@ -312,6 +312,12 @@ export interface HeroState {
    * carries fewer than his most, `abilityCd` counts down to the next one.
    */
   satchels?: number;
+  /**
+   * heroes:E4. The Engineer only (engineers.ts): a sandbag line he is raising. Its middle tile (x, y), the
+   * way it runs (v: 1 down the map, 0 across), the next of its FIELDWORKS_LENGTH tiles (i), ticks spent on
+   * that one (n), and where he stands to work (sx, sy). Replaced whole, never edited in place. Absent: none.
+   */
+  works?: { x: number; y: number; v: 0 | 1; i: number; n: number; sx: number; sy: number };
   /** The Ace only (ace.ts): kill marks, 1 to ACE_MARKS_MAX. Absent: none. */
   marks?: number;
   /** The Ace only: her kill marks are painted on (dread). Absent: plain colours, the default. */
@@ -1374,6 +1380,8 @@ export type GameAction =
   | { type: 'repair'; id: number }
   | { type: 'rally'; id: number; x: number; y: number }
   | { type: 'ability'; id: number; target?: number }
+  // heroes:E4. The Engineer raises a sandbag line on his own ground at (x, y) (engineers.ts).
+  | { type: 'fieldworks'; id: number; x: number; y: number }
   /** The Ace (ace.ts): start repainting her in the other colours (painted marks or plain), or stop a repaint under way. */
   | { type: 'paint'; id: number }
   | { type: 'power'; power: SupportPower; x: number; y: number }

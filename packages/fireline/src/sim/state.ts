@@ -52,6 +52,8 @@ import {
   ACE_MARKS_MAX,
   CHARGE_FUSE,
   COMMANDO_SATCHELS,
+  // heroes:E4.
+  FIELDWORKS_LENGTH,
   ACE_REPAINT_TICKS,
   UNITS,
   vetFor,
@@ -1213,6 +1215,13 @@ export function migrateState(raw: unknown): GameState | null {
         // The Ace's kill marks, colours, repaint, recent hits and give-away (ace.ts): kept only when sound, on the Ace.
         if (u.kind === 'ace') migrateAceHero(h, out.hero);
         // The Commando's satchels (commandos.ts, C1): a whole number below the most he can carry, else full.
+        // heroes:E4. The Engineer's sandbag line: kept only when sound, on the Engineer.
+        if (u.kind === 'engineer') {
+          const w = h.works as Partial<NonNullable<HeroState['works']>> | undefined;
+          const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+          if (w && typeof w === 'object' && whole(w.x) && whole(w.y) && (w.v === 0 || w.v === 1) && whole(w.i) && w.i < FIELDWORKS_LENGTH && whole(w.n) && Number.isFinite(w.sx) && Number.isFinite(w.sy))
+            out.hero.works = { x: w.x, y: w.y, v: w.v, i: w.i, n: w.n, sx: w.sx!, sy: w.sy! };
+        }
         if (u.kind === 'commando' && Number.isInteger(h.satchels) && h.satchels! >= 0 && h.satchels! < COMMANDO_SATCHELS + 1) out.hero.satchels = h.satchels;
       }
     }

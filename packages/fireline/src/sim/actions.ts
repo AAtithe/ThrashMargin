@@ -45,6 +45,8 @@ import {
 } from './commands';
 import { deployProblem, doDeploy, doUndeploy, undeployProblem } from './engineering';
 import { abilityProblem, doAbility, doPower, powerProblem } from './mission';
+// heroes:E4.
+import { doFieldworks, fieldworksProblem } from './engineers';
 import { canCancelResearch, canResearch, doCancelResearch, doDoctrine, doPath, doResearch, doctrineProblem, pathProblem } from './research';
 import { doLoadout, loadoutProblem } from './loadout';
 import { cloneState, log } from './state';
@@ -222,6 +224,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (abilityProblem(s, side, a.id, target) !== null) return s;
       const c = cloneState(s);
       doAbility(c, side, a.id, target);
+      return c;
+    }
+    // heroes:E4. The Engineer's sandbag line (engineers.ts).
+    case 'fieldworks': {
+      if (fieldworksProblem(s, side, a.id, a.x, a.y) !== null) return s;
+      const c = cloneState(s);
+      doFieldworks(c, side, a.id, a.x, a.y);
       return c;
     }
     // The Ace (ace.ts): repaint her, painted marks or plain colours.

@@ -20,6 +20,11 @@ import { buildingCentre, distToBuilding } from '../src/sim/grid';
 import { abilityProblem, createMissionState, doAbility } from '../src/sim/mission';
 // heroes:E3.
 import { engineerErrandFits, engineerStatus, ownJob, rigProblem, rigSeen } from '../src/sim/engineers';
+// heroes:E4.
+import { fieldworksProblem, worksTiles } from '../src/sim/engineers';
+import { placementProblem } from '../src/sim/commands';
+import { occupancy } from '../src/sim/grid';
+import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../src/sim/rules';
 import { missionById, MISSIONS } from '../src/campaign/missions';
 import { NO_PERKS } from '../src/campaign/progression';
 import { RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS, UNITS } from '../src/sim/rules';
@@ -594,6 +599,94 @@ function rigMissionTests(ok: Ok): void {
 }
 // heroes:E3 end.
 
+// heroes:E4 begin. Field works: the sandbag line.
+
+/** A point of side `owner`'s ground near its Command Yard where the Engineer `id` may raise a whole line. */
+function worksPoint(s: GameState, owner: Owner, id: number): { x: number; y: number } | null {
+  const hq = s.buildings.find(b => b.owner === owner && b.kind === 'hq')!;
+  const c = buildingCentre(hq);
+  for (let r = 3; r < 9; r++)
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        const x = Math.floor(c.x) + dx + 0.5;
+        const y = Math.floor(c.y) + dy + 0.5;
+        if (fieldworksProblem(s, owner, id, x, y) !== null) continue;
+        const u = s.units.find(v => v.id === id)!;
+        const v = Math.abs(Math.floor(x) + 0.5 - u.x) >= Math.abs(Math.floor(y) + 0.5 - u.y) ? 1 : 0;
+        const occ = occupancy(s);
+        if (worksTiles(Math.floor(x), Math.floor(y), v).every(t => placementProblem(s, owner, 'wall', t.x, t.y, occ, { ignoreUnit: id }) === null)) return { x, y };
+      }
+  return null;
+}
+
+function worksTests(ok: Ok): void {
+  const { s, eng, hq0, gen } = scene('works');
+  const hc = buildingCentre(hq0);
+  const e = uOf(s, eng.id);
+  e.x = hc.x;
+  e.y = hc.y + 9 * (hq0.y > s.mapH / 2 ? -1 : 1);
+  const p = worksPoint(s, 0, eng.id);
+  ok(!!p, `a point of our own ground for a line (${json(p)})`);
+  if (!p) return;
+  const gc = buildingCentre(gen);
+  ok(processAction(s, { type: 'fieldworks', id: eng.id, x: gc.x, y: gc.y + 4 }) === s, 'by their base: refused (the same state)');
+  const rif = addUnit(copy(s), 0, 'rifleman', 3, 3);
+  ok(fieldworksProblem(s, 0, rif.id, p.x, p.y) !== null, 'only the Engineer raises sandbags');
+  ok(processAction(s, { type: 'fieldworks', id: eng.id, x: NaN, y: p.y }) === s, 'a point off the map: refused');
+  const a = processAction(s, { type: 'fieldworks', id: eng.id, x: p.x, y: p.y });
+  const w = uOf(a, eng.id).hero!.works!;
+  ok(a !== s && !!w && w.x === Math.floor(p.x) && w.y === Math.floor(p.y) && uOf(a, eng.id).order.type === 'move', 'he takes the order and walks to his place beside it');
+  const walls = (x: GameState) => x.buildings.filter(b => b.owner === 0 && b.kind === 'wall');
+  const first = tickUntil(a, x => walls(x).length > 0, 600);
+  const arrived = tickUntil(a, x => uOf(x, eng.id).order.type === 'idle', 600);
+  ok(first.tick - arrived.tick >= FIELDWORKS_TICKS - 2, `the first sandbag ${first.tick - arrived.tick} ticks after he arrives`);
+  ok(engineerStatus(arrived, uOf(arrived, eng.id))!.startsWith('Sandbags'), 'the hero bar says Sandbags');
+  const done = tickUntil(first, x => !uOf(x, eng.id).hero!.works, FIELDWORKS_TICKS * FIELDWORKS_LENGTH + 10);
+  const laid = walls(done);
+  const want = worksTiles(w.x, w.y, w.v);
+  ok(laid.length === FIELDWORKS_LENGTH && want.every(t => laid.some(b => b.x === t.x && b.y === t.y)), `a line of ${FIELDWORKS_LENGTH} Sandbag Walls where it was asked (${laid.map(b => `${b.x},${b.y}`).join(' ')})`);
+  const across = w.v === 1 ? Math.abs(w.x + 0.5 - e.x) >= Math.abs(w.y + 0.5 - e.y) : Math.abs(w.y + 0.5 - e.y) > Math.abs(w.x + 0.5 - e.x);
+  ok(across, 'across his way there');
+  ok(done.players[0].credits === s.players[0].credits, 'free');
+  ok(done.log.some(l => /The Engineer has raised the sandbag line/.test(l.text)), 'and we hear of it');
+  // Another order stops him.
+  const mid = tick(first, 3);
+  const moved = processAction(mid, { type: 'move', ids: [eng.id], x: hc.x, y: hc.y + 6 });
+  ok(!uOf(tick(moved, 2), eng.id).hero!.works && walls(tick(moved, 200)).length === walls(mid).length, 'another order stops the works');
+  ok(json(tick(processAction(copy(s), { type: 'fieldworks', id: eng.id, x: p.x, y: p.y }), 200)) === json(tick(a, 200)), 'replays byte-identically');
+  ok(json(tick(migrateState(copy(first))!, 80)) === json(tick(first, 80)), 'a save mid-works plays on the same');
+  for (const bad of [{ ...w, i: FIELDWORKS_LENGTH }, { ...w, v: 2 }, { ...w, x: -1 }, { ...w, sx: 'x' }, 5]) {
+    const j = copy(first) as unknown as { units: { id: number; hero?: { works?: unknown } }[] };
+    j.units.find(u => u.id === eng.id)!.hero!.works = bad;
+    ok(migrateState(j)!.units.find(u => u.id === eng.id)!.hero!.works === undefined, `unsound works are dropped (${json(bad)})`);
+  }
+  const k = copy(first);
+  const com = hero(addUnit(k, 0, 'commando', 3, 3));
+  com.hero!.works = { ...w };
+  ok(migrateState(k)!.units.find(u => u.id === com.id)!.hero!.works === undefined, 'works on anyone but the Engineer are dropped');
+}
+
+function worksComputerTests(ok: Ok): void {
+  const { s, hq1 } = scene('works-ai');
+  s.units = [];
+  const e = hero(addUnit(s, 1, 'engineer', buildingCentre(hq1).x, hq1.y + 6));
+  e.hero!.abilityCd = 9999; // Nothing to capture or rig.
+  for (const b of s.buildings.filter(b => b.owner === 0)) addUnit(s, 0, 'tank', buildingCentre(b).x, b.y - 1);
+  const plan = (x: GameState) => heroPlan(x, 1, buildingCentre(hq1), x.buildings.filter(b => b.owner === 0), x.units.filter(u => u.owner === 1), x.units.filter(u => u.owner === 0));
+  const a = copy(s);
+  plan(a);
+  ok(!!uOf(a, e.id).hero!.works, 'the computer\'s idle Engineer sets out to raise a sandbag line');
+  let w = a;
+  for (let i = 0; i < 16 && uOf(w, e.id).hero!.works; i++) w = tick(w, 25);
+  const walls = w.buildings.filter(b => b.owner === 1 && b.kind === 'wall');
+  ok(walls.length === FIELDWORKS_LENGTH, `and raises it (${walls.length} walls)`);
+  ok(walls.every(b => distToBuilding(b.x + 0.5, b.y + 0.5, hq1) < 9), 'in front of its Command Yard');
+  const again = copy(w);
+  plan(again);
+  ok(!uOf(again, e.id).hero!.works, 'once: with its line standing it raises no other');
+}
+// heroes:E4 end.
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: the errand, the capture and G0.1', quiet(errandTests)],
   ['Engineer: the Commando\'s errand', quiet(commandoErrandTests)],
@@ -608,4 +701,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: rigs in saves (E3)', quiet(rigSaveTests)],
   ['Engineer: the computer rigs (E3)', quiet(rigComputerTests)],
   ['Engineer: the Combine rigs a Refinery in Fireline (E3)', quiet(rigMissionTests)],
+  // heroes:E4.
+  ['Engineer: raising a sandbag line (E4)', quiet(worksTests)],
+  ['Engineer: the computer raises a sandbag line (E4)', quiet(worksComputerTests)],
 ];

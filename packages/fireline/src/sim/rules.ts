@@ -2605,6 +2605,16 @@ export const RIG_BLAST = 250;
 export const RIG_RADIUS = 2.5;
 export const RIG_DEFUSE_TICKS = 40;
 // heroes:E3 end.
+// heroes:E4 begin. The Engineer's field works (engineers.ts, fireline-heroes-design.md §2 E4, the sandbag half).
+/**
+ * Told to a point of his own ground (where his side may build a Sandbag Wall), the Engineer walks beside
+ * it and raises a line of FIELDWORKS_LENGTH Sandbag Walls across his way there, one every FIELDWORKS_TICKS,
+ * free, each laid within FIELDWORKS_REACH tiles of where he stands. A tile he cannot build on is skipped.
+ */
+export const FIELDWORKS_LENGTH = 3;
+export const FIELDWORKS_TICKS = 30;
+export const FIELDWORKS_REACH = 2;
+// heroes:E4 end.
 /**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.

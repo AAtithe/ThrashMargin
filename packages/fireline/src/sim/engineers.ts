@@ -19,10 +19,19 @@
  *   down with RIG_BLAST round it. An enemy Engineer who sees one defuses it in RIG_DEFUSE_TICKS before he
  *   captures (startUnrig). The computer rigs its front structures when idle (aiHeroes.ts).
  *
+ * - E4, field works (heroes:E4): told to a point of his own ground (the `fieldworks` action, Ctrl +
+ *   right-click), he walks beside it and raises a line of FIELDWORKS_LENGTH Sandbag Walls across his
+ *   way there, one every FIELDWORKS_TICKS, free (worksStep). The computer lays one line in front of its
+ *   Command Yard, toward the enemy, when its Engineer is idle.
+ *
  * Heroes exist only in missions, planet battles and free play with heroes on, so nothing here acts
  * anywhere else. Everything reads only the state and the tick: no clock, no dice.
  */
-import { buildingCentre, dist, distToBuilding } from './grid';
+import { buildingCentre, dist, distToBuilding, occupancy, onMap } from './grid';
+// heroes:E4.
+import { doMove, placementProblem } from './commands';
+import { addBuilding } from './state';
+import { FIELDWORKS_LENGTH, FIELDWORKS_REACH, FIELDWORKS_TICKS } from './rules';
 import { defuseCharge } from './commandos';
 import { approach, type ErrandHooks } from './heroErrand';
 import { BUILDINGS, CHARGE_SPOT_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_REACH, ENGINEER_SWEEP_TICKS, HERO_ABILITY, UNITS, type Owner } from './rules';
@@ -174,6 +183,8 @@ export function engineerStatus(s: GameState, u: Unit): string | null {
   const a = u.hero.active;
   if (a?.kind === 'rig') return `Rigging ${Math.floor(a.progress * 100)}%`;
   if (a?.kind === 'unrig') return `Defusing ${Math.floor(a.progress * 100)}%`;
+  // heroes:E4. Raising a sandbag line.
+  if (u.hero.works) return `Sandbags ${u.hero.works.i}/${FIELDWORKS_LENGTH}`;
   if (u.order.type === 'attack') {
     const id = u.order.target;
     const b = s.buildings.find(x => x.id === id);
@@ -329,3 +340,100 @@ export function rigsStep(s: GameState, hooks: RigHooks): void {
   }
 }
 // heroes:E3 end.
+
+// heroes:E4 begin. Field works: the sandbag line (fireline-heroes-design.md §2 E4).
+
+/** The tiles of a sandbag line round (x, y): the middle first, then out to each side in turn. */
+export function worksTiles(x: number, y: number, v: 0 | 1): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let k = 0; out.length < FIELDWORKS_LENGTH; k++) {
+    const o = k === 0 ? 0 : k % 2 === 1 ? -(k + 1) / 2 : k / 2;
+    out.push(v === 1 ? { x, y: y + o } : { x: x + o, y });
+  }
+  return out;
+}
+
+/** The line the Engineer `u` would raise at (x, y): its middle tile, the way it runs and where he stands. */
+function worksPlan(u: Unit, x: number, y: number): NonNullable<NonNullable<Unit['hero']>['works']> {
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  const dx = cx + 0.5 - u.x;
+  const dy = cy + 0.5 - u.y;
+  // Across his way there: coming from the side, the line runs down the map.
+  const v: 0 | 1 = Math.abs(dx) >= Math.abs(dy) ? 1 : 0;
+  const back = (d: number) => (d < 0 ? -1 : 1) * 1.2;
+  return v === 1 ? { x: cx, y: cy, v, i: 0, n: 0, sx: cx + 0.5 - back(dx), sy: cy + 0.5 } : { x: cx, y: cy, v, i: 0, n: 0, sx: cx + 0.5, sy: cy + 0.5 - back(dy) };
+}
+
+/** Why a sandbag tile cannot go down at (x, y) for the Engineer `u` now, or null: his side's Sandbag Wall rules. */
+const sandbagProblem = (s: GameState, u: Unit, x: number, y: number, occ = occupancy(s)): string | null =>
+  placementProblem(s, u.owner, 'wall', x, y, occ, { ignoreUnit: u.id });
+
+/** Why side `owner`'s Engineer `id` cannot raise a sandbag line at (x, y) now, or null. */
+export function fieldworksProblem(s: GameState, owner: Owner, id: number, x: number, y: number): string | null {
+  if (s.winner !== null || s.mission?.result) return 'The battle is over';
+  if (!Number.isInteger(id) || !Number.isFinite(x) || !Number.isFinite(y)) return 'Choose a point on the map';
+  const u = s.units.find(v => v.id === id);
+  if (!u || u.owner !== owner || u.kind !== 'engineer' || !u.hero || u.hp <= 0) return 'Only the Engineer raises sandbags';
+  if (u.hero.active && u.hero.active.kind !== 'overdrive') return 'He is busy';
+  if (!onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
+  const w = worksPlan(u, x, y);
+  const occ = occupancy(s);
+  const why = worksTiles(w.x, w.y, w.v).map(t => sandbagProblem(s, u, t.x, t.y, occ));
+  return why.some(p => p === null) ? null : `Raise sandbags on your own open ground (${why[0]})`;
+}
+
+/** Applies what fieldworksProblem has passed, in place: he walks to his place beside the line. */
+export function doFieldworks(s: GameState, owner: Owner, id: number, x: number, y: number): void {
+  const u = s.units.find(v => v.id === id)!;
+  const w = worksPlan(u, x, y);
+  doMove(s, owner, [u.id], w.sx, w.sy, false);
+  u.hero!.works = w;
+}
+
+/**
+ * One tick of the Engineer's sandbag line, in place (tick.ts, with the hero tick). Another order drops
+ * it; beside it and standing, he lays the next tile every FIELDWORKS_TICKS (a tile his side cannot build
+ * on is skipped) until the line is done.
+ */
+export function worksStep(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  let w = h.works!;
+  const o = u.order;
+  if (o.type === 'move') {
+    if (dist(o.x, o.y, w.sx, w.sy) > 0.6) delete h.works;
+    return;
+  }
+  if (o.type !== 'idle' || u.path.length > 0) {
+    delete h.works;
+    return;
+  }
+  const tiles = worksTiles(w.x, w.y, w.v);
+  const occ = occupancy(s);
+  while (w.i < tiles.length) {
+    const t = tiles[w.i];
+    if (dist(u.x, u.y, t.x + 0.5, t.y + 0.5) > FIELDWORKS_REACH + 0.01) {
+      delete h.works;
+      tell(s, u.owner, 'The Engineer cannot reach the line for the sandbags.', 'info');
+      return;
+    }
+    if (sandbagProblem(s, u, t.x, t.y, occ) !== null) {
+      w = { ...w, i: w.i + 1, n: 0 };
+      continue;
+    }
+    if (w.n + 1 < FIELDWORKS_TICKS) {
+      h.works = { ...w, n: w.n + 1 };
+      return;
+    }
+    addBuilding(s, u.owner, 'wall', t.x, t.y);
+    w = { ...w, i: w.i + 1, n: 0 };
+    break;
+  }
+  if (w.i < tiles.length) {
+    h.works = w;
+    return;
+  }
+  delete h.works;
+  tell(s, u.owner, 'The Engineer has raised the sandbag line.', 'good');
+}
+// heroes:E4 end.

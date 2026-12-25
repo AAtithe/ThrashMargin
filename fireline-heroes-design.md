@@ -203,7 +203,8 @@ Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
   within `RIG_RADIUS = 2.5`, the Spy dies and plants no bug. Counter: an Engineer who sees it defuses it
   first (`RIG_DEFUSE_TICKS = 40`). The Combine rigs one structure in the mission Fireline.
 - [ ] **E4 Bridges and field works.** Rebuilds a blown bridge (C2) and raises a sandbag line on his own
-  ground. (Replaces the dropped hot-wire.)
+  ground. (Replaces the dropped hot-wire.) The sandbag line is built (§2.2); the bridge half goes with C2,
+  in the Commando's strand.
 - [ ] **E5 Reverse engineering.** Right-click a structure you captured (`Building.takenFrom`): he dismantles
   it over `REVERSE_TICKS = 200`. A War Factory or Barracks of the other army adds its best unit your army
   lacks to your build list for the battle (`Player.reversed`); a Lab or Tech Centre refunds half its cost
@@ -252,6 +253,28 @@ The rules are the block marked `heroes:E3` in `src/sim/engineers.ts`; the consta
   selection panel (`src/game/EngineerNotes.tsx`); the hero bar says Rigging, Defusing or To rig; the toast on
   the right-click says rig or mend; How to play has its own paragraph with the numbers from `rules.ts`.
 - **Tests.** `scripts/drive-engineer.ts`, six sections marked (E3), 110 assertions.
+
+### 2.2 E4, the field works half, as built (2026-12-25)
+
+The block marked `heroes:E4` in `engineers.ts`; `FIELDWORKS_LENGTH` (3), `FIELDWORKS_TICKS` (30) and
+`FIELDWORKS_REACH` (2) in `rules.ts`. The design names no numbers or input; these are mine.
+
+- **The order.** A new action, `{ type: 'fieldworks', id, x, y }`, from Ctrl + right-click on open ground with
+  the Engineer alone selected (`GameScreen.tsx`). `fieldworksProblem` refuses it (the same state) unless at
+  least one tile of the line passes the side's own Sandbag Wall placement (`placementProblem`: open ground,
+  no ore, nobody standing there, inside the build radius or the borders), which is what "his own ground"
+  means here.
+- **The line.** Three tiles round the point, middle first, running across his way there (`worksTiles`,
+  `worksPlan`); he walks to a place 1.2 tiles back from the middle on his side and, standing, lays one Sandbag
+  Wall every `FIELDWORKS_TICKS`, free, skipping a tile that has stopped being buildable. `hero.works` holds
+  the job (replaced whole each tick it changes); any other order drops it; `migrateState` keeps it only when
+  sound and only on the Engineer.
+- **The computer.** Its idle Engineer, with nothing to capture, mend or rig, lays one line `WORKS_OUT` (4)
+  tiles beyond its Command Yard toward the nearest enemy structure, and another only if no wall of its own
+  stands near that spot (`worksSpot`, `aiHeroes.ts`). The counter is the wall's own: it is a target like any.
+- **Screen.** The hero bar says Sandbags n/3; the Engineer's selection line (`EngineerHeroNote`) shows the
+  line's progress or how to start one; How to play has a paragraph.
+- **Tests.** Two sections marked (E4) in `drive-engineer.ts`, 62 assertions.
 
 ## 3. The Ace (`src/sim/ace.ts`, `scripts/drive-ace.ts`)
 
@@ -622,3 +645,4 @@ D1, U1 to U2), then the later rounds strand by strand.
   frozen one does not); one battle of 1650 unfinished (frozen against frozen). The difficulty order holds
   and nothing stalls.
 - 2026-12-25: E3 built (§2.1): the Engineer rigs his own structures, set off by an enemy capture or Spy, seen and defused only by an enemy Engineer; the computer rigs its front and its Spy avoids a found rig; the Combine's rigged Refinery in Fireline (`engineers.ts`, six sections in `drive-engineer.ts`).
+- 2026-12-25: E4's field works half (§2.2): the Engineer's sandbag line on his own ground (`fieldworks` action, Ctrl + right-click), the computer's line before its Command Yard; the bridge half stays with the Commando's C2.

@@ -385,7 +385,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `src/sim/engineers.ts`): the Engineer's right-click on his own whole structure rigs it (`GameState.rigs`, one per
   structure, keyed by it and taking no id); hidden from all but an enemy Engineer within `RIG_SPOT_RANGE`
   (`rigSeen`), set off only through `rigTrip` (a finished capture, a Spy going in), defused through `startUnrig`
-  before a capture. Fireline's Combine rigs a Refinery (`MissionSpec.rigged`). Tested in `scripts/drive-engineer.ts`.
+  before a capture. Fireline's Combine rigs a Refinery (`MissionSpec.rigged`). His sandbag line (the `fieldworks`
+  action, `hero.works`, `heroes:E4`) lays Sandbag Walls only where the side may build one (`placementProblem`).
+  Tested in `scripts/drive-engineer.ts`.
 - **Fireline's Commando plants remote charges** (`fireline-heroes-design.md` §1, `src/sim/commandos.ts`): each
   charge is an entry in `s.charges` (never a field on the structure), planted by the hero errand in
   `CHARGE_PLANT_TICKS` (any wound stops him), from satchels that refill on his `abilityCd`; his ability is

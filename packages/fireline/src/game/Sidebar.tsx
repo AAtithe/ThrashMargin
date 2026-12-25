@@ -157,7 +157,7 @@ import { EraPanel } from './EraPanel';
 // round7:structures begin.
 import { IntelPanel, PrisonNote, StructureNotes } from './StructurePanel';
 // heroes:E3.
-import { EngineerNotes } from './EngineerNotes';
+import { EngineerHeroNote, EngineerNotes } from './EngineerNotes';
 import { structureStatRows } from './structureStats';
 import { apparentHp, apparentKind, apparentSpecOf, intelActive, upgradesOn } from '../sim/structures';
 // round7:structures end.
@@ -1885,6 +1885,8 @@ export function SelectionPanel({
       )}
       {/* The Commando's satchels, charges and Detonate (commandos.ts, C1). */}
       {one && mine && one.kind === 'commando' && one.hero && <CommandoNote state={state} u={one} dispatch={dispatch} />}
+      {/* heroes:E4 to E6. The Engineer's own lines (EngineerNotes.tsx). */}
+      {one && mine && one.kind === 'engineer' && one.hero && <EngineerHeroNote state={state} u={one} touch={touch} />}
       {one && one.kind === 'ace' && one.hero && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-marks">
           {aceLine(state, one, mine)}

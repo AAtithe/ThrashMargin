@@ -6,6 +6,8 @@ import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCH
 import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
 // heroes:E3.
 import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS } from '../sim/rules';
+// heroes:E4.
+import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
@@ -514,6 +516,14 @@ export default function HowToPlay() {
               it. The computer rigs the structures nearest its front, and its Spy keeps out of any its Engineer has found rigged.
             </li>
             {/* heroes:E3 end. */}
+            {/* heroes:E4 begin. The Engineer's field works (engineers.ts). */}
+            <li data-testid="howto-engineer-works">
+              The <strong>Engineer</strong> raises field works. Select him alone and Ctrl + right-click your own ground (anywhere
+              you could build a Sandbag Wall): he walks beside the spot and lays a line of {FIELDWORKS_LENGTH} Sandbag Walls
+              across his way there, one every {seconds(FIELDWORKS_TICKS)}, free. Any other order stops him; a tile he cannot
+              build on is skipped. The computer's Engineer lays one line in front of its Command Yard, toward you.
+            </li>
+            {/* heroes:E4 end. */}
             <li>
               The <strong>Commando</strong> plants remote charges. Select him and right-click an enemy structure: he walks there
               and plants one, {seconds(CHARGE_PLANT_TICKS)} standing beside it (a hit or a step stops him). Shift-click more

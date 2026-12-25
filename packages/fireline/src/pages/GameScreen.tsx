@@ -58,7 +58,7 @@ import { radarJammed } from '../sim/doctrine';
 import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
 import { defuseFits, satchelsOf } from '../sim/commandos';
-import { engineerErrandFits, ownJob } from '../sim/engineers';
+import { engineerErrandFits, fieldworksProblem, ownJob } from '../sim/engineers';
 import { unitSpecOf } from '../sim/specs';
 import {
   BUILDINGS,
@@ -1008,6 +1008,15 @@ export function Battle({
           if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
           return;
         }
+      }
+      // heroes:E4. Ctrl + right-click open ground with the Engineer alone selected: a sandbag line there (engineers.ts).
+      if (!targetUnit && !targetBuilding && mine.length === 1 && mine[0].kind === 'engineer' && mine[0].hero && (keys.current.has('Control') || keys.current.has('Meta'))) {
+        const why = fieldworksProblem(s, 0, mine[0].id, wx, wy);
+        if (why === null && dispatch({ type: 'fieldworks', id: mine[0].id, x: wx, y: wy })) {
+          showToast('The Engineer is going to raise sandbags');
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+        } else showToast(`The Engineer: ${why ?? 'cannot raise sandbags there'}`);
+        return;
       }
       const haulerIds = mine.filter(u => u.kind === 'hauler').map(u => u.id);
       const others = mine.filter(u => u.kind !== 'hauler').map(u => u.id);

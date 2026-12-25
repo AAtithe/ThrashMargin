@@ -4,11 +4,13 @@
  * - heroes:E3: a rigged structure. Ours: what sets it off. Theirs, once our Engineer has seen the rig: that
  *   he defuses it before he captures.
  *
+ * - heroes:E4: the Engineer hero's own line: his rigs, and the sandbag line he is raising or how to start one.
+ *
  * Nothing at all for a structure with nothing to say.
  */
-import { rigOn, rigSeen } from '../sim/engineers';
-import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_RADIUS, TICKS_PER_SECOND } from '../sim/rules';
-import type { Building, GameAction, GameState } from '../sim/types';
+import { rigOn, rigSeen, rigsOf } from '../sim/engineers';
+import { FIELDWORKS_LENGTH, RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, TICKS_PER_SECOND } from '../sim/rules';
+import type { Building, GameAction, GameState, Unit } from '../sim/types';
 import { UI } from '../theme';
 
 const note = { margin: 0, fontSize: '0.72rem', lineHeight: 1.4, color: UI.textSoft } as const;
@@ -25,5 +27,21 @@ export function EngineerNotes({ state, building }: { state: GameState; building:
         ? `An enemy capture or Spy sets it off: it is lost, and every enemy unit within ${RIG_RADIUS} tiles takes up to ${RIG_BLAST} damage. Only an enemy Engineer close by can see it.`
         : `Our Engineer has found a booby trap on it. Sent to take it, he defuses it first, in ${secs(RIG_DEFUSE_TICKS)} seconds beside it. A Spy sent in would die.`}
     </p>
+  );
+}
+
+/** The Engineer hero's line in the selection panel: his rigs, and the sandbag line (heroes:E3, E4). */
+export function EngineerHeroNote({ state, u, touch }: { state: GameState; u: Unit; touch?: boolean }) {
+  const rigs = rigsOf(state, u.owner).length;
+  const w = u.hero?.works;
+  return (
+    <span data-testid="engineer-note" style={note}>
+      {rigs ? `${rigs} of ${RIG_MAX} structures rigged. ` : ''}
+      {w
+        ? `Raising sandbags: ${w.i} of ${FIELDWORKS_LENGTH} done.`
+        : touch
+          ? 'Tap one of your whole structures to rig it.'
+          : `Right-click one of your whole structures to rig it; Ctrl + right-click your own ground for a line of ${FIELDWORKS_LENGTH} sandbags.`}
+    </span>
   );
 }

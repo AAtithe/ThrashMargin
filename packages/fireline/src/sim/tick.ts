@@ -9,7 +9,7 @@ import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
 import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep } from './commandos';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
-import { engineerTick, rigsStep } from './engineers';
+import { engineerTick, rigsStep, worksStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
 import { aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
@@ -554,6 +554,8 @@ function heroes(s: GameState, ctx: Ctx): void {
     if (u.kind === 'engineer') {
       // heroes:E3. Rigging his own structure or defusing an enemy's rig.
       if (h.active?.kind === 'rig' || h.active?.kind === 'unrig') engineerTick(s, u);
+      // heroes:E4. A sandbag line he is raising.
+      if (h.works) worksStep(s, u);
       engineerSweepStep(s, u);
       for (const v of s.units) {
         if (v.owner !== u.owner || v.hp <= 0 || UNITS[v.kind].category !== 'vehicle') continue;

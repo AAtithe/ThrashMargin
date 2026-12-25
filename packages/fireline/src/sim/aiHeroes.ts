@@ -38,6 +38,8 @@ import { abilityProblem, doAbility } from './mission';
 import { mendable } from './engineers';
 // heroes:E3.
 import { rigProblem, rigsOf, rigsSeenBy } from './engineers';
+// heroes:E4.
+import { doFieldworks, fieldworksProblem } from './engineers';
 import { RIG_MAX } from './rules';
 import { AI_CHARGES, aiCommandoDetonate, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
@@ -401,6 +403,8 @@ const MEND_REACH = 25;
  */
 function engineerIdle(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p: Pt, r?: number) => boolean): void {
   if (u.order.type !== 'idle') return;
+  // heroes:E4. Raising its sandbag line: left to it.
+  if (u.hero!.works) return;
   let worst: Building | null = null;
   let worstShare = 1;
   for (const b of s.buildings) {
@@ -421,6 +425,12 @@ function engineerIdle(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p
   const rig = u.hero!.abilityCd === 0 ? rigTarget(s, owner, u, home, guarded) : null;
   if (rig) {
     doAttack(s, owner, [u.id], rig.id, false);
+    return;
+  }
+  // heroes:E4. A sandbag line in front of its Command Yard, toward the enemy, once (again if it is knocked down).
+  const spot = worksSpot(s, owner, u);
+  if (spot) {
+    doFieldworks(s, owner, u.id, spot.x, spot.y);
     return;
   }
   const posts = s.buildings.filter(b => b.owner === owner && b.hp > 0 && PATROL_KINDS.includes(b.kind));
@@ -460,6 +470,38 @@ function rigTarget(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p: P
   return best;
 }
 // heroes:E3 end.
+
+// heroes:E4 begin.
+/** How far beyond its Command Yard's edge, toward the enemy, the computer lays its sandbag line. */
+const WORKS_OUT = 4;
+
+/**
+ * Where the computer's Engineer raises its sandbag line (fireline-heroes-design.md E4): WORKS_OUT tiles out
+ * from its Command Yard toward the nearest enemy structure, unless a wall of its own already stands within
+ * WORKS_OUT of the spot or it may not build there. Null: nowhere.
+ */
+function worksSpot(s: GameState, owner: Owner, u: Unit): Pt | null {
+  const hq = s.buildings.find(b => b.owner === owner && b.kind === 'hq' && b.hp > 0);
+  if (!hq) return null;
+  const h = buildingCentre(hq);
+  let near: Pt | null = null;
+  let nd = Infinity;
+  for (const b of s.buildings) {
+    if (b.hp <= 0 || !isEnemy(s, owner, b.owner) || !isStructure(b)) continue;
+    const c = buildingCentre(b);
+    const d = dist(h.x, h.y, c.x, c.y);
+    if (d < nd) {
+      nd = d;
+      near = c;
+    }
+  }
+  if (!near || nd < 1) return null;
+  const out = Math.max(BUILDINGS.hq.w, BUILDINGS.hq.h) / 2 + WORKS_OUT;
+  const p = { x: h.x + ((near.x - h.x) / nd) * out, y: h.y + ((near.y - h.y) / nd) * out };
+  if (s.buildings.some(b => b.owner === owner && b.kind === 'wall' && b.hp > 0 && dist(b.x + 0.5, b.y + 0.5, p.x, p.y) <= WORKS_OUT)) return null;
+  return fieldworksProblem(s, owner, u.id, p.x, p.y) === null ? p : null;
+}
+// heroes:E4 end.
 
 /** A site as a footprint, for goBeside. */
 function siteBox(site: Site): { x: number; y: number; w: number; h: number } {
