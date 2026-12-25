@@ -1,0 +1,579 @@
+# DALEGARTH
+## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
+
+Status (2026-12-25): proposal. Nothing is built. This file is the contract the build is held to. Every
+number in it is a starting value to be measured by the harness, unless marked fixed. Where code and this
+file disagree, this file wins until its build log says otherwise. "Dalegarth" is a working title (§17).
+
+Read first: `CLAUDE.md` (invariants), `house-of-niccolo-design.md` (chapters, modes, real time saves),
+`fireline-grand-war-design.md` (packed saves, tick cost), `multiplayer-scope.md` (lockstep).
+
+---
+
+## 1. The game in one paragraph
+
+You are the head of a small Stanley house in Eskdale. In 1345 you marry an heiress and take over six
+households, a ford and a wet valley floor. You lay paths, and carriers walk them with every log, sack and
+fleece. You clear fields, build a mill, take fells for sheep, smelt iron, full cloth, and raise a pele
+tower against the Scots. The hamlet becomes a village, then a market town, then the seat of a lordship. Heads of
+the family die and heirs follow. Neighbours trade with you, marry you, sue you and burn your barns. The
+kingdom's quarrel comes over the passes, every lord wants your men, and on 22 August 1485 you stand on a
+hillside in Leicestershire with the men your dale could feed, arm and spare, deciding when to move.
+
+The test of the design: at Bosworth the player can point to each company and say which farm, forge
+and road put it there.
+
+## 2. The finding that shapes everything
+
+The well known Stanleys, of Lathom and Knowsley, were Lancashire and Cheshire lords. Their Lake District
+interest came late: Broughton in Furness was granted to Thomas Stanley, Earl of Derby, only after Sir Thomas
+Broughton was attainted for the 1487 rising. A game about that family starting as a hamlet in the Lakes
+would be wrong from its first screen.
+
+There was, though, a real Stanley family in the Lake District, and its dates fit the brief:
+
+- A younger son of the Cheshire Stanleys settled at Greysouthen, Cumberland, in the early 1300s.
+- About 1345 his grandson Nicholas Stanley married Constance, heiress of Austhwaite in Eskdale. The manor
+  was later called Dalegarth.
+- The family bought the manor of Ponsonby in 1388 and held Dalegarth for centuries.
+- Their arms were three stags' heads on a bend, the source of the Three Stag Race name.
+
+From 1345 to Bosworth is 140 years: long enough to grow a hamlet into a lordship, with the Black Death in
+year four. So the player is the Eskdale house. The great Stanleys are its powerful cousins: patrons whose
+favour is earned, whose feuds are inherited, and in whose host the player marches in 1485.
+
+What is not known: no source found places the Eskdale Stanleys at Bosworth. That march is invention, and
+the game says so (§16).
+
+## 3. Design pillars
+
+1. The road is the game. Goods move only when somebody carries them. A bad network starves a rich dale.
+2. Everything visible is true. The sack on a carrier's back is a real sack from a real mill. No good
+   appears or vanishes in a panel.
+3. Small, then large, on the same ground. The six cottages of 1345 can still be found in the town of 1485.
+4. The army is the village. Levied men leave real jobs. Each fight has a price at harvest.
+5. The land is Cumbrian. Little flat ground, thin soil, much rain, fells good for sheep, water everywhere. The best
+   play follows the land rather than a fixed build order.
+6. The books tell you the truth. Each Michaelmas the reeve presents an account (§9) that shows what
+   constrains the dale. The game teaches the player to find the bottleneck, and never plays it for them.
+7. Pure and replayable, as every engine in this repository.
+
+What makes it different from the genre it honours: generations and inheritance, a workforce that is also
+the army, a labour shock in year four, a fixed historical destination, and an annual account.
+
+## 4. What is taken from the genre, and what is not
+
+| Classic settlement game | Here |
+|---|---|
+| Flags, road segments, one carrier each | Kept. The heart of the game |
+| Pack animals on busy roads | Kept, as fell ponies |
+| Visible goods, production chains, tools make trades | Kept |
+| Land claimed by garrisoned buildings | Kept, joined by purchase, marriage and lease (§8) |
+| Soldiers as a product of sword, shield and beer | Changed. A soldier is a tenant with a household, armed from your stores |
+| Endless anonymous settlers | Changed. Households with a number of adults, births, deaths and a tenure |
+| One map from start to finish | Changed. Chapters open the next dale; years between are passed over |
+| Fights settled by duels at the door | Kept in spirit for raids; field battles are their own screen (§10) |
+
+The name, art, text, music, building designs and numbers are all original. The word "Settlers" is a
+commercial title and appears nowhere in the product or its marketing.
+
+## 5. Time, chapters and length
+
+A year is four minutes at Normal speed, one minute a season (fixed: every rate below depends on it). Speeds are
+Pause, Normal, Fast (x2) and Very fast (x4). Orders can be given while paused. Walking a road takes seconds that would be
+hours of the real year; this is the genre's usual compression and is not explained away.
+
+Playing 140 years would take over nine hours at Normal, much of it repetition. So Story plays eight
+windows and passes over the years between.
+
+| # | Chapter | Played | The dale | The problem | Opens |
+|---|---|---|---|---|---|
+| 1 | The Heiress | 1345-1350 | Austhwaite, 6 households | Feed the hamlet, then keep it alive through the pestilence of 1348-9 | Roads, timber, oats, mill, peat |
+| 2 | Empty Tofts | 1362-1369 | Eskdale and Boot | Second pestilence just past: land plentiful, hands scarce. Turn plough to sheep | Sheep, cattle, tenures, St Catherine's |
+| 3 | Ponsonby | 1386-1393 | West to the coast plain | Raise the price of a manor while the Scots raid (1388) | Purchase, pele towers, watch, levy |
+| 4 | The Sea Gate | 1415-1422 | Ravenglass and Miterdale | Sell to the world; the king wants archers for France | Market, port, cloth, ponies |
+| 5 | Dalegarth | 1437-1444 | Wasdale and the Duddon | A Hudleston marriage, a hall worthy of it, a lawsuit with Furness Abbey | Iron, arms, hall, marriage, law |
+| 6 | The King on the Fell | 1461-1466 | Millom and Furness border | A hunted king is said to be at Muncaster. Shelter him, report him, or see nothing | Allegiance, feuds, companies |
+| 7 | Gloucester's North | 1478-1483 | Toward Penrith and Kendal | Duke Richard is the best lord the north has had, and your cousins' rival. Scottish war of 1482 | Gunners, retinue, great council |
+| 8 | Bosworth | 1484-1485 | All of it, then Leicestershire | Muster, march, wait, choose | The field battle |
+
+That is 52 played years, about three and a half hours of clock at Normal.
+With pauses a first run is expected to take six to eight hours over several sittings. A coda, "Piel, 1487", has
+Lambert Simnel's army landing on your doorstep; it is scoped as a later addition (§14, D11).
+
+### The years between
+
+At a chapter's end the player sets one policy for the gap: Plant (more households, less silver), Save
+(more silver, fewer repairs) or Arm (better kit, slower growth). A pure function of the closing state, the
+policy and the seed produces the opening state of the next chapter: births and deaths, decay of unrepaired
+buildings, silver, heirs, and what neighbours did. The map, roads and buildings carry over. A one page
+chronicle tells the player what happened and why each figure moved.
+
+### The family
+
+The head of the house has an age, a health and two traits of twelve (Careful, Open-handed, Litigious,
+Hardy, and so on), each worth a small stated effect. Heads die by the chronicle in Story and by the dice in free play. An heir
+may be schooled in one field (land, law, arms). A minor heir means a wardship: a fee, and an
+overlord who meddles until he comes of age. A house without an heir passes to a cousin and loses standing. It never ends the
+game by surprise.
+
+## 6. The land
+
+### The map
+
+A triangular lattice: each node has six neighbours, so roads bend naturally and slopes read well. A node has a
+height (0 to 60), a ground and a cover. The Story map is one hand-authored, compressed Western Lakes, 256 by
+256 nodes: Ravenglass and the sea in the west, Eskdale in the middle, Miterdale and Wasdale to the north,
+the Duddon, Millom and Furness to the south, Hardknott and the Langdales to the east. It is geography made
+playable, not a survey. Chapters open it dale by dale; chapter 1 is about 64 by 48 nodes.
+
+Free play uses generated dales at 96, 128, 192 and 256 nodes. The generator cuts valleys from the fells down to a tarn or the sea, and proves
+each start: enough flat ground, water, wood, peat and stone within reach, and fair distances between rivals.
+
+| Ground | Use |
+|---|---|
+| Valley floor (inbye) | The only plough land. Under a tenth of a typical map (fixed target) |
+| Water meadow | Hay, essential for cattle in winter; floods |
+| Fellside (intake) | Can be walled in and improved at a cost in labour |
+| Open fell | Sheep and summer cattle; no buildings but shielings, folds and quarries |
+| Moss | Peat. Roads across need a causeway |
+| Woodland | Oak, ash, birch, hazel; felled or coppiced |
+| Crag and scree | Impassable; iron, slate and building stone at the edges |
+| Beck, river, tarn, sea | Mills need a beck. Fords flood; bridges do not. Boats on tarns and the estuary |
+
+### Building sites
+
+Slope decides what can stand: flat for a large building, gentle for a medium, moderate for a small. The builder's view marks
+every node with what it will take, and names the reason where it will take nothing.
+
+### Seasons and weather
+
+- Spring: sowing, lambing. Labour is short.
+- Summer: shielings open, peat dries, passes open, armies march.
+- Autumn: harvest, Michaelmas account, slaughter of stock that cannot be fed.
+- Winter: passes close, fields idle, fuel use doubles, building stops above the intake wall.
+
+Weather is drawn from the seed for each season, and the forecast is honest one season ahead: wet harvest
+(oats down a quarter), hard winter, drought (mills slow), flood (fords shut). A disaster never arrives unannounced and
+always has a counter that could have been built.
+
+## 7. People, roads and goods
+
+### Households
+
+The unit is a household: five people, of whom on average two and a half work. A household needs a dwelling, two
+loads of food a year, one load of fuel, and a tenure. Children are a number and not a figure on the map. New households
+come from births, and from incomers when there is an empty dwelling, a food surplus and a good name.
+
+| Tenure | Pays | Fights | Notes |
+|---|---|---|---|
+| Cottar | Labour days | No | The start. Cheap, discontented when hands are scarce |
+| Husbandman | Rent in kind | Levy | Needs a farm or trade |
+| Customary tenant | Silver rent | Levy with own kit | The Cumbrian border tenure; service in arms for security of holding |
+| Household man | Is paid | Always | Your standing retinue. Produces nothing |
+
+Contentment runs 0 to 100, driven by food, fuel, rent, levy days and the church. Low contentment
+means people leave, then refuse levy, then riot. After 1349 the player must choose between holding wages down, as the
+statute demands, and keeping tenants. That choice is chapter 2.
+
+### Roads and carriers
+
+- A road joins two flags. Flags stand at least two nodes apart. Each segment has one carrier, who walks to its middle and waits.
+- A carrier takes one load and swaps loads at each flag, so he works both ways.
+- Level road costs one second a node, a steep one up to three. A flag holds eight loads; a full flag blocks the segment behind it.
+- Surfaces: path, metalled track, causeway. A busy segment earns a pony, which doubles its load. Ponies are bred and eat hay.
+- Bridges, boats and, from chapter 4, long pack trains to distant markets.
+
+Capacity, worked once so that the numbers hold together: a carrier on a two node segment makes a round trip in
+4 seconds, 60 loads a year each way; on a four node segment, 30; with a pony, 60. A farm yields 12 loads a year. So a four node road serves two or
+three farms, a trunk road needs short segments or ponies, and flag spacing matters from the first year.
+
+Goods choose their route by a table of next hops at each flag, rebuilt when the network changes. The
+player sets priority by good and by destination, in one screen, with sensible defaults.
+
+### Goods (26, in five groups)
+
+- Raw: timber, stone, slate, oats, barley, hay, wool, hides, iron ore, peat.
+- Worked: boards, charcoal, meal, malt, cloth web, cloth, leather, iron.
+- Food: havver bread, dairy, meat, fish, ale. Ale raises contentment and is not a ration.
+- Stores: tools, arms (one good, by quality).
+- Money: silver, carried like everything else until it is in the strongbox.
+
+### Production (starting values, per year at full staff)
+
+| Building | Staff | In | Out |
+|---|---|---|---|
+| Woodcutter / coppice | 1 / 1 | | 12 timber / sustains one woodcutter |
+| Sawpit | 2 | 24 timber | 24 boards |
+| Quarry | 2 | | 12 stone, or 8 slate |
+| Peat cutting | 1 | | 12 fuel |
+| Hay meadow | 1 | | 12 hay |
+| Farm | 2 | | 12 oats or barley, all at harvest |
+| Corn mill (beck) | 1 | 36 oats | 36 meal |
+| Bakehouse | 1 | 36 meal, 4 fuel | 36 bread |
+| Brewhouse | 1 | 12 barley, 4 fuel | 12 ale |
+| Vaccary (cattle farm) | 3 | 6 hay | 10 dairy and meat, 2 hides |
+| Sheepfold | 2 | fell | 12 wool, 2 meat |
+| Fishery | 1 | | 6 fish |
+| Weaver | 2 | 12 wool | 6 webs |
+| Fulling mill (beck) | 1 | 24 webs | 24 cloth |
+| Iron pit | 2 | 2 food | 12 ore |
+| Charcoal pitstead | 1 | 12 timber | 12 charcoal |
+| Bloomery | 2 | 12 ore, 12 charcoal | 6 iron |
+| Smithy | 1 | 6 iron, 4 charcoal | 6 tools or arms |
+
+A farm's harvest comes in all at once and is held in its own barn, so carriers move it through the year.
+
+Check by hand: three farms, a mill and a bakehouse are 8 workers making 36 loads, which feeds 18 households, or 45
+workers. Bread takes 18 per cent of the workforce it feeds. At the planned peak of 240 households (1,200 people, 600
+workers):
+
+| Use of 600 workers | Hands |
+|---|---|
+| Food, three quarters of it bread, hay included | about 115 |
+| Fuel | about 25 |
+| Carriers, one for each of about 150 segments | about 150 |
+| Household men | about 40 |
+| Timber, stone, building, iron, cloth, market, church | about 270 |
+
+A levy of 110 on top of the 40 takes two fifths of that last line. That tension is intended, and it is why a tidy
+road network, which frees carriers, is a military asset.
+
+### Why is it idle?
+
+Every building shows one plain sentence: "Waiting for meal. The mill has 9 loads at a full flag." A bottleneck view colours each
+road by load and each building by days worked. This is a requirement of the first playable build, not polish: the genre's
+usual failure is a stalled dale that never says why.
+
+## 8. Growing: hamlet to honour
+
+| Tier | Households | Also needs | Brings |
+|---|---|---|---|
+| Hamlet | 6 | | Path roads, 12 building types |
+| Township | 20 | Mill, chapel | Metalled track, tenures, levy |
+| Village | 50 | Church, pele, ale | Stone building, purchase of land, ponies |
+| Market town | 110 | Market charter, bridge, cloth or iron | Port, guild, distant markets, law |
+| Honour | 200 | Hall, three manors, standing 70 | Council, retinue by indenture, deer park |
+
+About 45 building types in all, opened by tier. Old buildings are improved in place: turf and cruck, then
+timber on stone footings, then stone and slate. That is how the change over 140 years is seen.
+
+### Gaining land
+
+1. Improve it: wall in the intake. Slow, sure, uses labour.
+2. Hold it: a garrisoned pele claims the ground around it, on waste nobody owns.
+3. Lease it: a yearly silver rent, often to Furness Abbey.
+4. Buy it: manors come up for sale; Ponsonby in 1388 is the great one.
+5. Marry it: an alliance and a dowry of land, with obligations.
+6. Sue for it: a court case costing silver and favour over several seasons, with odds shown.
+7. Take it: a feud (§10). Fast, and it lowers standing with the Crown and every neighbour.
+
+All seven are open in free play. No single one may win the ladder outright (§13).
+
+## 9. The Michaelmas account
+
+On 29 September each year the reeve presents the account in the form a medieval manor used, charge and discharge:
+what he was answerable for, what he can show was properly spent, and what is owed. One page, always
+the same four parts:
+
+1. Charge and discharge: silver opening, rents, sales, fines, outgoings, silver closing.
+2. Stock account: for each good, opening, made, bought, used, sold, lost, closing. It always balances;
+   the harness holds it to that, which also proves conservation of goods in the engine.
+3. The year's constraint: the one thing that cost the most output (a road, a trade, a tool, hands), with its cost in loads.
+4. A question from the reeve, never an instruction: "The mill stood idle 80 days while oats lay at the ford. What would you have him do?"
+
+The player's answer is what they build next. The following account states the change against last year.
+This is the coaching spine: diagnosis, decision, measured result.
+
+## 10. Conflict
+
+### Three scales
+
+| Scale | Where | Length | From |
+|---|---|---|---|
+| Raid | Live on the dale map | 1 to 3 minutes | Chapter 3 |
+| Feud and siege | Live on the dale map | A season or two | Chapter 5 |
+| Field battle | Its own battlefield screen | 10 to 15 minutes | Chapter 6 |
+
+### Raising men
+
+A soldier is a named tenant's labour taken out of the economy. The levy is called by township. Men walk to
+the muster, collect arms from the store and leave their jobs open. In harvest a levy costs crops, and the call-up
+screen shows the forecast loss before the order is given. The dead are households that lose a worker.
+
+| Arm | Needs | Good at |
+|---|---|---|
+| Billmen | Arms | Holding a line, defending a wall |
+| Archers | Bows (ash and yew), practice butts, years of practice | Breaking a line before contact |
+| Border horse | Fell pony, arms | Raiding, scouting, pursuit |
+| Men at arms | Two arms of good quality, silver | The decisive charge |
+| Gunners | Bought at a port, from chapter 7 | Sieges |
+
+Archers cannot be hurried: practice accrues yearly, so Bosworth's bowmen are decided in chapter 6.
+
+### Raids
+
+Beacons and watchtowers give warning time. Raiders want cattle and portable goods, not land, and go home once laden. Answers:
+drive stock into the barmkin, shut people in the pele, defend the ford, or ride after them. A pele is meant to survive a raid of hours, not a siege.
+You may raid too. Lifted cattle walk home at cattle speed.
+
+### Feuds and sieges
+
+A feud has a cause, a tally and an exit: settlement, arbitration by an overlord, or ruin. Burning is possible and
+remembered for generations. Sieges come down to stores: a tower holds as long as its food does.
+
+### Field battles
+
+Each side has up to twelve companies of 20 to 60 figures. Orders are to a company: advance, hold, loose, wheel, charge,
+withdraw, and commit the reserve. Ground, slope, marsh, arrows, fatigue and morale decide it. Companies break rather than
+die to the last man. The same rules resolve a battle the player hands over, so skipping one is never the better bet.
+The simulation is the shared pure one, in ticks, on a map of its own.
+
+### Bosworth
+
+Three stages. Muster (1484 to summer 1485): what the dale can send. The march: six days, with stores, desertion and three letters to answer, one each
+from Richard, Lord Stanley and Henry Tudor. The field: the player's contingent stands with Sir William Stanley's men, off
+to the side of a battle already joined.
+
+- Lord Strange, Lord Stanley's heir, is Richard's hostage. Moving early risks him.
+- The player commands only their own companies, and gives Sir William counsel. How far he heeds it depends on trust built since chapter 6.
+- The choice is when to move and for whom: early for Henry, late at Richard's charge, not at all, or for Richard.
+- By default history holds: Richard falls. What is decided is the house's part, its dead, and what it is given or
+  loses afterwards. With "Open history" on, the crown itself is in play.
+
+Six endings, by allegiance, timing, losses and the state of the dale, from "Honour of Dalegarth" to "Attainted". The closing screen
+is the last account: 1345 against 1485, line by line.
+
+Where sources disagree the game chooses and says so in the notes: the Stanley host is put at anywhere from 3,000 to 8,000 men; the battlefield is taken as Fenn Lane,
+following the 2005 to 2010 survey, not Ambion Hill.
+
+## 11. Neighbours
+
+| House | Seat | Kind | Character |
+|---|---|---|---|
+| Pennington | Muncaster | On the map, full economy | Closest neighbour. Port and mill rival. Shelters Henry VI |
+| Hudleston | Millom | On the map, full economy | Marriage ally in chapter 5; Gloucester's men by chapter 7 |
+| Furness Abbey | Furness | On the map, full economy | Never raids. Wool, iron, leases and lawyers |
+| Percy | Cockermouth, Egremont | Off the map | Overlord. Dues, favour, summons |
+| Neville, then Gloucester | Penrith | Off the map | Overlord and rival patron |
+| Parr, Dacre, Harrington, Broughton | Kendal, the March, Hornby, Broughton | Off the map | Marriages, feuds, letters |
+| The great Stanleys | Lathom, Knowsley | Off the map | Cousins and patrons |
+| Scots and border riders | Over the Solway | Raiders | 1388, 1482 and in bad years |
+
+On-map neighbours run the same engine and rules as the player: real roads, real food, no hidden
+income. Difficulty changes how well they plan and how often they raid. It never gives them free goods.
+
+Each house keeps a favour score toward the player (0 to 100) and a memory of up to eight deeds with their dates. Every change of favour is shown
+with its cause. Allegiance is one axis for each great lord and not a single red or white switch, so a player can stand
+well with both until chapter 7 makes that impossible.
+
+## 12. Ways to play
+
+| Toggle | Plain | Story | Free play | Rivals |
+|---|---|---|---|---|
+| map | generated | the Western Lakes | generated or Lakes | generated |
+| chapters | off | on | off | off |
+| neighbours on the map | 0 | 3 | 0 to 3 | 1 to 3 |
+| conflict | off | on | choice | on |
+| pestilence | off | on | choice | off |
+| family and heirs | off | on | on | off |
+| tenure and contentment | off | on | on | off |
+| allegiance and lords | off | on | choice | off |
+| weather events | off | on | choice | on |
+| open history | off | off (switch) | on | off |
+| win | none, build | Bosworth and the last account | chosen goal | last house, or most land at a time |
+
+Plain is the faithful ruleset invariant 3 requires: the classic settlement game with nothing added. Each preset states every key, and
+the harness compares the key sets.
+
+Difficulty: Gentle, Fair, Hard. It alters neighbours' skill, weather severity and raid strength, all
+stated in the lobby. Guided start: chapter 1 is the tutorial, on the live game, driven by `npm run tours`.
+
+Online play is not in the first release. The engine is built ready for it (§13), because adding it
+later to an engine that was not has been costly here before.
+
+## 13. Engineering
+
+### Package
+
+`packages/dalegarth`, its own package. It is not a mode of Fireline: Fireline's engine is units on square tiles with stores held in a
+number, and this game is goods on a network. Fireline's methods are reused by copying the idea, never by importing across packages, which once broke production.
+
+```
+packages/dalegarth/
+  api/game/                saves endpoint (one line in api/play/[kind].ts, no new function)
+  src/sim/                 pure engine
+    types.ts rules.ts content.ts rng.ts state.ts actions.ts
+    lattice.ts maps.ts     the ground, generator, the authored Lakes
+    events.ts tick.ts      the event queue and the clock
+    roads.ts routing.ts carriers.ts goods.ts
+    works.ts households.ts seasons.ts land.ts
+    account.ts             the Michaelmas account
+    houses.ts lords.ts ai*.ts
+    raid.ts battle.ts bosworth.ts
+    chapters.ts between.ts family.ts modes.ts
+    pack.ts migrate.ts lockstep.ts
+  src/game/                canvas renderer, terrain chunks, art, sound
+  src/pages/ src/components/
+  scripts/                 drive.ts, ladder.ts, bots, map-probe.ts, save-size.ts, perf.ts
+```
+
+### The engine's one big decision: events, not polling
+
+Fireline touches every unit every tick. This game may have 1,500 people, 3,000 loads and 1,000 buildings across four houses, for hours,
+at four times speed. Nearly all of them do something predictable for seconds at a time. So a walker is
+stored as "left node A at tick t, reaches B at tick u", and a building as "finishes at tick v". The engine keeps a queue ordered by tick, then by id, and processes only what falls
+due. The renderer interpolates positions. The cost follows how much happens, not how much exists, and Very fast becomes affordable.
+Battles, which are dense and brief, step every tick on their own state.
+
+Ten ticks a second; a year is 2,400 ticks.
+
+### Rules held from the first commit
+
+1. No `Math.random`, no clock, `createdAt` passed in; the caller sends elapsed ticks as an action.
+2. An illegal action returns the same object. The reason comes from a separate reader, so the screen can say why.
+3. Whole numbers only in the state: ticks, nodes, loads, pence. No floats, no trigonometry, so no two browsers can differ.
+4. One canonical key order from day one. The House of Niccolò learned this through a desync.
+5. Actions carry their side: `processAction(state, action, side)`. Online play then needs no new engine.
+6. Derived data (routing tables, territory) is never saved, and must rebuild identically. The harness drops every cache at random points and requires the same game.
+7. The authored map is rebuilt from content, not saved, with a checksum, as Continental maps are.
+
+### Budgets (gates, not hopes)
+
+| Measure | Budget | Basis |
+|---|---|---|
+| Save at the end of chapter 8 | 250 KB packed | Portal limit 512 KB. Raw estimate about 300 KB for the player and three neighbours together: 1,500 workers at 40 bytes, 3,000 loads at 20, 1,000 buildings at 120, 800 flags and segments at 30, 40 KB of history. Fireline's tables saved about 45 per cent |
+| Step at full size | p99 under 8 ms for a tick, in Node | Leaves a 60 frame screen intact at x4 |
+| Network change | under 20 ms to rebuild routing at 1,000 flags | Laying a road must feel instant |
+| Draw | 60 frames desktop, 30 on a mid-range phone | Terrain in chunks near the camera, as Fireline |
+| First load | under 400 KB of script, compressed | Art is drawn by code |
+
+### Saves
+
+Orders save at once through the shared queue; the clock saves every 15 seconds of play, and always at a chapter's
+end. Rows live in `games` with `game = 'dalegarth'`. No schema change is needed.
+
+### Portal wiring
+
+The Mahjong package is the pattern: it touches `shared/games.ts`, `PortalNav.tsx`, `api/play/[kind].ts`, `build-portal.sh`,
+`check.sh`, `sync-shared.mjs`, `vercel.json`, the landing page and `portal.js`, `Login.tsx`, `api-test.ts`, the tours, loading and UI checks, and root
+`package.json`. The lobby is gated on a signed-in account with no guest path (invariant 1), and its row is added to the table in
+`CLAUDE.md`. The game is `optIn` while it is built, so no account sees it until an admin turns it on. The public page and emails gain it only at release.
+
+### Tests
+
+- `npm run drive:dalegarth`, in `npm run check`, with a quick tier under two minutes. Conservation of every good
+  at every Michaelmas; no load ever lost on a road change; no worker in two places; refusal and legal case for every action
+  on frozen states; whole scripted games; byte-identical replay; a save round trip mid-carry; a source scan for clocks, dice and floats.
+- A deadlock hunt: 200 seeds of scripted dales must never reach a state where nothing can move and nothing says why.
+- `npm run ladder:dalegarth`, not in check: 150 seeds or more per plan and difficulty, four scripted plans (sheep, plough, iron, raider).
+- Tours, `check:ui` and `check:loading` as every game.
+
+Balance targets: chapter 1 survived by 95 per cent of guided plans on Gentle; difficulty in order at 150 seeds; no plan of the four above 40
+per cent of Rivals wins; the pestilence recoverable within eight played years in 90 per cent of runs.
+
+## 14. Build order
+
+Each phase ends with its tests green, `npm run check` passed, and an entry in the build log. D3 is a decision point: if roads and carriers are not enjoyable alone, the
+rest does not save them, and the build stops there.
+
+| Phase | Scope | Done when |
+|---|---|---|
+| D0 Shell | Package, sign-in gate, lobby, saves, wiring, opt-in | An empty dale saves and loads through the live endpoint; `test:api` green |
+| D1 Ground | Lattice, chunked renderer, generator, slope and site rules, camera on desktop and phone | 200 seeds valid; frame budget met on a phone |
+| D2 Roads | Flags, segments, carriers, routing, event queue, stores | Conservation over 200 seeds; network edits in full flow lose nothing; step budget met |
+| D3 The hamlet (decision) | Timber, stone, oats, mill, bread, peat, households, seasons, idle reasons, bottleneck view | Chapter 1 playable from start to the pestilence. The owner plays it and decides |
+| D4 The account | Tenures, contentment, silver, trade, Michaelmas account | Every account balances to the penny on 200 seeds; constraint named matches the harness's own finding in 90 per cent |
+| D5 Growth | All goods and buildings, tiers, upgrades in place, ponies, bridges, port | A scripted dale reaches Honour; peak save and step budgets met |
+| D6 Neighbours | Three on-map houses on the same rules, favour, purchase, lease, marriage, law | Neighbours thrive unaided on 150 seeds; each way of gaining land used in play |
+| D7 Raids and feuds | Levy, arms, watch, peles, raids, sieges | A levy's harvest cost matches its forecast; ladder run |
+| D8 Generations | Chapters 1 to 7, the years between, family, lords, allegiance | Scripted player finishes all seven at each difficulty |
+| D9 Battle and Bosworth | Field battle screen, the march, the field, six endings | Every ending reached; handed-over result within 5 points of a competent played one |
+| D10 Release | Balance, tours, sound, both colour modes, phone, landing card, public page, emails | Every check green; owner turns off opt-in |
+| D11 Later | Online Rivals, the 1487 coda, a Lancashire campaign for the great Stanleys | Scoped separately |
+
+The first version worth showing to anyone is D3. The first complete small game is D5 (Plain and peaceful free play). D9 completes the brief.
+
+### Cut first, if something must go
+
+In order: gunners, boats on tarns, traits, the deer park, lawsuits, the third on-map neighbour. Never cut: idle reasons, the account, Plain.
+
+## 15. Look, sound and screen
+
+- Pen and wash: ink line for walls, fells and roofs over soft watercolour. Green valley floor, bracken and heather above, slate grey, a low northern light. Drawn by code, all original.
+- Seasons change the palette: snow line, hay meadows, brown bracken. Dark mode is chrome only; the dale keeps its daylight.
+- Built by eye: smoke from a lit bakehouse, a turning wheel only when the mill works, a carrier sitting down when idle. State is read off the ground before any panel.
+- Sound: beck, wind, sheep, axe, bell. Off by the shared rules until switched on.
+- Desktop: map full screen, a slim bar (date, silver, food in seasons, hands free), one side panel at a time.
+- Phone, 375 wide: tap a flag, tap another, confirm the road; build from a bottom sheet; every target 40 px or more.
+- Views: normal, building ground, road load, borders, contentment.
+
+## 16. What is true, disputed and invented
+
+The game carries these labels in its own notes, so nobody learns a wrong fact from it.
+
+Supported by the sources found:
+- The Eskdale Stanleys, Austhwaite, the Ponsonby purchase of 1388, the stags' heads on their arms.
+- Furness Abbey's vaccary at Brotherilkeld by 1292; medieval bloomeries in Eskdale, one dated to about 1275; corn and fulling mills at Muncaster by 1455; Ravenglass market charter of 1208.
+- Plague in the two counties from 1348 with later outbreaks in 1361-2 and 1369; Scottish damage in 1388.
+- Simnel's landing at Piel in June 1487, Broughton's forfeiture and the grant to Stanley.
+
+Disputed or uncertain:
+- Whether 1345 is the marriage or a deed; the exact descent. Sources date Thomas Stanley's marriage to Anne Hudleston to 1437, while a pedigree sets that Thomas a generation later. Chapter 5 uses 1437.
+- Henry VI at Muncaster: told of 1461 and of 1464, and partly a later legend. Chapter 6 presents it as a rumour, dated to 1464.
+- The Stanley siege of Hornby and its great gun: 1470 or 1471. Used only as talk between houses.
+- Stanley numbers, positions and timing at Bosworth.
+- Millom's service to Gloucester rests on genealogical sites and needs a better source before D8.
+
+Invented:
+- The Eskdale house at Bosworth, its men in France, its part in the 1482 war and its lawsuit with the abbey.
+- Characters, speech and traits of heads of the family.
+- A hamlet growing to 1,200 people. No Eskdale township did that.
+
+A history pass against printed sources (the county society's Transactions, VCH, the Foard and Curry survey) is a task inside D8, before any chapter text is final.
+
+Sources read, 25 December 2026:
+- Lysons, Magna Britannia, vol. 4: https://www.british-history.ac.uk/magna-britannia/vol4/lxix-xcviii
+- Eskdale Mill, Dalegarth Hall and its family: https://www.eskdalemill.co.uk/dalegarth-hall-open-day/
+- Lake District National Park, Eskdale: https://lakedistrict.gov.uk/wp-content/uploads/2026/01/5.-Eskdale.pdf
+- Stanley pedigree: https://www.isle-of-man.com/manxnotebook/fulltext/hs173x/p2s01.htm
+
+Search summaries only, not yet read in full:
+- VCH Lancashire, Broughton: https://www.british-history.ac.uk/vch/lancs/vol8/pp400-406
+- VCH Lancashire, Furness: https://www.british-history.ac.uk/vch/lancs/vol8/pp285-304
+- Henry VI at Muncaster: https://www.lakesguides.co.uk/html/lgaz/lk08274.htm
+- Harrington feud: https://en.wikipedia.org/wiki/James_Harrington_(Yorkist_knight)
+- Bosworth: https://richardiii.net/richard-iii-his-world/the-war-of-the-roses/the-battles/the-battle-of-bosworth/ and https://www.historyofwar.org/articles/battles_bosworth.html
+- Plague: https://www.british-history.ac.uk/n-westmorland-records/vol8/pp378-380
+- Plague and the 1388 raids: https://grisenthwaite.one-name.net/up/History%20of%20Castle%20Sowerby.htm
+- Hudleston of Millom: https://www.geni.com/people/John-Hudleston-9th-Lord-of-Millom/6000000002208677450
+
+## 17. Decisions for the owner
+
+Each has a default. Work proceeds on the default unless overruled.
+
+| # | Decision | Default | Why it matters |
+|---|---|---|---|
+| 1 | Which Stanleys | The Eskdale house, cousins to the great Stanleys | Changes the map, the story and the start date |
+| 2 | Name | Dalegarth | Goes into URLs and saves at D0; costly to change after |
+| 3 | Does Richard fall? | Always, unless Open history is on | Decides what the last battle is about |
+| 4 | Three stags' heads in the game | Not shown, following the suite's no crest rule | They are the family's historic arms; showing them reverses a recorded choice |
+| 5 | Audience | Opt-in until D10, then public | Sets when the landing page and emails change |
+| 6 | Online | After release, engine ready | Bringing it forward puts it ahead of story and Bosworth |
+
+## 18. Risks
+
+| Risk | Signal | Answer |
+|---|---|---|
+| Roads are a chore | The owner is bored at D3 | Stop or redesign there, before any further system |
+| Silent deadlock | A stalled dale with no reason shown | Idle reasons and the deadlock hunt from D2 |
+| Too many systems at once | New players leave in chapter 2 | One system a chapter; Plain exists |
+| The leap from dale to battlefield jars | Bosworth feels like another game | Companies carry township names and the last account counts them home; smaller battles come in chapters 6 and 7 |
+| Neighbours cannot run an economy | They starve in the ladder | Same planner as the scripted player, built from D3 |
+| Scope | A phase runs past twice its planned content | The cut list in §14, in order |
+
+---
+
+## Build log
+
+Nothing built yet.
