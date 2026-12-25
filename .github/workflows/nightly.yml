@@ -5,6 +5,9 @@
 # nights of twelve, so nothing was tested and nothing said so. Fireline's battles run in four parts, each on
 # its own machine and straight to the log, so a failure is named there even if the part never ends. The last
 # job turns a part that failed or was cut off into a failed run.
+#
+# The full tours joined on 2026-12-25. Every push plays the quick set, which leaves out most phones and
+# window sizes; five faults on small and sideways phones sat behind its green result.
 name: Nightly deep checks
 
 on:
@@ -49,9 +52,57 @@ jobs:
         working-directory: packages/thrash-margin/client
       - run: npm run check:deep -- --no-fireline
 
+  tour-games:
+    name: List the games with a tutorial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      games: ${{ steps.list.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - id: list
+        run: |
+          games=$(node scripts/tours/run.mjs --list)
+          echo "games=$games" >> "$GITHUB_OUTPUT"
+
+  tours:
+    name: Full tutorial run, ${{ matrix.game }}
+    needs: tour-games
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(needs.tour-games.outputs.games) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/thrash-margin/client/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+        working-directory: packages/thrash-margin/client
+      # The same version as ci.yml, installed globally for the same reason.
+      - run: npm install -g playwright@1.63.0 && npx -y playwright@1.63.0 install --with-deps chromium
+      - run: npm run tours -- ${{ matrix.game }}
+        env:
+          TOUR_OUT: ${{ runner.temp }}/tours
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tour-failures-${{ matrix.game }}
+          path: ${{ runner.temp }}/tours
+
   result:
     name: Every part finished and passed
-    needs: [fireline, rest]
+    needs: [fireline, rest, tours]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -60,7 +111,9 @@ jobs:
         env:
           FIRELINE: ${{ needs.fireline.result }}
           REST: ${{ needs.rest.result }}
+          TOURS: ${{ needs.tours.result }}
         run: |
           echo "Fireline battles: $FIRELINE"
           echo "Every other suite: $REST"
-          [ "$FIRELINE" = success ] && [ "$REST" = success ]
+          echo "Full tutorials: $TOURS"
+          [ "$FIRELINE" = success ] && [ "$REST" = success ] && [ "$TOURS" = success ]

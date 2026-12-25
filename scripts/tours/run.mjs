@@ -5,6 +5,7 @@
  *   npm run tours                      # every game, full matrix (several minutes)
  *   npm run tours -- --quick           # a reduced matrix per game (what CI runs)
  *   npm run tours -- tea-race niccolo  # just those games
+ *   node scripts/tours/run.mjs --list  # their names as JSON (the nightly workflow's matrix)
  *   npm run tours -- fireline-grand    # Grand War's guided first battle (Frontier)
  *   npm run tours -- house-of-niccolo  # The House of Niccolò's guided first session
  *
@@ -47,6 +48,8 @@ const GAMES = {
 };
 
 const args = process.argv.slice(2);
+// The names as JSON, for the nightly workflow's matrix: a game added above is played nightly with no second list to edit.
+if (args.includes('--list')) { console.log(JSON.stringify(Object.keys(GAMES))); process.exit(0); }
 const quick = args.includes('--quick');
 const picked = args.filter(a => !a.startsWith('--'));
 for (const g of picked) if (!GAMES[g]) { console.error(`Unknown game "${g}". Known: ${Object.keys(GAMES).join(', ')}`); process.exit(2); }

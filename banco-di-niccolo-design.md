@@ -533,3 +533,12 @@ reads `tm_user` from localStorage and can be satisfied from the browser console)
 without one. Do not weaken either half for local development — set `tm_user` in the console instead.
 
 See `CLAUDE.md` at the repo root, and §4a of `tea-race-design.md` for the full reasoning.
+
+### 2026-12-25: A phone on its side
+
+The header took 280 of a sideways phone's 390px, leaving a 110px strip of chart, and the default framing
+put Antwerp under the "Objectives & counsel" button: the guided tour's step 4 asked for a tap that could
+not land. On a screen 500px tall or less the header now packs as it does on an upright phone and the
+portal bar drops its list of games while a campaign is open (about 200px of chart), and a city the tour
+points at is brought clear of the buttons over the chart (`revealCityId`, `MapView.tsx`). Only the full
+tour matrix plays this shape; it now runs every night.
