@@ -504,6 +504,11 @@ Visual study (2026-12-25): `prototypes/dalegarth/` (open `index.html`; nothing t
 1345, 1388, 1437 and 1485 in four seasons, with carriers, a road load view, a building ground view, the building sheet, a
 battlefield and the Michaelmas account. `art.js` is written to move into `src/game/` at D1. What it settled:
 
+- Second round (same day), after the owner asked for more realism. The first look, flat wash with a strong ink outline, is replaced by
+  weathered materials: stones, slates and thatch laid one by one, eaves shade, rain stains and lichen; a pen edge only just visible.
+  The fells are separate rounded hills with cast shadow, crag, bracken and walls climbing them. Colours are muted, so yellow still stands out.
+  People have real proportions, and the same figures stand in the battle line. The page now shows the whole set: 30 of the 45 or so
+  buildings at each date, 20 goods and 12 figures.
 - Fabric tells the date: wattle and thatch, then timber and rubble, then limewash and slate. A building keeps its site and gains parts.
 - Panels are slate with lime lettering, in both colour modes. The account alone is paper. Gorse yellow means chosen, or needs you.
 - Lettering: IM Fell English for names and the reeve, Alegreya Sans for figures and orders. Both are open licence and must be
@@ -512,7 +517,7 @@ battlefield and the Michaelmas account. `art.js` is written to move into `src/ga
 - One screen of valley holds about 60 households at a readable size. The 240 of §7 therefore spread over about four, as the chapters' dales do.
 
 
-- Pen and wash: ink line for walls, fells and roofs over soft watercolour. Green valley floor, bracken and heather above, slate grey, a low northern light. Drawn by code, all original.
+- Painted realism with a fine pen edge: weathered stone, slate, thatch and turf under one light from the left. Green valley floor, bracken and heather above, slate grey, a low northern light. Drawn by code, all original.
 - Seasons change the palette: snow line, hay meadows, brown bracken. Dark mode is chrome only; the dale keeps its daylight.
 - Built by eye: smoke from a lit bakehouse, a turning wheel only when the mill works, a carrier sitting down when idle. State is read off the ground before any panel.
 - Sound: beck, wind, sheep, axe, bell. Off by the shared rules until switched on.
