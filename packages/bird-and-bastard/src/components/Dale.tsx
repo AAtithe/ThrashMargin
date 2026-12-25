@@ -6,6 +6,8 @@ export interface DaleHandle {
   zoom(k: number): void;
   /** Bring a node to the middle of the view. */
   look(node: number): void;
+  /** The same, but only when it is out of sight or close to the edge. */
+  show(node: number): void;
 }
 
 /**
@@ -61,6 +63,15 @@ const Dale = forwardRef<DaleHandle, {
   useImperativeHandle(handle, () => ({
     zoom: k => { const c = canvas.current; if (c) zoomAt(k, c.clientWidth / 2, c.clientHeight / 2); },
     look,
+    show: node => {
+      const c = canvas.current;
+      const s = scene.current;
+      if (!c || !s || node < 0) return;
+      const [x, y] = s.ground.at(node);
+      const v = cam.current;
+      const [px, py] = [(x - v.x) * v.z, (y - v.y) * v.z];
+      if (px < 50 || py < 90 || px > c.clientWidth - 50 || py > c.clientHeight - 60) look(node);
+    },
   }));
 
   useEffect(() => {
@@ -154,7 +165,8 @@ const Dale = forwardRef<DaleHandle, {
     }
     if (e.pointerType === 'mouse' && scene.current && (live.current.overlay.placing || live.current.overlay.from !== null)) {
       const p = at(e);
-      const n = scene.current.nodeAt(p.x, p.y);
+      const { overlay: o, state: now } = live.current;
+      const n = (o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y);
       if (n !== lastHover.current) { lastHover.current = n; live.current.onHover(n); }
     }
   };
@@ -164,7 +176,8 @@ const Dale = forwardRef<DaleHandle, {
     drag.current = null;
     if (e.type === 'pointercancel' || !d || d.moved > 6 || !scene.current) return;
     const p = at(e);
-    live.current.onTap(scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y));
+    const { overlay: o, state: now } = live.current;
+    live.current.onTap((o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y));
   };
   const key = (e: React.KeyboardEvent) => {
     const by = { ArrowLeft: [-70, 0], ArrowRight: [70, 0], ArrowUp: [0, -70], ArrowDown: [0, 70] }[e.key];

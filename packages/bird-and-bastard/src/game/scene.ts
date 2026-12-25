@@ -7,7 +7,7 @@ import { step } from '../sim/lattice';
 import { manorsOf, WASTE, type Land } from '../sim/land';
 import { HOUSES, dales } from '../sim/realm';
 import { mapFor, slopeAt, type DaleMap } from '../sim/maps';
-import { siteProblem } from '../sim/build';
+import { doorOf, fieldsFor, siteProblem } from '../sim/build';
 import { landOf, raiseCost } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { network, occupied, roadCanEnd, type Net } from '../sim/route';
@@ -50,10 +50,46 @@ const FIRED: ReadonlySet<Kind> = new Set<Kind>(['bakehouse', 'brewhouse', 'smith
 const mark = { good: '#ffd83a', edge: '#1c2522' };
 /** The colour each holder's land is drawn in: yours, Pennington, Hudleston, the abbey. */
 export const HOLDER: Record<number, string> = { 0: '#ffd83a', 1: '#c8553d', 2: '#4f86b5', 3: '#efe9da' };
-/** The sides of a node's brick, by direction (lattice.ts), a little inside it so two holders' lines lie side by side. */
-const SIDE = [[0.46, -0.5, 0.46, 0.5], [0, 0.46, 0.5, 0.46], [-0.5, 0.46, 0, 0.46], [-0.46, -0.5, -0.46, 0.5], [-0.5, -0.46, 0, -0.46], [0, -0.46, 0.5, -0.46]] as const;
+/** The sides of a node's brick, by direction (lattice.ts). */
+const SIDE = [[0.5, -0.5, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [-0.5, 0.5, 0, 0.5], [-0.5, -0.5, -0.5, 0.5], [-0.5, -0.5, 0, -0.5], [0, -0.5, 0.5, -0.5]] as const;
+/** Sides laid end to end into bounds, and the steps of the bricks eased out of them. */
+function joined(sides: readonly [number, number, number, number][]): [number, number][][] {
+  const key = (x: number, y: number) => `${Math.round(x)}/${Math.round(y)}`;
+  const at = new Map<string, number[]>();
+  sides.forEach(([a, b, c, d], i) => { for (const k of [key(a, b), key(c, d)]) at.set(k, [...(at.get(k) ?? []), i]); });
+  const used = new Set<number>();
+  const follow = (from: string): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let k = from; ; ) {
+      const i = at.get(k)?.find(n => !used.has(n));
+      if (i === undefined) return out;
+      used.add(i);
+      const [a, b, c, d] = sides[i];
+      const next: [number, number] = key(a, b) === k ? [c, d] : [a, b];
+      out.push(next);
+      k = key(...next);
+    }
+  };
+  const lines: [number, number][][] = [];
+  for (let i = 0; i < sides.length; i++) {
+    if (used.has(i)) continue;
+    const [a, b] = sides[i];
+    const on = follow(key(a, b));
+    let line: [number, number][] = [...follow(key(a, b)).reverse(), [a, b], ...on];
+    const ring = line.length > 3 && key(...line[0]) === key(...line[line.length - 1]);
+    for (let pass = 0; pass < 5; pass++) line = line.map((q, n) => {
+      const last = line.length - 1;
+      if (!ring && (n === 0 || n === last)) return q;
+      const p = line[n === 0 ? last - 1 : n - 1];
+      const r = line[n === last ? 1 : n + 1];
+      return [(p[0] + q[0] * 2 + r[0]) / 4, (p[1] + q[1] * 2 + r[1]) / 4];
+    });
+    lines.push(line);
+  }
+  return lines;
+}
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
-interface Sprite { c: HTMLCanvasElement; w: number; up: number; h: number }
+interface Sprite { c: HTMLCanvasElement; w: number; up: number; h: number; solid?: Uint8ClampedArray; line?: HTMLCanvasElement }
 
 export class Scene {
   readonly map: DaleMap;
@@ -98,6 +134,58 @@ export class Scene {
     if (this.sprites.size > 700) this.sprites.clear();
     this.sprites.set(key, s);
     return s;
+  }
+
+  /** Which of a drawing's points are the thing itself, and not its shadow. Read once. */
+  private solid(p: Sprite): Uint8ClampedArray {
+    return (p.solid ??= p.c.getContext('2d')!.getImageData(0, 0, p.c.width, p.c.height).data);
+  }
+  /** Whether a drawing covers this point, or stands within a finger's breadth of it. */
+  private solidAt(p: Sprite, x: number, y: number): boolean {
+    const px = this.solid(p);
+    const k = p.c.width / (p.w * 2);
+    for (const [dx, dy] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) {
+      const i = Math.round((x + dx + p.w) * k);
+      const j = Math.round((y + dy + p.up) * k);
+      if (i >= 0 && j >= 0 && i < p.c.width && j < p.c.height && px[(j * p.c.width + i) * 4 + 3] > 190) return true;
+    }
+    return false;
+  }
+  /** The outline of a drawing, in yellow with a dark edge: what is chosen is drawn round, never through. */
+  private outline(p: Sprite): HTMLCanvasElement {
+    if (p.line) return p.line;
+    const { width: w, height: h } = p.c;
+    const px = this.solid(p);
+    const flat = (colour: number[]): HTMLCanvasElement => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d')!;
+      const d = g.createImageData(w, h);
+      for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 190) { d.data[i] = colour[0]; d.data[i + 1] = colour[1]; d.data[i + 2] = colour[2]; d.data[i + 3] = 255; }
+      g.putImageData(d, 0, 0);
+      return c;
+    };
+    const out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    const g = out.getContext('2d')!;
+    const k = w / (p.w * 2);
+    for (const [r, colour] of [[3.4, [28, 37, 34]], [2.5, [255, 216, 58]]] as [number, number[]][]) {
+      const c = flat(colour);
+      for (let a = 0; a < 20; a++) g.drawImage(c, Math.cos((a * Math.PI) / 10) * r * k, Math.sin((a * Math.PI) / 10) * r * k);
+    }
+    return (p.line = out);
+  }
+
+  /** The nearest mark to a point, when one is near enough to be meant: nobody hits a mark exactly. */
+  snap(s: GameState, kind: Kind, x: number, y: number): number | null {
+    let best: number | null = null;
+    let bd = 46;
+    for (const [n] of this.marks(s, kind)) {
+      const [px, py] = this.ground.at(n);
+      const d = Math.hypot(px - x, (py - y) * 1.4);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
   }
 
   private house(b: Building, season: number): Sprite {
@@ -176,18 +264,23 @@ export class Scene {
     const key = owner.join();
     if (this.bounds.key === key) return this.bounds.lines;
     const lines = new Map<number, Path2D>();
+    const sides = new Map<number, [number, number, number, number][]>();
     const m = this.map;
     for (let n = 0; n < l.of.length; n++) for (let d = 0; d < 6; d++) {
       const k = step(m, n, d);
       const o = owner[l.of[n]];
       if (k < 0 || o < 0 || owner[l.of[k]] === o) continue;
-      let p = lines.get(o);
-      if (!p) lines.set(o, (p = new Path2D()));
+      let of = sides.get(o);
+      if (!of) sides.set(o, (of = []));
       const [x, y] = this.ground.flat(n);
       // The side of the brick that faces that way: east and west whole, the four others half a top or bottom each.
       const [i0, j0, i1, j1] = SIDE[d];
-      p.moveTo(...this.corner(x + i0 * TX, y + j0 * TY));
-      p.lineTo(...this.corner(x + i1 * TX, y + j1 * TY));
+      of.push([x + i0 * TX, y + j0 * TY, x + i1 * TX, y + j1 * TY]);
+    }
+    for (const [o, of] of sides) {
+      const p = new Path2D();
+      for (const line of joined(of)) line.forEach(([x, y], i) => { const q = this.corner(x, y); if (i) p.lineTo(...q); else p.moveTo(...q); });
+      lines.set(o, p);
     }
     this.bounds = { key, lines };
     return lines;
@@ -208,15 +301,19 @@ export class Scene {
   /** What stands at a point on the picture: a building, a flag or a road. */
   pick(s: GameState, x: number, y: number): Picked {
     let best: Picked = null;
-    let bd = 1;
     const every = dales(s).map((d, house) => ({ d, tag: house ? { house } : {} }));
+    const season = seasonOf(s.tick);
+    // By the drawing itself: whatever of a building is under the finger, the nearest to the front first.
+    let front = -1;
     for (const { d: dale, tag } of every) for (const b of dale.buildings) {
-      const [px, py] = this.ground.at(b.node);
-      const r = b.kind === 'hall' ? 78 : RULES[b.kind].size === 1 ? 20 : 34;
-      const d = Math.hypot((px - x) / r, (py - 9 - y) / (r * 0.72));
-      if (d < bd) { bd = d; best = { type: 'building', id: b.id, ...tag }; }
+      const [px, py, depth] = this.ground.at(b.node);
+      if (depth < front || Math.abs(px - x) > 130 || Math.abs(py - y) > 130) continue;
+      const foot = b.up ? 0 : RULES[b.kind].size === 1 ? 18 : 28;
+      const on = b.up ? this.solidAt(this.house(b, season), (x - px) / (SCALE[b.kind] ?? 1), (y - py) / (SCALE[b.kind] ?? 1)) : Math.hypot((px - x) / foot, (py - 6 - y) / (foot * 0.7)) < 1;
+      if (on) { front = depth; best = { type: 'building', id: b.id, ...tag }; }
     }
     if (best) return best;
+    let bd = 1;
     bd = 15;
     for (const f of s.flags) {
       const [px, py] = this.ground.at(f.node);
@@ -362,7 +459,9 @@ export class Scene {
       add(d + 1, () => {
         const p = this.house(b, season);
         const k = SCALE[b.kind] ?? 1;
-        if (faded) g.globalAlpha = 0.62;
+        const picked = chosen('building', b.id, house);
+        if (picked && b.up) g.drawImage(this.outline(p), x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
+        if (faded && !picked) g.globalAlpha = 0.62;
         if (b.up) g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
         else site(g, x, y, b, p, k);
         g.globalAlpha = 1;
@@ -373,7 +472,7 @@ export class Scene {
           const [fx, fy] = this.ground.at(n);
           person(g, { x: fx + i * 9 - 5, y: fy + 4, dir: i ? -1 : 1, phase: 1 + Math.sin(t * 3 + i), tool: season === 2 ? 'scythe' : null, coat: COATS[(b.id + i) % 5], hood: COATS[(b.id + i + 2) % 5] });
         }
-        if (chosen('building', b.id, house)) ring(g, x, y, b.kind === 'hall' ? 104 : RULES[b.kind].size === 1 ? 24 : 40, cam.z);
+        if (picked && !b.up) ring(g, x, y, RULES[b.kind].size === 1 ? 24 : 38, cam.z);
       });
     }
     for (const { d: dale, house } of all) for (const f of dale.flags) {
@@ -425,22 +524,35 @@ export class Scene {
     if (over.placing || over.view === 'ground') for (const [n, sz] of this.marks(s, over.placing)) {
       const [x, y] = this.ground.at(n);
       if (!seen(x, y, 10)) continue;
-      const q = sz === 3 ? 7 : sz === 2 ? 5 : 3.2;
-      g.fillStyle = 'rgba(250,250,240,.92)';
-      g.strokeStyle = mark.edge;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.rect(x - q, y - q * 0.62, q * 2, q * 1.24);
-      g.fill();
-      g.stroke();
+      if (n === over.hover) continue;
+      // A disc lying on the ground, wider for a larger building; in the ground view a wide one has a ring as well.
+      const q = sz === 3 ? 8 : sz === 2 ? 6 : 4;
+      g.fillStyle = 'rgba(255,253,242,.8)';
+      g.strokeStyle = 'rgba(28,37,34,.75)';
+      g.lineWidth = 0.9;
+      g.beginPath(); g.ellipse(x, y, q, q * 0.58, 0, 0, 7); g.fill(); g.stroke();
+      if (sz === 3) { g.beginPath(); g.ellipse(x, y, q * 0.5, q * 0.29, 0, 0, 7); g.stroke(); }
     }
     if (over.placing && over.hover !== null) {
       const ok = this.marks(s, over.placing).some(k => k[0] === over.hover);
       const [x, y] = this.ground.at(over.hover);
       if (ok) {
+        // What it will take: the plot, the fields a farm would plough, and the flag at its door.
+        const m = landOf(s);
+        const door = doorOf(m, over.hover);
+        if (over.placing === 'farm') for (const n of fieldsFor(m, occupied(s), s, over.hover)) {
+          const [fx, fy] = this.ground.at(n);
+          const f = this.sprite(`field/plough/0/${season === 3 ? 1 : 0}`, 24, 18, 18, q => field(q, 'plough', 0, season === 3));
+          g.globalAlpha = 0.75; g.drawImage(f.c, fx - f.w, fy - f.up, f.w * 2, f.h); g.globalAlpha = 1;
+        }
+        const half = RULES[over.placing].size === 1 ? 24 : over.placing === 'chapel' ? 46 : 38;
+        g.fillStyle = 'rgba(255,216,58,.38)'; g.strokeStyle = mark.edge; g.lineWidth = 1.2;
+        g.beginPath(); g.ellipse(x, y, half, half * 0.52, 0, 0, 7); g.fill(); g.stroke();
+        if (door >= 0) { const [dx, dy] = this.ground.at(door); stoop(g, dx, dy, [], t); }
         const p = this.sprite(`${ART[over.placing]}/1/${season}`, ...(ROOM[ART[over.placing]] ?? [80, 80, 44]) as [number, number, number], q => BUILD[ART[over.placing!]](new Sketch(q, 16, season), over.placing === 'market' ? 2 : 0, 1));
         const k = SCALE[over.placing] ?? 1;
-        g.globalAlpha = 0.8;
+        g.drawImage(this.outline(p), x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
+        g.globalAlpha = 0.92;
         g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
         g.globalAlpha = 1;
       } else { g.strokeStyle = '#a3372a'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 6, y - 4); g.lineTo(x + 6, y + 4); g.moveTo(x + 6, y - 4); g.lineTo(x - 6, y + 4); g.stroke(); }
@@ -473,7 +585,8 @@ export class Scene {
       g.fillStyle = HOLDER[o] ?? '#8c8c80';
       g.fill(this.plot(l, m.id));
     }
-    for (const [o, line] of lines) {
+    // Yours last, so that it lies over a neighbour's where the two meet.
+    for (const [o, line] of [...lines].sort((p, q) => q[0] - p[0])) {
       if (!whole && o !== 0) continue;
       g.globalAlpha = whole ? 0.95 : 0.6;
       for (const [w, c] of [[whole ? 5 : 3, mark.edge], [whole ? 2.8 : 1.5, HOLDER[o]]] as [number, string][]) { g.lineWidth = w / Math.sqrt(z); g.strokeStyle = c; g.stroke(line); }

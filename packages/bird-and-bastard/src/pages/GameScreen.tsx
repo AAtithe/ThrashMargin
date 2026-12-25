@@ -179,6 +179,14 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
     setPicked(where >= 0 && (view === 'land' || s.realm!.owner[where] !== 0) ? { type: 'manor', id: where } : hit);
   };
 
+  /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
+  const begin = (k: Kind) => {
+    const at = spotFor(state, k, 70);
+    if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
+    setBuilding(false); setFrom(null); setPicked(null); setPlacing(k);
+    dale.current?.show(at);
+  };
+
   const choose = (p: Picked, go = false) => {
     setPicked(p);
     if (!go || !p) return;
@@ -212,7 +220,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   const homes = households(state);
 
   return (
-    <div className="bb-game">
+    <div className="bb-game" data-aiming={placing || from !== null ? '' : undefined}>
       <header className="bb-bar bb-slate">
         <div className="bb-when" data-testid="when">{when(state.tick)}</div>
         <StockBar state={state} />
@@ -240,14 +248,14 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
           {building && (
             <section className="bb-build bb-slate" aria-labelledby="build-title" data-testid="build-list">
               <h2 id="build-title">Build</h2>
-              <BuildList state={state} pick={k => { setBuilding(false); setFrom(null); setPicked(null); setPlacing(k); }} />
+              <BuildList state={state} pick={begin} />
             </section>
           )}
           {manor && <section className="bb-build bb-slate" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
           {valley && state.realm && <section className="bb-build bb-slate" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setValley(false); setView('land'); setPicked({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} /></section>}
           <div className="bb-dock">
             <div className="bb-group bb-slate">
-              <Button tone={building ? 'default' : 'primary'} aria-expanded={building} data-testid="build-open" onClick={() => { stopAiming(); setManor(false); setValley(false); setBuilding(x => !x); }}>{building ? 'Close' : 'Build'}</Button>
+              <Button aria-expanded={building} aria-pressed={building} data-testid="build-open" onClick={() => { stopAiming(); setManor(false); setValley(false); setBuilding(x => !x); }}>Build</Button>
               {state.setup.manor && <Button aria-expanded={manor} aria-pressed={manor} data-testid="manor-open" onClick={() => { stopAiming(); setBuilding(false); setValley(false); setManor(x => !x); }}>Manor</Button>}
               {state.realm && <Button aria-expanded={valley} aria-pressed={valley} data-testid="valley-open" onClick={() => { stopAiming(); setBuilding(false); setManor(false); setValley(x => !x); }}>Valley</Button>}
             </div>
@@ -325,6 +333,11 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
     </div>
   );
 }
+
+const NEEDS: Record<string, string> = {
+  water: 'It must stand by the water.', moss: 'It must stand by a moss.', rock: 'It must stand by an outcrop, and yours are worked out.', trees: 'It must stand near trees. A coppicer would plant some.',
+  crag: 'It must stand by crag or a steep fellside.', fell: 'It must stand at the fellside.', meadow: 'It must stand by open meadow at the water.',
+};
 
 /** The node at a building's door: one step to the south-east (sim/build.ts, doorOf). */
 const doorNode = (node: number, w: number) => { const y = Math.floor(node / w); return node + w + (y & 1); };

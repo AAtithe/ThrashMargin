@@ -227,6 +227,14 @@ body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--k
 .bb-saves small { display: block; color: var(--ui-text-faint); font-size: 0.92rem; }
 .bb-error { color: var(--ui-bad); border: 1px solid var(--ui-bad); border-radius: 5px; padding: 9px 12px; margin: 0 0 16px; }
 
+/* Wide: the date over the people, the stock between, the speed at the right. Each keeps its place however many goods there are. */
+@media (min-width: 901px) {
+  .bb-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'when stock speed' 'people stock speed'; gap: 0 22px; align-items: center; }
+  .bb-when { grid-area: when; }
+  .bb-bar > .bb-stock { grid-area: stock; }
+  .bb-bar > .bb-people { grid-area: people; flex-wrap: nowrap; white-space: nowrap; }
+  .bb-speed { grid-area: speed; }
+}
 @media (max-width: 900px) {
   .bb-lobby { grid-template-columns: minmax(0, 1fr); }
   .bb-body { flex-direction: column; }
@@ -242,6 +250,9 @@ body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--k
   .bb-when { font-size: 1.2rem; flex: 1; }
   .bb-dock { left: 8px; right: 8px; bottom: 8px; gap: 5px; }
   .bb-group { padding: 3px; }
+  /* Placing, or leading a path: the map is all that matters, and the marks lie under these. */
+  .bb-game[data-aiming] .bb-dock > :not(.bb-zoom) { display: none; }
+  .bb-game[data-aiming] .bb-zoom { bottom: 0; }
   /* An open list has the whole map: the zoom buttons would sit on its last lines. */
   .bb-map:has(.bb-build) .bb-zoom, .bb-map:has(.bb-build) .bb-views { display: none; }
   .bb-build { left: 8px; right: 8px; width: auto; max-width: none; bottom: 60px; max-height: calc(100% - 68px); }
