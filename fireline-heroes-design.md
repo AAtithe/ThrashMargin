@@ -114,7 +114,7 @@ ground (the Marksman already hides when still).
   beside it, it changes side with him inside (`Unit.crewOf`), and he ejects at half health if it dies.
   Counter: any enemy infantry within `HIJACK_GUARD_RANGE = 3`; moving vehicles are safe. This is the one
   vehicle theft in the design (the Engineer's hot-wire and the Ace's steal were dropped for it).
-- [ ] **C5 Tripwires.** Ctrl + right-click open ground, a site or a wreck: a hidden satchel that fires on the
+- [x] **C5 Tripwires.** Ctrl + right-click open ground, a site or a wreck: a hidden satchel that fires on the
   first enemy ground unit within `TRAP_RADIUS = 1.5` (180 damage), lasting `TRAP_TICKS = 3000`, at most
   `TRAP_MAX = 2`, each using a satchel. Spotted and defused like a charge.
 - [ ] **C6 Snatching a General or hero.** Right-click one below `SNATCH_HP_SHARE = 0.25`; after
@@ -245,6 +245,28 @@ In `commandos.ts`; constants `HIJACK_*` in `rules.ts` (`HIJACK_REACH`, 1.2 tiles
   (`aiHijackDodge`), since a moving vehicle is safe.
 - **Screen.** A ring fills round the vehicle; the selection panel shows the count and, on a crewed vehicle, the
   Commando inside and the button; a toast on the right-click says whether he will take it or shoot.
+
+### 1.5 C5 as built (2026-12-25)
+
+In `commandos.ts`; constants `TRAP_RADIUS`, `TRAP_DAMAGE`, `TRAP_TICKS`, `TRAP_MAX`; two sections in
+`drive-commando.ts`.
+
+- **Laying.** Ctrl + right-click (the `task` action, act `'trap'`): he walks to the point (as near as the ground
+  lets him, so a site's or a wreck's edge does) and lays it where he stands in `CHARGE_PLANT_TICKS`, a satchel
+  spent, any wound stopping him. `TRAP_MAX` is his at a time (a third is refused). `s.traps` (absent until one
+  is laid): side, layer, point, tick laid.
+- **Going off.** `trapsStep` (tick.ts, after the charges): the nearest enemy ground unit within `TRAP_RADIUS`
+  (lowest id on a tie; never an aircraft, a ship or the untouchable) takes `TRAP_DAMAGE`, a kill for the side that
+  laid it if he dies; one past `TRAP_TICKS` is gone. It stands without its Commando.
+- **Counter.** Seen exactly as a charge (`chargeSeen`, now taking any `{ side, x, y }`); a right-click on a seen
+  enemy tripwire with infantry defuses it in `DEFUSE_TICKS`, an Engineer at once, through `defuseTrap`, the one
+  way one goes; a man defusing it never sets it off (without that rule defusing would be walking into it). The
+  Engineer's sweep (`engineers.ts`, a marked two-line edit) finds them within `CHARGE_SPOT_RANGE`.
+- **The computer.** Its Commando, home with full satchels and nothing to raid, lays his tripwires 14 tiles out
+  toward the nearest enemy Command Yard (`aiTrap`); every computer side sends its nearest soldier to a tripwire
+  it has seen (`aiDefuseTraps`).
+- **Screen.** Ours drawn always and theirs once seen (a satchel with its wire); the Commando's panel counts his;
+  How to play has a Tripwires entry. Saves keep sound tripwires and drop junk; `seatView` swaps their side.
 
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
@@ -785,3 +807,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: C2 and E4's bridge half built (§1.2): the Commando blows a bridge on a vast map, the span read as ravine by occupancy and the route maps, packed in saves; Engineers and Pioneers rebuild it; the computer blows one in front of a wave and rebuilds near home (`bridges.ts`, three sections in `drive-commando.ts`).
 - 2026-12-25: C3 built (§1.3): the Commando paints a target (key G, the `mark` action), shells and his side's guns on it, the beam seen from either end and lost to a step, a wound or smoke; the computer paints and dodges.
 - 2026-12-25: C4 built (§1.4): the Commando hijacks a standing, unguarded enemy vehicle and rides in it (`Unit.crewOf`), out at half health if it dies or on Unload; the computer takes one and drives off from him.
+- 2026-12-25: C5 built (§1.5): tripwires laid by Ctrl + right-click, hidden, spotted and defused like charges (`defuseTrap`) and found by the Engineer's sweep; the computer lays them on its approaches and defuses what it sees.

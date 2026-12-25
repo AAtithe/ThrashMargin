@@ -22,7 +22,7 @@
  * Bridges exist only on vast maps, and heroes and Pioneers only where they are in play, so nothing here
  * acts anywhere else; `s.brokenBridges` is absent until a bridge is blown. No clock, no dice.
  */
-import { chargeSeen, defuseCharge, plantOnSpan, satchelsOf } from './commandos';
+import { chargeSeen, defuseCharge, plantOnSpan, satchelsOf, trapTaskFor, trapTaskStep } from './commandos';
 import { dist, tileAt } from './grid';
 import { AI_BRIDGE_WATCH, AI_BRIDGE_WAVE, BRIDGE_REACH, BRIDGE_REPAIR_TICKS, CHARGE_PLANT_TICKS, DEFUSE_REACH, DEFUSE_TICKS, UNITS, type Owner } from './rules';
 import { isAlly, isEnemy, sidesOf } from './sides';
@@ -176,7 +176,8 @@ export function taskFor(s: GameState, u: Unit, x: number, y: number, act: 'bridg
     if (infantry && whole >= 0 && hostileOnSpan(s, u.owner, whole, x, y)) return 'defuse';
     return null;
   }
-  return null;
+  // heroes:C5. The Commando lays a tripwire; infantry defuse a seen enemy one there.
+  return trapTaskFor(s, u, x, y);
 }
 
 const satchels = (u: Unit): number => satchelsOf(u);
@@ -250,8 +251,9 @@ export function taskStep(s: GameState, u: Unit, h: TaskHooks): boolean {
     delete u.task;
     h.done();
   };
+  // heroes:C5. Laying a tripwire, or defusing one (commandos.ts).
   if (t.act === 'trap' || (t.act === 'defuse' && bridgeTileAt(s, t.x, t.y, false) < 0)) {
-    end();
+    trapTaskStep(s, u, h);
     return true;
   }
   if (t.act === 'rebuild') {

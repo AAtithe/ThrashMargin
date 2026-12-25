@@ -16,7 +16,7 @@ import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REPAINT_TICKS } from '../sim/rul
 import { aceShown, asSeen } from '../sim/ace';
 import { abilityProblem } from '../sim/mission';
 import { Button } from '../lib/Kit';
-import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf } from '../sim/commandos';
+import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf, trapsOf } from '../sim/commandos';
 import { taskLine } from '../sim/bridges';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
@@ -1673,6 +1673,7 @@ function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispa
       <span>
         {n} of {satchelsMax(u)} satchels.{refill} {plant !== null ? `Planting: ${Math.round(plant * 100)}%. ` : ''}
         {hijack}
+        {trapsOf(state, u).length ? `${trapsOf(state, u).length} tripwire${trapsOf(state, u).length === 1 ? '' : 's'} laid. ` : 'Ctrl + right-click to lay a tripwire. '}
         {set.length ? `${set.length} charge${set.length === 1 ? '' : 's'} set; they die if he goes more than ${DETONATE_RANGE} tiles away.` : 'Right-click an enemy structure to plant a charge.'}
       </span>
       <Button size="small" data-testid="commando-detonate" disabled={why !== null} disabledReason={why ?? undefined} onClick={() => dispatch({ type: 'ability', id: u.id })}>

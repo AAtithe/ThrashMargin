@@ -50,7 +50,7 @@ import { DAMAGE_VS, DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS } from '
 import { friendlyFire } from './grandDiplomacy';
 import { unitSpecOf } from './specs';
 import { FIELDWORKS_LENGTH, FIELDWORKS_REACH, FIELDWORKS_TICKS } from './rules';
-import { defuseCharge } from './commandos';
+import { defuseCharge, defuseTrap } from './commandos';
 import { approach, type ErrandHooks } from './heroErrand';
 import { BUILDINGS, CHARGE_SPOT_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_REACH, ENGINEER_SWEEP_TICKS, HERO_ABILITY, UNITS, type Owner } from './rules';
 // heroes:E3.
@@ -191,6 +191,8 @@ export function engineerSweepStep(s: GameState, u: Unit): void {
     const b = s.buildings.find(x => x.id === c.b);
     if (b && b.hp > 0 && isAlly(s, u.owner, b.owner)) defuseCharge(s, c, 'The Engineer');
   }
+  // heroes:C5 (Commando strand). Enemy tripwires within reach of him, seen or not (commandos.ts defuseTrap).
+  for (const t of s.traps ?? []) if (!isAlly(s, u.owner, t.side) && dist(u.x, u.y, t.x, t.y) <= CHARGE_SPOT_RANGE) defuseTrap(s, t, 'The Engineer', u.owner);
 }
 
 /** Forged orders in a War Factory found and voided, in place: both sides hear of it. */

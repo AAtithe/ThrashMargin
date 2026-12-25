@@ -2,7 +2,7 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
-import { HIJACK_GUARD_RANGE, HIJACK_MAX_COST, HIJACK_STILL_TICKS, HIJACK_TICKS } from '../sim/rules';
+import { HIJACK_GUARD_RANGE, HIJACK_MAX_COST, HIJACK_STILL_TICKS, HIJACK_TICKS, TRAP_DAMAGE, TRAP_MAX, TRAP_RADIUS, TRAP_TICKS } from '../sim/rules';
 import { AI_BRIDGE_WAVE, BRIDGE_REPAIR_TICKS, PAINT_COOLDOWN, PAINT_RANGE, PAINT_SALVO_TICKS, PAINT_SHELL_DAMAGE, PAINT_SHELLS, PAINT_TICKS } from '../sim/rules';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
@@ -584,6 +584,14 @@ export default function HowToPlay() {
               {HIJACK_GUARD_RANGE} tiles of it: he shoots at it instead. A wound or a step stops him. The computer takes
               an unguarded vehicle of yours left standing near its Commando, and drives off from him when it sees him at
               one of its own.
+            </li>
+            <li>
+              <strong>Tripwires.</strong> <kbd>Ctrl</kbd> + right-click a point with the Commando: he walks there and lays a
+              hidden satchel in {seconds(CHARGE_PLANT_TICKS)}, a satchel spent, at most {TRAP_MAX} of his at a time. The first
+              enemy ground unit within {TRAP_RADIUS} tiles of it takes {TRAP_DAMAGE}; after {seconds(TRAP_TICKS)} it is gone.
+              Theirs are hidden like their charges: a unit within {CHARGE_SPOT_RANGE} tiles, or a working Intelligence Centre,
+              shows one, and infantry right-clicked on it defuse it in {seconds(DEFUSE_TICKS)} (an Engineer at once) without
+              setting it off. The Engineer's sweep finds them too. The computer lays its tripwires on the way in to its base.
             </li>
             <li>
               <strong>Bridges</strong> (vast maps). Select the Commando on his own and right-click a bridge: he walks onto it and

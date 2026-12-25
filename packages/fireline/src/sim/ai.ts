@@ -1,4 +1,4 @@
-import { aiDefuse, aiDodgePaint, aiHijackDodge } from './commandos';
+import { aiDefuse, aiDefuseTraps, aiDodgePaint, aiHijackDodge } from './commandos';
 import { aiRebuild } from './bridges';
 import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
@@ -345,6 +345,8 @@ export function runAi(s: GameState, owner: Owner): void {
     aiDodgePaint(s, owner);
     // heroes:C4. A vehicle of its own being taken: it drives off (a moving vehicle is safe). A no-op otherwise.
     aiHijackDodge(s, owner);
+    // heroes:C5. A tripwire it has seen: the nearest soldier defuses it. A no-op without one.
+    aiDefuseTraps(s, owner);
   }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);

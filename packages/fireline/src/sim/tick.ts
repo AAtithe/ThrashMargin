@@ -6,7 +6,7 @@ import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
-import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep } from './commandos';
+import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep, trapsStep } from './commandos';
 import { taskStep } from './bridges';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
@@ -449,6 +449,8 @@ export function step(s: GameState): void {
   if (s.charges?.length) chargesStep(s, chargeHooks(s));
   // heroes:E3. The Engineer's rigs (engineers.ts): those set off go up. A no-op without any.
   if (s.rigs?.length) rigsStep(s, rigHooks(s));
+  // heroes:C5. The Commando's tripwires: run out, or set off by an enemy walking into one (commandos.ts).
+  if (s.traps?.length) trapsStep(s, chargeHooks(s));
   // round7:fortification begin. Counter-battery and Point Defence, after every shot of the tick and
   // before any lands. A no-op in a battle without the Fortification line.
   fortificationStep(s);

@@ -2681,6 +2681,17 @@ export const HIJACK_TICKS = 30;
 export const HIJACK_GUARD_RANGE = 3;
 export const HIJACK_REACH = 1.2;
 /**
+ * heroes:C5. Tripwires (commandos.ts, §1 C5). Ctrl + right-click a point: the Commando walks there and lays a
+ * hidden satchel in CHARGE_PLANT_TICKS (a satchel spent; any wound stops him), at most TRAP_MAX of his at a time.
+ * It goes off on the first enemy ground unit within TRAP_RADIUS for TRAP_DAMAGE, or is gone after TRAP_TICKS.
+ * Seen and defused like a charge (chargeSeen, DEFUSE_TICKS, an Engineer at once, the Engineer's sweep); a man
+ * defusing it never sets it off.
+ */
+export const TRAP_RADIUS = 1.5;
+export const TRAP_DAMAGE = 180;
+export const TRAP_TICKS = 3000;
+export const TRAP_MAX = 2;
+/**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
  *

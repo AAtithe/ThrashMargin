@@ -72,6 +72,7 @@ import {
   BRIDGE_REPAIR_TICKS,
   PAINT_RANGE,
   PAINT_TICKS,
+  TRAP_MAX,
   UNITS,
   type BuildingKind,
   type HeroKind,
@@ -926,6 +927,24 @@ export function Battle({
         const k = (d - SUPPORT_STANDOFF) / d;
         dispatch({ type: 'move', ids: support.map(u => u.id), x: cx + (wx - cx) * k, y: cy + (wy - cy) * k, queue });
       };
+      // heroes:C5. Ctrl + right-click with the Commando: a tripwire laid there. A right-click on an enemy
+      // tripwire we have seen, with infantry: they defuse it (commandos.ts).
+      if (!targetUnit && !targetBuilding) {
+        const ctrl = keys.current.has('Control') || keys.current.has('Meta');
+        const jobs = mine.filter(u => {
+          const j = taskFor(s, u, wx, wy, 'trap');
+          return j === 'defuse' || (j === 'trap' && ctrl);
+        });
+        if (jobs.length && dispatch({ type: 'task', ids: jobs.map(u => u.id), x: wx, y: wy, act: 'trap' })) {
+          const laying = taskFor(s, jobs[0], wx, wy, 'trap') === 'trap';
+          showToast(laying ? 'The Commando is going to lay a tripwire there' : jobs.some(u => u.kind === 'engineer') ? 'The Engineer is going to defuse the tripwire' : `Defusing the tripwire: ${Math.round(DEFUSE_TICKS / TICKS_PER_SECOND)} seconds beside it`);
+          const rest = mine.filter(u => !jobs.includes(u)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          return;
+        }
+        if (ctrl && mine.some(u => u.kind === 'commando' && u.hero)) showToast(mine.find(u => u.kind === 'commando')!.hero!.satchels === 0 ? 'The Commando has no satchel left' : `The Commando has ${TRAP_MAX} tripwires laid already`);
+      }
       // heroes:C2/E4. A bridge (vast maps, bridges.ts): the Commando on his own blows it, an Engineer hero or
       // Pioneers rebuild a blown one, and soldiers defuse an enemy charge we have seen on it.
       if (!targetUnit && !targetBuilding && s.tiles[Math.floor(wy) * s.mapW + Math.floor(wx)] === 'b') {

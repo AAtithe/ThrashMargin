@@ -46,7 +46,7 @@ import { reversible } from './engineers';
 // heroes:E6.
 import { aiRigDetonate } from './engineers';
 import { RIG_MAX } from './rules';
-import { AI_CHARGES, aiCommandoDetonate, aiHijack, aiPaint, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
+import { AI_CHARGES, aiCommandoDetonate, aiHijack, aiPaint, aiTrap, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
 import { structureMaxHp } from './fortify';
 import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
@@ -281,7 +281,12 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
         continue;
       }
       const target = loneStructure(s, owner, home, skip, armedFoes);
-      if (!target) continue;
+      if (!target) {
+        // heroes:C5. Nothing to raid: he lays his tripwires on the way in from the nearest enemy base.
+        const yard = s.buildings.filter(b => b.hp > 0 && b.kind === 'hq' && isEnemy(s, owner, b.owner)).map(buildingCentre).sort((p, q) => dist(p.x, p.y, home.x, home.y) - dist(q.x, q.y, home.x, home.y))[0] ?? null;
+        aiTrap(s, owner, u, home, yard);
+        continue;
+      }
       const busy = new Set<number>([...mem.waveIds, ...mem.raidIds, ...(mem.siteParties ?? []).flatMap(p => p.ids)]);
       const guards = units
         .filter(

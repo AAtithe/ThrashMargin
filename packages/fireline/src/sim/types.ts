@@ -286,6 +286,15 @@ export interface Rig {
   big?: true;
 }
 // heroes:E3 end.
+/** heroes:C5. A Commando's tripwire (commandos.ts): side `side`'s, laid by unit `by` at (x, y) on tick `at`. */
+export interface Trap {
+  id: number;
+  side: Owner;
+  by: number;
+  x: number;
+  y: number;
+  at: number;
+}
 
 /** A hero's progress and ability state. Level and xp carry between campaign missions. */
 export interface HeroState {
@@ -1058,6 +1067,11 @@ export interface GameState {
    * bridge is blown; replaced whole, never edited in place.
    */
   brokenBridges?: number[];
+  /**
+   * heroes:C5. The Commando's tripwires (commandos.ts). Absent until one is laid; replaced whole, never edited
+   * in place.
+   */
+  traps?: Trap[];
   /**
    * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
    * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.

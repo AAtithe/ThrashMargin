@@ -89,7 +89,7 @@ import {
   type Rank,
 } from './rules';
 import { frontDir, inwardDiagonal, isAlly, normaliseTeams, playedByPerson, sidesOf, startOf, teamsFor } from './sides';
-import type { AiMemory, AiMode, Building, Charge, Rig, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
+import type { AiMemory, AiMode, Building, Charge, Rig, GameState, Trap, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionAllows, factionOf, isFaction, kindSpec, perksFor, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
 import { migrateSites, placeArsenal, placeSites, relaysOf } from './sites';
@@ -1379,6 +1379,8 @@ export function migrateState(raw: unknown): GameState | null {
   migrateReversed(out);
   // heroes:C2. Blown bridges (bridges.ts).
   migrateBrokenBridges(out);
+  // heroes:C5. Tripwires (commandos.ts).
+  migrateTraps(out);
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
   // A campaign battle: its mission must at least have its objective lists, or it is not trusted.
@@ -1680,6 +1682,29 @@ function migrateReversed(out: GameState): void {
   });
 }
 // heroes:E5 end.
+/**
+ * heroes:C5. Tripwires (commandos.ts) from a save: each kept only when whole (fresh id, a side that exists,
+ * a unit id, a point on the map, a tick laid not after now); junk dropped. A field that is not a list goes.
+ */
+function migrateTraps(out: GameState): void {
+  const raw = (out as { traps?: unknown }).traps;
+  if (raw === undefined) return;
+  if (!Array.isArray(raw)) {
+    delete out.traps;
+    return;
+  }
+  const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+  const ids = new Set<number>();
+  const kept: Trap[] = [];
+  for (const t of raw as Partial<Trap>[]) {
+    if (!t || typeof t !== 'object' || !whole(t.id, 1) || ids.has(t.id) || !whole(t.side) || t.side >= out.players.length || !whole(t.by) || !whole(t.at) || t.at > out.tick) continue;
+    if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || t.x! < 0 || t.y! < 0 || t.x! > out.mapW || t.y! > out.mapH) continue;
+    ids.add(t.id);
+    kept.push({ id: t.id, side: t.side as Owner, by: t.by, x: t.x!, y: t.y!, at: t.at });
+  }
+  out.traps = kept;
+}
+
 /**
  * heroes:C2. Blown bridges (bridges.ts) from a save: a list of whole, distinct bridge tiles ('b') of this
  * map, ascending; anything else in it is dropped. A field that is not a list goes.

@@ -53,6 +53,10 @@ import {
   PAINT_SPLASH,
   PAINT_TICKS,
   TICKS_PER_SECOND,
+  TRAP_DAMAGE,
+  TRAP_MAX,
+  TRAP_RADIUS,
+  TRAP_TICKS,
   UNITS,
   type Owner,
 } from './rules';
@@ -60,7 +64,7 @@ import { isAlly, isEnemy, sidesOf } from './sides';
 import { buildingSpecOf, unitSpecOf } from './specs';
 import { maxHpOf, tell } from './state';
 import { workingIntel } from './structures';
-import type { Building, Charge, GameState, Unit } from './types';
+import type { Building, Charge, GameState, Trap, Unit } from './types';
 
 /** The most satchels this Commando carries: COMMANDO_SATCHELS, one more with Extra satchel (C7). */
 export const satchelsMax = (u: Unit): number => COMMANDO_SATCHELS + (hasTalent(u, 'satchel') ? 1 : 0);
@@ -69,7 +73,7 @@ export const satchelsMax = (u: Unit): number => COMMANDO_SATCHELS + (hasTalent(u
 export const satchelsOf = (u: Unit): number => u.hero?.satchels ?? satchelsMax(u);
 
 /** True when side `viewer` can see this charge: its own team's always, else by a unit or an Intelligence Centre in reach. */
-export function chargeSeen(s: GameState, c: Charge, viewer: Owner): boolean {
+export function chargeSeen(s: GameState, c: Pick<Charge, 'side' | 'x' | 'y'>, viewer: Owner): boolean {
   if (isAlly(s, viewer, c.side)) return true;
   for (const v of s.units) {
     if (v.hp <= 0 || !isAlly(s, v.owner, viewer) || UNITS[v.kind].category === 'air') continue;
@@ -706,5 +710,198 @@ export function aiHijackDodge(s: GameState, owner: Owner): void {
     const ey = v.y - k.y;
     const d = Math.hypot(ex, ey) || 1;
     doMove(s, owner, [v.id], Math.max(0, Math.min(s.mapW - 1, v.x + (ex / d) * 4)), Math.max(0, Math.min(s.mapH - 1, v.y + (ey / d) * 4)), false, false);
+  }
+}
+
+// ---- C5: tripwires ------------------------------------------------------------------------------------
+
+/** This Commando's tripwires still laid. */
+export const trapsOf = (s: GameState, u: Unit): Trap[] => (s.traps ?? []).filter(t => t.by === u.id);
+
+/** The tripwires `viewer` can see (its own team's, and the enemy's it has spotted), for the renderer. */
+export const trapsSeenBy = (s: GameState, viewer: Owner): Trap[] => (s.traps ?? []).filter(t => chargeSeen(s, t, viewer));
+
+/** An enemy tripwire side `side` can see within DEFUSE_REACH of (x, y), nearest first; undefined if none. */
+export function seenTrapNear(s: GameState, side: Owner, x: number, y: number): Trap | undefined {
+  let best: Trap | undefined;
+  for (const t of s.traps ?? []) {
+    if (isAlly(s, side, t.side) || dist(x, y, t.x, t.y) > DEFUSE_REACH || !chargeSeen(s, t, side)) continue;
+    if (!best || dist(x, y, t.x, t.y) < dist(x, y, best.x, best.y)) best = t;
+  }
+  return best;
+}
+
+/** The trap half of a `task` order (bridges.ts taskFor): the Commando lays one; infantry defuse a seen enemy one. */
+export function trapTaskFor(s: GameState, u: Unit, x: number, y: number): 'trap' | 'defuse' | null {
+  if (u.kind === 'commando' && u.hero && satchelsOf(u) > 0 && trapsOf(s, u).length < TRAP_MAX && !seenTrapNear(s, u.owner, x, y)) return 'trap';
+  if (UNITS[u.kind].category === 'infantry' && seenTrapNear(s, u.owner, x, y)) return 'defuse';
+  return null;
+}
+
+/** Removes a tripwire, defused, in place: the side that did it and the side that laid it hear. The one way one is defused. */
+export function defuseTrap(s: GameState, t: Trap, who: string, by: Owner): void {
+  s.traps = (s.traps ?? []).filter(x => x.id !== t.id);
+  tell(s, by, `${who} defused a tripwire.`, 'good');
+  tell(s, t.side, 'One of our tripwires was found and defused.', 'bad');
+}
+
+/** What a task may do to its unit (bridges.ts TaskHooks). */
+interface TrapTaskHooks {
+  go: (x: number, y: number) => boolean;
+  stop: () => void;
+  done: () => void;
+}
+
+/** A unit on a trap task, this tick (bridges.ts taskStep): the Commando walks there and lays it; a soldier defuses. */
+export function trapTaskStep(s: GameState, u: Unit, h: TrapTaskHooks): void {
+  const t = u.task!;
+  const end = (text?: string, tone: 'info' | 'good' | 'bad' = 'info') => {
+    if (text) tell(s, u.owner, text, tone);
+    delete u.task;
+    h.done();
+  };
+  if (t.act === 'defuse') {
+    const w = seenTrapNear(s, u.owner, t.x, t.y);
+    if (!w) return end();
+    if (dist(u.x, u.y, w.x, w.y) > DEFUSE_REACH) {
+      if (t.n) u.task = { ...t, n: 0 };
+      if (h.go(w.x, w.y) && dist(u.x, u.y, w.x, w.y) > DEFUSE_REACH) end('They cannot reach the tripwire.');
+      return;
+    }
+    h.stop();
+    const n = (t.n ?? 0) + 1;
+    if (u.kind !== 'engineer' && n < DEFUSE_TICKS) {
+      u.task = { ...t, n };
+      return;
+    }
+    defuseTrap(s, w, u.kind === 'engineer' ? 'The Engineer' : 'Our troops', u.owner);
+    return end();
+  }
+  // Laying: walk to the point (as near as the ground allows), then CHARGE_PLANT_TICKS standing there.
+  const d = dist(u.x, u.y, t.x, t.y);
+  if (d > 1.5 || (d > 0.5 && !t.n)) {
+    if (d > 1.5 && t.n) {
+      tell(s, u.owner, 'The Commando stopped: the tripwire is not laid.', 'bad');
+      u.task = { act: t.act, x: t.x, y: t.y };
+    }
+    if (!h.go(t.x, t.y)) return;
+    if (dist(u.x, u.y, t.x, t.y) > 1.5) return end('The Commando cannot reach the place.');
+  }
+  h.stop();
+  if (satchelsOf(u) <= 0) return end('The Commando: no satchels left.');
+  if (trapsOf(s, u).length >= TRAP_MAX) return end(`The Commando: ${TRAP_MAX} tripwires laid already.`);
+  const now = u.task!;
+  const hp = now.hp ?? u.hp;
+  if (u.hp < hp) return end('The Commando was hit: the tripwire is not laid.', 'bad');
+  const n = (now.n ?? 0) + 1;
+  if (n < CHARGE_PLANT_TICKS) {
+    u.task = { ...now, n, hp: Math.max(hp, u.hp) };
+    return;
+  }
+  const left = spendSatchel(u);
+  s.traps = [...(s.traps ?? []), { id: s.nextId++, side: u.owner, by: u.id, x: u.x, y: u.y, at: s.tick }];
+  end(`Tripwire laid (${left} satchel${left === 1 ? '' : 's'} left).`, 'good');
+}
+
+/** What the tripwires step needs from tick.ts: a kill booked to the side that laid it (and the Commando while he stands). */
+export interface TrapHooks {
+  kill: (side: Owner, v: Unit, commando: Unit | undefined) => void;
+}
+
+/**
+ * The tripwires, once a tick (tick.ts): one past TRAP_TICKS is gone; one with an enemy ground unit within
+ * TRAP_RADIUS (the nearest, then the lowest id; never a man defusing it) goes off on him for TRAP_DAMAGE.
+ */
+export function trapsStep(s: GameState, hooks: TrapHooks): void {
+  const list = s.traps;
+  if (!list?.length) return;
+  const keep: Trap[] = [];
+  for (const t of list) {
+    if (s.tick - t.at >= TRAP_TICKS) {
+      tell(s, t.side, 'A tripwire of ours has run its time.', 'info');
+      continue;
+    }
+    let hit: Unit | undefined;
+    let hitD = Infinity;
+    for (const v of s.units) {
+      if (v.hp <= 0 || !isEnemy(s, t.side, v.owner) || UNITS[v.kind].category === 'air' || UNITS[v.kind].category === 'naval' || UNITS[v.kind].untouchable) continue;
+      if (Math.abs(v.x - t.x) > TRAP_RADIUS || Math.abs(v.y - t.y) > TRAP_RADIUS) continue;
+      const d = dist(v.x, v.y, t.x, t.y);
+      if (d > TRAP_RADIUS || (v.task?.act === 'defuse' && dist(v.task.x, v.task.y, t.x, t.y) <= DEFUSE_REACH)) continue;
+      if (d < hitD || (d === hitD && hit && v.id < hit.id)) {
+        hit = v;
+        hitD = d;
+      }
+    }
+    if (!hit) {
+      keep.push(t);
+      continue;
+    }
+    hit.hp = Math.max(0, hit.hp - TRAP_DAMAGE);
+    s.effects.push({ id: s.nextId++, kind: 'boom', x: t.x, y: t.y, at: s.tick, size: 1 });
+    tell(s, t.side, 'A tripwire of ours went off.', 'good');
+    tell(s, hit.owner, 'One of our units ran into a tripwire!', 'bad');
+    if (hit.hp <= 0) hooks.kill(t.side, hit, s.units.find(v => v.id === t.by));
+  }
+  if (keep.length !== list.length) s.traps = keep;
+}
+
+/**
+ * The computer's Commando lays his tripwires (aiHeroes.ts) when he is home with nothing else to do: on the way
+ * in from the nearest enemy base, AI_TRAP_OUT tiles out, one beside the other. True when he went to lay one.
+ */
+export function aiTrap(s: GameState, owner: Owner, u: Unit, home: { x: number; y: number }, enemy: { x: number; y: number } | null): boolean {
+  if (!enemy || u.task || u.hero!.active || u.hero!.paint || satchelsOf(u) < satchelsMax(u) || trapsOf(s, u).length >= TRAP_MAX) return false;
+  const d = dist(home.x, home.y, enemy.x, enemy.y) || 1;
+  const n = trapsOf(s, u).length;
+  const ex = (enemy.x - home.x) / d;
+  const ey = (enemy.y - home.y) / d;
+  const x = home.x + ex * AI_TRAP_OUT - ey * (n * 3 - 1.5);
+  const y = home.y + ey * AI_TRAP_OUT + ex * (n * 3 - 1.5);
+  if (x < 1 || y < 1 || x >= s.mapW - 1 || y >= s.mapH - 1) return false;
+  doTaskAt(s, owner, u, x, y);
+  return u.task !== undefined;
+}
+
+/** How far out from home the computer lays its tripwires. */
+const AI_TRAP_OUT = 14;
+
+/** Gives one Commando the trap task, in place (bridges.ts doTask, kept here to avoid a loop of calls). */
+function doTaskAt(s: GameState, owner: Owner, u: Unit, x: number, y: number): void {
+  if (trapTaskFor(s, u, x, y) !== 'trap' || u.owner !== owner) return;
+  u.task = { act: 'trap', x, y };
+  u.order = { type: 'move', x, y };
+  u.queue = [];
+  u.engage = 0;
+  u.path = [];
+  u.pathGoal = -1;
+}
+
+/** The computer's answer to a tripwire it has seen near its own (ai.ts, with aiDefuse): the nearest soldier goes to defuse it. */
+export function aiDefuseTraps(s: GameState, owner: Owner): void {
+  if (!s.traps?.length) return;
+  const mem = s.ai[owner];
+  const wave = new Set(mem ? mem.waveIds : []);
+  for (const t of s.traps) {
+    if (isAlly(s, owner, t.side) || !chargeSeen(s, t, owner)) continue;
+    if (s.units.some(v => v.owner === owner && v.task?.act === 'defuse' && dist(v.task.x, v.task.y, t.x, t.y) <= DEFUSE_REACH)) continue;
+    let best: Unit | undefined;
+    let bestD = Infinity;
+    for (const v of s.units) {
+      if (v.owner !== owner || v.hp <= 0 || UNITS[v.kind].category !== 'infantry' || wave.has(v.id) || v.kind === 'spy' || v.kind === 'commando' || v.task) continue;
+      if ((v.hero && v.kind !== 'engineer') || v.hero?.active || v.order.type === 'harvest') continue;
+      const d = dist(v.x, v.y, t.x, t.y) * (v.kind === 'engineer' ? 0.5 : 1);
+      if (d > AI_DEFUSE_RANGE || d > bestD || (d === bestD && best && v.id > best.id)) continue;
+      best = v;
+      bestD = d;
+    }
+    if (best) {
+      best.task = { act: 'defuse', x: t.x, y: t.y };
+      best.order = { type: 'move', x: t.x, y: t.y };
+      best.queue = [];
+      best.engage = 0;
+      best.path = [];
+      best.pathGoal = -1;
+    }
   }
 }

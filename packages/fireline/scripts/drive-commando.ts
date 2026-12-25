@@ -20,7 +20,7 @@
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
-import { aiDefuse, aiDodgePaint, aiHijack, aiHijackDodge, aiPaint, chargeSeen, hijackable, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
+import { aiDefuse, aiDefuseTraps, aiTrap, aiDodgePaint, aiHijack, aiHijackDodge, aiPaint, chargeSeen, hijackable, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
 import { canDisband } from '../src/sim/commands';
 import { heroRecruitProblem } from '../src/sim/heroes';
 import { seatView } from '../src/sim/seatView';
@@ -38,6 +38,7 @@ import {
   COMMANDO_SATCHELS,
   DEFUSE_TICKS,
   DETONATE_RANGE,
+  ENGINEER_SWEEP_TICKS,
   HIJACK_GUARD_RANGE,
   HIJACK_MAX_COST,
   HIJACK_REACH,
@@ -53,6 +54,9 @@ import {
   PAINT_TICKS,
   SATCHEL_REFILL_TICKS,
   TALENT_COOLDOWN_MUL,
+  TRAP_DAMAGE,
+  TRAP_MAX,
+  TRAP_TICKS,
   UNITS,
   type BuildingKind,
   type Owner,
@@ -914,6 +918,126 @@ function hijackAiTests(ok: Ok): void {
   ok(z.units.find(u => u.id === tank.id)!.owner === 1, 'left standing, it is theirs');
 }
 
+// ---- C5: tripwires --------------------------------------------------------------------------------------
+
+function trapTests(ok: Ok): void {
+  const { s, com, mid } = hijackScene('traps');
+  s.units = s.units.filter(u => u.owner === 0);
+  const k = uOf(s, com.id);
+  const p = { x: mid.x, y: mid.y };
+  const a = processAction(s, { type: 'task', ids: [com.id], x: p.x, y: p.y, act: 'trap' });
+  ok(a !== s && uOf(a, com.id).task?.act === 'trap', 'Ctrl + right-click: the Commando takes the order to lay a tripwire');
+  const laid = tickUntil(a, x => (x.traps ?? []).length > 0, 400);
+  const w = (laid.traps ?? [])[0];
+  ok(!!w && w.side === 0 && w.by === com.id && dist(w.x, w.y, p.x, p.y) <= 0.6, `he walks there and lays it (tick ${laid.tick - a.tick})`);
+  ok(uOf(laid, com.id).hero!.satchels === COMMANDO_SATCHELS - 1, 'a satchel spent');
+  // A hit stops the laying.
+  {
+    const h = tickUntil(a, x => (uOf(x, com.id).task?.n ?? 0) > 2, 400);
+    uOf(h, com.id).hp -= 4;
+    const x = tick(h, CHARGE_PLANT_TICKS);
+    ok(!(x.traps ?? []).length && x.log.some(l => /tripwire is not laid/.test(l.text)), 'a hit stops him laying it');
+  }
+  // TRAP_MAX at a time.
+  let two = processAction(laid, { type: 'task', ids: [com.id], x: p.x + 4, y: p.y, act: 'trap' });
+  two = tickUntil(two, x => (x.traps ?? []).length > 1, 400);
+  ok((two.traps ?? []).length === TRAP_MAX, `${TRAP_MAX} laid`);
+  ok(processAction(two, { type: 'task', ids: [com.id], x: p.x - 4, y: p.y, act: 'trap' }) === two, `a third is refused (the same state)`);
+  // Hidden from them; an enemy walking into it.
+  {
+    const x = copy(laid);
+    uOf(x, com.id).x = p.x + 10;
+    const v = addUnit(x, 1, 'tank', p.x + 6, p.y);
+    v.stance = 'hold';
+    ok(!chargeSeen(x, w, 1) && chargeSeen(x, w, 0), 'they do not see it; we do');
+    v.order = { type: 'move', x: p.x - 6, y: p.y };
+    const y = tickUntil(x, z => !(z.traps ?? []).length, 300);
+    const hv = y.units.find(u => u.id === v.id)!;
+    ok(!(y.traps ?? []).length && hv.hp === UNITS.tank.hp - TRAP_DAMAGE, `their Tank walks into it: ${TRAP_DAMAGE} damage (${hv.hp} left)`);
+    ok(y.log.some(l => /tripwire of ours went off/.test(l.text)), 'and we hear of it');
+    const r = copy(x);
+    r.units = r.units.filter(u => u.id !== v.id);
+    const rf = addUnit(r, 1, 'rifleman', p.x, p.y + 1);
+    const ry = tick(r, 1);
+    ok(!ry.units.some(u => u.id === rf.id) && ry.players[0].stats.killed === 1 && uOf(ry, com.id).kills === 1, 'a rifleman on it dies: a kill for the Commando');
+    const air = copy(x);
+    air.units = air.units.filter(u => u.id !== v.id);
+    addUnit(air, 1, 'gunship', p.x, p.y);
+    ok((tick(air, 1).traps ?? []).length === 1, 'an aircraft over it does not set it off');
+  }
+  // It runs its time.
+  ok(!(tick(laid, TRAP_TICKS).traps ?? []).length, `gone after ${TRAP_TICKS} ticks`);
+  // Defusing theirs: unseen refused, seen defused without setting it off.
+  {
+    const x = copy(laid);
+    x.units = [];
+    x.traps = [{ ...w, side: 1, by: 0 }];
+    const tw = x.traps[0];
+    const r = addUnit(x, 0, 'rifleman', p.x, p.y - (CHARGE_SPOT_RANGE + 4));
+    ok(processAction(x, { type: 'task', ids: [r.id], x: tw.x, y: tw.y, act: 'trap' }) === x, 'theirs unseen: an order to defuse it is refused');
+    uOf(x, r.id).y = tw.y - (CHARGE_SPOT_RANGE - 0.5);
+    ok(chargeSeen(x, tw, 0), `a unit of ours within ${CHARGE_SPOT_RANGE} tiles sees it`);
+    const go = processAction(x, { type: 'task', ids: [r.id], x: tw.x, y: tw.y, act: 'trap' });
+    ok(uOf(go, r.id).task?.act === 'defuse', 'a soldier takes the order to defuse it');
+    const done = tickUntil(go, y => !(y.traps ?? []).length, DEFUSE_TICKS + 80);
+    ok(!(done.traps ?? []).length && done.units.find(u => u.id === r.id)!.hp === UNITS.rifleman.hp && done.log.some(l => /defused a tripwire/.test(l.text)), `defused, and it never went off on him (tick ${done.tick - go.tick})`);
+    // The Engineer's sweep finds it.
+    const e = copy(x);
+    e.units = [];
+    const fac = e.buildings.find(b => b.owner === 0 && b.kind === 'factory')!;
+    const fc = buildingCentre(fac);
+    e.traps = [{ ...tw, x: fc.x, y: fac.y - 2.5 }];
+    const eng = hero(addUnit(e, 0, 'engineer', fc.x, fac.y - 0.6));
+    eng.stance = 'hold';
+    const swept = tick(e, ENGINEER_SWEEP_TICKS + 3);
+    ok(!(swept.traps ?? []).length && swept.log.some(l => /The Engineer defused a tripwire/.test(l.text)), 'the Engineer\'s sweep finds and defuses it');
+  }
+  // Saves.
+  {
+    const back = migrateState(copy(two))!;
+    ok(json(back.traps) === json(two.traps), 'tripwires survive a save');
+    ok(json(tick(back, 50)) === json(tick(two, 50)), 'and play on the same');
+    const bad: unknown[] = [5, null, { ...w, id: 0 }, { ...w, side: 9 }, { ...w, x: 'a' }, { ...w, at: two.tick + 5 }, { ...w, by: -1 }];
+    for (const b of bad) {
+      const j = copy(two) as unknown as { traps: unknown[] };
+      j.traps = [b];
+      ok(json(migrateState(j)!.traps) === '[]', `a junk tripwire is dropped (${json(b)})`);
+    }
+    const nl = copy(two) as unknown as { traps: unknown };
+    nl.traps = 'x';
+    ok(migrateState(nl)!.traps === undefined, 'a field that is not a list goes');
+    const mid0 = tick(processAction(laid, { type: 'task', ids: [com.id], x: p.x + 4, y: p.y, act: 'trap' }), 30);
+    ok(json(tick(migrateState(copy(mid0))!, 40)) === json(tick(mid0, 40)), 'a tripwire being laid survives a save');
+    ok(createInitialState('nt', 'nt', { seed: 'nt', createdAt: 0, setup: SETUP }).traps === undefined, 'no tripwires field until one is laid');
+  }
+  ok(!!k, 'scene');
+}
+
+function trapAiTests(ok: Ok): void {
+  const { s, hq1, hq0 } = scene('traps-ai');
+  s.units = [];
+  const home = buildingCentre(hq1);
+  const k = hero(addUnit(s, 1, 'commando', home.x, home.y + 3));
+  const x = copy(s);
+  ok(aiTrap(x, 1, uOf(x, k.id), home, buildingCentre(hq0)), 'the computer\'s Commando goes to lay a tripwire on the way in');
+  let y = x;
+  for (let i = 0; i < 80 && (y.traps ?? []).length < 1; i++) y = tick(y, 10);
+  ok((y.traps ?? []).length === 1 && y.traps![0].side === 1, 'and lays it');
+  // Our answer, played by the computer for side 0: a soldier sent to one it has seen.
+  const z = copy(y);
+  // Their Commando back home, out of the way.
+  uOf(z, k.id).x = home.x;
+  uOf(z, k.id).y = home.y + 3;
+  uOf(z, k.id).order = { type: 'idle' };
+  delete uOf(z, k.id).task;
+  const tw = z.traps![0];
+  const r = addUnit(z, 0, 'rifleman', tw.x, tw.y - 2.5);
+  aiDefuseTraps(z, 0);
+  ok(uOf(z, r.id).task?.act === 'defuse', 'the computer sends a soldier to a tripwire it has seen');
+  const done = tick(z, DEFUSE_TICKS + 40);
+  ok(!(done.traps ?? []).length && done.units.some(u => u.id === r.id), `and he defuses it (${json(uOf(done, r.id)?.task ?? null)}, ${done.log.slice(-3).map(l => l.text).join(' / ')})`);
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: planting and satchels', quiet(plantTests)],
   ['Commando: Detonate', quiet(detonateTests)],
@@ -928,4 +1052,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: the computer paints and dodges a beam', quiet(paintAiTests)],
   ['Commando: hijacking a vehicle', quiet(hijackTests)],
   ['Commando: the computer hijacks and drives off', quiet(hijackAiTests)],
+  ['Commando: tripwires', quiet(trapTests)],
+  ['Commando: the computer lays and defuses tripwires', quiet(trapAiTests)],
 ];

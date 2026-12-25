@@ -1,4 +1,4 @@
-import { chargesSeenBy, paintSeenBy } from '../sim/commandos';
+import { chargesSeenBy, paintSeenBy, trapsSeenBy } from '../sim/commandos';
 // heroes:E3.
 import { rigsSeenBy } from '../sim/engineers';
 import { brokenSet } from '../sim/bridges';
@@ -25,6 +25,7 @@ import {
   CHARGE_FUSE,
   PAINT_SPLASH,
   PAINT_TICKS,
+  TRAP_RADIUS,
   ENGINEER_REPAIR_RANGE,
   MAP_H as DEFAULT_MAP_H,
   MAP_W as DEFAULT_MAP_W,
@@ -812,6 +813,25 @@ export class Renderer {
       ctx.fillRect(px - 2, py - 2, 4, 4);
       ctx.restore();
     }
+    // heroes:C5. Tripwires: ours always, an enemy's once spotted (commandos.ts). A satchel and its wire.
+    if (cur.traps?.length)
+      for (const w of trapsSeenBy(cur, 0)) {
+        const x = w.x * TILE;
+        const y = w.y * TILE;
+        if (!inView(x, y, 40)) continue;
+        ctx.save();
+        ctx.strokeStyle = w.side === 0 ? 'rgba(200,200,200,0.7)' : 'rgba(255,80,60,0.85)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x - TRAP_RADIUS * TILE * 0.6, y + 2);
+        ctx.lineTo(x + TRAP_RADIUS * TILE * 0.6, y - 2);
+        ctx.stroke();
+        ctx.fillStyle = '#4a5530';
+        ctx.fillRect(x - 3, y - 3, 6, 6);
+        ctx.fillStyle = Math.sin(t * 6 + w.id) > 0 ? '#ff3b2f' : '#5a1510';
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+        ctx.restore();
+      }
     // heroes:C4. A Commando getting into a vehicle: a ring filling round it, where we see it.
     for (const u of cur.units) {
       const a = u.hero?.active;
