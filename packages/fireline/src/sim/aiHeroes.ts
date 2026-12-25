@@ -32,6 +32,8 @@ import { commandoRescue } from './aiPrisoners';
 import { aiBridgeTarget, doTask, spanCentre } from './bridges';
 import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { assassinTarget } from './spies';
+import { wellGuarded } from './bodyguard';
+import { postSeenBy } from './commandPost';
 import { aceKnown } from './ace';
 import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
@@ -640,6 +642,8 @@ export function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
   let ranked = false;
   for (const v of s.units) {
     if (!assassinTarget(s, owner, v)) continue;
+    // heroes:F4. A General boxed by his guards would only blow its cover (bodyguard.ts): it leaves him be.
+    if (v.kind === 'general' && wellGuarded(s, v)) continue;
     // The Ace in plain colours is an ordinary Tank to it, until she is given away (ace.ts).
     if (!aceKnown(s, v, owner)) continue;
     const big = v.kind === 'general' && generalRankOf(s, v.owner) >= AI_SPY_RANK;
@@ -688,6 +692,11 @@ function spyTarget(s: GameState, enemy: Building[], u: Unit, skip: Set<number>, 
   // A Spy is unseen but by an enemy Spy or Intelligence Centre (spies.ts): a structure an Intelligence
   // Centre watches is a lost Spy, unless a wave is there to keep its troops busy (wary false).
   const watch = wary ? enemy.filter(b => b.kind === 'intelcentre' && b.hp > 0).map(buildingCentre) : [];
+  // heroes:F5. An enemy General's command post it can see comes first: the Spy cuts his line (commandPost.ts).
+  if (s.setup?.commandPost) {
+    const post = enemy.find(b => b.hp > 0 && !skip.has(b.id) && (b.wary ?? 0) <= s.tick && postSeenBy(s, b, u.owner) && !watch.some(w => dist(w.x, w.y, buildingCentre(b).x, buildingCentre(b).y) <= INTEL_SWEEP_RADIUS + 2));
+    if (post) return post;
+  }
   for (const kind of SPY_ORDER) {
     let best: Building | null = null;
     let bestD = Infinity;

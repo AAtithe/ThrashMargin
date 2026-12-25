@@ -19,6 +19,7 @@ import { isAlly, isEnemy, sidesOf } from './sides';
 import { log, tell } from './state';
 import { exposeTurn } from './grandDiplomacy';
 import { approach } from './heroErrand';
+import { wellGuarded } from './bodyguard';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
 import { buildingSpecOf } from './specs';
@@ -111,7 +112,8 @@ const SPY_REALERT_TICKS = 20;
 
 /** Assassinate (§11): true for a unit a Spy of `owner` may kill, an enemy hero or General, alive and on the ground. */
 export function assassinTarget(s: GameState, owner: Owner, v: Unit): boolean {
-  return v.hp > 0 && (!!v.hero || v.kind === 'general') && isEnemy(s, owner, v.owner) && !isAir(v) && UNITS[v.kind].category !== 'naval';
+  // heroes:F5: never a General in his command post.
+  return v.hp > 0 && (!!v.hero || v.kind === 'general') && v.posted === undefined && isEnemy(s, owner, v.owner) && !isAir(v) && UNITS[v.kind].category !== 'naval';
 }
 
 /**
@@ -119,6 +121,15 @@ export function assassinTarget(s: GameState, owner: Owner, v: Unit): boolean {
  * Infiltrate's recharge for him (ASSASSIN_COOLDOWN_MUL times the usual). His cover is blown at once.
  */
 export function assassinate(s: GameState, u: Unit, v: Unit, cooldown: number, credit: () => void): void {
+  // heroes:F4. A General with GENERAL_GUARDS_FOIL guards round him (bodyguard.ts): the guards stop the
+  // Spy, his Infiltrate is spent all the same, and his cover is blown.
+  if (wellGuarded(s, v)) {
+    u.hero!.abilityCd = cooldown;
+    tell(s, v.owner, 'An enemy Spy went for our General: his guards stopped him. The Spy is in the open.', 'good');
+    if (coverBlown(s, u)) tell(s, u.owner, "The Spy could not get past the General's guards.", 'bad');
+    blowCover(s, u, null, "The Spy could not get past the enemy General's guards and gave himself away. Get him out.");
+    return;
+  }
   v.hp = 0;
   credit();
   u.hero!.abilityCd = cooldown;

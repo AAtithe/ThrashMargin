@@ -3021,6 +3021,7 @@ export const ILSE_TURNAROUND_REARM = 0.65;
 /** The computer fights in its General's style (D3, characters.ts): its army weights the doctrine's cheaper kinds by this. */
 export const DOCTRINE_MIX_LEAN = 1.5;
 
+
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
 export const CRUISE_DAMAGE = 650;
 /** Iron Dome: how long the shield stands, and how many projectiles it brings down before it is spent. */
@@ -3201,6 +3202,13 @@ export interface SkirmishSetup {
    * pick or Generals on. Absent on older setups, which read as false.
    */
   generalCommand?: boolean;
+  /**
+   * The field General's command post (fireline-heroes-design.md §4 F5, commandPost.ts): he may be posted
+   * in his Command Yard or a Comms Uplink, with a wider, lighter aura and radio orders round powered
+   * Uplinks. Kept by normaliseSetup only with Generals on (advanced tech). Absent on older setups, which
+   * read as false.
+   */
+  commandPost?: boolean;
   /**
    * Industry (2026-11-21, fireline-design.md): fuel and alloys beside credits. Fuel Wells pump fuel
    * from ore fields, Foundries smelt credits and fuel into alloys, and vehicles, ships and aircraft
@@ -3449,6 +3457,7 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   generals: false,
   generalPicks: [null, null],
   generalCommand: false,
+  commandPost: false,
   industry: false,
   supply: false,
   territory: false,
@@ -3511,6 +3520,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   generals: false,
   generalPicks: [null, null],
   generalCommand: false,
+  commandPost: false,
   industry: false,
   supply: false,
   territory: false,
@@ -3563,6 +3573,7 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   generals: false,
   generalPicks: Array.from({ length: sides }, () => null),
   generalCommand: false,
+  commandPost: false,
   industry: true,
   supply: true,
   territory: true,
@@ -5109,6 +5120,41 @@ export const GENERAL_WAVER_TICKS = 300;
 /** ...with the time between their shots times this, and, with Infantry Command, their infantry pinned down. */
 export const GENERAL_WAVER_RELOAD = 1.25;
 // heroes:F3 end.
+
+// heroes:F4 begin. The bodyguard (fireline-heroes-design.md §4 F4, bodyguard.ts), behind setup.generals.
+/** Members of the General's own squad within this many tiles of him are his guards... */
+export const GENERAL_GUARD_RANGE = 1.5;
+/** ...and between them take this share of every hit on him, split evenly. */
+export const GENERAL_GUARD_SHARE = 0.5;
+/** With at least this many guards round him, a Spy's assassination fails and blows the Spy's cover. */
+export const GENERAL_GUARDS_FOIL = 2;
+/** The computer keeps its General boxed for this long after it last saw an enemy Spy (three minutes)... */
+export const GENERAL_AI_BOX_MEMORY = 1800;
+/** ...forming the box at most this often (30 seconds)... */
+export const GENERAL_AI_BOX_EVERY = 300;
+/** ...from at most this many of its armed ground units within GENERAL_AI_BOX_REACH tiles of him. */
+export const GENERAL_AI_BOX_GUARDS = 4;
+export const GENERAL_AI_BOX_REACH = 10;
+// heroes:F4 end.
+
+// heroes:F5 begin. The command post and radio range (fireline-heroes-design.md §4 F5, commandPost.ts),
+// behind setup.commandPost (which needs setup.generals).
+/** The structures he may be posted in: his Command Yard or a Comms Uplink. */
+export const GENERAL_POST_KINDS: readonly BuildingKind[] = ['hq', 'uplink'];
+/** He is posted from no further than this many tiles from the structure's footprint. */
+export const GENERAL_POST_REACH = 3;
+/** Posted, his aura reaches this many tiles from the structure's middle... */
+export const GENERAL_POST_AURA_RANGE = 14;
+/** ...at a lighter strength: damage times this, and the time between shots times GENERAL_POST_AURA_RELOAD. */
+export const GENERAL_POST_AURA_DAMAGE = 1.05;
+export const GENERAL_POST_AURA_RELOAD = 0.95;
+/** Posted, his field orders also reach every ground unit of his within this many tiles of one of his powered Uplinks. */
+export const GENERAL_RADIO_RANGE = 20;
+/** A Spy in his Command Yard or an Uplink cuts the post's line for this long (45 seconds): no aura, no orders. */
+export const GENERAL_LINE_CUT_TICKS = 450;
+/** The post destroyed or taken, he is thrown out at no more than this share of his health. */
+export const GENERAL_POST_THROWN_HP = 0.5;
+// heroes:F5 end.
 
 // heroes:G0.5 begin. Prisoners (fireline-heroes-design.md G0.5 and F6, prisoners.ts).
 /** F6: a field General falling within this many tiles of enemy infantry is taken prisoner instead... */

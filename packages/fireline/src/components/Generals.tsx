@@ -4,6 +4,18 @@
  * Each is placed by one line between workstream C's markers in the file that shows it.
  */
 import { generalHeld } from '../sim/prisoners';
+import { guardsOf } from '../sim/bodyguard';
+import { postOn, postProblem, postShut } from '../sim/commandPost';
+import {
+  GENERAL_LINE_CUT_TICKS,
+  GENERAL_POST_AURA_DAMAGE,
+  GENERAL_POST_AURA_RANGE,
+  GENERAL_POST_AURA_RELOAD,
+  GENERAL_POST_REACH,
+  GENERAL_POST_THROWN_HP,
+  GENERAL_RADIO_RANGE,
+} from '../sim/rules';
+import { GENERAL_AI_BOX_MEMORY, GENERAL_GUARD_RANGE, GENERAL_GUARD_SHARE, GENERAL_GUARDS_FOIL } from '../sim/rules';
 import { buildingSpecOf } from '../sim/specs';
 import { PRISON_AI_WAIT, PRISON_ALONE_RANGE, PRISON_FREED_HP, PRISON_TAKE_RANGE } from '../sim/rules';
 import { fieldGenerals, generalCooldown, generalOf } from '../sim/generals';
@@ -155,7 +167,42 @@ export function GeneralsSetup({ value, set }: { value: SkirmishSetup; set: (patc
               : 'No field Generals: the doctrine, if any, holds all battle.'}
         </p>
       </div>
+      {/* heroes:F5. The command post, a sub-switch of Generals. */}
+      <CommandPostSetup value={value} set={set} />
     </>
+  );
+}
+
+/** heroes:F5. The setup's switch for the command post (commandPost.ts): with Generals on only. */
+export function CommandPostSetup({ value, set }: { value: SkirmishSetup; set: (patch: Partial<SkirmishSetup>) => void }) {
+  const usable = value.tech === 'advanced' && value.generals === true;
+  const on = usable && value.commandPost === true;
+  return (
+    <div className="fl-setup-field" data-testid="generals-post">
+      <Label>Command post</Label>
+      <div className="fl-seg" role="radiogroup" aria-label="Command post">
+        {[false, true].map(v => (
+          <button
+            key={v ? 'on' : 'off'}
+            type="button"
+            role="radio"
+            aria-checked={on === v}
+            disabled={!usable && v}
+            data-testid={`generals-post-${v ? 'on' : 'off'}`}
+            onClick={() => set({ commandPost: v })}
+          >
+            {v ? 'On' : 'Off'}
+          </button>
+        ))}
+      </div>
+      <p className="fl-setup-note">
+        {!usable
+          ? 'Turn Generals on first.'
+          : on
+            ? `A General may be posted in his Command Yard or a Comms Uplink: out of every fight, his aura reaching ${GENERAL_POST_AURA_RANGE} tiles at a lighter strength, his orders reaching every unit within ${GENERAL_RADIO_RANGE} tiles of a powered Uplink.`
+            : 'Off: the General commands from the field only.'}
+      </p>
+    </div>
   );
 }
 
@@ -205,6 +252,7 @@ export function GeneralButton({
   const prison = held ? s.buildings.find(b => b.id === held.prison) : undefined;
   let status: string;
   if (held && !queued) status = `Prisoner in their ${prison ? buildingSpecOf(s, prison).name : 'base'}: take or destroy it${wait > 0 ? '' : ', or train a replacement and give him up'}`;
+  else if (g && g.posted !== undefined) status = postShut(s, 0) ?? 'At his command post';
   else if (g) status = doctrine ? `${doctrine.doctrine} doctrine at full strength` : 'Command aura';
   else if (queued) status = 'In training at the Barracks';
   else if (wait > 0) status = `Fallen: a replacement in ${seconds(wait)}s`;
@@ -305,7 +353,59 @@ export function GeneralNote({ units, state, dispatch }: { units: Unit[]; state?:
           <RankPicks s={state} onPick={pick => dispatch({ type: 'generalRank', pick })} panel />
         </>
       )}
+      {/* heroes:F5. The command post (commandPost.ts). */}
+      {state && dispatch && postOn(state) && units.some(u => u.kind === 'general' && u.owner === 0) && <PostButton s={state} onPost={building => dispatch({ type: 'generalPost', building })} />}
+      {/* heroes:F4. His guards (bodyguard.ts). */}
+      {state && fieldGenerals(state) && <GuardLine s={state} units={units} />}
     </>
+  );
+}
+
+/** heroes:F5. Take the post (his nearest Command Yard or Uplink in reach) or leave it, with the post's state and the reason when he cannot. */
+export function PostButton({ s, onPost }: { s: GameState; onPost: (building: number | undefined) => void }) {
+  const g = generalOf(s, 0);
+  if (!g) return null;
+  const posted = g.posted !== undefined;
+  const why = postProblem(s, 0, posted ? 0 : undefined);
+  const b = posted ? s.buildings.find(x => x.id === g.posted) : undefined;
+  const shut = posted ? postShut(s, 0) : null;
+  return (
+    <div className="fl-genorders fl-genorders-panel" data-testid="general-post" data-posted={posted ? '1' : '0'}>
+      <Button
+        size="small"
+        className="fl-genorder"
+        data-testid="general-post-button"
+        disabled={why !== null}
+        disabledReason={why ?? undefined}
+        onClick={() => onPost(posted ? 0 : undefined)}
+      >
+        {posted ? 'Leave post' : 'Take post'}
+      </Button>
+      <span className="fl-genorders-state" data-testid="general-post-state">
+        {posted
+          ? `Posted in the ${b ? buildingSpecOf(s, b).name : 'post'}: ${shut ?? `aura ${GENERAL_POST_AURA_RANGE} tiles, radio ${GENERAL_RADIO_RANGE} tiles round each powered Uplink`}.`
+          : `In his Command Yard or an Uplink he is out of the fight, with a wider, lighter aura.`}
+      </span>
+    </div>
+  );
+}
+
+/** heroes:F4. How many guards stand round the selected General, and what they do. */
+export function GuardLine({ s, units }: { s: GameState; units: Unit[] }) {
+  const g = units.find(u => u.kind === 'general');
+  const live = g ? s.units.find(u => u.id === g.id) : undefined;
+  if (!live) return null;
+  const n = guardsOf(s, live).length;
+  const own = live.owner === 0;
+  return (
+    <p className="fl-gen-note" data-testid="general-guards" data-guards={n}>
+      <strong>Guards: {n}.</strong>{' '}
+      {n === 0
+        ? own
+          ? `Put him in a formation (a box guards him best): squad members within ${GENERAL_GUARD_RANGE} tiles take ${Math.round(GENERAL_GUARD_SHARE * 100)}% of each hit on him.`
+          : 'No guards round him.'
+        : `They take ${Math.round(GENERAL_GUARD_SHARE * 100)}% of each hit on him.${n >= GENERAL_GUARDS_FOIL ? ' No Spy can reach him.' : ` With ${GENERAL_GUARDS_FOIL}, no Spy can reach him.`}`}
+    </p>
   );
 }
 
@@ -477,6 +577,26 @@ export function GeneralsPanel() {
           ground units within {GENERAL_WAVER_RANGE} tiles <strong>waver</strong> for {seconds(GENERAL_WAVER_TICKS)} seconds: they fire{' '}
           {pct(GENERAL_WAVER_RELOAD)} slower, and with Infantry Command his infantry are pinned down. A replacement&apos;s Rally ends it. The
           computer pulls back a wavering wave, and turns its fire on an enemy General in reach.
+        </li>
+        {/* heroes:F4. The bodyguard (bodyguard.ts). */}
+        <li data-testid="general-guard-help">
+          <strong>The bodyguard.</strong> Put your General in a formation with his men (a box keeps them all round him): every member of
+          his squad within {GENERAL_GUARD_RANGE} tiles of him is a guard, and between them the guards take{' '}
+          {Math.round(GENERAL_GUARD_SHARE * 100)}% of each hit on him. With {GENERAL_GUARDS_FOIL} guards or more a Spy&apos;s knife fails: the
+          Spy&apos;s Infiltrate is spent and his cover blown, and a shield shows beside the General. The computer boxes its General for{' '}
+          {seconds(GENERAL_AI_BOX_MEMORY) / 60} minutes after it sees one of your Spies, and its own Spy leaves a boxed General alone.
+        </li>
+        {/* heroes:F5. The command post (commandPost.ts). */}
+        <li data-testid="general-post-help">
+          <strong>Command post</strong> (a setup switch beside Generals). Standing within {GENERAL_POST_REACH} tiles of your Command Yard or a
+          Comms Uplink, your General may take his post there (Take post in the selection panel). Inside he is out of the fight: nothing can
+          shoot him and no Spy can knife him. His aura reaches {GENERAL_POST_AURA_RANGE} tiles from the post, but lighter (
+          {pct(GENERAL_POST_AURA_DAMAGE)} more damage, {pct(GENERAL_POST_AURA_RELOAD)} faster fire), and his orders reach every ground unit
+          within {GENERAL_RADIO_RANGE} tiles of one of your Uplinks while you have power. A blackout or low power shuts the post, and an enemy
+          Spy in your Command Yard or an Uplink cuts the line for {seconds(GENERAL_LINE_CUT_TICKS)} seconds: shut, he gives no aura and no
+          orders. If the post is destroyed or taken he is thrown out at {Math.round(GENERAL_POST_THROWN_HP * 100)}% health at most. Any order
+          brings him out. The post&apos;s flag shows to anyone who sees the structure. The computer posts its General while no attack of its is
+          out, and sends its Spy at an enemy post it sees.
         </li>
         {/* heroes:F6. Captured, not killed (prisoners.ts). */}
         <li>

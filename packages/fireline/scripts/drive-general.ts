@@ -11,7 +11,14 @@ import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { fieldOrderChoice } from '../src/sim/aiGeneralOrders';
 import { charging, doGeneralOrder, generalOrderCooldown, generalOrderProblem, holding, orderDamageMul, orderSpeedMul } from '../src/sim/generalOrders';
-import { auraRangeOf, fieldGenerals, generalFalls, inAura } from '../src/sim/generals';
+import { auraRangeOf, auraWeapon, fieldGenerals, generalFalls, inAura } from '../src/sim/generals';
+import { guardSplit, guardsOf, wellGuarded } from '../src/sim/bodyguard';
+import { boxGeneral, boxGuards, generalLeads, generalPlan, noteSpies, postPlan, spyWary } from '../src/sim/aiGenerals';
+import { lightAura, postOn, postProblem, postSeenBy, postShut, postWorking } from '../src/sim/commandPost';
+import { assassinTarget } from '../src/sim/spies';
+import { buildingCentre } from '../src/sim/grid';
+import { canAttack } from '../src/sim/commands';
+import { doAbility } from '../src/sim/mission';
 import { generalKill, generalRankOf, generalRankStep, pendingPick, rankForMerit, rankPickProblem, wavering } from '../src/sim/generalRank';
 import { focusTargets, generalRankPlan, rankPickChoice, RANK_PICKS, waveWavers } from '../src/sim/aiGeneralRank';
 import { preyFor } from '../src/sim/aiHeroes';
@@ -22,6 +29,19 @@ import {
   CHARGE_SPEED,
   CHARGE_TAKEN,
   CHARGE_TICKS,
+  DEFAULT_SETUP,
+  LEGACY_SETUP,
+  GENERAL_LINE_CUT_TICKS,
+  GENERAL_POST_AURA_DAMAGE,
+  GENERAL_POST_AURA_RANGE,
+  GENERAL_POST_REACH,
+  GENERAL_POST_THROWN_HP,
+  GENERAL_RADIO_RANGE,
+  GENERAL_AI_BOX_GUARDS,
+  GENERAL_AI_BOX_MEMORY,
+  GENERAL_GUARD_RANGE,
+  GENERAL_GUARD_SHARE,
+  GENERAL_GUARDS_FOIL,
   GENERAL_AURA_DAMAGE,
   GENERAL_AURA_RANGE,
   GENERAL_INSPIRING_DAMAGE,
@@ -54,7 +74,7 @@ import {
   type UnitKind,
 } from '../src/sim/rules';
 import { seatView } from '../src/sim/seatView';
-import { addUnit, createInitialState, maxHpOf, migrateState } from '../src/sim/state';
+import { addBuilding, addUnit, createInitialState, maxHpOf, migrateState, normaliseSetup, powerOf, visibility } from '../src/sim/state';
 import { createMissionState } from '../src/sim/mission';
 import { missionContext, newCampaign } from '../src/campaign/progression';
 import { MISSIONS } from '../src/campaign/missions';
@@ -817,6 +837,404 @@ function rankBattles(ok: Ok): void {
   ok(clean, 'Generals off: no merit, talent or waver mark appears in a whole battle');
 }
 
+// ---- heroes:F4: the bodyguard ---------------------------------------------------------------------
+
+/** Side 0's General and these units formed up round him in a box (doFormation, where they stand). */
+function boxed(kinds: UnitKind[] = ['rifleman', 'rifleman', 'rifleman', 'rifleman'], setup: Partial<SkirmishSetup> = {}) {
+  const { s, cx, cy } = arena(setup, 'general-guard');
+  const g = addUnit(s, 0, 'general', cx, cy);
+  const around: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]];
+  const units = kinds.map((k, i) => addUnit(s, 0, k, cx + around[i][0], cy + around[i][1]));
+  const f = processAction(s, { type: 'formation', ids: [g.id, ...units.map(u => u.id)], shape: 'box' });
+  return { s: f, cx, cy, g: byId(f, g.id), units: units.map(u => byId(f, u.id)) };
+}
+
+function guardRules(ok: Ok): void {
+  const { s, cx, cy, g, units } = boxed();
+  ok(g.squad !== undefined && units.every(u => u.squad === g.squad), 'the box puts the General and his men in one squad');
+  const guards = guardsOf(s, g);
+  ok(guards.length === units.filter(u => Math.hypot(u.x - g.x, u.y - g.y) <= GENERAL_GUARD_RANGE).length && guards.length >= GENERAL_GUARDS_FOIL, `his guards are the squad members within ${GENERAL_GUARD_RANGE} tiles (${guards.length})`);
+  ok(wellGuarded(s, g), `${GENERAL_GUARDS_FOIL} or more: well guarded`);
+  // Not a guard: outside the squad, too far, the enemy, an aircraft.
+  const x = copy(s);
+  const near = addUnit(x, 0, 'rifleman', cx + 0.5, cy + 0.5);
+  const foe = addUnit(x, 1, 'rifleman', cx - 0.5, cy + 0.5);
+  ok(!guardsOf(x, byId(x, g.id)).some(u => u.id === near.id || u.id === foe.id), 'a unit not in his squad, or an enemy, is no guard however near');
+  const far = copy(s);
+  byId(far, units[0].id).x = cx + GENERAL_GUARD_RANGE + 0.6;
+  ok(!guardsOf(far, byId(far, g.id)).some(u => u.id === units[0].id), 'a squad member further out is no guard');
+  ok(guardsOf(s, units[0]).length === 0, 'a unit that is not a General has none');
+  const off = copy(s);
+  off.setup = { ...off.setup!, generals: false };
+  ok(guardsOf(off, byId(off, g.id)).length === 0, 'Generals off: none');
+  // The split: GENERAL_GUARD_SHARE between the guards, evenly, the odd points to the first.
+  const sp = guardSplit(s, g, 101);
+  const theirs = Math.floor(101 * GENERAL_GUARD_SHARE);
+  ok(sp.kept === 101 - theirs && sp.shares.reduce((n, [, d]) => n + d, 0) === theirs, `a hit of 101: ${theirs} to the guards, ${101 - theirs} to him`);
+  ok(Math.max(...sp.shares.map(([, d]) => d)) - Math.min(...sp.shares.map(([, d]) => d)) <= 1, 'split evenly between them');
+  ok(guardSplit(s, g, 1).kept === 1 && guardSplit(s, g, 1).shares.length === 0, 'a hit of 1 is all his');
+  const lone = arena({}, 'general-guard-lone');
+  const lg = addUnit(lone.s, 0, 'general', lone.cx, lone.cy);
+  ok(guardSplit(lone.s, lg, 50).kept === 50, 'a General outside a squad keeps every hit');
+}
+
+function guardHits(ok: Ok): void {
+  // The same shots at a General alone and at a boxed one: the boxed one keeps about half, his guards take the rest.
+  const shoot = (guarded: boolean) => {
+    const c = guarded ? boxed() : (() => {
+      const a = arena({}, 'general-guard');
+      const g = addUnit(a.s, 0, 'general', a.cx, a.cy);
+      const units = [addUnit(a.s, 0, 'rifleman', a.cx + 6, a.cy + 6)];
+      return { ...a, g, units };
+    })();
+    let s = c.s;
+    const shooter = addUnit(s, 1, 'tank', c.cx, c.cy - 4);
+    shooter.order = { type: 'attack', target: c.g.id };
+    const hp0 = byId(s, c.g.id).hp;
+    const guards0 = c.units.reduce((n, u) => n + byId(s, u.id).hp, 0);
+    s = run(s, 60);
+    const g = byId(s, c.g.id);
+    return { lost: hp0 - g.hp, guardsLost: guards0 - c.units.reduce((n, u) => n + (s.units.find(v => v.id === u.id)?.hp ?? 0), 0) };
+  };
+  const alone = shoot(false);
+  const box = shoot(true);
+  ok(alone.lost > 0, `the tank hurts a lone General (${alone.lost})`);
+  ok(box.lost > 0 && box.lost < alone.lost * 0.6, `boxed, he loses about half as much (${box.lost} against ${alone.lost})`);
+  ok(box.guardsLost >= box.lost * 0.8, `and his guards take the rest (${box.guardsLost})`);
+  ok(alone.guardsLost === 0, 'nobody shares a lone General\'s hits');
+}
+
+function guardSpy(ok: Ok): void {
+  // An enemy Spy ordered at the General: with two guards he fails and is blown; with one he kills.
+  const knife = (guards: number) => {
+    const c = boxed(['rifleman', 'rifleman', 'rifleman', 'rifleman'].slice(0, guards) as UnitKind[]);
+    let s = copy(c.s);
+    s.setup = { ...s.setup!, heroes: true };
+    const spy = addUnit(s, 1, 'spy', c.cx + 1, c.cy + 1);
+    spy.hero = { level: 1, xp: 0, abilityCd: 0 };
+    spy.order = { type: 'attack', target: c.g.id };
+    // Tick by tick until the knife falls (a blown Spy among the guards does not last long).
+    for (let i = 0; i < 40 && (s.units.find(u => u.id === spy.id)?.hero?.abilityCd ?? 1) === 0; i++) s = processAction(s, { type: 'tick' });
+    return { s, g: s.units.find(u => u.id === c.g.id), spy: byId(s, spy.id), n: guardsOf(c.s, c.g).length };
+  };
+  const two = knife(4);
+  ok(two.n >= GENERAL_GUARDS_FOIL, `the box gives him ${two.n} guards`);
+  ok(!!two.g && two.g.hp > 0, 'the Spy cannot get to a boxed General: he lives');
+  ok(two.spy.blown !== undefined && two.spy.hero!.abilityCd > 0, "the Spy's cover is blown and his Infiltrate spent");
+  ok(two.s.log.some(l => l.text.startsWith('An enemy Spy went for our General: his guards stopped him')), 'and the General\'s side is told');
+  const lone = (() => {
+    const a = arena({ heroes: true }, 'general-guard');
+    let s = a.s;
+    const g = addUnit(s, 0, 'general', a.cx, a.cy);
+    const spy = addUnit(s, 1, 'spy', a.cx + 1, a.cy + 1);
+    spy.hero = { level: 1, xp: 0, abilityCd: 0 };
+    spy.order = { type: 'attack', target: g.id };
+    s = run(s, 40);
+    return s.units.find(u => u.id === g.id);
+  })();
+  ok(!lone || lone.hp <= 0, 'without guards the same Spy kills him');
+  ok(preyFor(two.s, 1, byId(two.s, two.spy.id)) === null || preyFor(two.s, 1, byId(two.s, two.spy.id))!.id !== two.g!.id, "the computer's Spy does not hunt a boxed General");
+}
+
+function guardComputer(ok: Ok): void {
+  const { s, cx, cy } = arena({ heroes: true }, 'general-guard-ai');
+  const g = addUnit(s, 1, 'general', cx, cy);
+  const men = [0, 1, 2, 3, 4].map(i => addUnit(s, 1, 'rifleman', cx - 4 + i * 2, cy + 3));
+  const enemyHome = { x: cx, y: cy - 30 };
+  const home = { x: cx, y: cy + 20 };
+  ok(!spyWary(s, 1), 'no Spy seen: not wary');
+  const calm = copy(s);
+  ok(!boxGeneral(calm, 1, byId(calm, g.id), { x: cx, y: cy }, calm.units.filter(u => u.owner === 1)), 'without a Spy seen it forms no box');
+  // A blown enemy Spy in its sight.
+  const x = copy(s);
+  const spy = addUnit(x, 0, 'spy', cx + 3, cy - 2);
+  spy.hero = { level: 1, xp: 0, abilityCd: 100 };
+  spy.blown = x.tick + 100;
+  noteSpies(x, 1);
+  ok(x.ai[1].spySeenAt === x.tick && spyWary(x, 1), 'a blown enemy Spy in sight is noted');
+  const hidden = copy(s);
+  addUnit(hidden, 0, 'spy', cx + 3, cy - 2).hero = { level: 1, xp: 0, abilityCd: 0 };
+  noteSpies(hidden, 1);
+  ok(hidden.ai[1].spySeenAt === undefined, 'a Spy under cover is not');
+  ok(boxGuards(x, 1, byId(x, g.id), x.units.filter(u => u.owner === 1)).length === GENERAL_AI_BOX_GUARDS, `it picks ${GENERAL_AI_BOX_GUARDS} guards`);
+  ok(boxGeneral(x, 1, byId(x, g.id), { x: cx, y: cy }, x.units.filter(u => u.owner === 1)), 'wary, it boxes its General');
+  const gx = byId(x, g.id);
+  const sq = x.squads?.find(q => q.id === gx.squad);
+  ok(!!sq && sq.shape === 'box' && sq.members.length === GENERAL_AI_BOX_GUARDS + 1, 'a box of him and his guards');
+  ok(!boxGeneral(x, 1, byId(x, g.id), { x: cx, y: cy }, x.units.filter(u => u.owner === 1)) || x.ai[1].boxAt === x.tick, 'not re-formed at once');
+  const settled = run(x, 80);
+  ok(wellGuarded(settled, byId(settled, g.id)), `formed up, ${guardsOf(settled, byId(settled, g.id)).length} guards stand round him`);
+  ok(generalLeads(settled, 1, men.map(u => u.id)).length === 0, 'boxed against a Spy, he keeps his box rather than lead the wave');
+  const easy = copy(x);
+  easy.difficulty = 'easy';
+  delete easy.ai[1].boxAt;
+  const eg = byId(easy, g.id);
+  delete eg.squad;
+  ok(!boxGeneral(easy, 1, eg, { x: cx, y: cy }, easy.units.filter(u => u.owner === 1)), 'not on Easy');
+  // Its plan does it from a seen Spy.
+  const plan = copy(s);
+  const p2 = addUnit(plan, 0, 'spy', cx + 3, cy - 2);
+  p2.hero = { level: 1, xp: 0, abilityCd: 100 };
+  p2.blown = plan.tick + 100;
+  generalPlan(plan, 1, home, enemyHome, plan.units.filter(u => u.owner === 1));
+  ok(byId(plan, g.id).squad !== undefined && plan.ai[1].boxAt === plan.tick, 'its General plan notes the Spy and boxes him');
+  // Its memory lapses.
+  const later = copy(plan);
+  later.tick += GENERAL_AI_BOX_MEMORY + 1;
+  ok(!spyWary(later, 1), `after ${GENERAL_AI_BOX_MEMORY / 600} minutes without a sighting it is no longer wary`);
+}
+
+function guardSaves(ok: Ok): void {
+  const { s } = arena({}, 'general-guard-save');
+  s.ai[1].spySeenAt = 5;
+  s.ai[1].boxAt = 7;
+  const m = migrateState(copy(s))!;
+  ok(m.ai[1].spySeenAt === 5 && m.ai[1].boxAt === 7, "a save keeps the computer's Spy sighting and box");
+  const junk = copy(s) as unknown as { ai: Record<string, unknown>[] };
+  junk.ai[1].spySeenAt = 'yesterday';
+  junk.ai[1].boxAt = -3;
+  const j = migrateState(junk as never)!;
+  ok(j.ai[1].spySeenAt === undefined && j.ai[1].boxAt === undefined, 'junk in them is dropped');
+}
+
+// ---- heroes:F5: the command post and radio range ----------------------------------------------------
+
+/** The arena with the post on, side 0's General standing beside its Command Yard. */
+function posted(setup: Partial<SkirmishSetup> = {}) {
+  const { s, cx, cy } = arena({ commandPost: true, ...setup }, 'general-post');
+  const hq = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const g = addUnit(s, 0, 'general', hq.x - 1.5, hq.y + 0.5);
+  // Power, or the post is dark.
+  addBuilding(s, 0, 'power', 6, 40);
+  addBuilding(s, 0, 'power', 6, 44);
+  return { s, cx, cy, hq, g };
+}
+
+function postSetup(ok: Ok): void {
+  ok(DEFAULT_SETUP.commandPost === false && LEGACY_SETUP.commandPost === false, 'the Battle and legacy setups state the command post off');
+  ok(Object.values(GRAND_PRESETS).every(p => p.commandPost === false), 'every Grand War preset states it off');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, tech: 'advanced', generals: true, commandPost: true }).commandPost === true, 'kept with Generals on and advanced tech');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, tech: 'advanced', generals: false, commandPost: true }).commandPost === false, 'dropped without Generals');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, tech: 'standard', generals: true, commandPost: true }).commandPost === false, 'dropped with standard tech');
+  ok(normaliseSetup({ ...DEFAULT_SETUP, commandPost: 'yes' } as never).commandPost === false, 'anything but true is off');
+  ok(!postOn(arena({}).s) && postOn(posted().s), 'on only where it is set');
+}
+
+function postRules(ok: Ok): void {
+  const off = arena({}, 'general-post');
+  const hq0 = off.s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  addUnit(off.s, 0, 'general', hq0.x - 1.5, hq0.y + 0.5);
+  ok(processAction(off.s, { type: 'generalPost' }) === off.s, 'the post off: refused (the same state)');
+  const bare = arena({ commandPost: true }, 'general-post').s;
+  ok(processAction(bare, { type: 'generalPost' }) === bare && postProblem(bare, 0, undefined) === 'No General in the field', 'no General: refused');
+  const { s, cx, cy, hq, g } = posted();
+  const far = copy(s);
+  byId(far, g.id).x = cx + 20;
+  ok(processAction(far, { type: 'generalPost' }) === far && /^Walk him within/.test(postProblem(far, 0, undefined) ?? ''), `more than ${GENERAL_POST_REACH} tiles away: refused, and told to walk him there`);
+  ok(processAction(s, { type: 'generalPost', building: 0 }) === s, 'not posted: leaving is refused');
+  ok(processAction(s, { type: 'generalPost', building: -2 }) === s, 'a junk structure id is refused');
+  const enemyHq = s.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  ok(processAction(s, { type: 'generalPost', building: enemyHq.id }) === s, "an enemy's Command Yard is refused");
+  const a = processAction(s, { type: 'generalPost' });
+  ok(a !== s && byId(a, g.id).posted === hq.id, 'beside his Command Yard: posted there');
+  ok(s.units.every(u => u.posted === undefined), 'the state given is untouched');
+  ok(processAction(a, { type: 'generalPost' }) === a, 'already posted: refused');
+  ok(a.log.some(l => l.text.startsWith('Your General has taken his post in the')), 'and told');
+  // Out of the fight: a tank told to shoot him cannot; one beside him does no harm; no Spy knifes him.
+  const fire = copy(a);
+  const tank = addUnit(fire, 1, 'tank', hq.x - 4.5, hq.y + 0.5);
+  ok(processAction(fire, { type: 'attack', ids: [tank.id], target: g.id }, 1) === fire || !canAttack(fire, 1, [tank.id], g.id), 'an attack order on him is refused');
+  tank.order = { type: 'attack', target: g.id };
+  const hp = byId(fire, g.id).hp;
+  const shot = run(fire, 60);
+  ok(byId(shot, g.id).hp === hp, 'and a tank beside him does him no harm');
+  const spy = copy(a);
+  const sp = addUnit(spy, 1, 'spy', hq.x - 1.5, hq.y + 1.5);
+  sp.hero = { level: 1, xp: 0, abilityCd: 0 };
+  ok(!assassinTarget(spy, 1, byId(spy, g.id)), 'no Spy can knife him');
+  // Any order brings him out; so does leaving.
+  const moved = run(processAction(a, { type: 'move', ids: [g.id], x: cx, y: cy }), 1);
+  ok(byId(moved, g.id).posted === undefined, 'any order brings him out');
+  const left = processAction(a, { type: 'generalPost', building: 0 });
+  ok(left !== a && byId(left, g.id).posted === undefined, 'and Leave post does');
+  // Thrown out: the post destroyed.
+  const lost = copy(a);
+  lost.buildings.find(b => b.id === hq.id)!.hp = 0;
+  const thrown = run(lost, 2);
+  const tg = thrown.units.find(u => u.id === g.id);
+  ok(!!tg && tg.posted === undefined && tg.hp <= Math.round(maxHpOf(tg) * GENERAL_POST_THROWN_HP), `the post destroyed: thrown out at no more than ${GENERAL_POST_THROWN_HP * 100}% health`);
+  // An Uplink serves as well.
+  const up = copy(s);
+  const ul = addBuilding(up, 0, 'uplink', Math.floor(cx), Math.floor(cy));
+  const ug = byId(up, g.id);
+  ug.x = ul.x - 0.5;
+  ug.y = ul.y + 0.5;
+  const b = processAction(up, { type: 'generalPost', building: ul.id });
+  ok(b !== up && byId(b, g.id).posted === ul.id, 'a Comms Uplink takes him too');
+}
+
+function postEffects(ok: Ok): void {
+  const { s, hq, g } = posted();
+  const c = buildingCentre(hq);
+  const wide = addUnit(s, 0, 'rifleman', c.x + GENERAL_POST_AURA_RANGE - 1.5, c.y);
+  const a = processAction(s, { type: 'generalPost' });
+  let x = a;
+  while (x.tick < 11) x = processAction(x, { type: 'tick' });
+  ok(inAura(x, byId(x, wide.id)), `posted, his aura reaches ${GENERAL_POST_AURA_RANGE} tiles from the post`);
+  const fieldOnly = copy(s);
+  let y = fieldOnly;
+  while (y.tick < 11) y = processAction(y, { type: 'tick' });
+  ok(!inAura(y, byId(y, wide.id)), 'in the field it does not');
+  ok(lightAura(x, 0) && !lightAura(y, 0), 'and from the post it is the lighter aura');
+  const w = UNITS.rifleman.weapon!;
+  ok(Math.abs(auraWeapon(w, false, true).damage - w.damage * GENERAL_POST_AURA_DAMAGE) < 1e-9 && auraWeapon(w, true, true).damage === auraWeapon(w, false, true).damage, `the post's aura: ${GENERAL_POST_AURA_DAMAGE} of the damage, Inspiring or not`);
+  // Shut: a blackout, or the line cut by a Spy in the Command Yard.
+  const dark = copy(x);
+  dark.blackoutUntil = dark.players.map((_, o) => (o === 0 ? dark.tick + 200 : 0));
+  ok(postShut(dark, 0) !== null && !postWorking(dark, 0), 'a blackout shuts the post');
+  let d = dark;
+  for (let i = 0; i < 11; i++) d = processAction(d, { type: 'tick' });
+  ok(!inAura(d, byId(d, wide.id)) && byId(d, g.id).posted === hq.id, 'shut, no aura, and he stays safe inside');
+  ok(generalOrderProblem(d, 0, 'hold') === postShut(d, 0) && processAction(d, { type: 'generalOrder', order: 'hold' }) === d, 'and no orders: the reason says why');
+  const cut = copy(x);
+  const spy = addUnit(cut, 1, 'spy', hq.x - 1.5, hq.y + 2.5);
+  spy.hero = { level: 1, xp: 0, abilityCd: 0 };
+  cut.setup = { ...cut.setup!, heroes: true };
+  doAbility(cut, 1, spy.id, hq.id);
+  ok(cut.players[0].lineCut === cut.tick + GENERAL_LINE_CUT_TICKS && postShut(cut, 0) !== null, `a Spy in the Command Yard cuts the line for ${GENERAL_LINE_CUT_TICKS / 10} seconds`);
+  ok(cut.log.some(l => l.text.startsWith("An enemy Spy has cut our General's line")), 'and the General\'s side is told');
+  const healed = run(cut, GENERAL_LINE_CUT_TICKS);
+  ok(healed.players[0].lineCut === undefined && postShut(healed, 0) === null, 'the line heals when the time is up');
+  // Radio: a powered Uplink carries his orders GENERAL_RADIO_RANGE round it.
+  const r = copy(s);
+  const ul = addBuilding(r, 0, 'uplink', 10, 40);
+  const radioMan = addUnit(r, 0, 'rifleman', ul.x + 1 + GENERAL_RADIO_RANGE - 2, ul.y + 1);
+  const outMan = addUnit(r, 0, 'rifleman', ul.x + 1 + GENERAL_RADIO_RANGE + 4, ul.y + 1);
+  const rp = processAction(r, { type: 'generalPost' });
+  ok(!powerOf(rp, 0).low, 'with power');
+  const ordered = processAction(rp, { type: 'generalOrder', order: 'hold' });
+  ok(byId(ordered, radioMan.id).holdUntil !== undefined, `posted, his order reaches a unit within ${GENERAL_RADIO_RANGE} tiles of an Uplink by radio`);
+  ok(byId(ordered, outMan.id).holdUntil === undefined, 'not one further out');
+  const inField = processAction(r, { type: 'generalOrder', order: 'hold' });
+  ok(byId(inField, radioMan.id).holdUntil === undefined, 'in the field, no radio');
+}
+
+function postComputer(ok: Ok): void {
+  const { s } = arena({ commandPost: true }, 'general-post-ai');
+  const hq = s.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const g = addUnit(s, 1, 'general', hq.x - 1.5, hq.y + 0.5);
+  s.ai[1].wavePhase = 0;
+  const a = copy(s);
+  ok(postPlan(a, 1, byId(a, g.id), false) && byId(a, g.id).posted === hq.id, 'no attack out: the computer posts its General');
+  ok(postPlan(a, 1, byId(a, g.id), false), 'and keeps him there');
+  a.ai[1].wavePhase = 2;
+  ok(!postPlan(a, 1, byId(a, g.id), false), 'its wave on the attack: it lets him go');
+  ok(postPlan(a, 1, byId(a, g.id), true), 'unless he is recovering');
+  const far = copy(s);
+  const fg = byId(far, g.id);
+  fg.x = hq.x - 12.5;
+  ok(postPlan(far, 1, fg, false) && fg.order.type === 'move' && fg.posted === undefined, 'too far: it walks him to the post first');
+  const easy = copy(s);
+  easy.difficulty = 'easy';
+  ok(!postPlan(easy, 1, byId(easy, g.id), false), 'not on Easy');
+  const offS = copy(s);
+  offS.setup = { ...offS.setup!, commandPost: false };
+  ok(!postPlan(offS, 1, byId(offS, g.id), false), 'never without the post');
+  // Its Spy goes for an enemy post it sees.
+  const sp = copy(s);
+  const myHq = sp.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const mine = addUnit(sp, 0, 'general', myHq.x - 1.5, myHq.y + 0.5);
+  const p0 = processAction(sp, { type: 'generalPost' });
+  ok(byId(p0, mine.id).posted === myHq.id && postSeenBy(p0, myHq, 0), 'its own side knows its post');
+  ok(!postSeenBy(p0, myHq, 1) || visibility(p0, 1)[Math.floor(myHq.y + 1) * p0.mapW + Math.floor(myHq.x + 1)] === 1, 'an enemy only when it sees the structure');
+  const seen = copy(p0);
+  addUnit(seen, 1, 'rifleman', myHq.x + 1.5, myHq.y + 4.5);
+  ok(postSeenBy(seen, seen.buildings.find(b => b.id === myHq.id)!, 1), 'with a soldier in sight of it, the enemy sees the flag');
+}
+
+function postSaves(ok: Ok): void {
+  const { s, hq, g } = posted();
+  const a = processAction(s, { type: 'generalPost' });
+  a.players[0].lineCut = a.tick + 100;
+  const m = migrateState(copy(a))!;
+  ok(byId(m, g.id).posted === hq.id && m.players[0].lineCut === a.tick + 100, 'a save keeps the post and the cut line');
+  ok(json(migrateState(copy(m))) === json(m), 'and loads to itself');
+  const junk = copy(a) as unknown as { players: Record<string, unknown>[]; units: Record<string, unknown>[] };
+  const enemyHq = a.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  (junk.units.find(u => u.id === g.id) as Record<string, unknown>).posted = enemyHq.id;
+  junk.players[0].lineCut = 'soon';
+  const j = migrateState(junk as never)!;
+  ok(byId(j, g.id).posted === undefined && j.players[0].lineCut === undefined, 'a post in an enemy structure, or a junk cut, is dropped');
+  const off = copy(a);
+  off.setup = { ...off.setup!, commandPost: false };
+  const mo = migrateState(off)!;
+  ok(byId(mo, g.id).posted === undefined && mo.players[0].lineCut === undefined, 'without the post, all of it is dropped');
+}
+
+/** Whole computer battles with the post on: the General posted, replayed byte-identically. */
+function postBattles(ok: Ok): void {
+  const setup: Partial<SkirmishSetup> = { map: 'classic', tech: 'advanced', generals: true, commandPost: true, heroes: true, credits: 10000 };
+  let postedTicks = 0;
+  let s = createInitialState('gp-battle', 'gp', { seed: 'gp-battle', createdAt: 0, autopilot: true, setup });
+  while (s.winner === null && s.tick < 18000) {
+    s = run(s, 100);
+    if (s.units.some(u => u.posted !== undefined)) postedTicks++;
+  }
+  ok(postedTicks > 0, `the computer posts its General in a whole battle (${postedTicks} samples of ${Math.round(s.tick / 100)})`);
+  const play = (n: number, saveAt = -1) => {
+    let x = createInitialState('gp-rp', 'rp', { seed: 'gp-rp', createdAt: 0, autopilot: true, setup });
+    for (let done = 0; done < n; done += 500) {
+      if (done === saveAt) x = migrateState(copy(x))!;
+      x = run(x, 500);
+    }
+    return x;
+  };
+  const a = play(12000);
+  ok(json(a) === json(play(12000)), 'a battle with the command post replays byte-identically');
+  ok(json(a) === json(play(12000, 6000)), 'and a save halfway changes nothing');
+}
+
+/**
+ * Fingerprints of whole computer battles with Generals off, recorded before F4 (the bodyguard), F5,
+ * D4, D5 and D6. Doctrines and heroes in one, a computer seat's doctrine left to the seed in another,
+ * a Grand War from its preset in the third: none of round two may change any of them.
+ */
+export const OFF_PRINTS_R2: Record<string, string> = { plain: '7274fef7', drawn: 'eeb70315', grand: '43f195bd' };
+export const fnv = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16);
+};
+export const R2_BATTLES: Record<string, () => GameState> = {
+  plain: () => createInitialState('gf-plain', 'gf-plain', { seed: 'gf-plain', createdAt: 0, difficulty: 'hard', autopilot: true, setup: { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generalPicks: ['voss', 'kade'], heroes: true, generals: false, generalCommand: false } } as never),
+  drawn: () => createInitialState('gf-drawn', 'gf-drawn', { seed: 'gf-drawn', createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, tech: 'advanced', map: 'plains', heroes: true } } as never),
+  grand: () => createInitialState('gf-grand', 'gf-grand', { seed: 'gf-grand', createdAt: 0, autopilot: true, setup: GRAND_PRESETS.frontier } as never),
+};
+/**
+ * A whole battle's fingerprint. The setup's own `commandPost` key (F5's switch, stated false since F5) is
+ * left out, so the print reads the battle exactly as it was recorded before the key existed.
+ */
+export function statePrint(s: GameState): string {
+  if (!s.setup || !('commandPost' in s.setup)) return fnv(json(s));
+  const { commandPost: _off, ...setup } = s.setup;
+  return fnv(json({ ...s, setup }));
+}
+export function playPrint(mk: () => GameState, ticks = 9000): string {
+  let s = mk();
+  for (let t = 0; t < ticks && s.winner === null; t += 50) s = processAction(s, { type: 'tick', n: 50 });
+  return statePrint(s);
+}
+
+function offUnchangedR2(ok: Ok): void {
+  for (const [k, mk] of Object.entries(R2_BATTLES)) {
+    const got = playPrint(mk);
+    ok(got === OFF_PRINTS_R2[k], `Generals off (${k}): the battle plays exactly as before round two (${got})`);
+  }
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['General rank: merit, ranks and picks', quiet(rankRules)],
   ['General rank: the six talents measured', quiet(talents)],
@@ -831,4 +1249,16 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['General orders: saves', quiet(saves)],
   ['General orders: whole battles and replay', battles],
   ['General orders: the Grand War switch', quiet(grandSwitch)],
+  ['General bodyguard: guards and the split', quiet(guardRules)],
+  ['General bodyguard: hits shared', quiet(guardHits)],
+  ['General bodyguard: the Spy foiled', quiet(guardSpy)],
+  ['General bodyguard: the computer boxes its General', quiet(guardComputer)],
+  ['General bodyguard: saves', quiet(guardSaves)],
+  ['General command post: the setup switch', postSetup],
+  ['General command post: posted, out of the fight, thrown out', quiet(postRules)],
+  ['General command post: aura, shut, cut line and radio', quiet(postEffects)],
+  ['General command post: the computer', quiet(postComputer)],
+  ['General command post: saves', quiet(postSaves)],
+  ['General command post: whole battles and replay', postBattles],
+  ['Generals round two: battles with Generals off unchanged', offUnchangedR2],
 ];

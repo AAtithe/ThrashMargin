@@ -1791,6 +1791,30 @@ export function drawGeneralRanks(
   }
 }
 
+/** heroes:F4. A small shield beside each General his guards box in (bodyguard.ts): a Spy cannot reach him. */
+export function drawGuardShields(ctx: Ctx, drawn: { u: { id: number; kind: UnitKind; owner: Owner }; x: number; y: number }[], guarded: Set<number>) {
+  for (const { u, x, y } of drawn) {
+    if (u.kind !== 'general' || !guarded.has(u.id)) continue;
+    const team = TEAM[u.owner];
+    const cx = x + 12;
+    const cy = y - 12;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.strokeStyle = team.light;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, cy - 4);
+    ctx.lineTo(cx + 4, cy - 4);
+    ctx.lineTo(cx + 4, cy);
+    ctx.quadraticCurveTo(cx + 4, cy + 4, cx, cy + 6);
+    ctx.quadraticCurveTo(cx - 4, cy + 4, cx - 4, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function star(ctx: Ctx, cx: number, cy: number, r: number) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {

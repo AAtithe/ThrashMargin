@@ -373,6 +373,17 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   way a side loses its General goes through `generalFalls` (`generals.ts`), which drops the rank and sets the
   waver: a capture must call it too, never delete the unit and leave the fall check to notice. The computer's
   picks, pull-back and focus are in `aiGeneralRank.ts`. Tested in `scripts/drive-general.ts`.
+- **Fireline's field General's bodyguard** (`fireline-heroes-design.md` §4 F4, `src/sim/bodyguard.ts`, behind
+  `setup.generals`): his guards are read, never stored (`guardsOf`: his own squad's members within
+  `GENERAL_GUARD_RANGE`), take `GENERAL_GUARD_SHARE` of each hit on him in `hurt`, and with `GENERAL_GUARDS_FOIL`
+  of them a Spy's assassination fails and blows the Spy (`assassinate`). The computer boxes its General after it
+  sees an enemy Spy (`boxGeneral`, `aiGenerals.ts`). Tested in `scripts/drive-general.ts`, which also holds
+  fingerprints of battles with Generals off (`OFF_PRINTS_R2`): round two of the Generals must not move them.
+- **Fireline's command post** (`setup.commandPost`, stated false in every preset and kept only with Generals;
+  `fireline-heroes-design.md` §4 F5, `src/sim/commandPost.ts`): a General posted in his Command Yard or an Uplink
+  (`Unit.posted`) is out of every fight, so every way of hitting or targeting a unit (`canHit`, `acquire`, splash,
+  `blast`, `hurt`) must pass a posted unit by; his aura and radio work only while the post has power and its line
+  is whole (`postShut`). Tested in `scripts/drive-general.ts`.
 - **Fireline's hero errand and Engineer** (`fireline-heroes-design.md` §0 and §2, `src/sim/heroErrand.ts`,
   `src/sim/engineers.ts`): a hero's `attack` order on a structure is walked and used in the simulation, never
   the browser (the old `pendingAbility` walk forgot itself on a reload): the Spy goes in, the Engineer captures

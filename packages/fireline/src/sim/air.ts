@@ -222,6 +222,8 @@ export function sendHome(s: GameState, u: Unit): void {
 export function canHit(w: Weapon, t: Target): boolean {
   // High tiers: the Stratos flies above every weapon.
   if (t.unit && UNITS[t.unit.kind].untouchable) return false;
+  // heroes:F5. Nor anything a General in his command post (commandPost.ts).
+  if (t.unit && t.unit.posted !== undefined) return false;
   if (t.unit && isAir(t.unit)) return hitsAir(w);
   // The naval war: ships by hitsNaval (the torpedo reaches them; flak never does).
   if (t.unit && UNITS[t.unit.kind].category === 'naval') return hitsNaval(w);

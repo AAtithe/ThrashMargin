@@ -77,6 +77,7 @@ import {
 } from '../src/sim/rules';
 import { addBuilding, addUnit, createInitialState, migrateState, normaliseSetup } from '../src/sim/state';
 import type { GameState } from '../src/sim/types';
+import { statePrint } from './drive-general';
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -720,14 +721,6 @@ function generalStyle(ok: Ok): void {
 // these battles have on) changed them. The same two battles on the F2 branch, which has no D2 or D3, give
 // exactly these prints, so D2 and D3 still change nothing without the command.
 const OFF_PRINTS: Record<string, string> = { hale: '47650578', voss: 'b5121df' };
-const fnv = (text: string): string => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h.toString(16);
-};
 
 function offUnchanged(ok: Ok): void {
   for (const [a, b, ch] of [['hale', 'kade', true], ['voss', 'ilse', false]] as const) {
@@ -740,7 +733,7 @@ function offUnchanged(ok: Ok): void {
       setup: { ...DEFAULT_SETUP, factions: [army(a), army(b)], generalPicks: [a, b], generals: true, characters: ch, generalCommand: false },
     } as never);
     for (let t = 0; t < 6000 && s.winner === null; t += 50) s = processAction(s, { type: 'tick', n: 50 });
-    ok(fnv(json(s)) === OFF_PRINTS[a], `without the command a ${GENERALS[a].name} battle${ch ? ' with characters' : ''} plays exactly as before D2 and D3 (${fnv(json(s))})`);
+    ok(statePrint(s) === OFF_PRINTS[a], `without the command a ${GENERALS[a].name} battle${ch ? ' with characters' : ''} plays exactly as before D2 and D3 (${statePrint(s)})`);
     ok(s.players.every(p => p.doctrineTalents === undefined && p.doctrineOffer === undefined), 'and no side holds a talent');
   }
 }

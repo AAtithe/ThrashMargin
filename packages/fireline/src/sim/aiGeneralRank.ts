@@ -77,7 +77,8 @@ export function focusTargets(s: GameState, owner: Owner, units: Unit[]): Map<num
   for (const o of sidesOf(s)) {
     if (o === owner || !isEnemy(s, owner, o)) continue;
     const g = generalOf(s, o);
-    if (g && seen[Math.floor(g.y) * s.mapW + Math.floor(g.x)] === 1) marks.push(g);
+    // heroes:F5: not one in his command post, out of the fight.
+    if (g && g.posted === undefined && seen[Math.floor(g.y) * s.mapW + Math.floor(g.x)] === 1) marks.push(g);
   }
   if (!marks.length) return out;
   for (const u of units) {

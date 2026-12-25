@@ -68,6 +68,7 @@ import {
 // round7:structures end.
 // heroes:F1. The field General's orders.
 import { doGeneralOrder, generalOrderProblem } from './generalOrders';
+import { doPost, postProblem } from './commandPost';
 import { takeTalent, talentProblem } from './doctrineTalents';
 import { refreshDoctrinePerks } from './generals';
 import { doRankPick, rankPickProblem } from './generalRank';
@@ -353,6 +354,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (generalOrderProblem(s, side, a.order) !== null) return s;
       const c = cloneState(s);
       doGeneralOrder(c, side, a.order);
+      return c;
+    }
+    // heroes:F5. The field General's command post (commandPost.ts).
+    case 'generalPost': {
+      if (postProblem(s, side, a.building) !== null) return s;
+      const c = cloneState(s);
+      doPost(c, side, a.building);
       return c;
     }
     // heroes:D2. A doctrine talent from the offer open (doctrineTalents.ts).

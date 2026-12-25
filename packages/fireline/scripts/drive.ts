@@ -258,6 +258,8 @@ const HEAVY: Record<string, number> = {
   'Doctrine Generals: battles without the command unchanged': 12,
   // The field General's rank and morale (scripts/drive-general.ts): three whole battles and a replay.
   'General rank and morale: whole battles and replay': 40,
+  // Round two of the Generals (scripts/drive-general.ts): three whole battles with Generals off, against fingerprints.
+  'Generals round two: battles with Generals off unchanged': 40,
   'Variety: a computer battle': 22,
   'Adaptive commander: side 0 fields one category': 21,
   'Sharper commander: whole battles': 20,

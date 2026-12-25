@@ -538,13 +538,13 @@ Today: one per side, a 10% damage and reload aura, and the doctrine halves while
 - [x] **F3 Morale.** Units in his aura shed suppression twice as fast; when he falls his units within eight
   tiles waver for 30 seconds (reload x1.25, infantry pinned with Infantry Command). A replacement's Rally
   ends it. The computer pulls a wavering wave back and focuses an enemy General in reach.
-- [ ] **F4 The bodyguard.** Squad members within 1.5 tiles take half of each hit on him; with two or more
+- [x] **F4 The bodyguard.** Squad members within 1.5 tiles take half of each hit on him; with two or more
   guards an assassination fails and blows the Spy's cover (change in `spies.ts`). The computer boxes him
-  when it has seen an enemy Spy.
-- [ ] **F5 Command post and radio range** (sub-toggle `setup.commandPost`). Posted in his Command Yard or
+  when it has seen an enemy Spy. Built 2026-12-25 (§4.1 below).
+- [x] **F5 Command post and radio range** (sub-toggle `setup.commandPost`). Posted in his Command Yard or
   Uplink, his aura reaches 14 tiles at a lighter strength and his orders reach every unit within 20 tiles
   of a powered Uplink; he cannot be assassinated there. A blackout shuts the post, a Spy cuts the line for
-  45 seconds, destroying the building throws him out at half health.
+  45 seconds, destroying the building throws him out at half health. Built 2026-12-25 (§4.2 below).
 - [x] **F6 Captured, not killed.** Falling within three tiles of enemy infantry with no friend within four,
   he is taken prisoner (G0.5). Rescue by taking or destroying the prison or by a Commando; training a
   replacement forfeits him. Built 2026-12-25 (§0.1 below).
@@ -606,6 +606,72 @@ line" is also an Infantry Command research doctrine; the two are unrelated. Test
 - Saves: merit, talents (in the offered order and no more than the merit pays for) and waver marks are
   checked in `migrateGeneralRank`, all dropped without Generals on. Tests: six new sections in
   `scripts/drive-general.ts`. Not measured by `ladder:fire`: Generals are off in every preset.
+
+### 4.1 F4 as built (2026-12-25)
+
+`src/sim/bodyguard.ts`, the computer's side in `src/sim/aiGenerals.ts` (`noteSpies`, `boxGeneral`), constants
+`GENERAL_GUARD_*` and `GENERAL_AI_BOX_*` in `rules.ts`, tests in `scripts/drive-general.ts` (five sections).
+Behind `setup.generals` (fieldGenerals), with nothing stored on the General.
+
+- **Guards** are read, not kept: `guardsOf(s, g)`, the members of his own squad (formations) within
+  `GENERAL_GUARD_RANGE` (1.5) of him, alive and on the ground. A General outside a squad has none, so the
+  formation (a box best: guns all round, Medics inside) is how a player guards him.
+- **Hits shared.** In `hurt` (tick.ts), after every multiplier, a hit on a General in a squad goes through
+  `guardSplit`: `GENERAL_GUARD_SHARE` (half) to his guards, split evenly (the odd points to the first), the
+  rest to him. A guard killed so is a kill for the shooter as any other. Any other unit, and a General
+  outside a squad, goes no further than the first test.
+- **The Spy foiled.** `assassinate` (spies.ts): with `GENERAL_GUARDS_FOIL` (2) guards round him the knife
+  fails, the Spy's Infiltrate is spent all the same (the assassin's recharge) and his cover blown; the
+  General's side is told. In practice a box also stands in the Spy's way: he must reach a corner.
+- **The computer.** Its General plan notes any enemy Spy it can see (blown, or spotted by its Spy or
+  Intelligence Centre, on a tile in its sight) in `AiMemory.spySeenAt`; for `GENERAL_AI_BOX_MEMORY` (three
+  minutes) after, not on Easy, it forms a box of its General and up to `GENERAL_AI_BOX_GUARDS` (4) armed
+  ground units within `GENERAL_AI_BOX_REACH` (10) tiles (outside its wave first), sent to his post, at most
+  every `GENERAL_AI_BOX_EVERY` (30 s; `AiMemory.boxAt`); a boxed General follows his post in the box and
+  does not lead the wave (`generalLeads`). Its own Spy leaves a boxed enemy General alone (`preyFor`).
+- **Screen.** A shield beside a well-guarded General (`drawGuardShields`, art.ts); a Guards line in the
+  selection panel (`GuardLine`); How to play's Generals panel has a bodyguard entry from the constants.
+- Saves: the two memory fields are checked in `migrateGenerals`. Battles with Generals off are held to
+  fingerprints recorded before round two (`OFF_PRINTS_R2`). The doctrine harness's `OFF_PRINTS` battles have
+  Generals on and still match: in their first ten minutes no General's squad shares a hit.
+
+### 4.2 F5 as built (2026-12-25)
+
+`src/sim/commandPost.ts`, the computer's side in `aiGenerals.ts` (`postPlan`) and `aiHeroes.ts` (`spyTarget`),
+constants `GENERAL_POST_*`, `GENERAL_RADIO_RANGE` and `GENERAL_LINE_CUT_TICKS` in `rules.ts`, tests in
+`scripts/drive-general.ts` (six sections).
+
+- **The switch.** `setup.commandPost`, stated false in DEFAULT, LEGACY, every Grand War preset and planet
+  battles, kept by `normaliseSetup` only with Generals on and advanced tech; the lobby's Command post field
+  sits under Generals. Off, nothing reads past the toggle: `Unit.posted` and `PlayerState.lineCut` are never
+  written, and `migratePost` drops them.
+- **Posted.** `{type:'generalPost', building?}`: the General within `GENERAL_POST_REACH` (3) of his own Command
+  Yard or Comms Uplink takes his post there (the one named, else the nearest); `building: 0` leaves it, and
+  so does any order he is given (`postStep`). Refusals return the same object. Inside he is out of every
+  fight: `canHit`, the target scan (`acquire`), splash, `blast` and `hurt` all pass him by, `assassinTarget`
+  refuses him, `updateUnit` skips him, and the computer's focus on an enemy General leaves him out. He keeps
+  his place on the map (beside the structure) but is not drawn: the structure's COMMAND POST flag stands
+  for him, shown to his side and to anyone who sees the structure (so the computer's knowledge is honest).
+- **The post working** (power, and the line whole): his aura is measured from the structure's middle to
+  `GENERAL_POST_AURA_RANGE` (14), at `GENERAL_POST_AURA_DAMAGE` 1.05 and `GENERAL_POST_AURA_RELOAD` 0.95 in place
+  of the plain or Inspiring aura (`auraWeapon(w, inspired, posted)`, the side's state cached once a tick in
+  `lightAura`); his orders reach, beside his own `GENERAL_ORDER_RANGE`, every ground unit within
+  `GENERAL_RADIO_RANGE` (20) of one of his Uplinks (`radioReach`, read by `orderReach`).
+- **Shut.** Low power or a blackout, or the line cut: a Spy infiltrating his side's Command Yard or an Uplink
+  sets `lineCut` for `GENERAL_LINE_CUT_TICKS` (45 s; `cutLine`, called from the Spy's infiltration in
+  mission.ts). Shut, he gives no aura and no orders (the order buttons give the reason) but stays safe.
+  The design said only "shuts the post"; giving nothing while shut is the cost that makes the post a choice.
+- **Thrown out.** The structure destroyed or out of his side's hands: he walks out on open ground at no more
+  than `GENERAL_POST_THROWN_HP` (half) of his health.
+- **The computer** (not on Easy): posts its General in his nearest Command Yard or Uplink, walking him
+  there first, while no attack of its is out or while he recovers, and lets him go (generalPlan's move
+  brings him out) when its wave sets out. Its counter: its Spy goes first for an enemy post it can see.
+- **Screen.** Take post / Leave post in the selection panel with the post's state (`PostButton`), the
+  General's button reads "At his command post" or why it is shut, the flag on the structure, and How to
+  play's Generals panel has the rule with the numbers.
+- Saves: a posted mark on anyone but a General, or naming no Command Yard or Uplink of his, and a junk cut
+  are dropped. Fingerprints of battles with Generals off leave out the setup's new `commandPost` key, which
+  is the only change F5 makes to them.
 
 ## 5. The doctrine Generals (`src/sim/generals.ts`, `aiDoctrine.ts`, `scripts/drive-doctrine.ts`)
 
@@ -837,3 +903,5 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: C4 built (§1.4): the Commando hijacks a standing, unguarded enemy vehicle and rides in it (`Unit.crewOf`), out at half health if it dies or on Unload; the computer takes one and drives off from him.
 - 2026-12-25: C5 built (§1.5): tripwires laid by Ctrl + right-click, hidden, spotted and defused like charges (`defuseTrap`) and found by the Engineer's sweep; the computer lays them on its approaches and defuses what it sees.
 - 2026-12-25: C6 built (§1.6): the Commando snatches a badly hurt General or hero and carries him to his Command Yard into the prisoners module; the computer snatches and fights for its own. The Grand War ransom is left for a diplomacy strand (§1.6).
+- 2026-12-25: F4 the bodyguard (§4.1): `bodyguard.ts`, hits shared with the General's squad, a guarded General foils the Spy, the computer boxes its General after seeing a Spy; five sections in `scripts/drive-general.ts`.
+- 2026-12-25: F5 the command post and radio range behind `setup.commandPost` (§4.2): `commandPost.ts`, posted out of the fight, the wide light aura and the radio, shut by a blackout or a Spy, thrown out when the post falls; six sections in `scripts/drive-general.ts`.

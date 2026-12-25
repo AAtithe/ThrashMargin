@@ -26,6 +26,8 @@ import {
   GENERAL_IDS,
   GENERAL_INSPIRING_DAMAGE,
   GENERAL_INSPIRING_RELOAD,
+  GENERAL_POST_AURA_DAMAGE,
+  GENERAL_POST_AURA_RELOAD,
   GENERAL_REPLACE_TICKS,
   GENERAL_WAVER_RANGE,
   GENERAL_WAVER_TICKS,
@@ -42,6 +44,7 @@ import {
   type Weapon,
 } from './rules';
 import { talentSpec } from './doctrineTalents';
+import { postAura } from './commandPost';
 import { next } from './rng';
 import { isAlly, sidesOf } from './sides';
 import { tell } from './state';
@@ -155,17 +158,19 @@ export const inAura = (s: GameState, u: Unit): boolean => u.aura !== undefined &
 
 const auraWeapons = new WeakMap<Weapon, Weapon>();
 const inspiredWeapons = new WeakMap<Weapon, Weapon>();
+const postWeapons = new WeakMap<Weapon, Weapon>();
 /**
  * The weapon as fired inside an aura: GENERAL_AURA_DAMAGE times the damage, GENERAL_AURA_RELOAD times the
  * reload; under an Inspiring General (heroes:F2) GENERAL_INSPIRING_DAMAGE and GENERAL_INSPIRING_RELOAD in
  * their place. Constant data, cached.
  */
-export function auraWeapon(w: Weapon, inspired = false): Weapon {
-  const cache = inspired ? inspiredWeapons : auraWeapons;
+export function auraWeapon(w: Weapon, inspired = false, posted = false): Weapon {
+  // heroes:F5. From a command post the aura is lighter (GENERAL_POST_AURA_DAMAGE, GENERAL_POST_AURA_RELOAD), Inspiring or not.
+  const cache = posted ? postWeapons : inspired ? inspiredWeapons : auraWeapons;
   let a = cache.get(w);
   if (!a) {
-    const dmg = inspired ? GENERAL_INSPIRING_DAMAGE : GENERAL_AURA_DAMAGE;
-    const rel = inspired ? GENERAL_INSPIRING_RELOAD : GENERAL_AURA_RELOAD;
+    const dmg = posted ? GENERAL_POST_AURA_DAMAGE : inspired ? GENERAL_INSPIRING_DAMAGE : GENERAL_AURA_DAMAGE;
+    const rel = posted ? GENERAL_POST_AURA_RELOAD : inspired ? GENERAL_INSPIRING_RELOAD : GENERAL_AURA_RELOAD;
     a = { ...w, damage: w.damage * dmg, cooldown: Math.max(1, Math.round(w.cooldown * rel)) };
     cache.set(w, a);
   }
@@ -262,14 +267,24 @@ function fieldStep(s: GameState): void {
   const until = s.tick + GENERAL_AURA_TICKS;
   // heroes:F2: Wide command widens one General's reach; every other General's is GENERAL_AURA_RANGE as before.
   const r2s = standing.map(g => auraRangeOf(s, g.owner) ** 2);
+  // heroes:F5. A posted General's aura reaches from his post, wider (commandPost.ts); none while it is shut.
+  const centres: { x: number; y: number }[] = standing.slice();
+  if (s.setup?.commandPost) {
+    for (let i = 0; i < standing.length; i++) {
+      if (standing[i].posted === undefined) continue;
+      const pa = postAura(s, standing[i]);
+      centres[i] = pa ?? standing[i];
+      r2s[i] = pa ? pa.range ** 2 : -1;
+    }
+  }
   for (const u of s.units) {
     if (u.hp <= 0) continue;
     let on = false;
     for (let i = 0; i < standing.length; i++) {
       const g = standing[i];
       if (g.owner !== u.owner) continue;
-      const dx = u.x - g.x;
-      const dy = u.y - g.y;
+      const dx = u.x - centres[i].x;
+      const dy = u.y - centres[i].y;
       if (dx * dx + dy * dy <= r2s[i]) {
         on = true;
         break;
@@ -340,7 +355,9 @@ export function migrateGenerals(out: GameState): void {
     !!m &&
     ((m.generalBack !== undefined && typeof m.generalBack !== 'boolean') ||
       (m.generalFund !== undefined && !(Number.isFinite(m.generalFund) && (m.generalFund as number) >= 0)) ||
-      (m.rescueAt !== undefined && !intOk(m.rescueAt, 0)));
+      (m.rescueAt !== undefined && !intOk(m.rescueAt, 0)) ||
+      (m.spySeenAt !== undefined && !intOk(m.spySeenAt, 0)) ||
+      (m.boxAt !== undefined && !intOk(m.boxAt, 0)));
   if (Array.isArray(out.ai) && out.ai.some(badMem)) {
     out.ai = out.ai.map(m => {
       if (!badMem(m)) return m;
@@ -348,6 +365,9 @@ export function migrateGenerals(out: GameState): void {
       if (c.generalBack !== undefined && typeof c.generalBack !== 'boolean') delete c.generalBack;
       if (c.generalFund !== undefined && !(Number.isFinite(c.generalFund) && (c.generalFund as number) >= 0)) delete c.generalFund;
       if (c.rescueAt !== undefined && !intOk(c.rescueAt, 0)) delete c.rescueAt;
+      // heroes:F4. The bodyguard's memory (aiGenerals.ts).
+      if (c.spySeenAt !== undefined && !intOk(c.spySeenAt, 0)) delete c.spySeenAt;
+      if (c.boxAt !== undefined && !intOk(c.boxAt, 0)) delete c.boxAt;
       return c;
     });
   }

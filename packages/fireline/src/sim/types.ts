@@ -159,6 +159,8 @@ export interface Unit {
   // heroes:F3. Morale (generalRank.ts): wavering until this tick, after his own General fell within
   // GENERAL_WAVER_RANGE. Absent: steady. A Rally clears it.
   waver?: number;
+  /** heroes:F5. The field General posted in this structure of his (a Command Yard or a Comms Uplink, commandPost.ts): out of every fight, never targeted. Absent: in the field. */
+  posted?: number;
   // round6:D begin. Formations and squads: optional Unit fields (a slot offset, for instance).
   /** In a squad: this unit's slot, in tiles from the squad's anchor (Squad.x, Squad.y). */
   slotX?: number;
@@ -605,6 +607,8 @@ export interface PlayerState {
   generalMerit?: number;
   /** The talent picked at each rank reached, rank one first (GENERAL_TALENT_CHOICES). Absent: none yet. */
   generalTalents?: import('./rules').GeneralTalent[];
+  /** heroes:F5. The command post's line is cut until this tick (a Spy in his Command Yard or an Uplink, commandPost.ts). Absent: never cut. */
+  lineCut?: number;
   // heroes:F2 end.
   /** Lines battles: the branch each line is committed to. Absent: none chosen. Permanent. */
   doctrines?: Partial<Record</* round7:fortification */ BattleLineId, UpgradeId>>;
@@ -858,6 +862,10 @@ export interface AiMemory {
   generalFund?: number;
   /** heroes:F6. No raid on the prison holding its General before this tick (aiPrisoners.ts). */
   rescueAt?: number;
+  /** heroes:F4. The last tick it saw an enemy Spy: for GENERAL_AI_BOX_MEMORY after, it keeps its General boxed (aiGenerals.ts). */
+  spySeenAt?: number;
+  /** heroes:F4. The last tick it formed a box round its General, so it does not re-form one every decision. */
+  boxAt?: number;
   // round6:C end.
   // round6:D begin. Formations and squads: optional AiMemory fields (its wave's squad).
   // round6:D end.
@@ -1498,6 +1506,8 @@ export type GameAction =
   // round7:structures end.
   /** heroes:F1. The field General's order to his units within GENERAL_ORDER_RANGE (generalOrders.ts). */
   | { type: 'generalOrder'; order: import('./rules').GeneralOrderKind }
+  /** heroes:F5. The field General takes his post (in this structure, or his nearest Command Yard or Uplink in reach), or with building 0 leaves it. */
+  | { type: 'generalPost'; building?: number }
   /** heroes:D2. Takes one of the two doctrine talents on offer (doctrineTalents.ts). */
   | { type: 'doctrineTalent'; talent: import('./doctrineTalents').DoctrineTalentId }
   /** heroes:F2. The field General's pick at a rank he has reached (generalRank.ts). */

@@ -21,6 +21,7 @@
  * Pure, like the rest of src/sim: no Math.random, no clock.
  */
 import { fieldGenerals, generalHas, generalOf } from './generals';
+import { postShut, radioReach } from './commandPost';
 import {
   CHARGE_DAMAGE,
   CHARGE_SPEED,
@@ -81,7 +82,13 @@ export function generalOrderProblem(s: GameState, owner: Owner, kind: unknown): 
   if (!fieldGenerals(s) || s.winner !== null) return 'Not in this battle';
   if (!isGeneralOrder(kind)) return 'No such order';
   if (!s.players[owner]) return 'Not in this battle';
-  if (!generalOf(s, owner)) return 'No General in the field';
+  const g = generalOf(s, owner);
+  if (!g) return 'No General in the field';
+  // heroes:F5. Posted, his orders go out from the post, and not while it is shut (commandPost.ts).
+  if (g.posted !== undefined) {
+    const shut = postShut(s, owner);
+    if (shut) return shut;
+  }
   const wait = generalOrderCooldown(s, owner);
   if (wait > 0) return `Ready in ${Math.ceil(wait / 10)}s`;
   return null;
@@ -90,7 +97,11 @@ export function generalOrderProblem(s: GameState, owner: Owner, kind: unknown): 
 /** The General's own ground units within GENERAL_ORDER_RANGE of him, himself included. */
 export function orderReach(s: GameState, owner: Owner, g: Unit): Unit[] {
   const r2 = GENERAL_ORDER_RANGE * GENERAL_ORDER_RANGE;
-  return s.units.filter(u => u.owner === owner && u.hp > 0 && UNITS[u.kind].category !== 'air' && (u.x - g.x) ** 2 + (u.y - g.y) ** 2 <= r2);
+  const near = s.units.filter(u => u.owner === owner && u.hp > 0 && UNITS[u.kind].category !== 'air' && (u.x - g.x) ** 2 + (u.y - g.y) ** 2 <= r2);
+  // heroes:F5. Posted, by radio too: every ground unit of his within GENERAL_RADIO_RANGE of a powered Uplink (commandPost.ts).
+  if (g.posted === undefined) return near;
+  const ids = new Set(near.map(u => u.id));
+  return [...near, ...radioReach(s, owner).filter(u => !ids.has(u.id))];
 }
 
 /** Gives the order on a state already copied (generalOrderProblem said null). */

@@ -111,6 +111,7 @@ import { migratePrisoners } from './prisoners';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
 import { migrateGeneralOrders } from './generalOrders';
+import { migratePost } from './commandPost';
 import { migrateGeneralRank } from './generalRank';
 import { grantDoctrinePowers, migrateDoctrine } from './doctrine';
 // round7:planet begin
@@ -237,6 +238,8 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // Doctrine Generals' command (fireline-heroes-design.md §5): on only when exactly true, with advanced
   // tech, and only with a doctrine pick or Generals on (without either no side has a doctrine to command).
   const generalCommand = tech === 'advanced' && r.generalCommand === true && (generals || generalPicks.some(g => g !== null));
+  // heroes:F5. The field General's command post: on only when exactly true, with Generals on and advanced tech.
+  const commandPost = tech === 'advanced' && generals && r.commandPost === true;
   // Industry (2026-11-21): on only when exactly true.
   const industry = typeof r.industry === 'boolean' ? r.industry : (base.industry ?? false);
   // Supply lines (2026-11-21): on only when exactly true, and only with industry.
@@ -302,7 +305,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
   // Naval Command (round 12; navalcommand.ts): likewise.
   const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
-  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, generalCommand, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, generalCommand, commandPost, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -1874,6 +1877,8 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   // heroes:F1. The field General's orders: junk, and any order without Generals on, dropped.
   migrateGeneralOrders(out);
   migrateGeneralRank(out);
+  // heroes:F5. The command post: posted marks and cut lines kept only where they may be.
+  migratePost(out);
   // round6:C end.
   // Doctrine Generals' command (doctrine.ts): signature powers, effects and phantoms kept only where they may be.
   migrateDoctrine(out);

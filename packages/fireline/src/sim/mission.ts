@@ -81,6 +81,7 @@ import { rangerKinds } from './infantry';
 import { bombardShip } from './navalcommand';
 import { BOMBARD_DAMAGE, BOMBARD_REACH, BOMBARD_SHELLS, BOMBARD_SPLASH, BOMBARD_TICKS } from './rules';
 import { tell } from './state';
+import { cutLine } from './commandPost';
 import { grantUpgrade, stealableUpgrade, upgradeNewUnit } from './research';
 // Spies (fireline-spies-design.md): an Intelligence Centre's analysts, and the Research Lab's secrets.
 import { intelActive } from './structures';
@@ -749,6 +750,8 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     default:
       break;
   }
+  // heroes:F5. In a Command Yard or an Uplink he also cuts the enemy General's line (commandPost.ts).
+  if ((b.kind === 'hq' || b.kind === 'uplink') && s.setup?.commandPost) cutLine(s, enemy, say);
   // The listening post (spies.ts): his side's bug stays inside until they find it.
   if (b.hp > 0 && b.owner === enemy) {
     b.bug = owner;

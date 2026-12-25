@@ -82,9 +82,11 @@ import { drawSeaMine } from './fx/naval';
 import { drawGeneralAuras } from './art';
 import { drawGeneralOrders } from './art';
 // heroes:F2/F3. The rank badge and the waver mark.
-import { drawGeneralRanks } from './art';
+import { drawGeneralRanks, drawGuardShields } from './art';
 import { auraRangeOf } from '../sim/generals';
 import { generalRankOf } from '../sim/generalRank';
+import { wellGuarded } from '../sim/bodyguard';
+import { postSeenBy, postShut } from '../sim/commandPost';
 import { GENERAL_WAVER_TICKS } from '../sim/rules';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
 import { drawBatteryMark, drawIntercept, INTERCEPT_LIFT } from './fx/fortification';
@@ -746,6 +748,8 @@ export class Renderer {
       // Forged orders of ours waiting in an enemy War Factory come first: they are about to pay out.
       else if (b.owner !== 0 && forgedHeld(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'FORGED', t);
       else if (b.owner !== 0 && buggedFor(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'BUGGED', t);
+      // heroes:F5. A General's command post: its flag flies for its own side and for anyone who sees it.
+      else if (cur.setup?.commandPost && (b.kind === 'hq' || b.kind === 'uplink') && postSeenBy(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, postShut(cur, b.owner) ? 'POST SHUT' : 'COMMAND POST', t);
       if (selected && b.owner === 0 && b.rally) {
         const cx = px + (spec.w * TILE) / 2;
         const cy = py + spec.h * TILE;
@@ -875,6 +879,8 @@ export class Renderer {
       const x = (p.x + (u.x - p.x) * alpha) * TILE;
       const y = (p.y + (u.y - p.y) * alpha) * TILE;
       if (!inView(x, y)) continue;
+      // heroes:F5. A General in his command post is inside it: the post's flag stands for him.
+      if (u.posted !== undefined) continue;
       if (u.owner !== 0) {
         // Air Command: radar shows enemy aircraft through the fog.
         if (!vis[Math.floor(u.y) * MAP_W + Math.floor(u.x)] && !(radarOn && radarSees(cur, u, 0))) continue;
@@ -1059,6 +1065,12 @@ export class Renderer {
     // heroes:F2/F3. A rank badge over each ranked General, and a mark over each wavering unit.
     if (cur.players.some(p => p.generalMerit) || cur.units.some(u => u.waver !== undefined))
       drawGeneralRanks(ctx, drawn, cur.players.map((_, o) => generalRankOf(cur, o as Owner)), cur.tick + alpha, GENERAL_WAVER_TICKS);
+    // heroes:F4. A shield beside each General with GENERAL_GUARDS_FOIL guards round him (bodyguard.ts).
+    {
+      const guarded = new Set<number>();
+      for (const d of drawn) if (d.u.kind === 'general' && d.u.squad !== undefined && wellGuarded(cur, d.u)) guarded.add(d.u.id);
+      if (guarded.size) drawGuardShields(ctx, drawn, guarded);
+    }
     // heroes:F1. The field General's orders: the order's ring round him, and a mark on each unit under one.
     if (cur.players.some(p => p.fieldOrder)) drawGeneralOrders(ctx, drawn, cur.players.map(p => p.fieldOrder), cur.tick + alpha);
 

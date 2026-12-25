@@ -3,6 +3,8 @@ import { talentStructureKill } from './doctrineTalents';
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
+import { guardSplit } from './bodyguard';
+import { lightAura, postStep } from './commandPost';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
@@ -370,6 +372,8 @@ export function step(s: GameState): void {
   generalOrdersStep(s);
   // heroes:F2/F3. Waver marks run out, wavering infantry pinned, an Old soldier mending (generalRank.ts).
   generalRankStep(s);
+  // heroes:F5. The command post: a General given an order walks out, one whose post is gone is thrown out (commandPost.ts).
+  if (s.setup?.commandPost) postStep(s);
   // round6:C end.
   {
     const arr = s.units;
@@ -1032,6 +1036,8 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
     const cat = UNITS[e.kind].category;
     // High tiers: the Stratos flies above every weapon.
     if (UNITS[e.kind].untouchable) return;
+    // heroes:F5. A General in his command post is out of the fight (commandPost.ts).
+    if (e.posted !== undefined) return;
     if (cat === 'air' ? !air : cat === 'naval' ? !naval : !ground) return;
     const d = dist(x, y, e.x, e.y);
     if (d > range) return;
@@ -1141,7 +1147,7 @@ function hit(s: GameState, p: Projectile, shooter = 0): void {
     for (const u of s.units) {
       if (u.hp <= 0 || !isEnemy(s, p.owner, u.owner)) continue;
       if ((UNITS[u.kind].category === 'air') !== antiAir) continue;
-      if (UNITS[u.kind].untouchable) continue;
+      if (UNITS[u.kind].untouchable || u.posted !== undefined) continue;
       const d = dist(p.toX, p.toY, u.x, u.y);
       if (d > p.splash) continue;
       hurt(s, { unit: u }, p.damage * (1 - (0.5 * d) / p.splash), p, shooter);
@@ -1175,6 +1181,8 @@ function hit(s: GameState, p: Projectile, shooter = 0): void {
 }
 
 function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: number): void {
+  // heroes:F5. Nothing reaches a General in his command post (commandPost.ts); the field exists only with the post on.
+  if (t.unit && t.unit.posted !== undefined) return;
   const armor = t.unit ? unitSpecOf(s, t.unit).armor : 'building';
   // Armour forks, armoured cockpits and smoke (development lines).
   if (t.unit) {
@@ -1222,7 +1230,10 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   const amount = Math.max(1, Math.round(raw * DAMAGE_VS[p.weapon][armor]));
   const victim = t.unit ?? t.building!;
   if (victim.hp <= 0) return;
-  victim.hp -= amount;
+  // heroes:F4. The field General's guards take their share of a hit on him (bodyguard.ts). A General
+  // outside a squad, and any other unit, goes no further than this test.
+  if (t.unit && t.unit.kind === 'general' && t.unit.squad !== undefined) victim.hp -= guardHit(s, t.unit, amount, p, shooter);
+  else victim.hp -= amount;
   // The Ace in plain colours: three hits in ten seconds give her away (ace.ts).
   if (t.unit && t.unit.kind === 'ace' && t.unit.hero) aceHit(s, t.unit, p.owner);
   // Infantry Command (round 10): bullets and shells pin infantry down; a Shock Trooper's burst burns
@@ -1264,6 +1275,19 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   }
 }
 
+/** heroes:F4. A hit of `amount` on the General shared with his guards: each guard takes his share (a kill for the shooter's side if it finishes him), and the General's own part is returned. */
+function guardHit(s: GameState, g: Unit, amount: number, p: Projectile, shooter: number): number {
+  const split = guardSplit(s, g, amount);
+  for (const [u, n] of split.shares) {
+    u.hp -= n;
+    if (u.hp <= 0) {
+      u.hp = 0;
+      credit(s, p.owner, u.owner, s.units.find(v => v.id === shooter), { unit: u });
+    }
+  }
+  return split.kept;
+}
+
 /**
  * Infantry Command (round 10): a Shock Trooper's burst on a Bunker also burns the first soldier
  * inside for GARRISON_BURN of it (as flame on infantry). One who dies leaves the garrison, a kill for
@@ -1286,6 +1310,8 @@ function burnGarrison(s: GameState, b: Building, raw: number, p: Projectile, sho
 // Units
 
 function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
+  // heroes:F5. Inside his command post he neither moves nor fires (commandPost.ts).
+  if (u.posted !== undefined) return;
   const spec = unitSpecOf(s, u);
   // The Ace's dread lapses (ace.ts).
   if (u.dread !== undefined) dreadLapse(s, u);
@@ -1440,7 +1466,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Since the merge with development lines the unit's own weapon is weaponOf's (a long barrel
           // counts), as main fires it; without a module it is spec.weapon, as before.
           // heroes:F2: under an Inspiring General, the stronger copy.
-          const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!, generalHas(s, u.owner, 'inspiring')) : weaponOf(s, u)!;
+          // heroes:F5: from a working command post, the lighter copy.
+          const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!, generalHas(s, u.owner, 'inspiring'), s.setup?.commandPost === true && lightAura(s, u.owner)) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
           if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
@@ -2043,7 +2070,7 @@ function blast(s: GameState, owner: Owner, x: number, y: number, damage: number,
   const p: Projectile = { id: 0, owner, weapon: 'artillery', fromX: x, fromY: y, toX: x, toY: y, firedAt: s.tick, hitAt: s.tick, target: 0, damage, splash: radius, shooter: 0 };
   const team = teamOf(s, owner);
   for (const u of s.units) {
-    if (u.hp <= 0 || teamOf(s, u.owner) === team || UNITS[u.kind].untouchable) continue;
+    if (u.hp <= 0 || teamOf(s, u.owner) === team || UNITS[u.kind].untouchable || u.posted !== undefined) continue;
     const d = dist(x, y, u.x, u.y);
     if (d <= radius) hurt(s, { unit: u }, damage * (1 - (0.5 * d) / radius), p, 0);
   }
