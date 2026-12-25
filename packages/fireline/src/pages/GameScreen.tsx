@@ -51,6 +51,7 @@ import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
 import { assassinTarget } from '../sim/spies';
+import { engineerErrandFits } from '../sim/engineers';
 import { unitSpecOf } from '../sim/specs';
 import {
   BUILDINGS,
@@ -67,7 +68,7 @@ import {
 } from '../sim/rules';
 import { isAlly, isEnemy, sidesOf, wonBy } from '../sim/sides';
 import { categoryOf, costFor, difficultyLabel, isStructure, lineCount, powerOf, queueCap, readyStructure, unlocked } from '../sim/state';
-import type { GameAction, GameState } from '../sim/types';
+import type { GameAction, GameState, Unit } from '../sim/types';
 import { FONT, UI } from '../theme';
 import { disbandQuestion, isSupport, selectionActions } from '../game/selectionActions';
 import { ConfirmContext, ConfirmDialog, type Ask } from '../game/Confirm';
@@ -351,7 +352,6 @@ export function Battle({
   const boxRef = useRef(boxMode);
   boxRef.current = boxMode;
   /** A building-target ability ordered out of range: the hero walks there and uses it on arrival. */
-  const pendingAbility = useRef<{ heroId: number; target: number; since: number } | null>(null);
   // Combat alerts: every recent ping (drawn by the minimap) and the latest hit, which Space jumps to.
   const alerts = useRef<Alert[]>([]);
   const lastAlert = useRef<Alert | null>(null);
@@ -739,23 +739,22 @@ export function Battle({
       return;
     }
     const problem = abilityProblem(s, 0, t.heroId, b.id);
-    // Spies (fireline-spies-design.md): the Spy's own order walks him there and in, in the game itself.
-    if (t.hero === 'spy' && (problem === 'Move closer first' || problem?.endsWith('is not ready')) && dispatch({ type: 'attack', ids: [t.heroId], target: b.id })) {
-      showToast(problem === 'Move closer first' ? 'The Spy is going in' : 'The Spy will go in once Infiltrate is ready');
+    // The hero errand (fireline-heroes-design.md G0.4): the hero's own order walks him there and uses
+    // the ability on arrival, in the game itself, so a reload keeps it. The Spy and the Engineer wait
+    // beside it for a recharge; the Commando only walks in with his charge ready.
+    const waits = t.hero === 'spy' || t.hero === 'engineer';
+    if ((problem === 'Move closer first' || (waits && problem?.endsWith('is not ready'))) && dispatch({ type: 'attack', ids: [t.heroId], target: b.id })) {
+      const later = problem !== 'Move closer first';
+      showToast(
+        t.hero === 'spy'
+          ? later ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in'
+          : t.hero === 'engineer'
+            ? later ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it'
+            : 'The Commando is going to plant the charge',
+      );
       overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
       setTargeting(null);
       return;
-    }
-    if (problem === 'Move closer first') {
-      // Walk there and use it on arrival (checked every tick in the loop below).
-      const spec = BUILDINGS[b.kind];
-      if (dispatch({ type: 'move', ids: [t.heroId], x: b.x + spec.w / 2, y: b.y + spec.h / 2 })) {
-        pendingAbility.current = { heroId: t.heroId, target: b.id, since: s.tick };
-        showToast('Moving into position');
-        overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
-        setTargeting(null);
-        return;
-      }
     }
     if (problem || !dispatch({ type: 'ability', id: t.heroId, target: b.id })) {
       sound.play('denied');
@@ -799,7 +798,9 @@ export function Battle({
       // Support (Medics, Repair Trucks and the like) sent to a fight alongside fighting units stays
       // behind it: it halts SUPPORT_STANDOFF tiles short of the target, on the side the force comes
       // from, and mends from there. A squad in formation keeps its shape instead (support sits inside).
-      const support = mine.some(u => u.squad !== undefined) || !mine.some(u => !isSupport(u) && UNITS[u.kind].weapon) ? [] : mine.filter(isSupport);
+      // The Engineer hero given a structure to take or mend is on his own errand (engineers.ts), never held back.
+      const onErrand = (u: Unit) => targetBuilding !== undefined && engineerErrandFits(s, u, targetBuilding.id);
+      const support = mine.some(u => u.squad !== undefined) || !mine.some(u => !isSupport(u) && UNITS[u.kind].weapon) ? [] : mine.filter(u => isSupport(u) && !onErrand(u));
       const holdBack = () => {
         const fighters = mine.filter(u => !isSupport(u));
         const cx = fighters.reduce((a, u) => a + u.x, 0) / fighters.length;
@@ -822,8 +823,18 @@ export function Battle({
         const killer = targetUnit && assassinTarget(s, 0, targetUnit) ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
         if (killer && targetUnit && mine.length === 1)
           showToast(killer.hero!.abilityCd > 0 ? `The Spy will follow the ${unitSpecOf(s, targetUnit).name} and strike once Infiltrate is ready` : `The Spy is going after the ${unitSpecOf(s, targetUnit).name}`);
+        // The hero errand (G0.4): the Engineer given an enemy structure walks there and takes it; the
+        // Commando, his charge ready, walks there and plants it. Both in the game itself.
+        const errand = targetBuilding ? mine.filter(u => engineerErrandFits(s, u, targetBuilding.id)) : [];
+        if (targetBuilding && mine.length === 1) {
+          const eng = errand[0];
+          const com = mine[0].kind === 'commando' && mine[0].hero ? mine[0] : undefined;
+          if (eng) showToast(eng.hero!.abilityCd > 0 ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it');
+          else if (mine[0].kind === 'engineer' && mine[0].hero && targetBuilding.kind === 'hq') showToast('The Engineer: a Command Yard cannot be captured');
+          else if (com && com.hero!.abilityCd === 0 && targetBuilding.chargeAt === undefined) showToast('The Commando is going to plant the charge');
+        }
         dispatch({ type: 'attack', ids, target, queue });
-        const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u)).map(u => u.id);
+        const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u) && !errand.includes(u)).map(u => u.id);
         if (haulers.length) dispatch({ type: 'move', ids: haulers, x: wx, y: wy, queue });
         if (support.length) holdBack();
         ov.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
@@ -836,6 +847,17 @@ export function Battle({
           ov.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
         }
         return;
+      }
+      // The Engineer hero on one of our own damaged structures: he walks there and mends it (engineers.ts, E1).
+      if (targetBuilding && targetBuilding.owner === 0) {
+        const menders = mine.filter(onErrand).map(u => u.id);
+        if (menders.length && dispatch({ type: 'attack', ids: menders, target: targetBuilding.id, queue })) {
+          if (mine.length === 1) showToast(`The Engineer is going to mend the ${BUILDINGS[targetBuilding.kind].name}`);
+          const rest = mine.filter(u => !menders.includes(u.id)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          return;
+        }
       }
       // round7:structures begin. Infantry on one of our own Fortified Bunkers: they walk to it and go in.
       if (targetBuilding && targetBuilding.owner === 0 && targetBuilding.kind === 'bunker') {
@@ -1018,6 +1040,8 @@ export function Battle({
     } else if (building && building.owner === 0) {
       // Haulers selected and a refinery tapped: send them to unload there.
       if (building.kind === 'refinery' && mine.some(u => u.kind === 'hauler')) command(w.x, w.y, false);
+      // The Engineer hero selected and a damaged structure of ours tapped: he goes to mend it.
+      else if (mine.some(u => engineerErrandFits(s, u, building.id))) command(w.x, w.y, false);
       else selectOne(id);
     } else if (id) {
       // An enemy: attack it with what is selected, or look at it when nothing of yours is.
@@ -1629,24 +1653,6 @@ export function Battle({
         }
         if (targetingRef.current?.kind === 'power') placeRing(m.x, m.y);
         if (cur.current.tick !== lastTick) {
-          const pa = pendingAbility.current;
-          if (pa) {
-            const st = cur.current;
-            const hero = st.units.find(u => u.id === pa.heroId);
-            const target = st.buildings.find(b => b.id === pa.target);
-            const walking = hero && (hero.order.type === 'move' || hero.order.type === 'idle');
-            if (!hero || !target || target.owner === 0 || !walking || st.tick - pa.since > 600) pendingAbility.current = null;
-            else {
-              const why = abilityProblem(st, 0, pa.heroId, pa.target);
-              if (!why) {
-                pendingAbility.current = null;
-                dispatch({ type: 'ability', id: pa.heroId, target: pa.target });
-              } else if (why !== 'Move closer first') {
-                pendingAbility.current = null;
-                showToast(why);
-              }
-            }
-          }
           lastTick = cur.current.tick;
           // Drop selections of things that have died.
           const sel = overlay.current.selected;

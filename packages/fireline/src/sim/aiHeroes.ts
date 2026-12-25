@@ -7,7 +7,9 @@
  * - Recruiting: a Command Academy once a Tech Centre stands and there are credits to spare, then the
  *   heroes one at a time, Engineer, Ace, Commando, Spy, each only above a reserve that keeps the army
  *   coming (larger on Easy).
- * - The Engineer captures an enemy structure or a neutral site that nothing armed is guarding.
+ * - The Engineer captures an enemy structure or a neutral site that nothing armed is guarding; with
+ *   nothing to capture it mends its own structures and patrols its War Factory, Research Lab and
+ *   Command Yard, sweeping each (engineerIdle, fireline-heroes-design.md E1 and E2).
  * - The Commando, with a small escort from the reserve, goes for a lone enemy structure (none other
  *   close by, no gun covering it) and plants a charge on it.
  * - The Ace joins the main wave like any tank (it is not kept back), and opens Overdrive in a fight.
@@ -27,7 +29,9 @@ import { assassinTarget } from './spies';
 import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
-import { BUILDINGS, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
+import { mendable } from './engineers';
+import { structureMaxHp } from './fortify';
+import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
 import { enemiesOf, isAlly, isEnemy } from './sides';
 import { diplomacyOn, turnProblem } from './grandDiplomacy';
 import { siteDist } from './sites';
@@ -159,12 +163,15 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
         } else follow(u);
         continue;
       }
-      if (u.hero.abilityCd > 0) continue;
+      if (u.hero.abilityCd > 0) {
+        engineerIdle(s, owner, u, home, guarded);
+        continue;
+      }
       const pick = engineerTarget(s, owner, u, skip, guarded);
       if (pick) {
         errands = errands.concat([{ hero: u.id, target: pick.id, site: pick.site, since: s.tick }]);
         goBeside(s, owner, u, pick.site ? siteBox(s.sites!.find(x => x.id === pick.id)!) : s.buildings.find(x => x.id === pick.id)!);
-      } else if (u.order.type === 'idle') goHome(u);
+      } else engineerIdle(s, owner, u, home, guarded);
       continue;
     }
 
@@ -338,6 +345,46 @@ function recruit(s: GameState, owner: Owner, diff: Difficulty, units: Unit[]): v
     p.credits -= fund;
     if (fund) mem.heroFund = fund;
   }
+}
+
+/** The computer's idle Engineer stands this long at each structure of its patrol (fireline-heroes-design.md E2). */
+const PATROL_TICKS = 300;
+/** The structures it patrols, where a listening post, forged orders or a charge would hurt most. */
+const PATROL_KINDS: Building['kind'][] = ['factory', 'researchlab', 'hq'];
+/** It mends its own structures within this many tiles of home. */
+const MEND_REACH = 25;
+
+/**
+ * The computer's Engineer with nothing to capture (fireline-heroes-design.md E1, E2): idle, it mends the
+ * most damaged of its structures near home that nothing armed is shooting at (the errand, engineers.ts),
+ * and otherwise patrols its War Factory, Research Lab and Command Yard in turn, PATROL_TICKS at each,
+ * standing beside each long enough to sweep it for listening posts, forged orders and charges.
+ */
+function engineerIdle(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p: Pt, r?: number) => boolean): void {
+  if (u.order.type !== 'idle') return;
+  let worst: Building | null = null;
+  let worstShare = 1;
+  for (const b of s.buildings) {
+    if (b.owner !== owner || !mendable(s, u, b)) continue;
+    const c = buildingCentre(b);
+    if (dist(c.x, c.y, home.x, home.y) > MEND_REACH || guarded(c, 6)) continue;
+    const share = b.hp / structureMaxHp(s, b);
+    if (share < worstShare) {
+      worstShare = share;
+      worst = b;
+    }
+  }
+  if (worst) {
+    doAttack(s, owner, [u.id], worst.id, false);
+    return;
+  }
+  const posts = s.buildings.filter(b => b.owner === owner && b.hp > 0 && PATROL_KINDS.includes(b.kind));
+  if (!posts.length) {
+    if (dist(u.x, u.y, home.x, home.y) > 6) doMove(s, owner, [u.id], home.x, home.y, false);
+    return;
+  }
+  const post = posts[Math.floor(s.tick / PATROL_TICKS) % posts.length];
+  if (distToBuilding(u.x, u.y, post) > ENGINEER_SWEEP_REACH) goBeside(s, owner, u, post);
 }
 
 /** A site as a footprint, for goBeside. */

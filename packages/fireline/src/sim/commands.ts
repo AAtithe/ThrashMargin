@@ -53,6 +53,7 @@ import { stealthSeen } from './sites';
 import { highTierQueueable } from './hightiers';
 // round6:B. Heroes in free play: recruit limits (fireline-round6-design.md).
 import { heroesInPlay, heroRecruitProblem } from './heroes';
+import { engineerErrandFits } from './engineers';
 import type { HeroKind } from './rules';
 import { SIDE_NAMES } from './rules';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
@@ -574,6 +575,8 @@ function enemyTarget(s: GameState, owner: Owner, target: number): Target | null 
 /** Legal when at least one of the units named has a weapon that can reach the target (air or ground). */
 export function canAttack(s: GameState, owner: Owner, ids: number[], target: number, queue = false): boolean {
   const t = enemyTarget(s, owner, target);
+  // The Engineer hero's errand (engineers.ts): an enemy structure to capture or his own to mend, though he carries no weapon.
+  if (ownUnits(s, owner, ids).some(u => engineerErrandFits(s, u, target) && (!queue || acceptsQueued(u)))) return true;
   if (!t) return false;
   return ownUnits(s, owner, ids).some(u => {
     const w = unitSpecOf(s, u).weapon;
@@ -587,6 +590,13 @@ export function canAttack(s: GameState, owner: Owner, ids: number[], target: num
 export function doAttack(s: GameState, owner: Owner, ids: number[], target: number, queue = false): void {
   const t = enemyTarget(s, owner, target);
   for (const u of ownUnits(s, owner, ids)) {
+    if (engineerErrandFits(s, u, target)) {
+      give(u, { type: 'attack', target }, queue);
+      // Not a target to shoot: the errand walks him there (tick.ts).
+      if (u.order.type === 'attack' && u.order.target === target) u.engage = 0;
+      continue;
+    }
+    if (!t) continue;
     const w = unitSpecOf(s, u).weapon;
     const w2 = unitSpecOf(s, u).weapon2;
     if (!w || (t && !canHit(w, t) && !(w2 && canHit(w2, t)))) continue;

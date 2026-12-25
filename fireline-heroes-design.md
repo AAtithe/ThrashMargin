@@ -18,13 +18,13 @@ turn them on (CLAUDE.md invariant 3).
 
 ## 0. Groundwork and bugs found by the audit
 
-- [ ] **G0.1** Fix: a capture is not interrupted when the Engineer is hurt, although his blurb says it is
+- [x] **G0.1** Fix: a capture is not interrupted when the Engineer is hurt, although his blurb says it is
   (`tick.ts` capture progress checks movement and distance only). Store `active.hp` at the start.
-- [ ] **G0.2** Fix: `migrateState` never checks `Building.chargeAt` / `chargedBy`, so a junk save keeps
+- [x] **G0.2** Fix: `migrateState` never checks `Building.chargeAt` / `chargedBy`, so a junk save keeps
   them (`state.ts` building migration beside `wary`, `bug`, `forged`).
-- [ ] **G0.3** Fix: `fireline-round6-design.md` §5 still gives the first-draft doctrine numbers (Hale +10%
+- [x] **G0.3** Fix: `fireline-round6-design.md` §5 still gives the first-draft doctrine numbers (Hale +10%
   structure health, Kade +10% vehicle speed); the code differs. Correct the document.
-- [ ] **G0.4** Generalise the Spy's errand (`spyErrandStep`, `spies.ts`) into a hero errand that walks any
+- [x] **G0.4** Generalise the Spy's errand (`spyErrandStep`, `spies.ts`) into a hero errand that walks any
   hero to a right-click target in the simulation and uses his ability there. Commando and Engineer then
   lose the browser's `pendingAbility` walk (`GameScreen.tsx`), which a reload forgets.
 - [ ] **G0.5** One prisoners module (`src/sim/prisoners.ts`) for every capture in this document: a
@@ -75,14 +75,38 @@ ground (the Marksman already hides when still).
 
 Today: repairs vehicles beside him and captures a structure in five seconds.
 
-- [ ] **E1 The order.** Right-click an enemy structure: walked and captured in the simulation (G0.4).
+- [x] **E1 The order.** Right-click an enemy structure: walked and captured in the simulation (G0.4).
   Right-click your own damaged structure: he mends it at `ENGINEER_STRUCT_REPAIR = 1` hp a tick, free.
   Damage interrupts a capture (G0.1). Borrowed Steel's fingerprint in `drive-planet-battle.ts` is
   re-recorded.
-- [ ] **E2 The sweep.** Standing `ENGINEER_SWEEP_TICKS = 30` within a tile of his own structure he finds a
+- [x] **E2 The sweep.** Standing `ENGINEER_SWEEP_TICKS = 30` within a tile of his own structure he finds a
   listening post in it (`dropBug`), voids forged orders, and finds and defuses Commando charges and
   tripwires within `CHARGE_SPOT_RANGE`. Computer: an idle Engineer patrols its War Factory, Research Lab and
   Command Yard. A found bug still exposes a turned commander.
+
+**As built (G0.1 to G0.4, E1, E2; 2026-12-25).** The errand lives in `src/sim/heroErrand.ts` (`approach`, the
+walk shared by all three, and the Commando's `commandoErrandStep`), `spies.ts` (`spyErrandStep`, its walk now
+`approach`, its behaviour unchanged) and `src/sim/engineers.ts` (`engineerErrandStep`, `engineerSweepStep`,
+`mendable`, `engineerErrandFits`, `engineerStatus`); `tick.ts` calls them from the unit's update. The order is
+the ordinary `attack`: `commands.ts` lets an Engineer hero take it on an enemy structure (not a Command Yard)
+or on a damaged structure of his own team, though he carries no weapon, and lets nobody else attack their own.
+A Commando told to attack an enemy structure with his charge ready walks there and plants it; with it
+recharging, or a charge already set there, he shoots as before (kept minimal for C1). The browser's
+`pendingAbility` walk is gone; the F-then-click targeting gives the same order. G0.1 keeps `hp` on the capture
+(raised if he is healed) and any loss below it interrupts; a save without it is not checked. G0.2 keeps
+`chargeAt` only as a whole tick and `chargedBy` only as a unit id beside it; `migrateState` also checks a
+capture in progress (target, progress 0 to 1, hp). E1 mends at `ENGINEER_STRUCT_REPAIR` a tick to
+`structureMaxHp`. E2's stamp is `Unit.sweep` (the tick he began standing still within
+`ENGINEER_SWEEP_REACH = 1` of a structure of his team); from `ENGINEER_SWEEP_TICKS` on he sweeps every tick,
+so a charge planted beside a swept Engineer never goes off. Tripwires (C5) do not exist yet: the Commando
+strand adds them to the sweep. The computer's idle Engineer mends the most damaged of its structures within
+25 tiles of home that nothing armed is near, else patrols its War Factory, Research Lab and Command Yard, 30
+seconds at each (`engineerIdle`, `aiHeroes.ts`). The hero bar shows Mending, To mend, To capture, Sweeping and
+Swept; the renderer draws the capture ring filling with the structure's health while he mends. Borrowed
+Steel's fingerprint did not move; three other `heroes:600` hashes (Fireline, Bastion Line, Last Light) moved
+only by the new `sweep` field, and were re-recorded (each equals its old hash with that field left out).
+Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
+
 - [ ] **E3 Booby-trapped structures.** Right-click your own structure with Capture ready: rigged in
   `RIG_TICKS = 50`, at most `RIG_MAX = 3` a side, unseen except by an enemy Engineer within
   `RIG_SPOT_RANGE = 4`. An enemy capture or Spy there sets it off: the structure goes, `RIG_BLAST = 250`
@@ -266,3 +290,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 
 - 2026-12-25: design and to-do list (this document).
 - 2026-12-25: F1 field orders (Hold the line, Charge, Rally, the computer's use and its answer to a seen Charge) and F7 the Grand War Generals switch; `generalOrders.ts`, `aiGeneralOrders.ts`, `scripts/drive-general.ts`.
+- 2026-12-25: G0.1 to G0.4, E1 and E2 built: the hero errand in the simulation for the Spy, Engineer and Commando, captures broken by any wound, charges and captures checked in saves, round 6's doctrine numbers corrected, the Engineer's mending and sweep, the computer's mending and patrol (`scripts/drive-engineer.ts`).

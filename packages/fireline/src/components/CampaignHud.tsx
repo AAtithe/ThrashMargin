@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
+import { engineerStatus } from '../sim/engineers';
 import { airCommandOn, armourCommandOn, infantryCommandOn, navalCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
@@ -324,6 +325,8 @@ export function HeroBar({
         const sweep = u.hero.abilityCd > 0 ? Math.min(1, u.hero.abilityCd / cdFull) : 0;
         const aiming = targeting?.kind === 'ability' && targeting.heroId === u.id;
         const busy = u.hero.active;
+        // The Engineer's errand and sweep (fireline-heroes-design.md E1, E2): mending, on his way, sweeping.
+        const doing = engineerStatus(s, u);
         return (
           <div key={kind} className="fl-hero-slot" data-selected={selected.has(u.id) ? '1' : '0'} data-testid={`hero-${kind}`}>
             <button
@@ -365,7 +368,9 @@ export function HeroBar({
             >
               <span>{ab.name}</span>
               {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
-              {!busy && u.hero.abilityCd > 0 && <small>{Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s</small>}
+              {!busy && (u.hero.abilityCd > 0 || doing) && (
+                <small>{[u.hero.abilityCd > 0 ? `${Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s` : null, doing].filter(Boolean).join(' · ')}</small>
+              )}
             </button>
           </div>
         );

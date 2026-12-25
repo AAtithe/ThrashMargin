@@ -367,6 +367,14 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`holdUntil`, `chargeUntil`) are read only where they exist, so battles without Generals replay unchanged.
   The computer's use and its answer to a seen Charge are in `aiGeneralOrders.ts`; the Grand War lobby's
   Generals switch brings the field General without doctrines. Tested in `scripts/drive-general.ts`.
+- **Fireline's hero errand and Engineer** (`fireline-heroes-design.md` §0 and §2, `src/sim/heroErrand.ts`,
+  `src/sim/engineers.ts`): a hero's `attack` order on a structure is walked and used in the simulation, never
+  the browser (the old `pendingAbility` walk forgot itself on a reload): the Spy goes in, the Engineer captures
+  an enemy's or mends his own team's damaged one (`commands.ts` lets him take that order without a weapon),
+  the Commando plants his charge if it is ready and otherwise shoots. A capture keeps the Engineer's health and
+  any loss breaks it. Standing still beside his structures (`Unit.sweep`, the tick he began) he finds listening
+  posts, voids forged orders and defuses charges within `CHARGE_SPOT_RANGE`. Tested in
+  `scripts/drive-engineer.ts` (inside `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

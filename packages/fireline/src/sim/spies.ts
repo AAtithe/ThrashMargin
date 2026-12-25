@@ -7,7 +7,8 @@
  * - Blown: a Spy who is unmasked, or who fires, has his cover blown to every enemy for SPY_BLOWN_TICKS.
  *   While it is blown anyone sees him, and the enemy's armed troops within SPY_ALERT_RADIUS turn on him.
  * - The order: a Spy hero told to attack an enemy structure walks to it and infiltrates it (tick.ts
- *   calls spyErrandStep), waiting beside it if Infiltrate is still recharging.
+ *   calls spyErrandStep, one of the hero errands of heroErrand.ts), waiting beside it if Infiltrate is
+ *   still recharging.
  *
  * Everything here reads only the state and the tick: no clock, no dice.
  */
@@ -17,6 +18,7 @@ import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { log, tell } from './state';
 import { exposeTurn } from './grandDiplomacy';
+import { approach } from './heroErrand';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
 import { buildingSpecOf } from './specs';
@@ -166,14 +168,8 @@ export function spyErrandStep(
     done();
     return true;
   }
-  if (distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
-    const c = buildingCentre(b);
-    if (go(c.x, c.y) && distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
-      tell(s, u.owner, 'The Spy cannot find a way in.', 'info');
-      done();
-    }
-    return true;
-  }
+  // The walk is the hero errand's (heroErrand.ts), shared with the Engineer and the Commando.
+  if (!approach(s, u, b, HERO_ABILITY.spy.range, go, done, 'The Spy cannot find a way in.')) return true;
   stop();
   if (u.hero.abilityCd > 0) return true; // Waits beside it until Infiltrate is ready.
   const why = use(b.id);
@@ -233,8 +229,8 @@ function sweepBugs(s: GameState): void {
   }
 }
 
-/** A bug found and removed, in place: both sides hear of it, and a turned commander's turn is exposed. */
-function dropBug(s: GameState, b: Building): void {
+/** A bug found and removed, in place: both sides hear of it, and a turned commander's turn is exposed. The Engineer's sweep uses it too (engineers.ts). */
+export function dropBug(s: GameState, b: Building): void {
   const by = b.bug!;
   delete b.bug;
   const name = buildingSpecOf(s, b).name;

@@ -594,7 +594,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     speed: 0.065,
     sight: 5,
     requires: [],
-    blurb: 'Repairs damaged vehicles beside them and captures enemy structures (not a Command Yard).',
+    blurb: 'Repairs damaged vehicles beside them, mends your structures, sweeps them for enemy listening posts and charges, and captures enemy structures (not a Command Yard).',
     hero: true,
   },
   ace: {
@@ -2525,14 +2525,14 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   },
   commando: {
     name: 'Demolition charge',
-    blurb: 'Plant a charge on an enemy structure. It goes off 3 seconds later: destroys anything but a Command Yard, which loses 60% of its health.',
+    blurb: 'Right-click an enemy structure with the charge ready: the Commando walks there and plants it. It goes off 3 seconds later: destroys anything but a Command Yard, which loses 60% of its health. An enemy Engineer sweeping close by defuses it.',
     cooldown: 300,
     target: 'building',
     range: 1,
   },
   engineer: {
     name: 'Capture',
-    blurb: 'Take over an enemy structure (not a Command Yard) after 5 seconds beside it. Interrupted if the Engineer moves or is hurt.',
+    blurb: 'Right-click an enemy structure: the Engineer walks there and takes it over (not a Command Yard) after 5 seconds beside it, interrupted if he moves or is hurt. Right-click one of your own damaged structures: he walks there and mends it, free. Standing still beside your own structures for 3 seconds he sweeps them: he finds a listening post, voids forged orders and defuses a demolition charge on any of your structures within 3 tiles.',
     cooldown: 200,
     target: 'building',
     range: 1,
@@ -2550,6 +2550,18 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
 export const CHARGE_FUSE = 30;
 export const CAPTURE_TICKS = 50;
 export const OVERDRIVE_TICKS = 100;
+/**
+ * The Engineer (fireline-heroes-design.md §2). E1: told to his own side's damaged structure (a
+ * right-click), he walks there and mends it, free, this many hit points a tick.
+ * E2: standing still ENGINEER_SWEEP_TICKS within ENGINEER_SWEEP_REACH tiles of one of his own side's
+ * structures, he sweeps it: a listening post in it is found, forged orders in it are voided, and a
+ * demolition charge on any of his side's structures within CHARGE_SPOT_RANGE tiles of him is defused.
+ * CHARGE_SPOT_RANGE is also the Commando's remote charges' spotting range (§1, C1).
+ */
+export const ENGINEER_STRUCT_REPAIR = 1;
+export const ENGINEER_SWEEP_TICKS = 30;
+export const ENGINEER_SWEEP_REACH = 1;
+export const CHARGE_SPOT_RANGE = 3;
 /**
  * Spies (fireline-spies-design.md). A Spy is unseen by everything but the other side's Spies: an enemy
  * Spy within SPY_SPOT_RANGE tiles unmasks him (and he unmasks it), and so does a working enemy

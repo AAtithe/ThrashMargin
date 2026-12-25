@@ -820,10 +820,14 @@ const STORY_HASHES: Record<string, string> = {
   'blackout:default:600': 'c642059495ac6a54',
   'blackout:heroes:0': 'f49e86566206fda3',
   'blackout:heroes:600': '0bd8fc4686c87ce0',
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md E2): the three heroes:600 hashes of Fireline,
+  // Bastion Line and Last Light, where the Engineer starts beside one of his own structures and so
+  // carries his sweep stamp (`Unit.sweep`). With that one field left out each state hashes exactly to
+  // its old value (912b703355e7bfd1, d1637d55e5e54a7d, 9a88202fe4b5a701): no battle played differently.
   'fireline:default:0': 'cd0e02578cae62e2',
   'fireline:default:600': '1f63850f989c36c3',
   'fireline:heroes:0': '04604f12b9f67acd',
-  'fireline:heroes:600': '912b703355e7bfd1',
+  'fireline:heroes:600': 'bc0da58468d366e4',
   'iron-coast:default:0': 'f66347983a9dc50b',
   'iron-coast:default:600': 'e0fb38e87d4023dc',
   'iron-coast:heroes:0': 'f66347983a9dc50b',
@@ -843,11 +847,11 @@ const STORY_HASHES: Record<string, string> = {
   'bastion-line:default:0': '6fc5d2821128734f',
   'bastion-line:default:600': '7bbcc5455662cef3',
   'bastion-line:heroes:0': '810baba742293293',
-  'bastion-line:heroes:600': 'd1637d55e5e54a7d',
+  'bastion-line:heroes:600': '4da91136717659b3',
   'last-light:default:0': '06ce448aec1fdf35',
   'last-light:default:600': '1dfb4e88a48e88b1',
   'last-light:heroes:0': 'c964d53636dc6483',
-  'last-light:heroes:600': '9a88202fe4b5a701',
+  'last-light:heroes:600': 'eae09cb809877669',
 };
 
 const SKIRMISH_HASHES: Record<string, string> = {
