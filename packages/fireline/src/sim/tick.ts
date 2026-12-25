@@ -2,6 +2,8 @@ import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
+import { commandoErrandStep, type ErrandHooks } from './heroErrand';
+import { engineerErrandStep, engineerSweepStep } from './engineers';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -510,7 +512,10 @@ function heroes(s: GameState, ctx: Ctx): void {
     else if (a?.kind === 'capture') {
       const b = ctx.buildings.get(a.target);
       const moved = u.order.type !== 'idle' || u.path.length > 0;
-      if (!b || b.hp <= 0 || isAlly(s, b.owner, u.owner) || moved || distToTarget(u.x, u.y, { building: b }) > HERO_ABILITY.engineer.range + 0.6) {
+      // Hurt by anything (a shell, a mine, a burst, a bomb) since it began: interrupted (G0.1). Healed: the mark rises.
+      const hurt = a.hp !== undefined && u.hp < a.hp;
+      if (a.hp !== undefined && u.hp > a.hp) a.hp = u.hp;
+      if (!b || b.hp <= 0 || isAlly(s, b.owner, u.owner) || moved || hurt || distToTarget(u.x, u.y, { building: b }) > HERO_ABILITY.engineer.range + 0.6) {
         delete h.active;
         tell(s, u.owner, 'Capture interrupted.', 'bad');
       } else {
@@ -519,8 +524,9 @@ function heroes(s: GameState, ctx: Ctx): void {
         if (n >= CAPTURE_TICKS) completeCapture(s, u, b);
       }
     }
-    // The Engineer patches up friendly vehicles beside him.
+    // The Engineer patches up friendly vehicles beside him, and sweeps his side's structures (engineers.ts, E2).
     if (u.kind === 'engineer') {
+      engineerSweepStep(s, u);
       for (const v of s.units) {
         if (v.owner !== u.owner || v.hp <= 0 || UNITS[v.kind].category !== 'vehicle') continue;
         const max = maxHpOf(v);
@@ -1267,6 +1273,21 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
     )
   )
     return;
+  // The hero errand (fireline-heroes-design.md G0.4, heroErrand.ts): the Engineer told to attack a
+  // structure walks there and captures or mends it; the Commando, his charge ready, walks there and plants it.
+  if (u.hero && u.order.type === 'attack' && (u.kind === 'engineer' || u.kind === 'commando')) {
+    const hooks: ErrandHooks = {
+      go: (x, y) => travel(s, ctx, u, x, y),
+      stop: () => halt(u),
+      done: () => nextOrder(u),
+      use: target => {
+        const why = abilityProblem(s, u.owner, u.id, target);
+        if (why === null) doAbility(s, u.owner, u.id, target);
+        return why;
+      },
+    };
+    if (u.kind === 'engineer' ? engineerErrandStep(s, u, hooks) : commandoErrandStep(s, u, hooks)) return;
+  }
 
   const order = u.order;
   if (order.type === 'attack') {

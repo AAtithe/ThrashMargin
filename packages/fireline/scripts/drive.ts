@@ -113,6 +113,7 @@ import { sections as grandSections } from './drive-grand';
 import { sections as assassinSections } from './drive-assassin';
 import { sections as doubleSections } from './drive-double';
 import { sections as forgedSections } from './drive-forged';
+import { sections as engineerSections } from './drive-engineer';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -3386,6 +3387,8 @@ if (!CAMPAIGN_ONLY) {
     ...doubleSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Spies: forged orders (fireline-spies-design.md §13), from scripts/drive-forged.ts.
     ...forgedSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The Engineer and the hero errand (fireline-heroes-design.md G0, E1, E2), from scripts/drive-engineer.ts.
+    ...engineerSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

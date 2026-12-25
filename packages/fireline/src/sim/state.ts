@@ -1169,7 +1169,7 @@ export function migrateState(raw: unknown): GameState | null {
       else {
         const xp = Number.isFinite(h.xp) && h.xp! > 0 ? h.xp! : 0;
         const abilityCd = Number.isFinite(h.abilityCd) && h.abilityCd! > 0 ? Math.round(h.abilityCd!) : 0;
-        const active = h.active && (h.active.kind === 'overdrive' || h.active.kind === 'capture') ? { ...h.active } : undefined;
+        const active = migrateActive(h.active);
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
       }
     }
@@ -1177,6 +1177,8 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
     if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;
     if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
+    // The Engineer's sweep (fireline-heroes-design.md E2): only on the Engineer hero, as a whole tick.
+    if (u.sweep !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.sweep) && u.sweep >= 0)) delete out.sweep;
     return out;
   });
   // Sides: saves from before 3 and 4 sides have two players, no teams and a 64 by 64 map.
@@ -1340,6 +1342,19 @@ export function migrateState(raw: unknown): GameState | null {
   return out;
 }
 
+/**
+ * A hero's ability in progress, from a save: Overdrive with a whole tick, a capture with a structure
+ * id, a progress from 0 to 1 and (fireline-heroes-design.md G0.1) the health it began at. Junk: none.
+ */
+function migrateActive(a: unknown): HeroState['active'] {
+  if (!a || typeof a !== 'object') return undefined;
+  const v = a as Record<string, unknown>;
+  if (v.kind === 'overdrive') return Number.isFinite(v.until) ? { kind: 'overdrive', until: v.until as number } : undefined;
+  if (v.kind !== 'capture' || !Number.isInteger(v.target) || !Number.isFinite(v.progress) || (v.progress as number) < 0 || (v.progress as number) > 1) return undefined;
+  const hp = Number.isFinite(v.hp) && (v.hp as number) > 0 ? { hp: v.hp as number } : {};
+  return { kind: 'capture', target: v.target as number, progress: v.progress as number, ...hp };
+}
+
 function migrateIndustry(out: GameState): void {
   const on = industryOn(out);
   const clean = (v: unknown): number => (Number.isFinite(v) && (v as number) > 0 ? Math.floor(v as number) : 0);
@@ -1400,6 +1415,17 @@ function migrateIndustry(out: GameState): void {
     const rubber = ok && out.setup?.chains === true && clean(t!.rubber) > 0 ? { rubber: clean(t!.rubber) } : {};
     return ok ? ({ ...rest, truck: { site: t!.site, hub: t!.hub, credits: clean(t!.credits), fuel: clean(t!.fuel), x: t!.x, y: t!.y, ...rubber } } as Unit) : (rest as Unit);
   });
+  // Demolition charges (fireline-heroes-design.md G0.2): the fuse kept only as a whole tick, the
+  // Commando who set it only as a unit id beside one; anything else is dropped.
+  if (out.buildings.some(b => b && typeof b === 'object' && ('chargeAt' in b || 'chargedBy' in b)))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object' || !('chargeAt' in b || 'chargedBy' in b)) return b;
+      const okAt = Number.isInteger(b.chargeAt) && b.chargeAt! >= 0;
+      const okBy = okAt && Number.isInteger(b.chargedBy) && b.chargedBy! > 0;
+      if (okAt && (okBy || !('chargedBy' in b))) return b;
+      const { chargeAt, chargedBy, ...rest } = b;
+      return { ...rest, ...(okAt ? { chargeAt } : {}), ...(okBy ? { chargedBy } : {}) } as Building;
+    });
   // Supply lines: goods held on site, kept only with supply lines on, on a Refinery or Fuel Well.
   const supply = supplyOn(out);
   // Spies: a structure's guard after an infiltration, kept only as a whole tick; a listening post

@@ -184,6 +184,11 @@ export interface Unit {
   struck?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */
   spin?: number;
+  /**
+   * The Engineer hero's sweep (engineers.ts, fireline-heroes-design.md E2): the tick he began standing
+   * still beside one of his side's structures. Absent: walking, or nowhere near one.
+   */
+  sweep?: number;
 }
 
 /** A hero's progress and ability state. Level and xp carry between campaign missions. */
@@ -200,7 +205,16 @@ export interface HeroState {
    */
   active?:
     | { kind: 'overdrive'; until: number }
-    | { kind: 'capture'; target: number; progress: number };
+    | {
+        kind: 'capture';
+        target: number;
+        progress: number;
+        /**
+         * The Engineer's health when the capture began, raised if he is healed: any loss below it
+         * interrupts the capture (fireline-heroes-design.md G0.1). Absent in older saves: not checked.
+         */
+        hp?: number;
+      };
 }
 
 /** Grand War's own state (grand.ts). */

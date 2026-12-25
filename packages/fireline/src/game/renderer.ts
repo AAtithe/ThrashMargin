@@ -1,6 +1,6 @@
 import { chainsOn, chainWorking } from '../sim/chains';
 import { fuelMaxOf } from '../sim/air';
-import { dockTile } from '../sim/grid';
+import { distToBuilding, dockTile } from '../sim/grid';
 import { centreOf, cutOff, isProducer, linkedHubs, supplyOn } from '../sim/supply';
 import { SUPPLY_LINK_RANGE, SUPPLY_SERVE_RANGE } from '../sim/rules';
 import { drawBadge, drawBorders, drawConstruction, drawCutBadge, drawSupplyLines } from './art';
@@ -898,6 +898,16 @@ export class Renderer {
       // Progress may be kept as ticks or as a fraction; either reads as 0..1 here.
       const prog = act.progress > 1 || Number.isInteger(act.progress) ? act.progress / CAPTURE_TICKS : act.progress;
       drawCaptureRing(ctx, x, y, b.x * TILE, b.y * TILE, bs.w * TILE, bs.h * TILE, Math.max(0, Math.min(1, prog)), TEAM[u.owner].main, t);
+    }
+    // The Engineer hero mending one of his side's structures (fireline-heroes-design.md E1): the same
+    // tether, its ring filling as the structure's health comes back. Only once he is beside it.
+    for (const { u, x, y } of drawn) {
+      if (u.kind !== 'engineer' || !u.hero || u.order.type !== 'attack' || u.path.length) continue;
+      const id = u.order.target;
+      const b = cur.buildings.find(v => v.id === id);
+      if (!b || !isAlly(cur, b.owner, u.owner) || distToBuilding(u.x, u.y, b) > 1) continue;
+      const bs = BUILDINGS[b.kind];
+      drawCaptureRing(ctx, x, y, b.x * TILE, b.y * TILE, bs.w * TILE, bs.h * TILE, Math.max(0, Math.min(1, b.hp / structureMaxHp(cur, b))), TEAM[u.owner].main, t);
     }
     for (const { u, x, y } of drawn) {
       const spec = UNITS[u.kind];

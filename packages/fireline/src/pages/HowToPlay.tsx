@@ -3,6 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
+import { CHARGE_SPOT_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -474,6 +475,18 @@ export default function HowToPlay() {
               garrison and talks: every listening post his side has in your base is found, and the computer's next attack
               wave is shown to you, first the point where it gathers and then every unit in it, until that wave is spent or{' '}
               {Math.round(DEBRIEF_TICKS / 600)} minutes pass. Theirs works the same on yours.
+            </li>
+            <li>
+              The <strong>Engineer</strong> and the <strong>Commando</strong> take the same right-click. Select the Engineer and
+              right-click an enemy structure (not a Command Yard): he walks there and takes it over, waiting beside it if Capture
+              is still recharging. Any wound, from a shot, a mine or a blast, breaks his grip and the capture must start again.
+              Right-click one of your own damaged structures and he walks there and mends it, free, {ENGINEER_STRUCT_REPAIR * TICKS_PER_SECOND}{' '}
+              health a second. Left standing beside your structures for {seconds(ENGINEER_SWEEP_TICKS)} he sweeps them: he finds
+              an enemy listening post in one, voids forged orders in a War Factory, and defuses any demolition charge on your
+              structures within {CHARGE_SPOT_RANGE} tiles of him before it goes off. Park him by your War Factory or Command Yard
+              when he has nothing else to do; the computer's Engineer patrols its own that way. Select the Commando and
+              right-click an enemy structure with his charge ready: he walks there and plants it. With the charge recharging he
+              shoots at it like any soldier.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.
@@ -1234,7 +1247,8 @@ function FreeHeroesPanel() {
           selected (otherwise <kbd>F</kbd> is the selection's own command, such as Deploy).
         </li>
         <li>
-          The computer recruits heroes too: its Engineer takes undefended structures and sites, its Commando goes with an escort
+          The computer recruits heroes too: its Engineer takes undefended structures and sites (and, with nothing to take, mends
+          its base and patrols its War Factory, Research Lab and Command Yard, sweeping each), its Commando goes with an escort
           for an outlying structure, its Ace rides with the attack, and its Spy slips into your base before an attack. Only your own Spy or an Intelligence Centre will see him coming.
         </li>
         <li>

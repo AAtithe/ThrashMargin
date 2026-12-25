@@ -616,7 +616,8 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const name = buildingSpecOf(s, b).name;
   if (kind === 'engineer') {
     // The cooldown starts when the capture succeeds; an interrupted one can be tried again at once.
-    h.active = { kind: 'capture', target: b.id, progress: 0 };
+    // Its health now: any loss below it interrupts the capture (tick.ts, fireline-heroes-design.md G0.1).
+    h.active = { kind: 'capture', target: b.id, progress: 0, hp: u.hp };
     u.order = { type: 'idle' };
     u.engage = 0;
     u.path = [];
