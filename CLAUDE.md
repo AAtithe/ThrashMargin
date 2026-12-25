@@ -429,6 +429,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `talentSpec` (applied by `doctrineOf`) and the power readers in `doctrine.ts`, each the old constant without
   the talent; with the command a computer General with no lobby pick fights as its doctrine's character
   (`DOCTRINE_LEAN`, `characters.ts`). `drive-doctrine.ts` holds fingerprints of battles with the command off.
+  Rivalries and intercepted orders (`src/sim/rivals.ts`, §5.3): a rival's General killed readies the killer's
+  power (`rivalKill`, from `credit`); the computer commits its aimed powers a minute ahead (`PlayerState.sigPlan`),
+  read by an enemy's working Intelligence Centre, and a Feint read so is seen through (`Phantom.named`).
 - **Fireline's Ace keeps kill marks** (`fireline-heroes-design.md` §3 A1, `src/sim/ace.ts`): one per enemy unit,
   carried between missions in her hero record. Plain (the default), the enemy sees an ordinary Tank (`asSeen`, used
   by the renderer, the selection panel and `seatView`; never by the rules) and the computer's Spy leaves her alone

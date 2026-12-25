@@ -690,9 +690,10 @@ All behind `setup.generalCommand`.
 - [x] **D3 The computer fights in its General's style.** With no lobby pick, its character follows its
   doctrine (Hale Bulwark, Voss Steady, Kade Striker, Ilse Hunter), its army leans to the doctrine's
   cheaper kinds, and the log says so ("General Kade favours speed: expect early raids").
-- [ ] **D4 Rivalries and intercepted orders.** Hale and Kade, Voss and Ilse are rivals: killing the rival's
+- [x] **D4 Rivalries and intercepted orders.** Hale and Kade, Voss and Ilse are rivals: killing the rival's
   field General resets your signature power and slows theirs. The computer commits its signature target a
-  minute ahead; a powered Intelligence Centre reads it early, and a Feint is named as one.
+  minute ahead; a powered Intelligence Centre reads it early, and a Feint is named as one. Built
+  2026-12-25 (§5.3 below).
 - [ ] **D5 Renown in Grand War.** Structures, cities and Generals earn renown; at 40 weaker powers fear you
   ("They fear General Voss"), and a Spy's assassination costs renown. Older wars replay unchanged.
 - [ ] **D6 Two more Generals.** Marlow (Meridian, Logistics; Airlift) and Reyes (Ashen, Partisan; Ambush).
@@ -779,6 +780,34 @@ recorded before the change.
 - **Screen.** The picker sits in the bar row beside the General's button (and in the phone strip):
   two buttons and the time left. How to play lists every talent from the constants.
 - **Not measured** by `ladder:fire`: the toggle is off in every preset.
+
+### 5.3 D4 as built (2026-12-25)
+
+`src/sim/rivals.ts`, the computer's commitment in `aiDoctrine.ts`, constants `GENERAL_RIVALS`,
+`DOCTRINE_RIVAL_SETBACK`, `DOCTRINE_COMMIT_TICKS`, `DOCTRINE_COMMITTED` and `DOCTRINE_PLAN_GRACE` in `rules.ts`,
+tests in `scripts/drive-doctrine.ts` (two sections). Behind `setup.generalCommand`.
+
+- **Rivals.** `GENERAL_RIVALS` (Hale and Kade, Voss and Ilse; D6 adds Marlow and Reyes), each across the
+  armies. `credit` (tick.ts) calls `rivalKill` when a field General is killed: if the killer's side fights
+  under the fallen side's rival, its signature power is ready at once and the rival's countdown gains
+  `DOCTRINE_RIVAL_SETBACK` (a minute; the design's "slows theirs" read as a set-back, which the fallen
+  General's half-speed charge then slows further). Both sides are told. A General taken prisoner is not
+  killed, so it does not count.
+- **Committed plans.** The computer commits its aimed powers (`DOCTRINE_COMMITTED`: Feint and Radar Jamming;
+  D6 adds the Airlift) once the countdown is within `DOCTRINE_COMMIT_TICKS` (a minute) and its aim says go:
+  `PlayerState.sigPlan` holds the power, point, the tick it will be called and who read it. At that tick,
+  with the power ready, it is called at the committed point (`doctrinePlan`); a plan not called within
+  `DOCTRINE_PLAN_GRACE` after is given up (`planStep`). Last Stand and Iron Column answer the moment and are
+  never committed. A person's side never commits.
+- **Read.** Every enemy side with a working Intelligence Centre reads the plan at the commitment or at any
+  second before the call (`readPlan`, a bit per side) and is told what is coming, when, and that it is
+  marked on the map; a Feint is named as one. Its phantoms carry the readers (`Phantom.named`), and
+  `phantomSeenThrough` holds for them, so a computer that read a Feint does not answer it either.
+- **Screen.** A dashed ring at the point with "INTERCEPTED: Feint 45s" for a side that read it
+  (`plansReadBy`); How to play's Generals panel names the rivals and the rule. `seatView` swaps the bits.
+- Saves: a plan for anything but the side's own signature power, off the map, or with junk ticks or bits is
+  dropped, and all of them without the command; `named` is kept only as a bit per side. The two battles
+  with the command off (`OFF_PRINTS`) still match.
 
 ## 6. The battle screen
 
@@ -905,3 +934,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: C6 built (§1.6): the Commando snatches a badly hurt General or hero and carries him to his Command Yard into the prisoners module; the computer snatches and fights for its own. The Grand War ransom is left for a diplomacy strand (§1.6).
 - 2026-12-25: F4 the bodyguard (§4.1): `bodyguard.ts`, hits shared with the General's squad, a guarded General foils the Spy, the computer boxes its General after seeing a Spy; five sections in `scripts/drive-general.ts`.
 - 2026-12-25: F5 the command post and radio range behind `setup.commandPost` (§4.2): `commandPost.ts`, posted out of the fight, the wide light aura and the radio, shut by a blackout or a Spy, thrown out when the post falls; six sections in `scripts/drive-general.ts`.
+- 2026-12-25: D4 rivalries and intercepted orders (§5.3): `rivals.ts`, the rival's General killed readies your power and sets theirs back, the computer commits its aimed powers a minute ahead and an Intelligence Centre reads them, a Feint read so fools nobody; two sections in `scripts/drive-doctrine.ts`.

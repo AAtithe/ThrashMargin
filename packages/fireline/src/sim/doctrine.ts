@@ -56,6 +56,7 @@ import { workingIntel } from './structures';
 import { structureMaxHp } from './fortify';
 import { feintPhantoms, generalOpenings, ironColumnRepair, ironColumnTicks, jammingRadius, jammingTicks, lastStandTicks, migrateTalents, mortarMends, phantomAlertRange, phantomTicks, talentStep } from './doctrineTalents';
 import { refreshDoctrinePerks } from './generals';
+import { migratePlans, planRead, planStep } from './rivals';
 import type { Building, GameState, Unit } from './types';
 
 /** A signature power's effect in force. */
@@ -85,6 +86,8 @@ export interface Phantom {
   /** The waypoint it is walking to. */
   at: number;
   until: number;
+  /** heroes:D4. A bit per side that read the Feint in intercepted orders: that side sees through it. Absent: none. */
+  named?: number;
 }
 
 const POWER_SET = new Set<SupportPower>(DOCTRINE_POWERS);
@@ -147,6 +150,8 @@ export const columnSpeedMul = (s: GameState, owner: Owner): number => (s.doctrin
 /** Whether side `viewer` sees through this phantom: an allied Spy or working Intelligence Centre has it in reach. */
 export function phantomSeenThrough(s: GameState, ph: Phantom, viewer: Owner): boolean {
   if (isAlly(s, ph.owner, viewer)) return true;
+  // heroes:D4. A Feint read in intercepted orders is known for one (rivals.ts).
+  if (ph.named !== undefined && (ph.named & (1 << viewer)) !== 0) return true;
   return spottedBy(s, { x: ph.x, y: ph.y } as Unit, viewer);
 }
 
@@ -207,6 +212,9 @@ const secs = (ticks: number): number => Math.round(ticks / 10);
 export function doDoctrinePower(s: GameState, owner: Owner, power: SupportPower, x: number, y: number): void {
   const g = generalOfPower(power);
   if (!g) return;
+  // heroes:D4. Whatever it was committed to, the plan is spent now (rivals.ts); a Feint keeps who read it.
+  const read = planRead(s, owner, power);
+  if (s.players[owner].sigPlan) delete s.players[owner].sigPlan;
   const name = GENERALS[g].name;
   if (power === 'laststand') {
     const ticks = lastStandTicks(s, owner);
@@ -233,7 +241,7 @@ export function doDoctrinePower(s: GameState, owner: Owner, power: SupportPower,
     return;
   }
   if (power === 'feint') {
-    launchFeint(s, owner, x, y);
+    launchFeint(s, owner, x, y, read);
     // The enemy hears nothing: the phantoms' approach is the whole point.
     announce(s, owner, `${name}: the Feint is on. ${feintPhantoms(s, owner)} phantom tanks march on the point; an enemy Spy or Intelligence Centre will see through them.`, null, `${name} has sent a Feint.`);
     return;
@@ -255,7 +263,7 @@ export function doDoctrinePower(s: GameState, owner: Owner, power: SupportPower,
 const live = (s: GameState): DoctrineFx[] => (s.doctrineFx ?? []).filter(e => e.until > s.tick);
 
 /** The phantoms in two ranks of four across the line of march, each with its own path to its own place at the point. */
-function launchFeint(s: GameState, owner: Owner, x: number, y: number): void {
+function launchFeint(s: GameState, owner: Owner, x: number, y: number, named = 0): void {
   const occ = occupancy(s);
   const from = feintSpawn(s, owner, x, y);
   const d = dist(from.x, from.y, x, y) || 1;
@@ -294,6 +302,7 @@ function launchFeint(s: GameState, owner: Owner, x: number, y: number): void {
       path,
       at: 0,
       until: s.tick + life,
+      ...(named ? { named } : {}),
     });
   }
   if (out.length) s.phantoms = [...(s.phantoms ?? []), ...out];
@@ -310,6 +319,8 @@ const slowPeriod = (mul: number): number => Math.max(1, Math.round(1 / (1 - 1 / 
 export function doctrineStep(s: GameState): void {
   // heroes:D2 and D3. Milestones, talents taken, and the computer's General's lines (doctrineTalents.ts).
   talentStep(s, refreshDoctrinePerks);
+  // heroes:D4. Committed plans read by an Intelligence Centre, and stale ones given up (rivals.ts).
+  planStep(s);
   // Charging at DOCTRINE_DOWN_RATE while the field General is down: one tick of the countdown given back every so often.
   if (s.powers) {
     const period = slowPeriod(1 / DOCTRINE_DOWN_RATE);
@@ -439,6 +450,8 @@ export const phantomTile = (s: GameState, p: Phantom): number => tileAt(s, Math.
 export function migrateDoctrine(out: GameState): void {
   // heroes:D2. The doctrine talents and the open offer (doctrineTalents.ts).
   migrateTalents(out);
+  // heroes:D4. The computer's committed plans (rivals.ts).
+  migratePlans(out);
   const n = out.players.length;
   const on = doctrineOn(out);
   if (out.powers) {
@@ -492,7 +505,11 @@ export function migrateDoctrine(out: GameState): void {
       );
     };
     const kept = on && Array.isArray(out.phantoms)
-      ? out.phantoms.filter(ok).map(p => ({ id: p.id, owner: p.owner, x: p.x, y: p.y, fx: p.fx, fy: p.fy, path: p.path.slice(), at: p.at, until: p.until }))
+      ? out.phantoms.filter(ok).map(p => ({
+          id: p.id, owner: p.owner, x: p.x, y: p.y, fx: p.fx, fy: p.fy, path: p.path.slice(), at: p.at, until: p.until,
+          // heroes:D4. Who read the Feint, a bit per side.
+          ...(Number.isInteger(p.named) && (p.named as number) > 0 && (p.named as number) < 2 ** n ? { named: p.named } : {}),
+        }))
       : [];
     if (kept.length) out.phantoms = kept;
     else delete out.phantoms;

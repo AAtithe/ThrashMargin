@@ -599,6 +599,11 @@ export interface PlayerState {
   // heroes:D2 begin. Doctrine talents (doctrineTalents.ts, setup.generalCommand).
   /** The doctrine talents taken, in milestone order (at most two). Replaced whole, never edited. Absent: none. */
   doctrineTalents?: import('./doctrineTalents').DoctrineTalentId[];
+  /**
+   * heroes:D4. The computer's committed signature power (rivals.ts): which, where, the tick it will be
+   * called, and a bit per side whose working Intelligence Centre read it. Absent: none committed.
+   */
+  sigPlan?: { power: import('./rules').SupportPower; x: number; y: number; at: number; read: number };
   /** The tick the next milestone's offer opened; its first talent is taken TALENT_CHOOSE_TICKS later. Absent: no offer open. */
   doctrineOffer?: number;
   // heroes:D2 end.

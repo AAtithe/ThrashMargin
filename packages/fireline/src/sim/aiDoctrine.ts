@@ -19,7 +19,8 @@
 import { doctrineOn, onOwnGround, signatureOf } from './doctrine';
 import { buildingCentre, dist } from './grid';
 import { doPower, powerProblem } from './mission';
-import { UNITS, hitsAir, type Owner } from './rules';
+import { DOCTRINE_COMMIT_TICKS, DOCTRINE_COMMITTED, UNITS, hitsAir, type Owner } from './rules';
+import { commitPlan } from './rivals';
 import { isEnemy } from './sides';
 import { buildingSpecOf, unitSpecOf } from './specs';
 import { isStructure } from './state';
@@ -138,7 +139,23 @@ export function doctrineAim(s: GameState, owner: Owner, home: Pt, enemy: Buildin
 export function doctrinePlan(s: GameState, owner: Owner, home: Pt, enemy: Building[], foes: Unit[], wave: Unit[], threat: Pt | null): void {
   if (!doctrineOn(s)) return;
   const p = signatureOf(s, owner);
-  if (!p || s.powers?.[owner]?.[p] !== 0) return;
+  if (!p) return;
+  // heroes:D4. An aimed power is committed a minute ahead and called at its hour, where it was aimed
+  // (rivals.ts): an enemy with a working Intelligence Centre reads it in the meantime.
+  if (DOCTRINE_COMMITTED.includes(p)) {
+    const left = s.powers?.[owner]?.[p];
+    if (left === undefined) return;
+    const plan = s.players[owner].sigPlan;
+    if (plan) {
+      if (left === 0 && s.tick >= plan.at && powerProblem(s, owner, p, plan.x, plan.y) === null) doPower(s, owner, p, plan.x, plan.y);
+      return;
+    }
+    if (left > DOCTRINE_COMMIT_TICKS) return;
+    const aim = doctrineAim(s, owner, home, enemy, foes, wave, threat);
+    if (aim) commitPlan(s, owner, p, aim.x, aim.y);
+    return;
+  }
+  if (s.powers?.[owner]?.[p] !== 0) return;
   const at = doctrineAim(s, owner, home, enemy, foes, wave, threat);
   if (at && powerProblem(s, owner, p, at.x, at.y) === null) doPower(s, owner, p, at.x, at.y);
 }

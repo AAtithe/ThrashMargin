@@ -3021,6 +3021,19 @@ export const ILSE_TURNAROUND_REARM = 0.65;
 /** The computer fights in its General's style (D3, characters.ts): its army weights the doctrine's cheaper kinds by this. */
 export const DOCTRINE_MIX_LEAN = 1.5;
 
+// heroes:D4 begin. Rivalries and intercepted orders (fireline-heroes-design.md §5 D4, rivals.ts), behind
+// setup.generalCommand.
+/** Each doctrine General's rival: killing the rival's field General readies your signature power and sets theirs back. */
+export const GENERAL_RIVALS: Record<GeneralId, GeneralId> = { hale: 'kade', kade: 'hale', voss: 'ilse', ilse: 'voss' };
+/** The rival's signature power is set back this many ticks (a minute) when its field General falls to you. */
+export const DOCTRINE_RIVAL_SETBACK = 600;
+/** The computer commits an aimed signature power this long (a minute) before it calls it... */
+export const DOCTRINE_COMMIT_TICKS = 600;
+/** ...these powers (the instant ones answer the moment, and are never committed ahead)... */
+export const DOCTRINE_COMMITTED: SupportPower[] = ['feint', 'jamming'];
+/** ...and a committed plan it has not called this long after its hour is given up. */
+export const DOCTRINE_PLAN_GRACE = 600;
+// heroes:D4 end.
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
 export const CRUISE_DAMAGE = 650;

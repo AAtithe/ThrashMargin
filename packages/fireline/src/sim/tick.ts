@@ -5,6 +5,7 @@ import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
 import { guardSplit } from './bodyguard';
 import { lightAura, postStep } from './commandPost';
+import { rivalKill } from './rivals';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
@@ -605,6 +606,8 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   s.players[victimOwner].stats.lost++;
   // heroes:D2. A side's first enemy structure opens its first doctrine talent (doctrineTalents.ts). Only with the command.
   if (t.building && s.setup?.generalCommand && isStructure(t.building)) talentStructureKill(s, by);
+  // heroes:D4. A field General killed by his doctrine's rival (rivals.ts). Only with the command.
+  if (t.unit && t.unit.kind === 'general' && s.setup?.generalCommand) rivalKill(s, by, victimOwner);
   // Salvage crews (development lines): paid for every enemy vehicle or aircraft destroyed.
   if (t.unit && salvageOf(s, by)) {
     const cat = UNITS[t.unit.kind].category;

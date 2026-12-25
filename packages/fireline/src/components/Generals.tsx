@@ -5,6 +5,7 @@
  */
 import { generalHeld } from '../sim/prisoners';
 import { guardsOf } from '../sim/bodyguard';
+import { DOCTRINE_COMMIT_TICKS, DOCTRINE_COMMITTED, DOCTRINE_RIVAL_SETBACK, GENERAL_RIVALS } from '../sim/rules';
 import { postOn, postProblem, postShut } from '../sim/commandPost';
 import {
   GENERAL_LINE_CUT_TICKS,
@@ -539,6 +540,23 @@ export function GeneralsPanel() {
         <DoctrineSignatures />
         {/* heroes:D2 and D3. Doctrine talents and the computer's style. */}
         <DoctrineTalentsManual />
+        {/* heroes:D4. Rivalries and intercepted orders (rivals.ts). */}
+        <li data-testid="doctrine-rivals-help">
+          <strong>Rivals.</strong> With Generals&apos; command on,{' '}
+          {[...new Set(GENERAL_IDS.map(g => [g, GENERAL_RIVALS[g]].sort().join('|')))].map((pair, i, all) => {
+            const [a, b] = pair.split('|') as GeneralId[];
+            return (
+              <span key={pair}>
+                {GENERALS[a].name.replace('General ', '')} and {GENERALS[b].name.replace('General ', '')}
+                {i < all.length - 2 ? ', ' : i === all.length - 2 ? ' and ' : ''}
+              </span>
+            );
+          })}{' '}
+          are old rivals: kill your rival&apos;s field General and your signature power is ready at once, and theirs is set back{' '}
+          {seconds(DOCTRINE_RIVAL_SETBACK)} seconds. The computer commits its aimed powers ({DOCTRINE_COMMITTED.map(p => POWERS[p].name).join(', ')}){' '}
+          {seconds(DOCTRINE_COMMIT_TICKS)} seconds ahead: a working Intelligence Centre of yours reads the order, marks the point on the map
+          and says what is coming, and a Feint read so is known for one: its phantoms fool nobody who read it.
+        </li>
         <li>
           If your General falls, its aura goes with it and your doctrine counts at half strength until a replacement arrives. A replacement
           may be trained {seconds(GENERAL_REPLACE_TICKS)} seconds after the fall. The computer keeps its General behind its attack and pulls it

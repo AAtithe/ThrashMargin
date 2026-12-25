@@ -9,12 +9,19 @@
  */
 import { processAction } from '../src/sim/actions';
 import { doctrineAim, doctrinePlan } from '../src/sim/aiDoctrine';
+import { plansReadBy, rivalKill, rivals } from '../src/sim/rivals';
 import { setAutopilotAi } from '../src/sim/ai';
 import { columnSpeedMul, doctrineTakenMul, phantomSeenThrough, radarJammed, signatureOf } from '../src/sim/doctrine';
 import { buildingCentre, dist } from '../src/sim/grid';
 import { powerProblem } from '../src/sim/mission';
 import {
   DEFAULT_SETUP,
+  DOCTRINE_COMMIT_TICKS,
+  DOCTRINE_COMMITTED,
+  DOCTRINE_PLAN_GRACE,
+  DOCTRINE_RIVAL_SETBACK,
+  GENERAL_FACTION,
+  GENERAL_RIVALS,
   DOCTRINE_FIRST_CHARGE,
   DOCTRINE_POWER,
   DOCTRINE_POWERS,
@@ -738,6 +745,113 @@ function offUnchanged(ok: Ok): void {
   }
 }
 
+// ---- heroes:D4. Rivalries and intercepted orders (rivals.ts) ------------------------------------------
+
+/** A working Intelligence Centre (and the power for it) for side o beside its Command Yard. */
+function intel(s: GameState, o: Owner): void {
+  const hq = hqOf(s, o);
+  addBuilding(s, o, 'power', hq.x + 4, hq.y + 5, -100);
+  addBuilding(s, o, 'power', hq.x - 4, hq.y + 5, -100);
+  addBuilding(s, o, 'intelcentre', hq.x, hq.y + 9, -100);
+}
+
+function rivalries(ok: Ok): void {
+  ok(GENERAL_IDS.every(g => GENERAL_RIVALS[GENERAL_RIVALS[g]] === g && GENERAL_RIVALS[g] !== g), 'every General has one rival, and the rivalry runs both ways');
+  ok(GENERAL_IDS.every(g => GENERAL_FACTION[GENERAL_RIVALS[g]] !== GENERAL_FACTION[g]), "each rival serves the other army");
+  const s = battle('hale', 'kade', 'dr-rival', { generals: true });
+  ok(rivals(s, 0, 1) && rivals(s, 1, 0), 'Hale and Kade are rivals');
+  ok(!rivals(battle('hale', 'ilse', 'dr-norival', { generals: true }), 0, 1), 'Hale and Ilse are not');
+  // Killing the rival's field General: ours ready now, theirs set back.
+  s.powers![0].laststand = 2000;
+  s.powers![1].feint = 900;
+  const k = copy(s);
+  rivalKill(k, 0, 1);
+  ok(k.powers![0].laststand === 0, "Hale's Last Stand is ready at once");
+  ok(k.powers![1].feint === 900 + DOCTRINE_RIVAL_SETBACK, `Kade's Feint set back ${DOCTRINE_RIVAL_SETBACK / 10} seconds`);
+  ok(k.log.some(l => l.text.startsWith('General Hale has beaten his old rival')), 'the victor is told');
+  const lost = copy(s);
+  rivalKill(lost, 1, 0);
+  ok(lost.log.some(l => l.text.startsWith('Our field General has fallen to General Kade')) && lost.powers![0].laststand === 2000 + DOCTRINE_RIVAL_SETBACK, 'and the loser, his power set back');
+  const n = copy(battle('hale', 'ilse', 'dr-norival', { generals: true }));
+  n.powers![0].laststand = 2000;
+  rivalKill(n, 0, 1);
+  ok(n.powers![0].laststand === 2000, 'not rivals: nothing');
+  // Through the fight itself: a tank kills Kade's field General.
+  const f = copy(s);
+  const hq1 = buildingCentre(hqOf(f, 1));
+  const gen = addUnit(f, 1, 'general', hq1.x + 5, hq1.y + 5);
+  gen.hp = 5;
+  const tank = addUnit(f, 0, 'tank', hq1.x + 5, hq1.y + 8);
+  tank.order = { type: 'attack', target: gen.id };
+  let r = f;
+  for (let i = 0; i < 80 && r.units.some(u => u.id === gen.id && u.hp > 0); i++) r = processAction(r, { type: 'tick' });
+  ok(!r.units.some(u => u.id === gen.id && u.hp > 0), 'the tank kills him');
+  ok(r.powers![0].laststand === 0 && r.powers![1].feint! > 900, 'and the rivalry pays out in the battle');
+  const off = battle('hale', 'kade', 'dr-rival-off', { generals: true, generalCommand: false });
+  ok(!rivals(off, 0, 1), 'without the command, no rivalry');
+}
+
+function intercepts(ok: Ok): void {
+  const s = battle('voss', 'kade', 'dr-plan', { generals: true });
+  const hq1 = buildingCentre(hqOf(s, 1));
+  const enemy = s.buildings.filter(b => b.owner === 0);
+  const wave = [0, 1, 2, 3].map(i => addUnit(s, 1, 'rifleman', hq1.x + i * 0.4, hq1.y + 3));
+  ok(DOCTRINE_COMMITTED.includes('feint') && DOCTRINE_COMMITTED.includes('jamming') && !DOCTRINE_COMMITTED.includes('laststand'), 'aimed powers are committed; instant ones are not');
+  // Too early: nothing.
+  const early = copy(s);
+  early.powers![1].feint = DOCTRINE_COMMIT_TICKS + 50;
+  doctrinePlan(early, 1, hq1, enemy, [], wave, null);
+  ok(early.players[1].sigPlan === undefined, `more than ${DOCTRINE_COMMIT_TICKS / 10} seconds from ready: nothing committed`);
+  // A minute out: committed, not called.
+  const a = copy(s);
+  a.powers![1].feint = DOCTRINE_COMMIT_TICKS - 100;
+  doctrinePlan(a, 1, hq1, enemy, [], wave, null);
+  const plan = a.players[1].sigPlan!;
+  ok(!!plan && plan.power === 'feint' && plan.at === a.tick + DOCTRINE_COMMIT_TICKS && a.phantoms === undefined, 'a minute ahead it commits the Feint to a point, and calls nothing yet');
+  ok(plan.read === 0 && !a.log.some(l => /^Intercepted orders/.test(l.text)), 'nobody reads it without an Intelligence Centre');
+  // An Intelligence Centre reads it.
+  const b = copy(s);
+  intel(b, 0);
+  b.powers![1].feint = DOCTRINE_COMMIT_TICKS - 100;
+  doctrinePlan(b, 1, hq1, b.buildings.filter(x => x.owner === 0), [], wave, null);
+  ok((b.players[1].sigPlan!.read & 1) === 1, 'a working Intelligence Centre reads it at once');
+  ok(b.log.some(l => /^Intercepted orders: General Kade will call Feint/.test(l.text) && /It is a Feint/.test(l.text)), 'and names it: a Feint');
+  ok(plansReadBy(b, 0).length === 1 && plansReadBy(b, 1).length === 0, 'the point is marked for the reader alone');
+  ok(seatView(b, 1).players[0].sigPlan!.read === 2, 'the seat view swaps who read it');
+  // One built later reads it within a second.
+  const late = copy(a);
+  intel(late, 0);
+  const l2 = tick(late, 20);
+  ok((l2.players[1].sigPlan!.read & 1) === 1, 'an Intelligence Centre working later reads it before the call');
+  // The hour comes: called at the committed point; its phantoms fool nobody who read it.
+  let c = tick(b, DOCTRINE_COMMIT_TICKS);
+  ok(c.powers![1].feint === 0 && c.players[1].sigPlan !== undefined, 'by its hour the power is ready, the plan still held');
+  doctrinePlan(c, 1, hq1, c.buildings.filter(x => x.owner === 0), [], wave, null);
+  ok(c.players[1].sigPlan === undefined && (c.phantoms?.length ?? 0) > 0, 'then it calls the Feint');
+  ok(c.phantoms!.every(ph => ph.named === 1 && phantomSeenThrough(c, ph, 0)), 'and every phantom is known for one by the side that read it');
+  const unread = tick(a, DOCTRINE_COMMIT_TICKS);
+  doctrinePlan(unread, 1, hq1, enemy, [], wave, null);
+  ok((unread.phantoms?.length ?? 0) > 0 && unread.phantoms!.every(ph => ph.named === undefined && !phantomSeenThrough(unread, ph, 0)), 'unread, the phantoms fool as before');
+  // A plan never called is given up.
+  const stale = copy(a);
+  stale.powers![1].feint = 99999;
+  const st = tick(stale, DOCTRINE_COMMIT_TICKS + DOCTRINE_PLAN_GRACE + 20);
+  ok(st.players[1].sigPlan === undefined, 'a plan not called by its hour and the grace after is given up');
+  // Saves.
+  const m = migrateState(copy(b))!;
+  ok(json(m.players[1].sigPlan) === json(b.players[1].sigPlan), 'a save keeps the plan');
+  const cm = migrateState(copy(c))!;
+  ok(cm.phantoms!.every(ph => ph.named === 1), 'and who knows the phantoms');
+  const junk = copy(b) as unknown as { players: Record<string, unknown>[] };
+  junk.players[1].sigPlan = { power: 'laststand', x: 1, y: 1, at: 5, read: 1 };
+  junk.players[0].sigPlan = { power: 'ironcolumn', x: -1, y: 1, at: 5, read: 1 };
+  const j = migrateState(junk as never)!;
+  ok(j.players[1].sigPlan === undefined && j.players[0].sigPlan === undefined, "another General's power, or a point off the map, is dropped");
+  const off = copy(b);
+  off.setup = { ...off.setup!, generalCommand: false };
+  ok(migrateState(off)!.players.every(p => p.sigPlan === undefined), 'without the command, plans are dropped');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Doctrine Generals: the setup toggle', setups],
   ['Doctrine Generals: grant, charge and refusals', quiet(grantAndCharge)],
@@ -752,5 +866,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Doctrine talents: saves and replay', quiet(talentSaves)],
   ["Doctrine Generals: the computer in its General's style", quiet(generalStyle)],
   ['Doctrine Generals: battles without the command unchanged', offUnchanged],
+  ['Doctrine rivals: the rivalry pays out', quiet(rivalries)],
+  ['Doctrine rivals: intercepted orders', quiet(intercepts)],
 ];
 

@@ -87,6 +87,7 @@ import { auraRangeOf } from '../sim/generals';
 import { generalRankOf } from '../sim/generalRank';
 import { wellGuarded } from '../sim/bodyguard';
 import { postSeenBy, postShut } from '../sim/commandPost';
+import { plansReadBy } from '../sim/rivals';
 import { GENERAL_WAVER_TICKS } from '../sim/rules';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
 import { drawBatteryMark, drawIntercept, INTERCEPT_LIFT } from './fx/fortification';
@@ -1101,6 +1102,25 @@ export class Renderer {
           ctx.stroke();
           ctx.setLineDash([]);
         }
+      }
+    }
+
+    // heroes:D4. The enemy's committed signature power, read by our Intelligence Centre (rivals.ts): a
+    // dashed ring at the point with what is coming and when.
+    if (cur.players.some(p => p.sigPlan)) {
+      for (const plan of plansReadBy(cur, 0)) {
+        const x = plan.x * TILE;
+        const y = plan.y * TILE;
+        if (!inView(x, y)) continue;
+        ctx.save();
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = 'rgba(255,214,120,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 3 * TILE, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawBadge(ctx, x, y - 3 * TILE - 14, `INTERCEPTED: ${POWERS[plan.power].name} ${Math.ceil(plan.left / 10)}s`, t);
       }
     }
 

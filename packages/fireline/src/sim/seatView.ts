@@ -65,6 +65,8 @@ export function seatView(s: GameState, seat: number): GameState {
       owner: sw(p.owner),
       // heroes:F1. Who saw the field General's last order: a bit per side, swapped with the sides.
       ...(p.fieldOrder ? { fieldOrder: { ...p.fieldOrder, seen: s.players.reduce((m, _, o) => (p.fieldOrder!.seen & (1 << o) ? m | (1 << sw(o)) : m), 0) } } : {}),
+      // heroes:D4. Who read the computer's committed plan: a bit per side, swapped with the sides.
+      ...(p.sigPlan ? { sigPlan: { ...p.sigPlan, read: s.players.reduce((m, _, o) => (p.sigPlan!.read & (1 << o) ? m | (1 << sw(o)) : m), 0) } } : {}),
     })),
     projectiles: s.projectiles.map(unit),
     ai: pair(s.ai)!,
@@ -98,7 +100,8 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.smokes) v.smokes = tuples(s.smokes, 4);
   // Doctrine Generals (doctrine.ts): the caller and the side jammed swapped; phantoms like units.
   if (s.doctrineFx) v.doctrineFx = s.doctrineFx.map(e => ({ ...e, owner: sw(e.owner), ...(e.target !== undefined ? { target: sw(e.target) } : {}) }));
-  if (s.phantoms) v.phantoms = s.phantoms.map(unit);
+  // heroes:D4: and who knows a phantom for one, a bit per side.
+  if (s.phantoms) v.phantoms = s.phantoms.map(ph => ({ ...unit(ph), ...(ph.named !== undefined ? { named: s.players.reduce((m, _, o) => (ph.named! & (1 << o) ? m | (1 << sw(o)) : m), 0) } : {}) }));
   if (s.reveals) v.reveals = tuples(s.reveals, 4);
   // Prisoners (prisoners.ts): whose man and who holds him, swapped with the sides.
   if (s.prisoners) v.prisoners = s.prisoners.map(p => ({ ...p, of: sw(p.of), by: sw(p.by) }));
