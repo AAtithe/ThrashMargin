@@ -575,3 +575,9 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: F2 rank and a choice, F3 morale (`generalRank.ts`, `aiGeneralRank.ts`, the fall through `generalFalls`); six new sections in `scripts/drive-general.ts`.
 - 2026-12-25: G0.5 and F6 built: one prisoners module (`prisoners.ts`, `aiPrisoners.ts`), the field General taken, not killed, freed by his prison taken or destroyed or by a Commando, given up for a replacement; the Spy's debrief shared as `talks` (`scripts/drive-prisoners.ts`).
 - 2026-12-25: C1 and C7 built (§1.1): the Commando's remote charges, satchels and Detonate, hidden from the owner and defused by infantry or an Engineer, the computer planting, detonating and defusing; Short fuse and Extra satchel (`commandos.ts`, `drive-commando.ts`).
+- 2026-12-25: round one checked together: `npm run check` and `npm run check:deep` pass on the merged
+  branch. Ladder with heroes and Generals on (`ladder:fire -- --map random --heroes --generals`, 150 seeds
+  per match, 1650 battles): Hard beats Normal 89.3% (86 to 93%), Normal beats Easy 98.0%, the new
+  commander beats the frozen one 59.0% at Normal and 73.0% at Hard (it uses the new abilities and the
+  frozen one does not); one battle of 1650 unfinished (frozen against frozen). The difficulty order holds
+  and nothing stalls.
