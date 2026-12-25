@@ -75,6 +75,11 @@ export interface CampaignState {
   lastMission: string | null;
   /** Campaign difficulty (campaign/difficulty.ts): applies to each mission when it is deployed. */
   difficulty: Difficulty;
+  /**
+   * Major Kessel of the Combine (fireline-heroes-design.md §3 A4): the missions he has got away from, and whether
+   * he has been destroyed. Absent: he has not been met.
+   */
+  kessel?: { beaten: number; destroyed?: true };
 }
 
 /**

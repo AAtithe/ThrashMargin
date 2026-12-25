@@ -15,7 +15,7 @@ import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
 // heroes:E6.
 import { DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../sim/rules';
-import { ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
+import { ACE_DUEL_MARKS, ACE_DUEL_MUL, ACE_DUEL_RANGE, ACE_GRUDGE_MUL, ACE_SENSE_RANGE, KESSEL_MARKS_PER_RETURN, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -638,6 +638,15 @@ export default function HowToPlay() {
               her target and keep up with her Overdrive. If she is knocked out the platoon breaks and wavers for{' '}
               {seconds(ACE_PLATOON_LEADERLESS_TICKS)}. The computer forms one for an attack, and goes for an Ace it knows who leads
               one: keep her plain.
+            </li>
+            <li>
+              Rival Aces <strong>sense each other</strong> within {ACE_SENSE_RANGE} tiles: you are told which way she is, and
+              you know her whatever her colours. Within {ACE_DUEL_RANGE} tiles, both in their tanks, they duel: each does{' '}
+              {Math.round((ACE_DUEL_MUL - 1) * 100)}% more to the other. Knocking out a rival Ace is worth {ACE_DUEL_MARKS} kill
+              marks, and the one knocked out holds a grudge: {Math.round((ACE_GRUDGE_MUL - 1) * 100)}% more to that rival at any
+              range, sensed from twice as far. In the campaign, Major Kessel of the Combine meets you in Convoy North and again
+              at the Bastion Line: knocked out, he walks home and gets away, to return a level stronger with{' '}
+              {KESSEL_MARKS_PER_RETURN} more marks. Destroy or take him on foot and he is gone for good.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

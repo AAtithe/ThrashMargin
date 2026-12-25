@@ -11,13 +11,24 @@
  */
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { aceAi, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
+import { aceAi, aceFireMul, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, inDuel, kesselFate, kesselStrength, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
+import { ACT_TWO } from '../src/campaign/act2';
 import { heroKeptBack } from '../src/sim/aiHeroes';
 import { stealthSeen } from '../src/sim/sites';
 import { unitSpecOf } from '../src/sim/specs';
 import { buildingCentre } from '../src/sim/grid';
 import { missionOutcome } from '../src/sim/mission';
 import {
+  ACE_DUEL_MARKS,
+  ACE_DUEL_MUL,
+  ACE_DUEL_RANGE,
+  ACE_DUEL_RETREAT,
+  ACE_GRUDGE_MUL,
+  ACE_SENSE_RANGE,
+  DAMAGE_VS,
+  KESSEL_LEVEL,
+  KESSEL_MARKS,
+  KESSEL_MARKS_PER_RETURN,
   ACE_FOCUS_TILES,
   ACE_PLATOON_LEADERLESS_TICKS,
   ACE_PLATOON_RANGE,
@@ -902,6 +913,220 @@ function platoonSaveTests(ok: Ok): void {
   ok(!/"platoon"/.test(json(tick(copy(s), 100))), 'no platoon, no field');
 }
 
+// ---------------------------------------------------------------------------------------------
+// A4: the nemesis
+
+/** Our Ace and an enemy Ace `d` tiles east of her. */
+function rivals(seed: string, d: number) {
+  const b = scene(seed);
+  const foe = put(b.s, 1, 'ace', b.cx + d, b.cy, true);
+  foe.hero = { level: 1, xp: 0, abilityCd: 0 };
+  return { ...b, foe };
+}
+
+function senseTests(ok: Ok): void {
+  const { s, ace, foe } = rivals('ace-sense', ACE_SENSE_RANGE - 2);
+  ok(aceKnown(s, uOf(s, foe.id)!, 0) && aceKnown(s, uOf(s, ace.id)!, 1), `within ${ACE_SENSE_RANGE} tiles each knows the other, plain or not`);
+  ok(asSeen(s, uOf(s, foe.id)!, 0).kind === 'ace', 'and so the screen shows her as the Ace');
+  const t = tick(s, 6);
+  ok(json(uOf(t, ace.id)!.hero!.sensed) === json([foe.id]) && json(uOf(t, foe.id)!.hero!.sensed) === json([ace.id]), 'each senses the other');
+  const said = t.log.filter(l => /senses the enemy Ace to the east/.test(l.text)).length;
+  ok(said === 1, 'we are told once, and which way');
+  ok(tick(t, 30).log.filter(l => /senses the enemy Ace/.test(l.text)).length === 1, 'and not again while she stays in range');
+  const far = rivals('ace-sense-far', ACE_SENSE_RANGE + 2);
+  const ft = tick(far.s, 6);
+  ok(!aceKnown(ft, uOf(ft, far.foe.id)!, 0) && uOf(ft, far.ace.id)!.hero!.sensed === undefined, 'further off, nothing');
+  const g = copy(far.s);
+  uOf(g, far.ace.id)!.hero!.grudge = far.foe.id;
+  ok(aceKnown(g, uOf(g, far.foe.id)!, 0), 'with a grudge she senses her rival from twice as far');
+  ok(!aceKnown(g, uOf(g, far.ace.id)!, 1), 'one way only');
+}
+
+function duelTests(ok: Ok): void {
+  const { s, ace, foe } = rivals('ace-duel', ACE_DUEL_RANGE - 1);
+  const a = uOf(s, ace.id)!;
+  const f = uOf(s, foe.id)!;
+  ok(aceFireMul(s, a, { unit: f }) === ACE_DUEL_MUL && aceFireMul(s, f, { unit: a }) === ACE_DUEL_MUL && inDuel(s, a), `within ${ACE_DUEL_RANGE} tiles they duel, ${ACE_DUEL_MUL} each way`);
+  const tank = put(s, 1, 'tank', a.x + 2, a.y, true);
+  ok(aceFireMul(s, a, { unit: tank }) === 1, 'at anything else, as ever');
+  const far = rivals('ace-duel-far', ACE_DUEL_RANGE + 1);
+  ok(aceFireMul(far.s, uOf(far.s, far.ace.id)!, { unit: uOf(far.s, far.foe.id)! }) === 1, 'further off, no duel');
+  const af = copy(s);
+  uOf(af, foe.id)!.hero!.afoot = true;
+  ok(aceFireMul(af, uOf(af, ace.id)!, { unit: uOf(af, foe.id)! }) === 1 && !inDuel(af, uOf(af, ace.id)!), 'on foot, no duel');
+  uOf(af, ace.id)!.hero!.grudge = foe.id;
+  ok(aceFireMul(af, uOf(af, ace.id)!, { unit: uOf(af, foe.id)! }) === ACE_GRUDGE_MUL, 'a grudge bites at any range, on foot or not');
+  // In a real shot: the damage a rival takes from her is ACE_DUEL_MUL times a Tank's.
+  const hit = (x: GameState, shooter: number, target: number) => {
+    const before = uOf(x, target)!.hp;
+    let lost = 0;
+    walk(x, 40, y => {
+      const v = uOf(y, target);
+      if (v && !lost && v.hp < before) lost = before - v.hp;
+    });
+    return lost;
+  };
+  const d1 = copy(s);
+  uOf(d1, ace.id)!.stance = 'guard';
+  uOf(d1, foe.id)!.stance = 'hold';
+  d1.units = d1.units.filter(u => u.id !== tank.id);
+  uOf(d1, foe.id)!.x = uOf(d1, ace.id)!.x + 4;
+  const duelHit = hit(d1, ace.id, foe.id);
+  ok(duelHit > 0 && Math.abs(duelHit - Math.round(UNITS.ace.weapon!.damage * ACE_DUEL_MUL * DAMAGE_VS.shell.heavy)) <= 1, `her shell does ${duelHit} to a rival in a duel (${UNITS.ace.weapon!.damage} times ${ACE_DUEL_MUL} times the armour)`);
+}
+
+function duelMarksTests(ok: Ok): void {
+  const { s, ace, foe } = rivals('ace-duel-marks', 4);
+  uOf(s, ace.id)!.stance = 'guard';
+  uOf(s, foe.id)!.hp = 5;
+  uOf(s, ace.id)!.hero!.marks = 2;
+  let at = -1;
+  const t = walk(s, 60, x => {
+    if (at < 0 && uOf(x, foe.id)?.hero?.afoot) at = x.tick;
+  });
+  ok(at > 0, 'she knocks out the rival Ace');
+  ok(uOf(t, ace.id)!.hero!.marks === 2 + ACE_DUEL_MARKS, `for ${ACE_DUEL_MARKS} kill marks`);
+  ok(uOf(t, foe.id)!.hero!.grudge === ace.id, 'and the rival holds a grudge against her');
+  ok(t.log.some(l => /knocked out the enemy Ace/.test(l.text)), 'we are told');
+  // A rival already on foot is one mark.
+  const af = rivals('ace-duel-afoot', 2.5);
+  uOf(af.s, af.ace.id)!.stance = 'guard';
+  const ff = uOf(af.s, af.foe.id)!;
+  ff.hero!.afoot = true;
+  ff.maxHp = ACE_AFOOT_HP;
+  ff.hp = 3;
+  const at2 = tick(af.s, 40);
+  ok(!uOf(at2, af.foe.id) && uOf(at2, af.ace.id)!.hero!.marks === 1, 'killing a rival on foot is one mark');
+}
+
+function rivalComputerTests(ok: Ok): void {
+  // Losing a duel, the computer's Ace pulls back home.
+  const { s, ace, foe } = rivals('ace-rival-ai', 5);
+  const f = uOf(s, foe.id)!;
+  f.hp = Math.floor(maxHpOf(f) * (ACE_DUEL_RETREAT - 0.1));
+  f.stance = 'guard';
+  const r = copy(s);
+  aceAi(r, 1);
+  const home = homeFor(r, uOf(r, foe.id)!)!;
+  const o = uOf(r, foe.id)!.order;
+  ok(o.type === 'move' && Math.abs(o.x - buildingCentre(home).x) < 1, 'losing a duel, the computer\'s Ace pulls back home');
+  const even = copy(s);
+  uOf(even, ace.id)!.hp = 10;
+  aceAi(even, 1);
+  ok(uOf(even, foe.id)!.order.type !== 'move', 'with the rival weaker, she fights on');
+  // A grudge: she goes for her rival when she senses her.
+  const g = rivals('ace-rival-grudge', 10);
+  uOf(g.s, g.foe.id)!.hero!.grudge = g.ace.id;
+  uOf(g.s, g.foe.id)!.stance = 'guard';
+  aceAi(g.s, 1);
+  const go = uOf(g.s, g.foe.id)!.order;
+  ok(go.type === 'attack' && go.target === g.ace.id, 'holding a grudge, she goes for the rival she senses');
+}
+
+function kesselTests(ok: Ok): void {
+  const convoy = ACT_TWO.find(m => m.id === 'convoy-north')!;
+  const bastion = ACT_TWO.find(m => m.id === 'bastion-line')!;
+  ok(!!convoy.kessel && !!bastion.kessel, 'Major Kessel is in Convoy North and the Bastion Line');
+  let c = newCampaign('Tester');
+  c = { ...c, heroes: { ...c.heroes, ace: { ...c.heroes.ace, unlocked: true } } };
+  const ctx = missionContext(c, convoy, 'm', 0);
+  ok(ctx.kessel === undefined, 'a campaign that has not met him passes nothing');
+  const st = createMissionState(campaignMission(c, convoy), ctx);
+  ok(st.mission!.kessel?.state === 'waiting' && st.mission!.kessel.level === KESSEL_LEVEL && st.mission!.kessel.marks === KESSEL_MARKS, `he waits to come, at level ${KESSEL_LEVEL} with ${KESSEL_MARKS} marks`);
+  ok(!st.units.some(u => u.hero?.nemesis), 'and is not on the field before his time');
+  for (const o of [0, 1, 2, 3] as Owner[]) setAutopilotAi(() => {}, o);
+  try {
+    const pre = copy(st);
+    pre.tick = convoy.kessel!.at - 1;
+    const t = processAction(pre, { type: 'tick' });
+    const k = t.units.find(u => u.hero?.nemesis === 'kessel')!;
+    ok(!!k && k.owner === 1 && k.hero!.painted === true && k.hero!.marks === KESSEL_MARKS && k.hero!.level === KESSEL_LEVEL && t.mission!.kessel!.state === 'field' && t.mission!.kessel!.id === k.id, 'at his time he arrives, painted, for the Combine');
+    ok(k.order.type === 'attackMove' && t.log.some(l => /Major Kessel/.test(l.text)), 'attack-moving, and we are told');
+    ok(st.mission!.kessel!.state === 'waiting', 'the battle before is untouched (his record is replaced, never edited)');
+    ok(kesselFate(t) === 'unbeaten', 'standing in his tank he is unbeaten');
+    // Knocked out: on foot, and home he gets away.
+    const ko = copy(t);
+    uOf(ko, k.id)!.hp = 0;
+    const kt = processAction(ko, { type: 'tick' });
+    ok(uOf(kt, k.id)?.hero?.afoot === true && kesselFate(kt) === 'beaten', 'knocked out, he is on foot: beaten');
+    const home = homeFor(kt, uOf(kt, k.id)!)!;
+    const hc = buildingCentre(home);
+    const by = copy(kt);
+    const kk = uOf(by, k.id)!;
+    kk.x = home.x - 1.2;
+    kk.y = hc.y;
+    const esc = processAction(processAction(by, { type: 'tick' }), { type: 'tick' });
+    ok(!uOf(esc, k.id) && esc.mission!.kessel!.state === 'escaped' && esc.log.some(l => /got away on foot/.test(l.text)), 'home on foot, he gets away rather than remount');
+    ok(kesselFate(esc) === 'beaten', 'and counts as beaten');
+    // Killed on foot: destroyed.
+    const kill = copy(kt);
+    uOf(kill, k.id)!.hp = 0;
+    const dead = processAction(kill, { type: 'tick' });
+    ok(dead.mission!.kessel!.state === 'destroyed' && kesselFate(dead) === 'destroyed' && dead.log.some(l => /Major Kessel is dead/.test(l.text)), 'killed on foot, he is destroyed');
+    // The campaign carries him.
+    const won = copy(esc);
+    won.mission!.result = 'won';
+    const out = missionOutcome(won)!;
+    ok(out.kessel === 'beaten', 'the outcome says he got away');
+    const c2 = applyOutcome(c, convoy, out);
+    ok(c2.kessel?.beaten === 1 && !c2.kessel.destroyed, 'the campaign counts it');
+    const ctx2 = missionContext(c2, bastion, 'm2', 0);
+    const st2 = createMissionState(campaignMission(c2, bastion), ctx2);
+    const s2 = kesselStrength(1);
+    ok(ctx2.kessel === 1 && st2.mission!.kessel!.level === KESSEL_LEVEL + 1 && st2.mission!.kessel!.marks === KESSEL_MARKS + KESSEL_MARKS_PER_RETURN && s2.level === KESSEL_LEVEL + 1, 'at the Bastion Line he is back, a level stronger with more marks');
+    const unb = applyOutcome(c, convoy, { ...out, kessel: 'unbeaten' });
+    ok(unb.kessel?.beaten === 0, 'never knocked out, he comes back as he was');
+    const wonDead = copy(dead);
+    wonDead.mission!.result = 'won';
+    const c3 = applyOutcome(c, convoy, missionOutcome(wonDead)!);
+    ok(c3.kessel?.destroyed === true, 'destroyed, the campaign remembers');
+    const ctx3 = missionContext(c3, bastion, 'm3', 0);
+    ok(ctx3.kessel === null && createMissionState(campaignMission(c3, bastion), ctx3).mission!.kessel === undefined, 'and he never comes again');
+    ok(applyOutcome(c3, bastion, { ...out, missionId: bastion.id, kessel: 'beaten' }).kessel?.destroyed === true, 'nothing brings him back');
+    // A mission without him says nothing of him.
+    const other = MISSIONS.find(m => !m.kessel)!;
+    const os = createMissionState(campaignMission(c, other), missionContext(c, other, 'o', 0));
+    const oo = copy(os);
+    oo.mission!.result = 'won';
+    ok(os.mission!.kessel === undefined && missionOutcome(oo)!.kessel === undefined && applyOutcome(c, other, missionOutcome(oo)!).kessel === undefined, 'a mission without him leaves the campaign\'s record alone');
+    // The campaign save.
+    const save = newCampaignSave('c1', 'Camp', 'Tester', 0);
+    const withK = (k: unknown) => migrateCampaignSave({ ...save, campaign: { ...c2, kessel: k } })!.campaign.kessel;
+    ok(json(withK({ beaten: 2 })) === json({ beaten: 2 }) && json(withK({ beaten: 1, destroyed: true })) === json({ beaten: 1, destroyed: true }), 'the campaign save keeps him');
+    for (const bad of [{ beaten: -1 }, { beaten: 1.5 }, { beaten: 'x' }, 'x', null]) ok(withK(bad) === undefined, `an unsound record is dropped (${json(bad)})`);
+    ok(json(withK({ beaten: 1, destroyed: 'yes' })) === json({ beaten: 1 }), 'an unsound destroyed is dropped');
+    // The battle save.
+    const back = migrateState(copy(t))!;
+    ok(json(back.mission!.kessel) === json(t.mission!.kessel) && uOf(back, k.id)!.hero!.nemesis === 'kessel', 'a battle save keeps him');
+    const junkK: [string, unknown][] = [['state', 'gone'], ['level', 0], ['marks', 99], ['at', -1], ['id', undefined], ['say', 3], ['tx', 'x']];
+    for (const [key, v] of junkK) {
+      const j = copy(t) as unknown as { mission: { kessel: Record<string, unknown> } };
+      j.mission.kessel[key] = v;
+      ok(migrateState(j)!.mission!.kessel === undefined, `an unsound record is dropped (${key} ${json(v)})`);
+    }
+  } finally {
+    for (const o of [0, 1, 2, 3] as Owner[]) setAutopilotAi(null, o);
+  }
+}
+
+function nemesisSaveTests(ok: Ok): void {
+  const { s, ace, foe } = rivals('ace-nemesis-save', 6);
+  uOf(s, ace.id)!.hero = { level: 1, xp: 0, abilityCd: 0, sensed: [foe.id], grudge: foe.id };
+  const back = migrateState(copy(s))!;
+  ok(json(uOf(back, ace.id)!.hero!.sensed) === json([foe.id]) && uOf(back, ace.id)!.hero!.grudge === foe.id, 'sensed rivals and a grudge survive a save');
+  ok(json(tick(migrateState(copy(s))!, 200)) === json(tick(copy(s), 200)), 'and play on the same');
+  const junk: [string, unknown][] = [['sensed', []], ['sensed', [1.5]], ['sensed', 'x'], ['grudge', 0], ['grudge', 'x'], ['nemesis', 'bob']];
+  for (const [k, v] of junk) {
+    const j = copy(s) as unknown as { units: { id: number; hero: Record<string, unknown> }[] };
+    j.units.find(u => u.id === ace.id)!.hero[k] = v;
+    ok((migrateState(j)!.units.find(u => u.id === ace.id)!.hero as unknown as Record<string, unknown>)[k] === undefined, `an unsound ${k} is dropped (${json(v)})`);
+  }
+  const play = (x: GameState) => tick(x, 400);
+  ok(json(play(copy(s))) === json(play(copy(s))), 'a duel replays byte-identically');
+  const lone = scene('ace-nemesis-lone');
+  ok(!/"sensed"|"grudge"/.test(json(tick(lone.s, 200))), 'one Ace alone carries none of it');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Ace: kill marks', quiet(marksTests)],
   ['Ace: repainting', quiet(paintTests)],
@@ -925,4 +1150,10 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Ace A3: the platoon in battle', quiet(platoonEffectTests)],
   ['Ace A3: the computer', quiet(platoonComputerTests)],
   ['Ace A3: saves and replay', quiet(platoonSaveTests)],
+  ['Ace A4: sensing a rival', quiet(senseTests)],
+  ['Ace A4: the duel', quiet(duelTests)],
+  ['Ace A4: duel marks and the grudge', quiet(duelMarksTests)],
+  ['Ace A4: the computer', quiet(rivalComputerTests)],
+  ['Ace A4: Major Kessel', kesselTests],
+  ['Ace A4: saves and replay', quiet(nemesisSaveTests)],
 ];

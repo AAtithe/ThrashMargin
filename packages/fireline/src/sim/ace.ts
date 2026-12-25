@@ -24,19 +24,35 @@
  * - A3, platoon leader: up to ACE_PLATOON_MAX of her side's tanks follow her (`Unit.platoon`, her id): within
  *   ACE_PLATOON_RANGE they reload faster, take up her target and share Overdrive's speed; knocked out, the
  *   platoon breaks and wavers. The computer forms one for an attack, and goes for an enemy Ace it knows who leads one.
+ * - A4, the nemesis: rival Aces sense each other (ACE_SENSE_RANGE: told where, and known), duel within
+ *   ACE_DUEL_RANGE (aceFireMul), and the one knocked out holds a grudge; knocking out a rival is worth
+ *   ACE_DUEL_MARKS. The campaign's Major Kessel (MissionSpec.kessel, kesselStep) escapes on foot and returns
+ *   stronger, until he is destroyed on foot.
  *
  * Nothing here does anything in a battle without an Ace, and nothing reads a clock or the dice.
  */
 import { buildingCentre, dist, distToBuilding } from './grid';
-import { heroMaxHp, setMaxHp } from './mission';
+import { abilityCooldown, heroMaxHp, placeUnits, setMaxHp } from './mission';
 import { takePrisoner } from './prisoners';
 import {
+  ACE_DUEL_MARKS,
+  ACE_DUEL_MUL,
+  ACE_DUEL_RANGE,
+  ACE_DUEL_RETREAT,
+  ACE_GRUDGE_MUL,
+  ACE_SENSE_RANGE,
+  HERO_LEVEL_XP,
+  HERO_MAX_LEVEL,
+  KESSEL_LEVEL,
+  KESSEL_MARKS,
+  KESSEL_MARKS_PER_RETURN,
   ACE_PLATOON_LEADERLESS_TICKS,
   ACE_PLATOON_MAX,
   ACE_PLATOON_RANGE,
   ACE_PLATOON_RELOAD,
   ACE_TANK_KINDS,
   OVERDRIVE_SPEED,
+  OVERDRIVE_TICKS,
   ACE_AFOOT_SPOT,
   ACE_CAPTURE_RANGE,
   ACE_CAPTURE_SQUAD,
@@ -69,7 +85,7 @@ import { canHit, isAir } from './air';
 import { infantryCommandOn } from './infantry';
 import { unitSpecOf } from './specs';
 import { alarmTo, maxHpOf, tell } from './state';
-import type { Building, GameState, HeroState, Unit } from './types';
+import type { Building, GameState, HeroState, KesselRuntime, MissionRuntime, MissionSpec, Unit } from './types';
 
 /** True for the Ace hero (a unit of kind 'ace' with her hero state). */
 export const isAce = (u: Unit): boolean => u.kind === 'ace' && !!u.hero;
@@ -85,6 +101,7 @@ export function aceStatus(s: GameState, u: Unit): string | null {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return null;
   if (h.afoot) return h.caught ? `Taken in ${Math.ceil((ACE_CAPTURE_TICKS - h.caught) / 10)}s` : h.remount ? `Remounting ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%` : 'On foot';
+  if (inDuel(s, u)) return 'Duelling';
   const n = platoonOf(s, u).length;
   if (n) return `Platoon of ${n}`;
   return null;
@@ -110,6 +127,8 @@ export const aceDreadful = (u: Unit): boolean => isAce(u) && acePainted(u) && ma
 export function aceKnown(s: GameState, u: Unit, by: Owner): boolean {
   if (!isAce(u) || isAlly(s, u.owner, by)) return true;
   if (acePainted(u) || aceShown(s, u)) return true;
+  // A4: an Ace of `by`'s team senses her.
+  if (sensedBy(s, u, by)) return true;
   return spottedBy(s, u, by);
 }
 
@@ -127,11 +146,20 @@ export function asSeen(s: GameState, u: Unit, viewer: Owner): Unit {
   return c;
 }
 
-/** A kill (credit, tick.ts): one more mark, to ACE_MARKS_MAX. In place. */
-export function aceMark(s: GameState, u: Unit): void {
+/**
+ * A kill (credit, tick.ts): one more mark, to ACE_MARKS_MAX, in place. A4: a rival Ace knocked out in her tank
+ * is ACE_DUEL_MARKS, and she holds a grudge against the one who did it.
+ */
+export function aceMark(s: GameState, u: Unit, victim?: Unit): void {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return;
-  const n = Math.min(ACE_MARKS_MAX, (h.marks ?? 0) + 1);
+  const rival = !!victim && isAce(victim) && !victim.hero!.afoot && isEnemy(s, u.owner, victim.owner);
+  if (rival) {
+    victim!.hero!.grudge = u.id;
+    tell(s, u.owner, `The Ace has knocked out the enemy Ace: ${ACE_DUEL_MARKS} kill marks.`, 'good');
+    tell(s, victim!.owner, 'Our Ace was knocked out by the enemy Ace. She will not forget it.', 'bad');
+  }
+  const n = Math.min(ACE_MARKS_MAX, (h.marks ?? 0) + (rival ? ACE_DUEL_MARKS : 1));
   if (n === (h.marks ?? 0)) return;
   h.marks = n;
   if (n === ACE_DREAD_MARKS) tell(s, u.owner, h.painted ? `The Ace has ${n} kill marks: the enemy near her wavers.` : `The Ace has ${n} kill marks. Paint them on and the enemy near her will waver.`, 'good');
@@ -200,6 +228,7 @@ const steady = (s: GameState, v: Unit): boolean => v.vet >= 2 || !!v.hero || UNI
 export function aceTick(s: GameState, u: Unit): void {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return;
+  if ((s.tick + u.id) % 5 === 0 && (h.sensed || s.units.some(v => v !== u && v.kind === 'ace' && v.hero && v.hp > 0 && isEnemy(s, u.owner, v.owner)))) senseStep(s, u, h);
   if (h.afoot) {
     aceAfootStep(s, u, h);
     return;
@@ -309,6 +338,8 @@ export function aceAi(s: GameState, owner: Owner): void {
     }
     if (u.owner !== owner) continue;
     const h = u.hero;
+    // A4: the duel, the grudge, and Kessel's Overdrive.
+    if (rivalAi(s, owner, u)) continue;
     if (h.repaint !== undefined || u.order.type !== 'idle' || u.path.length > 0) continue;
     const m = s.ai[owner];
     // A3: a platoon of the nearest tanks in her wave while it gathers.
@@ -338,6 +369,7 @@ export function aceAi(s: GameState, owner: Owner): void {
  */
 export function aceFallen(s: GameState, u: Unit): void {
   platoonBroken(s, u);
+  if (u.hero?.nemesis === 'kessel') kesselEnds(s, 'destroyed', 'Major Kessel is dead. The Combine\'s Ace will not come back.');
   const marks = u.kind === 'ace' ? (u.hero?.marks ?? 0) : 0;
   if (!marks) return;
   const p = s.players[u.owner];
@@ -433,13 +465,23 @@ function aceAfootStep(s: GameState, u: Unit, h: HeroState): void {
     if (n === 1) tell(s, u.owner, `Enemy infantry are on the Ace: get her away or they take her prisoner in ${ACE_CAPTURE_TICKS / 10} seconds.`, 'bad');
     if (n >= ACE_CAPTURE_TICKS) {
       delete h.caught;
-      if (takePrisoner(s, u, by)) return;
+      if (takePrisoner(s, u, by)) {
+        if (h.nemesis === 'kessel') kesselEnds(s, 'destroyed', 'Major Kessel is our prisoner. The Combine\'s Ace will not come back.');
+        return;
+      }
     } else h.caught = n;
   }
   // Remounting: within ACE_REMOUNT_RANGE of her side's War Factory or Command Yard.
   const home = s.buildings.some(b => remountsAt(b, u.owner) && distToBuilding(u.x, u.y, b) <= ACE_REMOUNT_RANGE);
   if (!home) {
     delete h.remount;
+    return;
+  }
+  // A4: Major Kessel does not remount; home on foot, he gets away, to come back stronger.
+  if (h.nemesis === 'kessel') {
+    u.hp = 0;
+    u.taken = true;
+    kesselEnds(s, 'escaped', 'Major Kessel has got away on foot. He will be back, and stronger.');
     return;
   }
   const n = (h.remount ?? 0) + 1;
@@ -646,4 +688,174 @@ export function migratePlatoons(out: GameState): void {
     delete c.platoon;
     return c;
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// A4: the nemesis
+
+/** How far this Ace senses rival `v`: ACE_SENSE_RANGE, twice that for the one she holds a grudge against. */
+const senseRange = (a: Unit, v: Unit): number => (a.hero?.grudge === v.id ? ACE_SENSE_RANGE * 2 : ACE_SENSE_RANGE);
+
+/** True when an Ace of side `by`'s team senses this enemy Ace. */
+function sensedBy(s: GameState, u: Unit, by: Owner): boolean {
+  for (const a of s.units) {
+    if (a === u || a.kind !== 'ace' || !a.hero || a.hp <= 0 || !isAlly(s, a.owner, by)) continue;
+    const r = senseRange(a, u);
+    if (Math.abs(a.x - u.x) <= r && Math.abs(a.y - u.y) <= r && dist(a.x, a.y, u.x, u.y) <= r) return true;
+  }
+  return false;
+}
+
+/** A compass word for the way from (x, y) to (tx, ty). */
+function compass(x: number, y: number, tx: number, ty: number): string {
+  const ang = Math.atan2(ty - y, tx - x);
+  const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+  return names[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
+/** Every few ticks, from aceTick, in place: rival Aces coming into her sense are announced to her side, once each time. */
+function senseStep(s: GameState, u: Unit, h: HeroState): void {
+  const now: number[] = [];
+  for (const v of s.units) {
+    if (v === u || v.kind !== 'ace' || !v.hero || v.hp <= 0 || !isEnemy(s, u.owner, v.owner)) continue;
+    const r = senseRange(u, v);
+    if (dist(u.x, u.y, v.x, v.y) > r) continue;
+    now.push(v.id);
+    if (h.sensed?.includes(v.id)) continue;
+    const who = v.hero.nemesis === 'kessel' ? 'Major Kessel' : 'the enemy Ace';
+    tell(s, u.owner, `The Ace senses ${who} to the ${compass(u.x, u.y, v.x, v.y)}, ${Math.round(dist(u.x, u.y, v.x, v.y))} tiles off${h.grudge === v.id ? ': the one who knocked her out' : ''}.`, 'info');
+  }
+  // Replaced, never edited in place (cloneState copies the hero shallowly).
+  if (now.length) h.sensed = now;
+  else delete h.sensed;
+}
+
+/** The rival this Ace is duelling: an enemy Ace, both in their tanks, within ACE_DUEL_RANGE. */
+export function duelRival(s: GameState, u: Unit): Unit | undefined {
+  if (!isAce(u) || u.hero!.afoot) return undefined;
+  return s.units.find(v => v !== u && isAce(v) && v.hp > 0 && !v.hero!.afoot && isEnemy(s, u.owner, v.owner) && dist(u.x, u.y, v.x, v.y) <= ACE_DUEL_RANGE);
+}
+
+/** True while this Ace is in a duel. */
+export const inDuel = (s: GameState, u: Unit): boolean => !!duelRival(s, u);
+
+/**
+ * The damage multiplier on the Ace's shot at target `t` (tick.ts, where she fires): ACE_DUEL_MUL at a rival Ace
+ * she is duelling, ACE_GRUDGE_MUL at the one she holds a grudge against (any range, on foot or not), else 1.
+ */
+export function aceFireMul(s: GameState, u: Unit, t: { unit?: Unit }): number {
+  const v = t.unit;
+  const h = u.hero;
+  if (!h || u.kind !== 'ace' || !v || v.kind !== 'ace' || !v.hero || !isEnemy(s, u.owner, v.owner)) return 1;
+  let m = 1;
+  if (!h.afoot && !v.hero.afoot && dist(u.x, u.y, v.x, v.y) <= ACE_DUEL_RANGE) m = ACE_DUEL_MUL;
+  if (h.grudge === v.id) m = Math.max(m, ACE_GRUDGE_MUL);
+  return m;
+}
+
+/**
+ * The computer's own Ace and her rival, once per decision (aceAi), in place; true when it gave her an order.
+ * - In a duel, under ACE_DUEL_RETREAT of her health while the rival has more: she pulls back home.
+ * - Otherwise, sensing the rival she holds a grudge against (and above half health), she goes for her.
+ * - Kessel (a mission's computer Ace, where the free-play hero plan never runs) uses Overdrive in a fight.
+ */
+function rivalAi(s: GameState, owner: Owner, u: Unit): boolean {
+  const h = u.hero!;
+  if (h.afoot) return false;
+  if (h.nemesis && u.engage && !h.active && h.abilityCd === 0) doOverdrive(s, u);
+  const share = (x: Unit) => x.hp / Math.max(1, maxHpOf(x));
+  const r = duelRival(s, u);
+  if (r && share(u) < ACE_DUEL_RETREAT && share(r) > share(u)) {
+    const b = homeFor(s, u);
+    if (b && !(u.order.type === 'move' && u.queue.length === 0 && distToBuilding(u.order.x, u.order.y, b) < 3)) {
+      const c = buildingCentre(b);
+      u.order = { type: 'move', x: c.x, y: c.y };
+      u.path = [];
+      u.pathGoal = -1;
+      u.engage = 0;
+      return true;
+    }
+    return false;
+  }
+  if (h.grudge !== undefined && share(u) > 0.5 && u.engage !== h.grudge) {
+    const v = s.units.find(x => x.id === h.grudge && x.hp > 0 && isEnemy(s, owner, x.owner));
+    if (v && dist(u.x, u.y, v.x, v.y) <= senseRange(u, v) && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
+      u.order = { type: 'attack', target: v.id };
+      u.path = [];
+      u.pathGoal = -1;
+      u.engage = v.id;
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Overdrive for a computer Ace outside the free-play hero plan (mission.ts doAbility's rule, in place). */
+function doOverdrive(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  h.active = { kind: 'overdrive', until: s.tick + OVERDRIVE_TICKS };
+  h.abilityCd = abilityCooldown('ace', h.level, h.talents);
+}
+
+// ---- Major Kessel -----------------------------------------------------------------------------
+
+/** Kessel's level and marks after getting away from `beaten` missions. */
+export function kesselStrength(beaten: number): { level: number; marks: number } {
+  return { level: Math.min(HERO_MAX_LEVEL, KESSEL_LEVEL + beaten), marks: Math.min(ACE_MARKS_MAX, KESSEL_MARKS + KESSEL_MARKS_PER_RETURN * beaten) };
+}
+
+/** The runtime record for a mission's Kessel, from its spec and the campaign's count (createMissionState); null if he is destroyed or not in it. */
+export function kesselFor(spec: MissionSpec, beaten: number | null | undefined): KesselRuntime | null {
+  if (!spec.kessel || beaten === null) return null;
+  const k = spec.kessel;
+  return { at: k.at, x: k.x, y: k.y, ...(k.tx !== undefined && k.ty !== undefined ? { tx: k.tx, ty: k.ty } : {}), say: k.say, ...kesselStrength(beaten ?? 0), state: 'waiting' };
+}
+
+/** What has become of Kessel, replaced whole (never edited in place), with the player told. */
+function kesselEnds(s: GameState, state: 'escaped' | 'destroyed', text: string): void {
+  const k = s.mission?.kessel;
+  if (!k || k.state !== 'field') return;
+  s.mission!.kessel = { ...k, state };
+  tell(s, 0, text, state === 'destroyed' ? 'good' : 'bad');
+}
+
+/** Once a tick, from evaluateMission, in place: Kessel arrives when his time comes. A no-op without him. */
+export function kesselStep(s: GameState): void {
+  const k = s.mission?.kessel;
+  if (!k || k.state !== 'waiting' || s.tick < k.at) return;
+  const [u] = placeUnits(s, 1, ['ace'], k.x, k.y);
+  if (!u) return;
+  u.hero = { level: k.level, xp: HERO_LEVEL_XP[k.level - 1] ?? 0, abilityCd: 0, marks: k.marks, painted: true, nemesis: 'kessel' };
+  setMaxHp(u, heroMaxHp(s, u, k.level));
+  u.hp = maxHpOf(u);
+  if (k.tx !== undefined && k.ty !== undefined) u.order = { type: 'attackMove', x: k.tx, y: k.ty };
+  s.mission!.kessel = { ...k, state: 'field', id: u.id };
+  tell(s, 0, k.say, 'bad');
+}
+
+/** For missionOutcome: what became of Kessel in this battle, or undefined when he was not in it. */
+export function kesselFate(s: GameState): 'unbeaten' | 'beaten' | 'destroyed' | undefined {
+  const k = s.mission?.kessel;
+  if (!k) return undefined;
+  if (k.state === 'destroyed') return 'destroyed';
+  if (k.state === 'escaped') return 'beaten';
+  if (k.state === 'field') return s.units.some(u => u.id === k.id && u.hp > 0 && u.hero?.afoot) ? 'beaten' : s.units.some(u => u.id === k.id && u.hp > 0) ? 'unbeaten' : 'destroyed';
+  return 'unbeaten';
+}
+
+/** migrateState's part for a mission's Kessel: kept only when sound, else dropped. */
+export function migrateKessel(m: MissionRuntime): void {
+  const k = m.kessel as Partial<KesselRuntime> | undefined;
+  if (k === undefined) return;
+  const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const whole = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+  const ok =
+    !!k && typeof k === 'object' && whole(k.at, 0, Number.MAX_SAFE_INTEGER) && fin(k.x) && fin(k.y) && typeof k.say === 'string' &&
+    whole(k.level, 1, HERO_MAX_LEVEL) && whole(k.marks, 1, ACE_MARKS_MAX) && (k.state === 'waiting' || k.state === 'field' || k.state === 'escaped' || k.state === 'destroyed') &&
+    (k.state !== 'field' || whole(k.id, 1, Number.MAX_SAFE_INTEGER)) && (k.tx === undefined) === (k.ty === undefined) && (k.tx === undefined || (fin(k.tx) && fin(k.ty)));
+  if (!ok) {
+    delete m.kessel;
+    return;
+  }
+  m.kessel = { at: k.at!, x: k.x!, y: k.y!, ...(k.tx !== undefined ? { tx: k.tx, ty: k.ty } : {}), say: k.say!, level: k.level!, marks: k.marks!, state: k.state!, ...(k.state === 'field' ? { id: k.id } : {}) };
 }

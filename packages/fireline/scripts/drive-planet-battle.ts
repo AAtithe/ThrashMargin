@@ -840,10 +840,13 @@ const STORY_HASHES: Record<string, string> = {
   'iron-coast:default:600': 'e0fb38e87d4023dc',
   'iron-coast:heroes:0': 'f66347983a9dc50b',
   'iron-coast:heroes:600': 'e0fb38e87d4023dc',
-  'convoy-north:default:0': 'c47404a3ffa6654e',
-  'convoy-north:default:600': '1302f969acb5ec17',
-  'convoy-north:heroes:0': '4c321309663c6f79',
-  'convoy-north:heroes:600': 'e8802d776ffc0d74',
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md A4): Major Kessel is in Convoy North and the Bastion Line.
+  // Built without him (the spec's `kessel` left out), all eight hash exactly to their old values, held in
+  // KESSEL_FREE below and checked: nothing else in either battle moved.
+  'convoy-north:default:0': '9d82db22352fa412',
+  'convoy-north:default:600': 'bf9be9ba694c617f',
+  'convoy-north:heroes:0': 'e07be83ff5261437',
+  'convoy-north:heroes:600': '52ac4b9ad4234823',
   'the-long-hold:default:0': '7a7b7bf697e1a4c1',
   'the-long-hold:default:600': '0f629f8ac812684b',
   'the-long-hold:heroes:0': '7a7b7bf697e1a4c1',
@@ -852,10 +855,10 @@ const STORY_HASHES: Record<string, string> = {
   'firestorm:default:600': 'e8d922453a6cd3ce',
   'firestorm:heroes:0': '309dd21a42c3e690',
   'firestorm:heroes:600': '9c7824cb24369e17',
-  'bastion-line:default:0': '6fc5d2821128734f',
-  'bastion-line:default:600': '7bbcc5455662cef3',
-  'bastion-line:heroes:0': '810baba742293293',
-  'bastion-line:heroes:600': '4da91136717659b3',
+  'bastion-line:default:0': 'e46600f54af76138',
+  'bastion-line:default:600': 'a4d9c925bd804806',
+  'bastion-line:heroes:0': 'e10d3d16a4c98cdc',
+  'bastion-line:heroes:600': '80f9275b595cbbba',
   'last-light:default:0': '06ce448aec1fdf35',
   'last-light:default:600': '1dfb4e88a48e88b1',
   'last-light:heroes:0': 'c964d53636dc6483',
@@ -937,6 +940,18 @@ const SKIRMISH_HASHES: Record<string, string> = {
   'legacy:1500': '0d0d7441bef53bca',
 };
 
+/** The eight story pins from before Major Kessel (A4): his two missions built without him still hash to these. */
+const KESSEL_FREE: Record<string, string> = {
+  'convoy-north:default:0': 'c47404a3ffa6654e',
+  'convoy-north:default:600': '1302f969acb5ec17',
+  'convoy-north:heroes:0': '4c321309663c6f79',
+  'convoy-north:heroes:600': 'e8802d776ffc0d74',
+  'bastion-line:default:0': '6fc5d2821128734f',
+  'bastion-line:default:600': '7bbcc5455662cef3',
+  'bastion-line:heroes:0': '810baba742293293',
+  'bastion-line:heroes:600': '4da91136717659b3',
+};
+
 /** The six map types before the naval war, in their order then: the seeds above follow it. */
 const PRE_NAVAL_MAPS: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon'];
 
@@ -950,6 +965,14 @@ function storyTests(ok: Ok): void {
       ok(hash(s) === STORY_HASHES[`${m.id}:${tag}:0`], `${m.id} (${tag}) byte-identical at tick 0`);
       s = tick(s, 600);
       ok(hash(s) === STORY_HASHES[`${m.id}:${tag}:600`], `${m.id} (${tag}) byte-identical after 600 ticks`);
+      // Major Kessel (A4): without him, his missions are the battles they were.
+      if (m.kessel) {
+        const free = { ...m, kessel: undefined };
+        let f = createMissionState(free, missionContext(c, free, 'x', 0));
+        ok(hash(f) === KESSEL_FREE[`${m.id}:${tag}:0`], `${m.id} (${tag}) without Kessel byte-identical to before him at tick 0`);
+        f = tick(f, 600);
+        ok(hash(f) === KESSEL_FREE[`${m.id}:${tag}:600`], `${m.id} (${tag}) without Kessel byte-identical to before him after 600 ticks`);
+      }
     }
   }
   let k = 0;

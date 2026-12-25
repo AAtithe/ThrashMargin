@@ -1,4 +1,4 @@
-import { migratePlatoons } from './ace';
+import { migrateKessel, migratePlatoons } from './ace';
 import { eraCostMul, eraMul } from './eras';
 import { unpackState } from './pack';
 import { migrateAir } from './air';
@@ -1202,6 +1202,10 @@ function migrateAceHero(h: Partial<HeroState>, out: HeroState): void {
     if (whole(h.remount, 1, ACE_REMOUNT_TICKS - 1)) out.remount = h.remount;
     if (whole(h.caught, 1, ACE_CAPTURE_TICKS - 1)) out.caught = h.caught;
   }
+  // A4: rivals sensed, a grudge, Major Kessel.
+  if (Array.isArray(h.sensed) && h.sensed.length > 0 && h.sensed.length <= 8 && h.sensed.every(x => whole(x, 1, Number.MAX_SAFE_INTEGER))) out.sensed = h.sensed.slice();
+  if (whole(h.grudge, 1, Number.MAX_SAFE_INTEGER)) out.grudge = h.grudge;
+  if (h.nemesis === 'kessel') out.nemesis = 'kessel';
 }
 
 export function migrateState(raw: unknown): GameState | null {
@@ -1418,6 +1422,8 @@ export function migrateState(raw: unknown): GameState | null {
       timeLimit: Number.isFinite(m.timeLimit) ? m.timeLimit! : null,
       result: m.result === 'won' || m.result === 'lost' ? m.result : null,
     };
+    // Major Kessel (ace.ts, A4): kept only when sound.
+    migrateKessel(out.mission);
     // Spies: copied plans, kept only as real, non-hero kinds.
     if (m.stolen !== undefined) {
       const stolen = Array.isArray(m.stolen) ? m.stolen.filter(k => typeof k === 'string' && k in UNITS && !UNITS[k].hero) : [];

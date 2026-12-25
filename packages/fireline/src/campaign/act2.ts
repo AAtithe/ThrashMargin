@@ -148,6 +148,15 @@ export const ACT_TWO: MissionSpec[] = [
       { kind: 'keepAlive', hero: 'engineer' },
     ],
     timeLimit: 14 * MIN,
+    // Major Kessel, the Combine's Ace (fireline-heroes-design.md §3 A4): first met here, with the buggies.
+    kessel: {
+      at: 2 * MIN + 30 * 10,
+      x: 44.5,
+      y: 18.5,
+      tx: 16.5,
+      ty: 18.5,
+      say: 'Major Kessel, the Combine\'s Ace, is coming down the eastern track in his own tank. Knock him out and he will run for home on foot: catch him there and he is finished.',
+    },
     convoy: {
       kinds: n('hauler', 4),
       x: 12.5,
@@ -350,6 +359,13 @@ export const ACT_TWO: MissionSpec[] = [
     fortification: false,
     powers: ['recon'],
     structurePowers: true,
+    // Major Kessel (A4): back on the line, stronger for every time he got away, unless he was destroyed.
+    kessel: {
+      at: 1,
+      x: 48.5,
+      y: 18.5,
+      say: 'Major Kessel is back, dug in behind the Rocket Turrets. Knock him out, and this time do not let him walk home.',
+    },
     objectives: [
       { kind: 'destroy', building: 'rocketturret', count: 4 },
       { kind: 'holdZone', x: 42.5, y: 24.5, r: 3, ticks: 2 * MIN },

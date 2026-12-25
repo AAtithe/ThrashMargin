@@ -17,7 +17,7 @@ import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
 import { phantomSeenThrough } from '../sim/doctrine';
 import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
-import { aceAfoot, aceLook, acePainted, asSeen } from '../sim/ace';
+import { aceAfoot, aceLook, acePainted, asSeen, duelRival } from '../sim/ace';
 import { ACE_CAPTURE_TICKS, ACE_PLATOON_RANGE, ACE_REMOUNT_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS } from '../sim/rules';
 import {
@@ -1090,6 +1090,25 @@ export class Renderer {
         ctx.fillRect(x - r, y + r + 2, r * 2, 3);
         ctx.fillStyle = u.hero.caught ? '#e0533d' : '#7fc4ff';
         ctx.fillRect(x - r, y + r + 2, r * 2 * Math.min(1, k), 3);
+      }
+      // A4: rival Aces in a duel ringed red; Major Kessel named.
+      if (u.kind === 'ace' && u.hero && !u.hero.afoot && duelRival(cur, u)) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(224,83,61,0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (u.hero?.nemesis === 'kessel') {
+        ctx.font = '600 9px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillText('KESSEL', x + 1, y + r + 12);
+        ctx.fillStyle = '#ffd7c9';
+        ctx.fillText('KESSEL', x, y + r + 11);
       }
       if (u.kind === 'ace' && u.hero && (u.hero.marks || u.hero.repaint !== undefined)) drawKillMarks(ctx, x + r - 2, y - r - 13, u.hero.marks ?? 0, acePainted(u), u.hero.repaint, cur.tick);
     }

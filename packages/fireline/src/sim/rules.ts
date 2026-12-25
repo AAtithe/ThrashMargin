@@ -2760,6 +2760,28 @@ export const ACE_PLATOON_RELOAD = 0.9;
 export const ACE_PLATOON_LEADERLESS_TICKS = 150;
 /** The kinds the Ace counts as tanks: a platoon's members (A3) and what she may take the wheel of (A6, less the Atomic Tank). */
 export const ACE_TANK_KINDS: readonly UnitKind[] = ['tank', 'flametank', 'bastion', 'railtank', 'atomictank', 'tankdestroyer'];
+/**
+ * The nemesis (ace.ts, fireline-heroes-design.md §3 A4). Rival Aces sense each other within ACE_SENSE_RANGE (twice
+ * that for one holding a grudge): each side is told where, and knows the other for what she is. Both in their
+ * tanks within ACE_DUEL_RANGE, they duel: each does ACE_DUEL_MUL damage to the other. Knocking out a rival Ace
+ * in her tank is worth ACE_DUEL_MARKS kill marks, and the one knocked out holds a grudge: her shots at that rival
+ * do ACE_GRUDGE_MUL at any range. A computer Ace under ACE_DUEL_RETREAT of her health in a duel pulls back.
+ */
+export const ACE_SENSE_RANGE = 12;
+export const ACE_DUEL_RANGE = 7;
+export const ACE_DUEL_MUL = 1.3;
+export const ACE_DUEL_MARKS = 3;
+export const ACE_GRUDGE_MUL = 1.3;
+export const ACE_DUEL_RETREAT = 0.4;
+/**
+ * The campaign's Major Kessel of the Combine (A4): an enemy Ace in the missions that name him (MissionSpec.kessel),
+ * at KESSEL_LEVEL with KESSEL_MARKS painted on, each one level and KESSEL_MARKS_PER_RETURN marks more for every
+ * mission he has got away from. Beaten in his tank he walks home and escapes; destroyed (or taken) on foot he is
+ * gone from the campaign for good.
+ */
+export const KESSEL_LEVEL = 2;
+export const KESSEL_MARKS = 4;
+export const KESSEL_MARKS_PER_RETURN = 3;
 /** The Ace on foot: a pistol and a rifleman's pace. Read through unitSpecOf (specs.ts), never UNITS. */
 export const ACE_AFOOT_UNIT: UnitSpec = {
   name: 'The Ace (on foot)',

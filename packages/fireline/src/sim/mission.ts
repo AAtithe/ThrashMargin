@@ -1,4 +1,5 @@
 import { doDoctrinePower, doctrinePowerProblem, isDoctrinePower } from './doctrine';
+import { kesselFate, kesselFor, kesselStep } from './ace';
 import { buildingCentre, dist, distToBuilding, dockTile, frontRow, laneRow, occupancy, onMap, passable, tileAt } from './grid';
 import { generateMap, isWalkable } from './map';
 import { next, seedFromString } from './rng';
@@ -333,6 +334,8 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
       triggers: spec.triggers.map(t => ({ ...t, ...('spawn' in t && t.spawn ? { spawn: { ...t.spawn } } : {}) })),
       ...(spec.structurePowers ? { structurePowers: [[], []] } : {}),
       ...(ctx.level && ctx.level !== 'normal' ? { level: ctx.level } : {}),
+      // Major Kessel (ace.ts, A4): in the missions that name him, until he is destroyed.
+      ...(kesselFor(spec, ctx.kessel) ? { kessel: kesselFor(spec, ctx.kessel)! } : {}),
     },
     perks,
     powers: [powers0, {}],
@@ -581,6 +584,7 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
     losses: s.players[0].stats.lost,
     heroes,
     ...(m.stolen?.length ? { stolen: m.stolen.slice() } : {}),
+    ...(m.kessel ? { kessel: kesselFate(s) } : {}),
   };
 }
 
@@ -1369,6 +1373,8 @@ const satisfied = (o: ObjectiveRuntime) => o.done || (o.spec.kind === 'keepAlive
 export function evaluateMission(s: GameState): void {
   const m = s.mission;
   if (!m || m.result) return;
+  // Major Kessel arrives when his time comes (ace.ts, A4). A no-op without him.
+  if (m.kessel) kesselStep(s);
   for (const o of m.objectives) evalObjective(s, o);
   for (const o of m.bonus) evalObjective(s, o);
   if (m.structurePowers) {

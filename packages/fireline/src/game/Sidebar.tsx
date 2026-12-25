@@ -12,8 +12,8 @@ import { enemiesOf, isAlly } from '../sim/sides';
 import { arsenalHeld, arsenalOf } from '../sim/sites';
 import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 // The Ace's kill marks (ace.ts).
-import { ACE_PLATOON_RANGE, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
-import { aceShown, asSeen, platoonOf, remountCost } from '../sim/ace';
+import { ACE_DUEL_MUL, ACE_PLATOON_RANGE, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
+import { aceShown, asSeen, duelRival, platoonOf, remountCost } from '../sim/ace';
 import { abilityProblem } from '../sim/mission';
 import { Button } from '../lib/Kit';
 import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf, trapsOf } from '../sim/commandos';
@@ -1702,6 +1702,16 @@ function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispa
 
 /** The Ace's kill marks and colours, in a line (ace.ts); `mine` for our own Ace, else an enemy Ace we know. */
 function aceLine(state: GameState, u: Unit, mine: boolean): string {
+  const h = u.hero!;
+  // A4: Major Kessel by name; the duel and the grudge.
+  const name = h.nemesis === 'kessel' ? 'Major Kessel of the Combine. ' : '';
+  const rival = duelRival(state, u);
+  const grudge = h.grudge !== undefined && state.units.some(v => v.id === h.grudge && v.hp > 0) ? ' Holds a grudge against the Ace who knocked her out.' : '';
+  const duel = rival ? ` Duelling the enemy Ace: each does ${Math.round((ACE_DUEL_MUL - 1) * 100)}% more to the other.` : '';
+  return name + aceLineBody(state, u, mine) + duel + grudge;
+}
+
+function aceLineBody(state: GameState, u: Unit, mine: boolean): string {
   const h = u.hero!;
   const n = h.marks ?? 0;
   const marks = `${n} kill mark${n === 1 ? '' : 's'}`;

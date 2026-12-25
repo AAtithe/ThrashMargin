@@ -480,10 +480,10 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
 - [x] **A3 Platoon leader.** With up to three tanks selected, Form platoon: members within six tiles
   reload x0.9, fire at her target and share Overdrive's speed; leaderless for 15 seconds if she is
   knocked out. Built 2026-12-25 (§3.3 below).
-- [ ] **A4 The nemesis.** Rival Aces sense each other within `ACE_SENSE_RANGE = 12` (a ping both ways); in
+- [x] **A4 The nemesis.** Rival Aces sense each other within `ACE_SENSE_RANGE = 12` (a ping both ways); in
   sight within seven tiles they duel (x1.3 to each other, three marks to the winner), and one knocked out
   by the other holds a grudge. Campaign: Major Kessel of the Combine appears in Convoy North and Bastion
-  Line, escapes when beaten and returns stronger, until he is destroyed on foot.
+  Line, escapes when beaten and returns stronger, until he is destroyed on foot. Built 2026-12-25 (§3.4 below).
 - [ ] **A5 Ram and last stand.** In Overdrive, ram an enemy vehicle beside her (30% of its health, a
   two-second stun, 10% of hers), once per Overdrive. The first time she drops below 20% in a life, 15
   seconds of x1.3 damage, immune to dread, each kill restoring 10%.
@@ -572,6 +572,35 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
 - **Screen.** A faint dashed tie from each of our Ace's tanks to her, within range; the selection panel says she
   leads a platoon of N and, for a member, what it gets; the hero bar's line reads "Platoon of N".
 - **Saves.** `migratePlatoons` keeps a mark only on a tank of a standing Ace's side who is in her tank.
+
+### 3.4 A4 as built
+
+- **Sensing.** Every few ticks each Ace notes the enemy Aces within `ACE_SENSE_RANGE` (12; 24 for the one she holds a
+  grudge against) in `HeroState.sensed`; one newly in range is announced to her side with a compass point and the
+  distance. `aceKnown` counts a sensing Ace of the viewer's team, so a rival is known whatever her colours, on
+  the screen too (through `asSeen`).
+- **The duel.** Both in their tanks within `ACE_DUEL_RANGE` (7): `aceFireMul`, at the point where she fires
+  (tick.ts), gives `ACE_DUEL_MUL` (1.3) to each against the other. The design's "in sight" is the sensing: rival
+  Aces always know each other at that range. A rival knocked out in her tank is `ACE_DUEL_MARKS` (3) marks in
+  place of one (`aceMark` now takes the victim), and the one knocked out keeps `HeroState.grudge`, the winner's
+  id: her shots at that rival do `ACE_GRUDGE_MUL` (1.3) at any range, on foot or not, and she senses her from
+  twice as far.
+- **The computer.** `rivalAi`, first in aceAi's own-Ace branch: losing a duel (under `ACE_DUEL_RETREAT`, 40%, with
+  the rival healthier) she pulls back home; holding a grudge and above half health, she goes for the rival she
+  senses. Its counter to yours is the same rule from the other side.
+- **Major Kessel.** `MissionSpec.kessel` (when, where, where to attack-move, what the player is told) in Convoy
+  North (two and a half minutes in, down the eastern track with the buggies) and the Bastion Line (on the line
+  from the start). `kesselFor` turns it into `MissionRuntime.kessel` at `kesselStrength(beaten)`: level
+  `KESSEL_LEVEL` (2) and `KESSEL_MARKS` (4) painted, a level and `KESSEL_MARKS_PER_RETURN` (3) marks more for every
+  mission he got away from. `kesselStep` (from `evaluateMission`) places him when his time comes. Knocked out he is
+  an Ace on foot (A2) who walks home, and home he does not remount but gets away (`escaped`); killed or taken on
+  foot he is `destroyed` (taking him alive ends him too: the design's "destroyed on foot" is read as finished, by
+  either). `missionOutcome.kessel` reports `unbeaten`, `beaten` or `destroyed`; `applyOutcome` keeps
+  `CampaignState.kessel` (`beaten` count, `destroyed`), `missionContext` passes the count (null once destroyed, and
+  he never comes again), and the campaign save checks it. His mission record is replaced whole, never edited.
+  In a mission the free-play hero plan does not run, so `rivalAi` gives him Overdrive in a fight.
+- **Screen.** Rival Aces in a duel are ringed red; Kessel is named under his tank and in the selection panel; the
+  panel's Ace line names a duel and a grudge; the hero bar reads "Duelling". How to play gives the rules.
 
 ## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
 
@@ -1051,3 +1080,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: D6 two more Generals (§5.5): Marlow (Logistics, the Airlift) and Reyes (Partisan, the Ambush), their talents, lines and rivalry; the seeded draw keeps the original four without the command; five sections in `scripts/drive-doctrine.ts`.
 - 2026-12-25: A2 built (§3.2): the Ace bails out on foot, unseen beyond three tiles, remounts at home, can be taken prisoner; seven sections in `drive-ace.ts`.
 - 2026-12-25: A3 built (§3.3): the Ace's platoon, faster reloads, her target and her Overdrive for up to three tanks, leaderless wavering when she is knocked out; four sections in `drive-ace.ts`.
+- 2026-12-25: A4 built (§3.4): rival Aces sense each other, duel and hold grudges; Major Kessel in Convoy North and the Bastion Line, carried in the campaign save; six sections in `drive-ace.ts`.

@@ -253,6 +253,8 @@ export function missionContext(c: CampaignState, spec: MissionSpec, id: string, 
     extraTech: [...c.tech],
     extraPowers,
     level,
+    // Major Kessel (fireline-heroes-design.md §3 A4): the missions he got away from; null once destroyed.
+    ...(c.kessel ? { kessel: c.kessel.destroyed ? null : c.kessel.beaten } : {}),
   };
 }
 
@@ -330,10 +332,15 @@ export function applyOutcome(c: CampaignState, spec: MissionSpec, outcome: Missi
   // Spies (fireline-spies-design.md): plans copied from an enemy Tech Centre are kept on any win.
   if (outcome.won) for (const t of outcome.stolen ?? []) if (!tech.includes(t)) tech.push(t);
 
+  // Major Kessel (A4): beaten in his tank he got away and comes back stronger; destroyed on foot, he is gone.
+  const was = c.kessel ?? { beaten: 0 };
+  const kessel = was.destroyed || !outcome.kessel ? c.kessel : outcome.kessel === 'destroyed' ? { ...was, destroyed: true as const } : outcome.kessel === 'beaten' ? { ...was, beaten: was.beaten + 1 } : was;
+
   return {
     ...c,
     commander: { ...c.commander, xp, points },
     heroes,
+    ...(kessel ? { kessel } : {}),
     missions: {
       ...c.missions,
       [spec.id]: { won: prev.won || outcome.won, stars: Math.max(prev.stars, stars), bestTicks },

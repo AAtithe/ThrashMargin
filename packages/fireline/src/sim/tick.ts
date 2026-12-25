@@ -16,7 +16,7 @@ import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
 import { engineerTick, rigsStep, worksStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
-import { platoonReloadMul, platoonSpeedMul, aceAfoot, aceBailOut, aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
+import { aceFireMul, platoonReloadMul, platoonSpeedMul, aceAfoot, aceBailOut, aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -627,7 +627,7 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   }
   if (killer.hero) gainHeroXp(s, killer, t.building ? killXp(t.building, true) : killXp(t.unit!, false));
   // The Ace: a kill mark for each enemy unit (ace.ts).
-  if (killer.kind === 'ace' && killer.hero && t.unit) aceMark(s, killer);
+  if (killer.kind === 'ace' && killer.hero && t.unit) aceMark(s, killer, t.unit);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1480,7 +1480,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!, generalHas(s, u.owner, 'inspiring'), s.setup?.commandPost === true && lightAura(s, u.owner)) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
-          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1) * (s.doctrineFx ? ambushDamageMul(s, u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
+          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1) * (s.doctrineFx ? ambushDamageMul(s, u) : 1) * (u.kind === 'ace' && u.hero ? aceFireMul(s, u, t) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;

@@ -78,6 +78,8 @@ function migrateCampaignState(raw: unknown, fallbackName: string): CampaignState
     lastMission: typeof c.lastMission === 'string' ? c.lastMission : null,
     // Campaigns from before difficulty settings play at Normal, which is how they were written.
     difficulty: isCampaignLevel(c.difficulty) ? c.difficulty : 'normal',
+    // Major Kessel (fireline-heroes-design.md §3 A4): a whole count of missions he got away from, and whether he is destroyed.
+    ...cleanKessel(c.kessel),
   };
 }
 
@@ -121,3 +123,12 @@ export function campaignSaveTurn(s: CampaignSave): number {
 }
 /** Number of missions in the campaign, for "3 of 8" in the saves list. */
 export const CAMPAIGN_LENGTH = MISSIONS.length;
+
+/** The campaign's record of Major Kessel, kept only when sound (A4). */
+function cleanKessel(raw: unknown): { kessel?: CampaignState['kessel'] } {
+  if (!raw || typeof raw !== 'object') return {};
+  const k = raw as { beaten?: unknown; destroyed?: unknown };
+  const beaten = Number.isInteger(k.beaten) && (k.beaten as number) >= 0 && (k.beaten as number) <= 99 ? (k.beaten as number) : null;
+  if (beaten === null) return {};
+  return { kessel: { beaten, ...(k.destroyed === true ? { destroyed: true as const } : {}) } };
+}

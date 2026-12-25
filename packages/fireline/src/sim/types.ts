@@ -397,6 +397,12 @@ export interface HeroState {
   remount?: number;
   /** The Ace only, on foot: ticks enemy infantry have stood beside her toward ACE_CAPTURE_TICKS. Absent: none. */
   caught?: number;
+  /** The Ace only (A4): ids of the rival Aces she senses now, so each is announced once as it comes in range. Absent: none. */
+  sensed?: number[];
+  /** The Ace only (A4): the id of the rival Ace who knocked her out. Absent: none. */
+  grudge?: number;
+  /** The Ace only (A4): the campaign's Major Kessel of the Combine. Absent: any other Ace. */
+  nemesis?: 'kessel';
 }
 
 /** Grand War's own state (grand.ts). */
@@ -1361,6 +1367,8 @@ export interface MissionSpec {
   bonus: ObjectiveSpec[];
   /** Lose if the primary objectives are not done by this tick. */
   timeLimit?: number;
+  /** Major Kessel of the Combine (ace.ts, A4): when and where he arrives in this mission, and what he does. Absent: not here. */
+  kessel?: { at: number; x: number; y: number; tx?: number; ty?: number; say: string };
   triggers: TriggerSpec[];
   rewards: { xp: number; unlockHeroes?: HeroKind[]; unlockTech?: (BuildingKind | UnitKind)[] };
   /** Side 0's convoy for an escort objective: placed at (x, y) and sent along `route` (queued moves). */
@@ -1399,6 +1407,27 @@ export interface MissionRuntime {
   level?: Difficulty;
   /** Spies (fireline-spies-design.md): kinds whose plans the Spy copied from an enemy Tech Centre. Absent: none. */
   stolen?: UnitKind[];
+  /**
+   * Major Kessel (ace.ts, A4): where and when he comes, how strong, and what has become of him in this battle.
+   * Replaced whole, never edited in place (cloneState copies the mission shallowly). Absent: not in this mission.
+   */
+  kessel?: KesselRuntime;
+}
+
+/** Major Kessel in one mission (ace.ts, A4). */
+export interface KesselRuntime {
+  /** When he arrives, where, and (absent: he stands guard) where he attack-moves to. */
+  at: number;
+  x: number;
+  y: number;
+  tx?: number;
+  ty?: number;
+  say: string;
+  level: number;
+  marks: number;
+  /** 'waiting' to arrive; on the 'field' as unit `id`; 'escaped' on foot; 'destroyed' on foot (killed or taken). */
+  state: 'waiting' | 'field' | 'escaped' | 'destroyed';
+  id?: number;
 }
 
 /** What the campaign layer is told when a mission ends. */
@@ -1414,6 +1443,8 @@ export interface MissionOutcome {
   heroes: Partial<Record<HeroKind, { xp: number; alive: boolean; /** The Ace's kill marks, when she ended the battle standing with any. */ marks?: number }>>;
   /** Spies: kinds whose plans the Spy copied in this battle; the campaign keeps them on a win. */
   stolen?: UnitKind[];
+  /** Major Kessel (A4): never beaten here, beaten in his tank (he got away), or destroyed on foot. Absent: not in this mission. */
+  kessel?: 'unbeaten' | 'beaten' | 'destroyed';
 }
 
 /** Commander perks turned into numbers the simulation applies to side 0. */
@@ -1440,6 +1471,8 @@ export interface MissionContext {
   extraPowers: SupportPower[];
   /** The campaign difficulty the spec was scaled to (campaign/difficulty.ts), kept on the battle. */
   level?: Difficulty;
+  /** Major Kessel (A4): the missions he has got away from so far; null once he is destroyed. Absent: none yet. */
+  kessel?: number | null;
 }
 
 export type GameAction =
