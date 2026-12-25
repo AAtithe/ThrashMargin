@@ -18,7 +18,9 @@ import { cityCounts, cityLevel, cityName, citiesOf, districtCap, districtsOf, si
 import { buildersOf, constructionOn, siteThreatened, sitesOf } from '../sim/construction';
 import { CITY_BUILDERS } from '../sim/rules';
 import { cityHousing, dominantTeam } from '../sim/grand';
-import { diplomacyOn, diplomacyProblem, endsOf, isTurned, temperOf, trustOf, turnedUntilOf } from '../sim/grandDiplomacy';
+import { diplomacyOn, diplomacyProblem, endsOf, fears, isTurned, temperOf, trustOf, turnedUntilOf } from '../sim/grandDiplomacy';
+import { generalName, renownOf, renownOn } from '../sim/renown';
+import { RENOWN_ASSASSIN, RENOWN_CITY, RENOWN_FEAR, RENOWN_GENERAL, RENOWN_STRUCTURE } from '../sim/rules';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../sim/grandTrade';
 import { chainsOn } from '../sim/chains';
 import { BUILDINGS, CARGOES, CONVOY_COST, ROUTE_COST, type Cargo, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
@@ -239,6 +241,8 @@ function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction)
                   Their trust in you {trustOf(s, o as Owner, 0)}; yours in them {trustOf(s, 0, o as Owner)}. {count(citiesOf(s, o as Owner).length, 'city', 'cities')},{' '}
                   {count(townsHeld(s, o as Owner).length, 'town', 'towns')}.
                   {isTurned(s, o as Owner, 0) ? ` Our Spy has turned their commander: they lean our way for ${minutesLeft(s, turnedUntilOf(s, o as Owner, 0))}.` : ''}
+                  {/* heroes:D5. Renown (renown.ts), in a war that keeps it. */}
+                  {renownOn(s) ? ` Renown: theirs ${renownOf(s, o as Owner)}, ours ${renownOf(s, 0)}.${fears(s, o as Owner, 0) ? ` They fear ${generalName(s, 0)}.` : fears(s, 0, o as Owner) ? ` We fear ${generalName(s, o as Owner)}.` : ''}` : ''}
                 </p>
                 <div className="fl-grand-actions">
                   {step('ceasefire', st === 'c' ? 'Renew ceasefire' : 'Propose ceasefire')}
@@ -254,6 +258,9 @@ function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction)
       <p className="fl-grand-note">
         Treaties last 10, 15 and 20 minutes and must be renewed: one that runs out steps down a level, and a ceasefire that runs out is war again. Breaking a
         treaty before its time costs you the trust of every power.
+        {renownOn(s)
+          ? ` Renown: ${RENOWN_STRUCTURE} for an enemy structure destroyed, ${RENOWN_CITY} for a city destroyed or a town taken, ${RENOWN_GENERAL} for an enemy General killed or taken; a Spy's assassination costs ${RENOWN_ASSASSIN}. At ${RENOWN_FEAR} every weaker power fears you: it wants war on you less and sooner takes your ceasefires and trade pacts.`
+          : ''}
       </p>
     </div>
   );

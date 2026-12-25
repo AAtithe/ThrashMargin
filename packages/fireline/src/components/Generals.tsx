@@ -5,6 +5,7 @@
  */
 import { generalHeld } from '../sim/prisoners';
 import { guardsOf } from '../sim/bodyguard';
+import { RENOWN_ASSASSIN, RENOWN_CITY, RENOWN_FEAR, RENOWN_GENERAL, RENOWN_STRUCTURE } from '../sim/rules';
 import { DOCTRINE_COMMIT_TICKS, DOCTRINE_COMMITTED, DOCTRINE_RIVAL_SETBACK, GENERAL_RIVALS } from '../sim/rules';
 import { postOn, postProblem, postShut } from '../sim/commandPost';
 import {
@@ -603,6 +604,13 @@ export function GeneralsPanel() {
           {Math.round(GENERAL_GUARD_SHARE * 100)}% of each hit on him. With {GENERAL_GUARDS_FOIL} guards or more a Spy&apos;s knife fails: the
           Spy&apos;s Infiltrate is spent and his cover blown, and a shield shows beside the General. The computer boxes its General for{' '}
           {seconds(GENERAL_AI_BOX_MEMORY) / 60} minutes after it sees one of your Spies, and its own Spy leaves a boxed General alone.
+        </li>
+        {/* heroes:D5. Renown in Grand War (renown.ts). */}
+        <li data-testid="general-renown-help">
+          <strong>Renown</strong> (Grand War with Generals on). Each power earns renown: {RENOWN_STRUCTURE} for an enemy structure destroyed,{' '}
+          {RENOWN_CITY} for a city destroyed or a town taken, {RENOWN_GENERAL} for an enemy General killed or taken prisoner. A Spy&apos;s
+          assassination earns nothing and costs {RENOWN_ASSASSIN}. At {RENOWN_FEAR} every weaker power fears you (&ldquo;They fear General
+          Voss&rdquo;): it wants war on you less and sooner takes your ceasefires and trade pacts. A war begun before renown keeps none.
         </li>
         {/* heroes:F5. The command post (commandPost.ts). */}
         <li data-testid="general-post-help">

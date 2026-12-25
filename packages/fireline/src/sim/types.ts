@@ -417,6 +417,9 @@ export interface GrandState {
   routes?: TradeRoute[];
   // ---- Construction by workers (construction.ts): absent without setup.grand.construction -------
   builds?: import('./construction').ConstructionSite[];
+  // ---- Renown (fireline-heroes-design.md §5 D5, renown.ts): absent without field Generals, and in a war begun before it ----
+  /** Each side's renown, 0 to RENOWN_MAX, by side. */
+  renown?: number[];
 }
 
 /** A trade route between two of a side's cities (or towns), or to a trading partner's city. */

@@ -56,6 +56,8 @@ import type { GameState, GrandTemper, TreatyKind } from './types';
 // heroes:E6.
 import { tell } from './state';
 import { RIG_FRIENDLY_TRUST } from './rules';
+import { feared, generalName } from './renown';
+import { RENOWN_FEAR_TERMS, RENOWN_FEAR_WAR } from './rules';
 
 type Say = (s: GameState, text: string, tone: 'info' | 'good' | 'bad') => void;
 
@@ -219,6 +221,11 @@ export function strengthOf(s: GameState, o: Owner): number {
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
+/** heroes:D5. True when `judge` fears `other`: other's renown is at RENOWN_FEAR and judge is the weaker by strengthOf. */
+export function fears(s: GameState, judge: Owner, other: Owner): boolean {
+  return judge !== other && feared(s, other) && strengthOf(s, judge) < strengthOf(s, other);
+}
+
 /** How much `j` wants war on `b` (positive: wants it), and the reasons that argue for it. */
 export function warInterest(s: GameState, j: Owner, b: Owner): { value: number; forWar: string[] } {
   const T = temperFor(s, j) ?? GRAND_TEMPERS.defensive;
@@ -252,6 +259,8 @@ export function warInterest(s: GameState, j: Owner, b: Owner): { value: number; 
   v -= 10 * fronts;
   // A commander a Spy of b's has turned wants war on b far less while the turn lasts.
   if (isTurned(s, j, b)) v -= TURN_WAR;
+  // heroes:D5. A weaker power fears a renowned one (renown.ts).
+  if (s.grand?.renown && fears(s, j, b)) v -= RENOWN_FEAR_WAR;
   return { value: Math.round(v * 100) / 100, forWar };
 }
 
@@ -297,6 +306,11 @@ export function proposalScore(s: GameState, judge: Owner, other: Owner, kind: Tr
   if (wi.value > 5) for (const r of wi.forWar) con(r);
   const trust = (trustOf(s, judge, other) - 50) / 2;
   if (isTurned(s, judge, other)) reasons.push('Their commander leans your way.');
+  // heroes:D5. A weaker power that fears a renowned one sooner takes its terms (renown.ts).
+  if ((kind === 'c' || kind === 'p') && s.grand?.renown && fears(s, judge, other)) {
+    base += RENOWN_FEAR_TERMS;
+    reasons.push(`They fear ${generalName(s, other)}.`);
+  }
   if (trust >= 5) reasons.push('They trust you.');
   else if (trust <= -5) con('They do not trust you.');
   if (kind === 'p' && T.tradeBias < 10 && !against.length) con('They see little in trade.');

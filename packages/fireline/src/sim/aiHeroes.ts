@@ -34,6 +34,7 @@ import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { assassinTarget } from './spies';
 import { wellGuarded } from './bodyguard';
 import { postSeenBy } from './commandPost';
+import { feared, renownOf } from './renown';
 import { aceKnown } from './ace';
 import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
@@ -51,7 +52,7 @@ import { RIG_MAX } from './rules';
 import { AI_CHARGES, aiCommandoDetonate, aiHijack, aiPaint, aiSnatch, aiTrap, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
 import { structureMaxHp } from './fortify';
-import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
+import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, RENOWN_ASSASSIN, RENOWN_FEAR, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
 import { enemiesOf, isAlly, isEnemy } from './sides';
 import { diplomacyOn, turnProblem } from './grandDiplomacy';
 import { siteDist } from './sites';
@@ -644,6 +645,9 @@ export function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
     if (!assassinTarget(s, owner, v)) continue;
     // heroes:F4. A General boxed by his guards would only blow its cover (bodyguard.ts): it leaves him be.
     if (v.kind === 'general' && wellGuarded(s, v)) continue;
+    // heroes:D5. In a Grand War that keeps renown, a feared power does not stain its name with a knife
+    // that would cost it its fear (renown.ts).
+    if (v.kind === 'general' && s.grand?.renown && feared(s, owner) && renownOf(s, owner) - RENOWN_ASSASSIN < RENOWN_FEAR) continue;
     // The Ace in plain colours is an ordinary Tank to it, until she is given away (ace.ts).
     if (!aceKnown(s, v, owner)) continue;
     const big = v.kind === 'general' && generalRankOf(s, v.owner) >= AI_SPY_RANK;

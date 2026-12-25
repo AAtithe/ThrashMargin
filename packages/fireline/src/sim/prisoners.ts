@@ -18,6 +18,8 @@
  * Pure: reads only the state and the tick. Nothing here runs without `s.prisoners`, and nothing creates
  * it but a capture, so a battle without one is exactly as before.
  */
+import { gainRenown } from './renown';
+import { RENOWN_GENERAL } from './rules';
 import { isAir } from './air';
 import { buildingCentre, dist, distToBuilding, nearestPassable, occupancy } from './grid';
 import { fieldGenerals, generalFalls, generalUp, generalsOf } from './generals';
@@ -85,6 +87,8 @@ export function takePrisoner(s: GameState, u: Unit, by: Owner, prison?: Building
   u.taken = true;
   // His side loses its General the one way (generals.ts): doctrine halved, the wait begun, rank lost, his units near him waver, every side told.
   if (u.kind === 'general' && s.players[u.owner].generalUnit === u.id) generalFalls(s, u.owner, { x: u.x, y: u.y }, 'taken');
+  // heroes:D5. A General taken prisoner earns his captor renown, in a Grand War that keeps it (renown.ts).
+  if (u.kind === 'general' && s.grand?.renown) gainRenown(s, p.by, RENOWN_GENERAL);
   const who = nameOf(p);
   const where = buildingSpecOf(s, b).name;
   const general = u.kind === 'general';

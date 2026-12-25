@@ -1,5 +1,7 @@
 // Infantry Command (round 10): the Marksman's camouflage.
 // Naval Command (round 12): Wolf packs.
+import { gainRenown } from './renown';
+import { RENOWN_CITY } from './rules';
 import { revealTicks } from './navalcommand';
 import { camoHidden } from './infantry';
 // Armour Command (round 11): the Tank Destroyer's ambush and the Smoke screen.
@@ -579,6 +581,8 @@ function captureStep(s: GameState): void {
         cap = null;
         const c = spotCentre(site);
         s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: 0 });
+        // heroes:D5. A town taken earns renown (renown.ts), in a war that keeps it.
+        if (site.kind === 'town' && s.grand?.renown) gainRenown(s, by, RENOWN_CITY);
         if (isAlly(s, by, 0)) log(s, by === 0 ? `${SITE_NAME(site.kind)} taken.` : `Our ally has taken ${A_SITE(site.kind)}.`, 'good');
         else if (before !== null && isAlly(s, before, 0)) log(s, `We have lost ${A_SITE(site.kind)}.`, 'bad');
       } else cap = { by: cap ? cap.by : side, progress: (steps + 1) / T };

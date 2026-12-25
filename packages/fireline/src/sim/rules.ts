@@ -3035,6 +3035,26 @@ export const DOCTRINE_COMMITTED: SupportPower[] = ['feint', 'jamming'];
 export const DOCTRINE_PLAN_GRACE = 600;
 // heroes:D4 end.
 
+// heroes:D5 begin. Renown in Grand War (fireline-heroes-design.md §5 D5, renown.ts), in a war begun with
+// field Generals on.
+/** Renown for an enemy structure destroyed... */
+export const RENOWN_STRUCTURE = 1;
+/** ...for a city destroyed, or a town taken... */
+export const RENOWN_CITY = 5;
+/** ...and for an enemy field General killed or taken prisoner. */
+export const RENOWN_GENERAL = 10;
+/** A Spy's assassination costs the assassin's side this much renown, and earns none. */
+export const RENOWN_ASSASSIN = 10;
+/** Renown runs from 0 to this. */
+export const RENOWN_MAX = 100;
+/** At this renown weaker powers (by strength) fear the side... */
+export const RENOWN_FEAR = 40;
+/** ...wanting war on it this much less... */
+export const RENOWN_FEAR_WAR = 20;
+/** ...and scoring its ceasefires and trade pacts this much higher. */
+export const RENOWN_FEAR_TERMS = 15;
+// heroes:D5 end.
+
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
 export const CRUISE_DAMAGE = 650;
 /** Iron Dome: how long the shield stands, and how many projectiles it brings down before it is spent. */

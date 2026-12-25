@@ -7,6 +7,12 @@
  *    memory, exact both ways, malformed tables refused, older packed saves still loading.
  */
 import { grandTradePlan } from '../src/sim/aiGrand';
+import { setAutopilotAi } from '../src/sim/ai';
+import { creditRenown, feared, gainRenown, generalName, renownOf, renownOn } from '../src/sim/renown';
+import { takePrisoner } from '../src/sim/prisoners';
+import { preyFor } from '../src/sim/aiHeroes';
+import { playPrint } from './drive-general';
+import { RENOWN_ASSASSIN, RENOWN_CITY, RENOWN_FEAR, RENOWN_FEAR_TERMS, RENOWN_FEAR_WAR, RENOWN_GENERAL, RENOWN_MAX, RENOWN_STRUCTURE, SIDE_NAMES, SITE_CAPTURE_TICKS } from '../src/sim/rules';
 import { partsStore } from '../src/sim/chains';
 import { CARGO_CREDIT_SHARE, CARGO_TILES, PARTS_LOW } from '../src/sim/rules';
 import { migrateState as migrateCargo } from '../src/sim/state';
@@ -16,7 +22,7 @@ import { allCities, citiesFullProblem, cityLevel, citiesOf, districtCap, distric
 import { canQueue, placementProblem } from '../src/sim/commands';
 import { deployProblem } from '../src/sim/engineering';
 import { cityCounts, cityHousing, foundingProblem, townGarrisonMax } from '../src/sim/grand';
-import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, hasMet, idx, isTurned, proposalScore, strengthOf, trustOf, turnedUntilOf, turnProblem, warInterest } from '../src/sim/grandDiplomacy';
+import { answerProblem, diplomacyOn, diplomacyProblem, endsOf, fears, hasMet, idx, isTurned, proposalScore, strengthOf, trustOf, turnedUntilOf, turnProblem, warInterest } from '../src/sim/grandDiplomacy';
 import { isAlly, isEnemy, stanceOf } from '../src/sim/sides';
 import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../src/sim/grandTrade';
 import { isWalkable } from '../src/sim/map';
@@ -1246,6 +1252,169 @@ function constructionWholeGames(ok: Ok): void {
   }
 }
 
+// ---- heroes:D5. Renown (renown.ts) --------------------------------------------------------------------
+
+/** Every computer commander switched off: these sections test the rules, not the commander. */
+function quiet(fn: (ok: Ok) => void): (ok: Ok) => void {
+  return ok => {
+    for (const o of [1, 2, 3] as Owner[]) setAutopilotAi(() => {}, o);
+    try {
+      fn(ok);
+    } finally {
+      for (const o of [1, 2, 3] as Owner[]) setAutopilotAi(null, o);
+    }
+  };
+}
+
+/** A Frontier war with Generals on (and Heroes), units gone, every power met. */
+function renownWar(seed: string): GameState {
+  const setup = { ...GRAND_PRESETS.frontier, generals: true, heroes: true };
+  const s = copy(createInitialState(`gr-${seed}`, seed, { seed, difficulty: 'normal', createdAt: 0, setup }));
+  s.units = [];
+  if (s.grand?.met) s.grand.met = '1'.repeat(s.grand.met.length);
+  return s;
+}
+
+function renownTests(ok: Ok): void {
+  const plain = createInitialState('gr-plain', 'p', { seed: 'gr-plain', createdAt: 0, setup: GRAND_PRESETS.frontier });
+  ok(plain.grand!.renown === undefined && !renownOn(plain), 'a Grand War from its preset (Generals off) keeps no renown');
+  const s = renownWar('start');
+  ok(json(s.grand!.renown) === json(s.players.map(() => 0)) && renownOn(s), 'with Generals on, every power starts at nothing');
+  const sk = createInitialState('gr-sk', 'sk', { seed: 'gr-sk', createdAt: 0, setup: { map: 'plains', tech: 'advanced', generals: true } });
+  ok(sk.grand === undefined, 'a skirmish keeps none');
+  // Earned, and the fear line crossed both ways.
+  const a = copy(s);
+  gainRenown(a, 1, RENOWN_FEAR - 1);
+  ok(renownOf(a, 1) === RENOWN_FEAR - 1 && !feared(a, 1) && !a.log.some(l => /They fear/.test(l.text)), 'just short of the line: not feared');
+  gainRenown(a, 1, 1);
+  ok(feared(a, 1) && a.log.some(l => l.text === `They fear the General of the ${SIDE_NAMES[1]}: the ${SIDE_NAMES[1]}'s renown has reached ${RENOWN_FEAR}.`), `at ${RENOWN_FEAR}: "They fear the General of the ${SIDE_NAMES[1]}", told to every power`);
+  gainRenown(a, 1, -RENOWN_ASSASSIN);
+  ok(!feared(a, 1) && a.log.some(l => /is feared no longer/.test(l.text)), 'falling back under it: feared no longer');
+  gainRenown(a, 2, 999);
+  ok(renownOf(a, 2) === RENOWN_MAX, `never above ${RENOWN_MAX}`);
+  gainRenown(a, 2, -999);
+  ok(renownOf(a, 2) === 0, 'never below nothing');
+  const doc = copy(s);
+  doc.players[1].general = 'kade';
+  ok(generalName(doc, 1) === 'General Kade' && generalName(s, 1) === `the General of the ${SIDE_NAMES[1]}`, 'its name: the doctrine General, else the General of the power');
+  // What earns it.
+  const c = copy(s);
+  const enemyHq = c.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const shed = addBuilding(c, 1, 'power', enemyHq.x + 5, enemyHq.y);
+  creditRenown(c, 0, 1, undefined, { building: shed });
+  ok(renownOf(c, 0) === RENOWN_STRUCTURE, `an enemy structure: ${RENOWN_STRUCTURE}`);
+  creditRenown(c, 0, 1, undefined, { building: enemyHq });
+  ok(renownOf(c, 0) === RENOWN_STRUCTURE + RENOWN_CITY, `a city's yard: ${RENOWN_CITY}`);
+  const gen = addUnit(c, 1, 'general', enemyHq.x - 3, enemyHq.y);
+  const tank = addUnit(c, 0, 'tank', enemyHq.x - 5, enemyHq.y);
+  creditRenown(c, 0, 1, tank, { unit: gen });
+  ok(renownOf(c, 0) === RENOWN_STRUCTURE + RENOWN_CITY + RENOWN_GENERAL, `an enemy General killed: ${RENOWN_GENERAL}`);
+  const spy = addUnit(c, 2, 'spy', enemyHq.x - 4, enemyHq.y);
+  gainRenown(c, 2, 20);
+  creditRenown(c, 2, 1, spy, { unit: gen });
+  ok(renownOf(c, 2) === 20 - RENOWN_ASSASSIN, `a Spy's assassination costs ${RENOWN_ASSASSIN} and earns nothing`);
+  const rifle = addUnit(c, 1, 'rifleman', enemyHq.x - 6, enemyHq.y);
+  const before = renownOf(c, 0);
+  creditRenown(c, 0, 1, tank, { unit: rifle });
+  ok(renownOf(c, 0) === before, 'a plain soldier earns nothing');
+  // Taken prisoner.
+  const pr = copy(s);
+  const hq0 = pr.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const g1 = addUnit(pr, 1, 'general', hq0.x - 3, hq0.y);
+  ok(takePrisoner(pr, g1, 0) && renownOf(pr, 0) === RENOWN_GENERAL, `an enemy General taken prisoner: ${RENOWN_GENERAL}`);
+  // A town taken.
+  const tw = copy(s);
+  const town = townsOf(tw).find(x => x.owner === null)!;
+  const site = tw.sites!.find(x => x.id === town.id)!;
+  site.garrison = 0;
+  site.capture = { by: 0, progress: (SITE_CAPTURE_TICKS - 1) / SITE_CAPTURE_TICKS };
+  const tc = townCentre(town);
+  addUnit(tw, 0, 'rifleman', site.x - 0.5, tc.y);
+  const taken = tick(tw, 50);
+  ok(townsOf(taken).find(x => x.id === town.id)!.owner === 0 && renownOf(taken, 0) >= RENOWN_CITY, `a town taken: ${RENOWN_CITY} (${renownOf(taken, 0)})`);
+  // Feared: the weaker power wants war less and takes terms sooner, and says why.
+  const f = copy(s);
+  for (let i = 0; i < 8; i++) addUnit(f, 1, 'tank', enemyHq.x - 4, enemyHq.y + i);
+  const plainF = copy(f);
+  f.grand!.renown = f.grand!.renown!.map((v, i) => (i === 1 ? RENOWN_FEAR : v));
+  ok(strengthOf(f, 2) < strengthOf(f, 1) && fears(f, 2, 1) && !fears(f, 1, 2), 'the weaker power fears the renowned one, not the other way');
+  ok(Math.abs(warInterest(plainF, 2, 1).value - warInterest(f, 2, 1).value - RENOWN_FEAR_WAR) < 1e-6, `its interest in war on it is ${RENOWN_FEAR_WAR} lower`);
+  const ps = proposalScore(f, 2, 1, 'c');
+  ok(ps.score - proposalScore(plainF, 2, 1, 'c').score >= RENOWN_FEAR_TERMS - 1e-6, `a ceasefire scores at least ${RENOWN_FEAR_TERMS} higher (its lower war interest adds more)`);
+  ok(ps.reasons.includes(`They fear the General of the ${SIDE_NAMES[1]}.`), 'and the reason says: "They fear the General of the ..."');
+  ok(!proposalScore(f, 2, 1, 'a').reasons.some(r => /They fear/.test(r)), 'not for an alliance');
+  const strong = copy(f);
+  for (let i = 0; i < 20; i++) addUnit(strong, 2, 'tank', 5 + i * 0.3, 5);
+  ok(!fears(strong, 2, 1), 'a stronger power fears nobody');
+  // The computer's Spy keeps its name clean while its fear hangs on the knife.
+  const k = copy(s);
+  const kg = addUnit(k, 0, 'general', hq0.x - 3, hq0.y);
+  const ks = addUnit(k, 1, 'spy', hq0.x - 6, hq0.y);
+  ks.hero = { level: 1, xp: 0, abilityCd: 0 };
+  ok(preyFor(k, 1, ks)?.id === kg.id, 'an unfeared power\'s Spy hunts the General');
+  k.grand!.renown = k.grand!.renown!.map((v, i) => (i === 1 ? RENOWN_FEAR + 2 : v));
+  ok(preyFor(k, 1, ks) === null, 'feared, and the knife would cost it its fear: it leaves him be');
+  k.grand!.renown = k.grand!.renown!.map((v, i) => (i === 1 ? RENOWN_FEAR + RENOWN_ASSASSIN : v));
+  ok(preyFor(k, 1, ks)?.id === kg.id, 'with renown to spare it goes ahead');
+}
+
+function renownSaves(ok: Ok): void {
+  const s = renownWar('save');
+  s.grand!.renown = s.players.map((_, i) => i * 7);
+  const m = migrateState(copy(s))!;
+  ok(json(m.grand!.renown) === json(s.grand!.renown), 'a save keeps every power\'s renown');
+  const junk = copy(s);
+  (junk.grand as unknown as Record<string, unknown>).renown = [1, 'a', 3];
+  ok(migrateState(junk)!.grand!.renown === undefined, 'a junk table is dropped');
+  const over = copy(s);
+  over.grand!.renown = s.players.map(() => RENOWN_MAX + 1);
+  ok(migrateState(over)!.grand!.renown === undefined, `one above ${RENOWN_MAX} too`);
+  const off = copy(s);
+  off.setup = { ...off.setup!, generals: false };
+  ok(migrateState(off)!.grand!.renown === undefined, 'without Generals, dropped');
+  const older = copy(s);
+  delete older.grand!.renown;
+  const om = migrateState(older)!;
+  ok(om.grand!.renown === undefined && !renownOn(om), 'a war saved before renown loads without it');
+  ok(tick(om, 200).grand!.renown === undefined, 'and never gains it');
+}
+
+/**
+ * A Grand War with Generals on, fingerprinted before round two (drive-general.ts R2 prints). Begun
+ * without renown, as every war before D5 was, it must play exactly as it did.
+ */
+const OLDER_WAR_PRINT = '5622c4d8';
+
+function renownWars(ok: Ok): void {
+  const mk = (): GameState => createInitialState('gf-grandgen', 'gf-grandgen', { seed: 'gf-grandgen', createdAt: 0, autopilot: true, setup: { ...GRAND_PRESETS.frontier, generals: true, heroes: true } } as never);
+  const older = (): GameState => {
+    const s = mk();
+    delete s.grand!.renown;
+    return s;
+  };
+  const got = playPrint(older, 9000);
+  ok(got === OLDER_WAR_PRINT, `a Generals war begun without renown plays exactly as before (${got})`);
+  // With renown: earned in a whole war, replayed byte-identically and through a save.
+  let w = mk();
+  let most = 0;
+  for (let t = 0; t < 9000 && w.winner === null; t += 50) {
+    w = processAction(w, { type: 'tick', n: 50 });
+    most = Math.max(most, ...(w.grand!.renown ?? [0]));
+  }
+  ok(most > 0, `renown is earned in a whole computer war (best ${most}; ${json(w.grand!.renown)})`);
+  const play = (n: number, saveAt = -1) => {
+    let x = mk();
+    for (let done = 0; done < n; done += 500) {
+      if (done === saveAt) x = migrateState(copy(x))!;
+      x = tick(x, 500);
+    }
+    return x;
+  };
+  // Compared as saves: a loaded war's grand block keeps migrateGrand's key order, a live one the order its keys arrived in.
+  const a = migrateState(copy(play(4000)))!;
+  ok(json(a) === json(migrateState(copy(play(4000, 2000)))!), 'a war with renown replays byte-identically through a save');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War G0: tables', rowsTests],
   ['Grand War G0: saves as tables', saveTests],
@@ -1274,4 +1443,7 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Grand War: construction, whole computer battles', constructionWholeGames],
   ['Grand War: Spies turn a commander', turnTests],
   ['Grand War: Spies, whole computer battles', turnWholeGames],
+  ['Grand War renown: earned, feared and named', quiet(renownTests)],
+  ['Grand War renown: saves', quiet(renownSaves)],
+  ['Grand War renown: older wars unchanged, and whole wars', renownWars],
 ];

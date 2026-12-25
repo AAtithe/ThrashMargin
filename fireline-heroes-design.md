@@ -694,8 +694,9 @@ All behind `setup.generalCommand`.
   field General resets your signature power and slows theirs. The computer commits its signature target a
   minute ahead; a powered Intelligence Centre reads it early, and a Feint is named as one. Built
   2026-12-25 (§5.3 below).
-- [ ] **D5 Renown in Grand War.** Structures, cities and Generals earn renown; at 40 weaker powers fear you
-  ("They fear General Voss"), and a Spy's assassination costs renown. Older wars replay unchanged.
+- [x] **D5 Renown in Grand War.** Structures, cities and Generals earn renown; at 40 weaker powers fear you
+  ("They fear General Voss"), and a Spy's assassination costs renown. Older wars replay unchanged. Built
+  2026-12-25 (§5.4 below).
 - [ ] **D6 Two more Generals.** Marlow (Meridian, Logistics; Airlift) and Reyes (Ashen, Partisan; Ambush).
   The seeded draw keeps the original four unless `generalCommand` is on, so old replays hold.
 
@@ -808,6 +809,32 @@ tests in `scripts/drive-doctrine.ts` (two sections). Behind `setup.generalComman
 - Saves: a plan for anything but the side's own signature power, off the map, or with junk ticks or bits is
   dropped, and all of them without the command; `named` is kept only as a bit per side. The two battles
   with the command off (`OFF_PRINTS`) still match.
+
+### 5.4 D5 as built (2026-12-25)
+
+`src/sim/renown.ts`, its diplomacy in `grandDiplomacy.ts` (`fears`), constants `RENOWN_*` in `rules.ts`, tests
+in `scripts/drive-grand.ts` (three sections).
+
+- **Where.** A Grand War begun with field Generals on: `startGrand` gives every power `s.grand.renown` at 0
+  (`startRenown`). The design ties renown to the doctrine Generals, but a Grand War has no doctrine (F7), so
+  it follows the field General's switch, and a power's name is its doctrine General's where it has one,
+  else "the General of the" power (`generalName`). A war begun before D5, or without Generals, has no
+  table, and every reader is gated on it: such a war loads and plays on exactly as before.
+- **Earned.** `RENOWN_STRUCTURE` (1) for an enemy structure destroyed, `RENOWN_CITY` (5) for a city's yard
+  destroyed or a town taken, `RENOWN_GENERAL` (10) for an enemy field General killed or taken prisoner
+  (`creditRenown` from `credit`, the town capture in sites.ts, `takePrisoner`), never above `RENOWN_MAX`
+  (100). **A Spy's assassination** earns nothing and costs the assassin's side `RENOWN_ASSASSIN` (10): the
+  design's "costs renown" read as a stain on the assassin's name.
+- **Feared.** At `RENOWN_FEAR` (40) every weaker power (by `strengthOf`) fears the side: with diplomacy its
+  war interest against it falls `RENOWN_FEAR_WAR` (20) and its ceasefires and trade pacts score
+  `RENOWN_FEAR_TERMS` (15) higher, with the reason "They fear General Voss." Crossing the line, either way,
+  is told to every power.
+- **The computer** answers fear through the diplomacy above (it wants war less, takes terms sooner), and its
+  Spy leaves an enemy General alone while the knife would drop its own side under the fear line.
+- **Screen.** The Grand War panel's diplomacy tab gives each power's renown and ours, who fears whom, and
+  the rule; How to play's Generals panel has an entry.
+- Saves: `migrateGrand` keeps the table only with Generals on, one whole number in range per side. A
+  Generals war begun without renown matches its fingerprint recorded before round two (`5622c4d8`).
 
 ## 6. The battle screen
 
@@ -935,3 +962,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: F4 the bodyguard (§4.1): `bodyguard.ts`, hits shared with the General's squad, a guarded General foils the Spy, the computer boxes its General after seeing a Spy; five sections in `scripts/drive-general.ts`.
 - 2026-12-25: F5 the command post and radio range behind `setup.commandPost` (§4.2): `commandPost.ts`, posted out of the fight, the wide light aura and the radio, shut by a blackout or a Spy, thrown out when the post falls; six sections in `scripts/drive-general.ts`.
 - 2026-12-25: D4 rivalries and intercepted orders (§5.3): `rivals.ts`, the rival's General killed readies your power and sets theirs back, the computer commits its aimed powers a minute ahead and an Intelligence Centre reads them, a Feint read so fools nobody; two sections in `scripts/drive-doctrine.ts`.
+- 2026-12-25: D5 renown in Grand War (§5.4): `renown.ts`, earned by structures, cities, towns and Generals, lost by a Spy's knife, feared at 40 by weaker powers in diplomacy; a war begun before it plays on unchanged; three sections in `scripts/drive-grand.ts`.
