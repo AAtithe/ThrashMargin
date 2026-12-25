@@ -137,6 +137,8 @@ export interface Unit {
   dread?: number;
   /** The Ace's platoon (ace.ts, A3): the id of the Ace this tank follows. Absent: none. */
   platoon?: number;
+  /** Rammed by the Ace (ace.ts, A5): stunned, neither moving nor firing, until this tick. Absent: not stunned. */
+  stun?: number;
   // round5:D end.
   /**
    * Round 6, workstream D: the squad (GameState.squads) this unit moves in, by the squad's id.
@@ -403,6 +405,14 @@ export interface HeroState {
   grudge?: number;
   /** The Ace only (A4): the campaign's Major Kessel of the Combine. Absent: any other Ace. */
   nemesis?: 'kessel';
+  /** The Ace only (A5): the enemy vehicle she is ramming this tick. Absent: none. */
+  ram?: number;
+  /** The Ace only (A5): she has rammed in this Overdrive. Absent: not yet. */
+  rammed?: true;
+  /** The Ace only (A5): her last stand is spent for this life (in this tank). Absent: not yet. */
+  stood?: true;
+  /** The Ace only (A5): her last stand lasts until this tick. Absent: none. */
+  stand?: number;
 }
 
 /** Grand War's own state (grand.ts). */
@@ -1519,6 +1529,8 @@ export type GameAction =
   | { type: 'paint'; id: number }
   /** The Ace's platoon (ace.ts, A3): these tanks (at most ACE_PLATOON_MAX) follow her; none breaks her platoon up. */
   | { type: 'platoon'; id: number; ids: number[] }
+  /** The Ace in Overdrive (ace.ts, A5): ram the nearest enemy ground vehicle beside her, once per Overdrive. */
+  | { type: 'ram'; id: number }
   | { type: 'power'; power: SupportPower; x: number; y: number }
   | { type: 'research'; upgrade: UpgradeId }
   | { type: 'cancelResearch' }

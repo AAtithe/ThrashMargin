@@ -484,9 +484,9 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   sight within seven tiles they duel (x1.3 to each other, three marks to the winner), and one knocked out
   by the other holds a grudge. Campaign: Major Kessel of the Combine appears in Convoy North and Bastion
   Line, escapes when beaten and returns stronger, until he is destroyed on foot. Built 2026-12-25 (§3.4 below).
-- [ ] **A5 Ram and last stand.** In Overdrive, ram an enemy vehicle beside her (30% of its health, a
+- [x] **A5 Ram and last stand.** In Overdrive, ram an enemy vehicle beside her (30% of its health, a
   two-second stun, 10% of hers), once per Overdrive. The first time she drops below 20% in a life, 15
-  seconds of x1.3 damage, immune to dread, each kill restoring 10%.
+  seconds of x1.3 damage, immune to dread, each kill restoring 10%. Built 2026-12-25 (§3.5 below).
 - [ ] **A6 Take the wheel.** On foot, climb into one of your own tanks beside her and fight it as the Ace
   (her level, talents, marks and Overdrive on its stats). Her prototype comes back only at home.
 
@@ -601,6 +601,24 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   In a mission the free-play hero plan does not run, so `rivalAi` gives him Overdrive in a fight.
 - **Screen.** Rival Aces in a duel are ringed red; Kessel is named under his tank and in the selection panel; the
   panel's Ace line names a duel and a grudge; the hero bar reads "Duelling". How to play gives the rules.
+
+### 3.5 A5 as built
+
+- **Ram.** `{type:'ram', id}` (the Ram button): in Overdrive, once per Overdrive (`HeroState.rammed`, dropped when
+  the Overdrive ends), the nearest enemy ground vehicle she can see within `ACE_RAM_RANGE` (1.6). The order sets
+  `HeroState.ram`; the next hero tick does it (`ramStep`), so a ram that finishes the vehicle is a kill like any
+  other (credit, experience, a mark) through a callback from tick.ts. It loses `ACE_RAM_SHARE` (30%) of its full
+  health and gets `Unit.stun` for `ACE_RAM_STUN_TICKS` (2 seconds): the unit loop skips it, so it neither moves
+  nor fires. She loses `ACE_RAM_SELF` (10%) of hers, which can knock her out.
+- **Last stand.** The first time in a life she drops below `ACE_STAND_AT` (20%) in a tank, `HeroState.stand` runs
+  for `ACE_STAND_TICKS` (15 seconds): `aceFireMul` gives `ACE_STAND_MUL` (1.3) at anything, multiplied with a duel's,
+  and each kill gives back `ACE_STAND_HEAL` (10%) of her health. `HeroState.stood` marks it spent; a life is a tank,
+  so bailing out or remounting (`leaveTank`) starts a new one. "Immune to dread" needed nothing: heroes never
+  waver already.
+- **The computer.** Its Ace rams whenever she is in Overdrive beside an enemy vehicle (`rivalAi`). Its counter: an
+  enemy Ace it knows in her last stand is singled out (`aceFocusBonus`), to finish her before her kills mend her.
+- **Screen.** A pulsing red ring round her in her last stand, a spinning star over a stunned vehicle; the hero bar
+  reads "Ram ready" in Overdrive and "Last stand 12s"; the selection panel says the same. How to play has the rules.
 
 ## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
 
@@ -1081,3 +1099,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: A2 built (§3.2): the Ace bails out on foot, unseen beyond three tiles, remounts at home, can be taken prisoner; seven sections in `drive-ace.ts`.
 - 2026-12-25: A3 built (§3.3): the Ace's platoon, faster reloads, her target and her Overdrive for up to three tanks, leaderless wavering when she is knocked out; four sections in `drive-ace.ts`.
 - 2026-12-25: A4 built (§3.4): rival Aces sense each other, duel and hold grudges; Major Kessel in Convoy North and the Bastion Line, carried in the campaign save; six sections in `drive-ace.ts`.
+- 2026-12-25: A5 built (§3.5): the Ace's ram in Overdrive with its stun, and her last stand; four sections in `drive-ace.ts`.

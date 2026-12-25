@@ -2782,6 +2782,21 @@ export const ACE_DUEL_RETREAT = 0.4;
 export const KESSEL_LEVEL = 2;
 export const KESSEL_MARKS = 4;
 export const KESSEL_MARKS_PER_RETURN = 3;
+/**
+ * Ram and last stand (ace.ts, fireline-heroes-design.md §3 A5). In Overdrive, once per Overdrive, the Ace rams an
+ * enemy ground vehicle within ACE_RAM_RANGE: it loses ACE_RAM_SHARE of its full health and is stunned (neither
+ * moves nor fires) for ACE_RAM_STUN_TICKS; she loses ACE_RAM_SELF of hers. The first time in a life (since she last
+ * mounted a tank) she drops below ACE_STAND_AT of her health, she makes a last stand for ACE_STAND_TICKS: her shots
+ * do ACE_STAND_MUL, and each kill gives back ACE_STAND_HEAL of her health.
+ */
+export const ACE_RAM_RANGE = 1.6;
+export const ACE_RAM_SHARE = 0.3;
+export const ACE_RAM_STUN_TICKS = 20;
+export const ACE_RAM_SELF = 0.1;
+export const ACE_STAND_AT = 0.2;
+export const ACE_STAND_TICKS = 150;
+export const ACE_STAND_MUL = 1.3;
+export const ACE_STAND_HEAL = 0.1;
 /** The Ace on foot: a pistol and a rifleman's pace. Read through unitSpecOf (specs.ts), never UNITS. */
 export const ACE_AFOOT_UNIT: UnitSpec = {
   name: 'The Ace (on foot)',

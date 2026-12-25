@@ -15,7 +15,7 @@ import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
 // heroes:E6.
 import { DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../sim/rules';
-import { ACE_DUEL_MARKS, ACE_DUEL_MUL, ACE_DUEL_RANGE, ACE_GRUDGE_MUL, ACE_SENSE_RANGE, KESSEL_MARKS_PER_RETURN, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
+import { ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_STAND_AT, ACE_STAND_HEAL, ACE_STAND_MUL, ACE_STAND_TICKS, ACE_DUEL_MARKS, ACE_DUEL_MUL, ACE_DUEL_RANGE, ACE_GRUDGE_MUL, ACE_SENSE_RANGE, KESSEL_MARKS_PER_RETURN, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -647,6 +647,14 @@ export default function HowToPlay() {
               range, sensed from twice as far. In the campaign, Major Kessel of the Combine meets you in Convoy North and again
               at the Bastion Line: knocked out, he walks home and gets away, to return a level stronger with{' '}
               {KESSEL_MARKS_PER_RETURN} more marks. Destroy or take him on foot and he is gone for good.
+            </li>
+            <li>
+              In Overdrive the Ace can <strong>ram</strong> once (the Ram button): the nearest enemy vehicle within{' '}
+              {ACE_RAM_RANGE} tiles loses {Math.round(ACE_RAM_SHARE * 100)}% of its health and is stunned for{' '}
+              {seconds(ACE_RAM_STUN_TICKS)}, and she loses {Math.round(ACE_RAM_SELF * 100)}% of hers. The first time in a tank she
+              drops below {Math.round(ACE_STAND_AT * 100)}% of her health she makes a <strong>last stand</strong>: for{' '}
+              {seconds(ACE_STAND_TICKS)} her shots do {Math.round((ACE_STAND_MUL - 1) * 100)}% more and each kill gives back{' '}
+              {Math.round(ACE_STAND_HEAL * 100)}% of her health. The computer rams too, and finishes off an Ace it knows in her last stand.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

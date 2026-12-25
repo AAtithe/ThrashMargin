@@ -12,8 +12,8 @@ import { enemiesOf, isAlly } from '../sim/sides';
 import { arsenalHeld, arsenalOf } from '../sim/sites';
 import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 // The Ace's kill marks (ace.ts).
-import { ACE_DUEL_MUL, ACE_PLATOON_RANGE, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
-import { aceShown, asSeen, duelRival, platoonOf, remountCost } from '../sim/ace';
+import { ACE_STAND_MUL, ACE_DUEL_MUL, ACE_PLATOON_RANGE, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
+import { aceShown, asSeen, duelRival, platoonOf, remountCost, standing } from '../sim/ace';
 import { abilityProblem } from '../sim/mission';
 import { Button } from '../lib/Kit';
 import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf, trapsOf } from '../sim/commandos';
@@ -1708,7 +1708,9 @@ function aceLine(state: GameState, u: Unit, mine: boolean): string {
   const rival = duelRival(state, u);
   const grudge = h.grudge !== undefined && state.units.some(v => v.id === h.grudge && v.hp > 0) ? ' Holds a grudge against the Ace who knocked her out.' : '';
   const duel = rival ? ` Duelling the enemy Ace: each does ${Math.round((ACE_DUEL_MUL - 1) * 100)}% more to the other.` : '';
-  return name + aceLineBody(state, u, mine) + duel + grudge;
+  // A5: her last stand.
+  const stand = standing(state, u) ? ` Last stand: ${Math.round((ACE_STAND_MUL - 1) * 100)}% harder hitting for ${Math.ceil((h.stand! - state.tick) / 10)}s, each kill patching her up.` : '';
+  return name + aceLineBody(state, u, mine) + duel + grudge + stand;
 }
 
 function aceLineBody(state: GameState, u: Unit, mine: boolean): string {

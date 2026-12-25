@@ -446,7 +446,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   for her numbers) and remounts at home; a second death is the old fall, and enemy infantry beside her take her
   through `takePrisoner`. Her platoon (A3) is `Unit.platoon` on each member, her id; knocked out, it wavers through the
   same dread mark. Rival Aces sense and duel (A4, `aceFireMul` where she fires); the campaign's Major Kessel is
-  `MissionSpec.kessel` and `CampaignState.kessel`, his mission record replaced whole. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside `npm run drive`).
+  `MissionSpec.kessel` and `CampaignState.kessel`, his mission record replaced whole. A ram (A5) stuns through `Unit.stun`, which the unit loop skips. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside `npm run drive`).
 - **Fireline's right bar never scrolls** (`fireline-heroes-design.md` §6, `src/game/RightBar.tsx`): Tech tree
   button, Credits and Power, a status line per mode gauge (at most two), Build and its queue, the radar, and
   a tabbed deck (Selection, Forces, Status) taking the rest. `useDeckFit` folds the deck before paint

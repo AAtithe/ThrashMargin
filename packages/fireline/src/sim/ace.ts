@@ -28,13 +28,24 @@
  *   ACE_DUEL_RANGE (aceFireMul), and the one knocked out holds a grudge; knocking out a rival is worth
  *   ACE_DUEL_MARKS. The campaign's Major Kessel (MissionSpec.kessel, kesselStep) escapes on foot and returns
  *   stronger, until he is destroyed on foot.
+ * - A5, ram and last stand: in Overdrive, once, she rams an enemy vehicle beside her (stunned, `Unit.stun`); the
+ *   first time in a life she drops below ACE_STAND_AT she fights harder for ACE_STAND_TICKS, kills mending her.
  *
  * Nothing here does anything in a battle without an Ace, and nothing reads a clock or the dice.
  */
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityCooldown, heroMaxHp, placeUnits, setMaxHp } from './mission';
 import { takePrisoner } from './prisoners';
+import { seenBy } from './sites';
 import {
+  ACE_RAM_RANGE,
+  ACE_RAM_SELF,
+  ACE_RAM_SHARE,
+  ACE_RAM_STUN_TICKS,
+  ACE_STAND_AT,
+  ACE_STAND_HEAL,
+  ACE_STAND_MUL,
+  ACE_STAND_TICKS,
   ACE_DUEL_MARKS,
   ACE_DUEL_MUL,
   ACE_DUEL_RANGE,
@@ -101,6 +112,8 @@ export function aceStatus(s: GameState, u: Unit): string | null {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return null;
   if (h.afoot) return h.caught ? `Taken in ${Math.ceil((ACE_CAPTURE_TICKS - h.caught) / 10)}s` : h.remount ? `Remounting ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%` : 'On foot';
+  if (standing(s, u)) return `Last stand ${Math.ceil((h.stand! - s.tick) / 10)}s`;
+  if (h.active?.kind === 'overdrive' && !h.rammed && h.active.until > s.tick) return 'Ram ready';
   if (inDuel(s, u)) return 'Duelling';
   const n = platoonOf(s, u).length;
   if (n) return `Platoon of ${n}`;
@@ -159,6 +172,8 @@ export function aceMark(s: GameState, u: Unit, victim?: Unit): void {
     tell(s, u.owner, `The Ace has knocked out the enemy Ace: ${ACE_DUEL_MARKS} kill marks.`, 'good');
     tell(s, victim!.owner, 'Our Ace was knocked out by the enemy Ace. She will not forget it.', 'bad');
   }
+  // A5: in her last stand, each kill gives back ACE_STAND_HEAL of her health.
+  if (standing(s, u)) u.hp = Math.min(maxHpOf(u), u.hp + Math.round(maxHpOf(u) * ACE_STAND_HEAL));
   const n = Math.min(ACE_MARKS_MAX, (h.marks ?? 0) + (rival ? ACE_DUEL_MARKS : 1));
   if (n === (h.marks ?? 0)) return;
   h.marks = n;
@@ -225,7 +240,7 @@ const steady = (s: GameState, v: Unit): boolean => v.vet >= 2 || !!v.hero || UNI
  * One tick of the Ace, from the hero tick (tick.ts heroes()), in place: a lapsed give-away dropped, the
  * repaint carried on (or stopped by a move), and, painted with enough marks, her dread on the enemy near.
  */
-export function aceTick(s: GameState, u: Unit): void {
+export function aceTick(s: GameState, u: Unit, kill?: (v: Unit) => void): void {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return;
   if ((s.tick + u.id) % 5 === 0 && (h.sensed || s.units.some(v => v !== u && v.kind === 'ace' && v.hero && v.hp > 0 && isEnemy(s, u.owner, v.owner)))) senseStep(s, u, h);
@@ -236,6 +251,15 @@ export function aceTick(s: GameState, u: Unit): void {
   if (h.shown !== undefined && h.shown <= s.tick) delete h.shown;
   if (h.hits && h.hits.every(t => s.tick - t >= ACE_GIVEAWAY_TICKS)) delete h.hits;
   if (h.repaint !== undefined) repaintStep(s, u, h);
+  // A5: the ram, and the last stand.
+  if (h.rammed && !(h.active?.kind === 'overdrive' && h.active.until > s.tick)) delete h.rammed;
+  if (h.ram !== undefined) ramStep(s, u, h, kill);
+  if (h.stand !== undefined && h.stand <= s.tick) delete h.stand;
+  if (!h.stood && u.hp > 0 && u.hp < maxHpOf(u) * ACE_STAND_AT) {
+    h.stood = true;
+    h.stand = s.tick + ACE_STAND_TICKS;
+    tell(s, u.owner, `The Ace is making a last stand: ${ACE_STAND_TICKS / 10} seconds of harder hitting, each kill patching her up.`, 'good');
+  }
   if ((s.tick + u.id) % 5 === 0 && s.units.some(v => v.platoon === u.id)) platoonStep(s, u);
   if (h.painted && (h.marks ?? 0) >= ACE_DREAD_MARKS && (s.tick + u.id) % ACE_DREAD_SCAN === 0) dread(s, u);
 }
@@ -308,6 +332,8 @@ export function dreadLapse(s: GameState, u: Unit): void {
 export function aceFocusBonus(s: GameState, owner: Owner, e: Unit): number {
   if (e.kind !== 'ace' || !e.hero || playedByPerson(s, owner)) return 0;
   if (acePainted(e)) return ACE_FOCUS_TILES;
+  // A5: a known Ace in her last stand is nearly done; finish her before she mends.
+  if (standing(s, e) && aceKnown(s, e, owner)) return ACE_FOCUS_TILES;
   // A3: a known Ace leading a platoon is its head; take it off.
   return aceShown(s, e) && leads(s, e) ? ACE_FOCUS_TILES : 0;
 }
@@ -403,6 +429,10 @@ export const remountCost = (s: GameState): number => (s.mission || s.planet ? 0 
 
 /** The hero fields that belong to her tank (colours, repaint, give-away, the ability's run). */
 function leaveTank(h: HeroState): void {
+  delete h.ram;
+  delete h.rammed;
+  delete h.stood;
+  delete h.stand;
   delete h.painted;
   delete h.repaint;
   delete h.hits;
@@ -746,11 +776,13 @@ export const inDuel = (s: GameState, u: Unit): boolean => !!duelRival(s, u);
 export function aceFireMul(s: GameState, u: Unit, t: { unit?: Unit }): number {
   const v = t.unit;
   const h = u.hero;
-  if (!h || u.kind !== 'ace' || !v || v.kind !== 'ace' || !v.hero || !isEnemy(s, u.owner, v.owner)) return 1;
+  // A5: her last stand, at anything.
+  const stand = standing(s, u) ? ACE_STAND_MUL : 1;
+  if (!h || u.kind !== 'ace' || !v || v.kind !== 'ace' || !v.hero || !isEnemy(s, u.owner, v.owner)) return stand;
   let m = 1;
   if (!h.afoot && !v.hero.afoot && dist(u.x, u.y, v.x, v.y) <= ACE_DUEL_RANGE) m = ACE_DUEL_MUL;
   if (h.grudge === v.id) m = Math.max(m, ACE_GRUDGE_MUL);
-  return m;
+  return m * stand;
 }
 
 /**
@@ -763,6 +795,8 @@ function rivalAi(s: GameState, owner: Owner, u: Unit): boolean {
   const h = u.hero!;
   if (h.afoot) return false;
   if (h.nemesis && u.engage && !h.active && h.abilityCd === 0) doOverdrive(s, u);
+  // A5: in Overdrive with an enemy vehicle beside her, she rams it.
+  if (ramProblem(s, owner, u.id) === null) doRam(s, owner, u.id);
   const share = (x: Unit) => x.hp / Math.max(1, maxHpOf(x));
   const r = duelRival(s, u);
   if (r && share(u) < ACE_DUEL_RETREAT && share(r) > share(u)) {
@@ -859,3 +893,72 @@ export function migrateKessel(m: MissionRuntime): void {
   }
   m.kessel = { at: k.at!, x: k.x!, y: k.y!, ...(k.tx !== undefined ? { tx: k.tx, ty: k.ty } : {}), say: k.say!, level: k.level!, marks: k.marks!, state: k.state!, ...(k.state === 'field' ? { id: k.id } : {}) };
 }
+
+// ---------------------------------------------------------------------------------------------
+// A5: ram and last stand
+
+/** True while this Ace makes her last stand. */
+export const standing = (s: GameState, u: Unit): boolean => u.hero?.stand !== undefined && u.hero.stand > s.tick;
+
+/** The enemy ground vehicle nearest her within ACE_RAM_RANGE that her side can see, or undefined. */
+function ramTarget(s: GameState, u: Unit): Unit | undefined {
+  let best: Unit | undefined;
+  let bd = Infinity;
+  for (const v of s.units) {
+    if (v.hp <= 0 || !isEnemy(s, u.owner, v.owner) || Math.abs(v.x - u.x) > ACE_RAM_RANGE || Math.abs(v.y - u.y) > ACE_RAM_RANGE) continue;
+    if (unitSpecOf(s, v).category !== 'vehicle' || isAir(v)) continue;
+    if (v.kind === 'ace' && v.hero?.afoot) continue;
+    const d = dist(u.x, u.y, v.x, v.y);
+    if (d <= ACE_RAM_RANGE && d < bd && seenBy(s, v, u.owner)) {
+      bd = d;
+      best = v;
+    }
+  }
+  return best;
+}
+
+/** Why side `side` cannot have the Ace `id` ram now, or null. */
+export function ramProblem(s: GameState, side: Owner, id: number): string | null {
+  const u = s.units.find(v => v.id === id);
+  if (!u || u.hp <= 0 || u.owner !== side || !isAce(u)) return 'Choose the Ace';
+  const h = u.hero!;
+  if (h.afoot) return 'On foot, the Ace has no tank to ram with';
+  if (!(h.active?.kind === 'overdrive' && h.active.until > s.tick)) return 'She rams only in Overdrive';
+  if (h.rammed || h.ram !== undefined) return 'She has rammed in this Overdrive';
+  if (!ramTarget(s, u)) return `No enemy vehicle within ${ACE_RAM_RANGE} tiles`;
+  return null;
+}
+
+/** Sets her ram on the nearest enemy vehicle beside her, done on the next tick (ramStep). In place; check ramProblem first. */
+export function doRam(s: GameState, side: Owner, id: number): void {
+  const u = s.units.find(v => v.id === id)!;
+  const v = ramTarget(s, u)!;
+  u.hero!.ram = v.id;
+}
+
+/** The ram itself, from aceTick, in place: the vehicle hit and stunned (or destroyed, a kill as any other), and her own share. */
+function ramStep(s: GameState, u: Unit, h: HeroState, kill?: (v: Unit) => void): void {
+  const id = h.ram!;
+  delete h.ram;
+  const v = s.units.find(x => x.id === id);
+  if (!v || v.hp <= 0 || !isEnemy(s, u.owner, v.owner) || dist(u.x, u.y, v.x, v.y) > ACE_RAM_RANGE + 0.5) {
+    tell(s, u.owner, 'The Ace missed her ram.', 'bad');
+    return;
+  }
+  h.rammed = true;
+  v.hp -= Math.max(1, Math.round(maxHpOf(v) * ACE_RAM_SHARE));
+  u.hp -= Math.max(1, Math.round(maxHpOf(u) * ACE_RAM_SELF));
+  s.effects.push({ id: s.nextId++, kind: 'boom', x: (u.x + v.x) / 2, y: (u.y + v.y) / 2, at: s.tick, size: 0.5 });
+  if (v.hp <= 0) {
+    if (kill) kill(v);
+    tell(s, u.owner, 'The Ace rammed an enemy vehicle to pieces.', 'good');
+    return;
+  }
+  v.stun = s.tick + ACE_RAM_STUN_TICKS;
+  v.path = [];
+  tell(s, u.owner, `The Ace rammed an enemy vehicle: stunned for ${ACE_RAM_STUN_TICKS / 10} seconds.`, 'good');
+  tell(s, v.owner, 'The enemy Ace rammed one of our vehicles.', 'bad');
+}
+
+/** True while this unit is stunned by a ram (the unit loop, tick.ts, skips it). */
+export const stunned = (s: GameState, u: Unit): boolean => u.stun !== undefined && u.stun > s.tick;

@@ -540,7 +540,7 @@ function heroes(s: GameState, ctx: Ctx): void {
       if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * TALENT_REGEN_PER_SECOND)));
     }
     // The Ace: a lapsed give-away, the repaint, and her dread while painted (ace.ts).
-    if (u.kind === 'ace') aceTick(s, u);
+    if (u.kind === 'ace') aceTick(s, u, v => credit(s, u.owner, v.owner, u, { unit: v }));
     // The Commando: a satchel back, and a charge being planted (commandos.ts, C1).
     else if (u.kind === 'commando') commandoTick(s, u);
     const a = h.active;
@@ -1341,6 +1341,11 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   if (u.heldBy !== undefined && heldStill(s, ctx, u)) return;
   const w = weaponOf(s, u);
   if (u.cooldown > 0) u.cooldown--;
+  // Rammed by the Ace (ace.ts, A5): stunned, it neither moves nor fires. u.stun exists only after a ram.
+  if (u.stun !== undefined) {
+    if (u.stun > s.tick) return;
+    delete u.stun;
+  }
 
   if (u.order.type === 'harvest') {
     harvestStep(s, ctx, u);

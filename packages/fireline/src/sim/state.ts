@@ -1206,6 +1206,13 @@ function migrateAceHero(h: Partial<HeroState>, out: HeroState): void {
   if (Array.isArray(h.sensed) && h.sensed.length > 0 && h.sensed.length <= 8 && h.sensed.every(x => whole(x, 1, Number.MAX_SAFE_INTEGER))) out.sensed = h.sensed.slice();
   if (whole(h.grudge, 1, Number.MAX_SAFE_INTEGER)) out.grudge = h.grudge;
   if (h.nemesis === 'kessel') out.nemesis = 'kessel';
+  // A5: a ram pending or spent, the last stand spent or under way (in her tank only).
+  if (!out.afoot) {
+    if (whole(h.ram, 1, Number.MAX_SAFE_INTEGER)) out.ram = h.ram;
+    if (h.rammed === true) out.rammed = true;
+    if (h.stood === true) out.stood = true;
+    if (out.stood && whole(h.stand, 0, Number.MAX_SAFE_INTEGER)) out.stand = h.stand;
+  }
 }
 
 export function migrateState(raw: unknown): GameState | null {
@@ -1257,6 +1264,8 @@ export function migrateState(raw: unknown): GameState | null {
       }
     }
     if (u.dread !== undefined && !(Number.isInteger(u.dread) && u.dread >= 0)) delete out.dread;
+    // Stunned by the Ace's ram (ace.ts, A5): a whole tick, else dropped.
+    if (u.stun !== undefined && !(Number.isInteger(u.stun) && u.stun >= 0)) delete out.stun;
     if (u.maxHp !== undefined && !(Number.isFinite(u.maxHp) && u.maxHp > 0)) delete out.maxHp;
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
     if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;

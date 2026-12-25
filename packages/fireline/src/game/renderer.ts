@@ -1102,6 +1102,31 @@ export class Renderer {
         ctx.stroke();
         ctx.restore();
       }
+      // A5: her last stand, a pulsing red ring; a vehicle she rammed, a yellow star while it is stunned.
+      if (u.kind === 'ace' && u.hero?.stand !== undefined && u.hero.stand > cur.tick) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,90,60,0.9)';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.5 + 0.4 * Math.sin(t * 8);
+        ctx.beginPath();
+        ctx.arc(x, y, r + 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (u.stun !== undefined && u.stun > cur.tick) {
+        ctx.save();
+        ctx.fillStyle = '#ffd84a';
+        ctx.translate(x, y - r - 4);
+        ctx.rotate(t * 6);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const rr = i % 2 ? 2 : 5;
+          ctx.lineTo(Math.cos((i * Math.PI) / 5) * rr, Math.sin((i * Math.PI) / 5) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       if (u.hero?.nemesis === 'kessel') {
         ctx.font = '600 9px system-ui, sans-serif';
         ctx.textAlign = 'center';

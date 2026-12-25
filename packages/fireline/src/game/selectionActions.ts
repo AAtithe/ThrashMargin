@@ -7,8 +7,8 @@ import { laySeaMineProblem } from '../sim/navalcommand';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
-import { ACE_DREAD_MARKS, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
-import { isAce, isTankKind, leads, paintProblem, platoonProblem } from '../sim/ace';
+import { ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_DREAD_MARKS, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
+import { isAce, isTankKind, leads, paintProblem, platoonProblem, ramProblem } from '../sim/ace';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
 // round7:structures begin.
 import { STRUCTURE_LEVELS } from '../sim/rules';
@@ -193,6 +193,21 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
     action: (state, sel) => {
       const ace = sel.units.find(isAce);
       return ace && !sel.units.some(isTankKind) && leads(state, ace) ? { type: 'platoon', id: ace.id, ids: [] } : null;
+    },
+    noKey: true,
+  },
+  // The Ace's ram (ace.ts, A5): in Overdrive, once, the nearest enemy vehicle beside her.
+  {
+    id: 'ram',
+    label: 'Ram',
+    title: `In Overdrive, once per Overdrive: the Ace rams the nearest enemy vehicle within ${ACE_RAM_RANGE} tiles. It loses ${Math.round(ACE_RAM_SHARE * 100)}% of its health and is stunned for ${ACE_RAM_STUN_TICKS / 10} seconds; she loses ${Math.round(ACE_RAM_SELF * 100)}% of hers.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace && !ace.hero!.afoot ? { type: 'ram', id: ace.id } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? ramProblem(state, 0, ace.id) : null;
     },
     noKey: true,
   },

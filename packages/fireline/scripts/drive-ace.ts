@@ -11,7 +11,7 @@
  */
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { aceAi, aceFireMul, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, inDuel, kesselFate, kesselStrength, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
+import { aceMark, ramProblem, standing, aceAi, aceFireMul, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, inDuel, kesselFate, kesselStrength, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
 import { ACT_TWO } from '../src/campaign/act2';
 import { heroKeptBack } from '../src/sim/aiHeroes';
 import { stealthSeen } from '../src/sim/sites';
@@ -19,6 +19,13 @@ import { unitSpecOf } from '../src/sim/specs';
 import { buildingCentre } from '../src/sim/grid';
 import { missionOutcome } from '../src/sim/mission';
 import {
+  ACE_RAM_SELF,
+  ACE_RAM_SHARE,
+  ACE_RAM_STUN_TICKS,
+  ACE_STAND_AT,
+  ACE_STAND_HEAL,
+  ACE_STAND_MUL,
+  ACE_STAND_TICKS,
   ACE_DUEL_MARKS,
   ACE_DUEL_MUL,
   ACE_DUEL_RANGE,
@@ -1127,6 +1134,128 @@ function nemesisSaveTests(ok: Ok): void {
   ok(!/"sensed"|"grudge"/.test(json(tick(lone.s, 200))), 'one Ace alone carries none of it');
 }
 
+// ---------------------------------------------------------------------------------------------
+// A5: ram and last stand
+
+function ramTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-ram');
+  const v = put(s, 1, 'tank', cx + 1.2, cy, true);
+  const far = put(s, 1, 'tank', cx + 6, cy + 3, true);
+  ok(processAction(s, { type: 'ram', id: ace.id }) === s, 'out of Overdrive, no ram');
+  const od = processAction(s, { type: 'ability', id: ace.id });
+  ok(ramProblem(od, 0, ace.id) === null, 'in Overdrive with a vehicle beside her, she may ram');
+  const r = processAction(od, { type: 'ram', id: ace.id });
+  ok(r !== od && uOf(r, ace.id)!.hero!.ram === v.id, 'the ram is set on the vehicle beside her');
+  const vMax = maxHpOf(uOf(od, v.id)!);
+  const aMax = maxHpOf(uOf(od, ace.id)!);
+  const vHp = uOf(od, v.id)!.hp;
+  const aHp = uOf(od, ace.id)!.hp;
+  const t = processAction(r, { type: 'tick' });
+  ok(uOf(t, v.id)!.hp === vHp - Math.round(vMax * ACE_RAM_SHARE), `it loses ${Math.round(ACE_RAM_SHARE * 100)}% of its health`);
+  ok(uOf(t, ace.id)!.hp === aHp - Math.round(aMax * ACE_RAM_SELF), `she loses ${Math.round(ACE_RAM_SELF * 100)}% of hers`);
+  ok(Math.abs((uOf(t, v.id)!.stun ?? 0) - t.tick - ACE_RAM_STUN_TICKS) <= 1, `and is stunned for ${ACE_RAM_STUN_TICKS / 10} seconds`);
+  ok(uOf(t, ace.id)!.hero!.rammed === true && processAction(t, { type: 'ram', id: ace.id }) === t, 'once per Overdrive');
+  ok(t.log.some(l => /rammed an enemy vehicle/.test(l.text)), 'we are told');
+  // Stunned: it neither moves nor fires.
+  const st = copy(t);
+  const sv = uOf(st, v.id)!;
+  sv.stance = 'guard';
+  const fired = walk(st, ACE_RAM_STUN_TICKS - 2, x => {
+    const y = uOf(x, v.id);
+    if (y && y.cooldown > 0) sv.kills = -1;
+  });
+  ok(sv.kills !== -1 && uOf(fired, v.id)!.x === uOf(t, v.id)!.x, 'stunned, it neither fires nor moves');
+  const after = tick(t, ACE_RAM_STUN_TICKS + 1);
+  ok(uOf(after, v.id)?.stun === undefined, 'and then it is itself again');
+  // A new Overdrive, a new ram.
+  const again = copy(after);
+  uOf(again, ace.id)!.hero!.abilityCd = 0;
+  delete uOf(again, ace.id)!.hero!.active;
+  const t2 = tick(again, 1);
+  ok(uOf(t2, ace.id)!.hero!.rammed === undefined, 'out of Overdrive the ram comes back');
+  // Nothing beside her: refused. On foot: refused. A soldier is no vehicle.
+  const none = copy(od);
+  none.units = none.units.filter(u => u.id !== v.id);
+  ok(processAction(none, { type: 'ram', id: ace.id }) === none && !!far, 'with no vehicle within reach, refused');
+  const sol = copy(none);
+  put(sol, 1, 'rifleman', cx + 1, cy, true);
+  ok(processAction(sol, { type: 'ram', id: ace.id }) === sol, 'a soldier is no vehicle');
+  const af = copy(od);
+  uOf(af, ace.id)!.hero!.afoot = true;
+  ok(processAction(af, { type: 'ram', id: ace.id }) === af, 'on foot, refused');
+  // A ram that destroys is a kill: credit and a mark.
+  const fin = copy(r);
+  uOf(fin, v.id)!.hp = 5;
+  const ft = tick(fin, 2);
+  ok(!uOf(ft, v.id) && uOf(ft, ace.id)!.hero!.marks === 1 && ft.players[0].stats.killed === 1, 'a ram that finishes it is a kill and a mark');
+}
+
+function standTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-stand');
+  const a = uOf(s, ace.id)!;
+  a.hp = Math.floor(maxHpOf(a) * ACE_STAND_AT) - 1;
+  const t = tick(s, 1);
+  const h = uOf(t, ace.id)!.hero!;
+  ok(h.stood === true && h.stand !== undefined && h.stand - t.tick >= ACE_STAND_TICKS - 1 && h.stand - t.tick <= ACE_STAND_TICKS, `below ${Math.round(ACE_STAND_AT * 100)}% she makes a last stand for ${ACE_STAND_TICKS / 10} seconds`);
+  ok(standing(t, uOf(t, ace.id)!) && t.log.some(l => /last stand/.test(l.text)), 'and we are told');
+  const tank = put(t, 1, 'tank', cx + 3, cy, true);
+  ok(aceFireMul(t, uOf(t, ace.id)!, { unit: tank }) === ACE_STAND_MUL, `her shots do ${ACE_STAND_MUL} at anything`);
+  // Once a life.
+  const later = tick(t, ACE_STAND_TICKS + 1);
+  ok(!standing(later, uOf(later, ace.id)!) && uOf(later, ace.id)!.hero!.stood === true, 'it ends, and does not come again in this tank');
+  // A kill mends her.
+  const mend = copy(t);
+  const m = uOf(mend, ace.id)!;
+  const before = m.hp;
+  aceMark(mend, m, tank);
+  ok(m.hp === before + Math.round(maxHpOf(m) * ACE_STAND_HEAL), `each kill gives back ${Math.round(ACE_STAND_HEAL * 100)}% of her health`);
+  // Remounted, a new life.
+  const af = afootScene('ace-stand-remount');
+  uOf(af.s, af.ace.id)!.hero!.stood = true;
+  const r = tick(af.s, ACE_REMOUNT_TICKS + 1);
+  ok(uOf(r, af.ace.id)!.hero!.stood === undefined, 'remounted, a new life brings a new last stand');
+  // The computer finishes an Ace it knows in her last stand.
+  const k = copy(t);
+  ok(aceFocusBonus(k, 1, uOf(k, ace.id)!) === 0, 'plain and unknown, she is any Tank');
+  uOf(k, ace.id)!.hero!.shown = 1_000_000;
+  ok(aceFocusBonus(k, 1, uOf(k, ace.id)!) === ACE_FOCUS_TILES, 'known in her last stand, the computer goes for her');
+}
+
+function ramComputerTests(ok: Ok): void {
+  const { s, cx, cy } = scene('ace-ram-ai');
+  s.units = [];
+  const c = put(s, 1, 'ace', cx, cy);
+  c.hero = { level: 1, xp: 0, abilityCd: 0, active: { kind: 'overdrive', until: 1_000 } };
+  const v = put(s, 0, 'tank', cx + 1.2, cy, true);
+  aceAi(s, 1);
+  ok(uOf(s, c.id)!.hero!.ram === v.id, 'in Overdrive with one of ours beside her, the computer\'s Ace rams it');
+}
+
+function standSaveTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-stand-save');
+  const v = put(s, 1, 'tank', cx + 2, cy, true);
+  uOf(s, ace.id)!.hero = { level: 1, xp: 0, abilityCd: 0, ram: v.id, rammed: true, stood: true, stand: 300 };
+  uOf(s, v.id)!.stun = 12;
+  const back = migrateState(copy(s))!;
+  const bh = uOf(back, ace.id)!.hero!;
+  ok(bh.ram === v.id && bh.rammed === true && bh.stood === true && bh.stand === 300 && uOf(back, v.id)!.stun === 12, 'ram, last stand and a stun survive a save');
+  ok(json(tick(migrateState(copy(s))!, 100)) === json(tick(copy(s), 100)), 'and play on the same');
+  const junk: [string, unknown][] = [['ram', 0], ['ram', 'x'], ['rammed', 1], ['stood', 'y'], ['stand', -1]];
+  for (const [k, val] of junk) {
+    const j = copy(s) as unknown as { units: { id: number; hero: Record<string, unknown> }[] };
+    j.units.find(u => u.id === ace.id)!.hero[k] = val;
+    ok((migrateState(j)!.units.find(u => u.id === ace.id)!.hero as unknown as Record<string, unknown>)[k] === undefined, `an unsound ${k} is dropped (${json(val)})`);
+  }
+  const nostood = copy(s) as unknown as { units: { id: number; hero: Record<string, unknown> }[] };
+  delete nostood.units.find(u => u.id === ace.id)!.hero.stood;
+  ok(migrateState(nostood)!.units.find(u => u.id === ace.id)!.hero!.stand === undefined, 'a stand without its spent mark is dropped');
+  const bs = copy(s) as unknown as { units: { id: number; stun?: unknown }[] };
+  bs.units.find(u => u.id === v.id)!.stun = 2.5;
+  ok(migrateState(bs)!.units.find(u => u.id === v.id)!.stun === undefined, 'an unsound stun is dropped');
+  const play = (x: GameState) => tick(x, 300);
+  ok(json(play(copy(s))) === json(play(copy(s))), 'replays byte-identically');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Ace: kill marks', quiet(marksTests)],
   ['Ace: repainting', quiet(paintTests)],
@@ -1156,4 +1285,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Ace A4: the computer', quiet(rivalComputerTests)],
   ['Ace A4: Major Kessel', kesselTests],
   ['Ace A4: saves and replay', quiet(nemesisSaveTests)],
+  ['Ace A5: ram', quiet(ramTests)],
+  ['Ace A5: last stand', quiet(standTests)],
+  ['Ace A5: the computer', quiet(ramComputerTests)],
+  ['Ace A5: saves and replay', quiet(standSaveTests)],
 ];

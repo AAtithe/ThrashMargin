@@ -10,7 +10,7 @@ import { doLayMine, layMineProblem } from './armour';
 import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
 // The Ace's kill marks: repainting.
-import { doPaint, doPlatoon, paintProblem, platoonProblem } from './ace';
+import { doPaint, doPlatoon, doRam, paintProblem, platoonProblem, ramProblem } from './ace';
 import {
   canAttack,
   canCancel,
@@ -257,6 +257,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (!Number.isInteger(a.id) || platoonProblem(s, side, a.id, a.ids) !== null) return s;
       const c = cloneState(s);
       doPlatoon(c, side, a.id, a.ids);
+      return c;
+    }
+    // The Ace's ram (ace.ts, A5): in Overdrive, the nearest enemy vehicle beside her.
+    case 'ram': {
+      if (!Number.isInteger(a.id) || ramProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doRam(c, side, a.id);
       return c;
     }
     case 'power': {
