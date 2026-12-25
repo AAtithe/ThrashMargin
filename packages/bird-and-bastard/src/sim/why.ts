@@ -98,6 +98,9 @@ export function whyBuilding(s: GameState, b: Building): Why {
   return good(`Working.${less}`);
 }
 
+/** One way in ticks, past which a path with loads waiting is too long for one carrier. */
+const LONG_WALK = 80;
+
 export interface RoadLoad {
   /** Share of the last season its carrier spent working, in a hundred. */
   share: number;
@@ -113,7 +116,8 @@ export function roadLoad(s: GameState, r: Road, net: Net = network(s)): RoadLoad
     const b = net.building(l.to);
     return !!b && net.next(id, b.flag)?.id === r.id;
   }).length ?? 0), 0);
-  const full = r.c?.stuck || waiting >= 6;
+  // A long path with a queue is overworked whatever its carrier's hours say: his next trip is too far off.
+  const full = r.c?.stuck || waiting >= 6 || (waiting >= 2 && r.len >= LONG_WALK);
   return { share, waiting, level: full || share >= 85 ? 'full' : share >= 50 || waiting >= 3 ? 'busy' : 'light' };
 }
 
@@ -125,6 +129,7 @@ export function whyRoad(s: GameState, r: Road): Why {
     if (!l.waiting) return wait('Nothing to carry, so no carrier is kept here.');
     return s.walkers.some(w => w.role === 'carrier' && w.to === r.id) ? wait('A carrier is on the way.') : stuck('Loads are waiting and every hand is busy. Build a cottage, or stop work somewhere.');
   }
+  if (l.level === 'full' && r.len >= LONG_WALK && l.share < 85) return stuck(`Too long for one carrier: ${l.waiting} loads wait while he walks ${r.path.length - 1} steps. Set flags along it so more carriers share the way.`);
   if (l.level === 'full') return stuck('It cannot keep up. Set flags along it so more carriers share the way, or lead a second path round.');
   if (l.level === 'busy') return good(r.path.length > 3 ? 'Busy. Another flag along it would help.' : 'Busy, and keeping up.');
   return good('Keeping up easily.');

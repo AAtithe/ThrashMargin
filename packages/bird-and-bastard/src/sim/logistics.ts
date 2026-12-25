@@ -198,22 +198,29 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
     free--;
     return true;
   };
-  for (const b of s.buildings) {
-    if (b.kind !== 'farm' || !b.up) continue;
+  // Then the mill and the oven, once they have something to work on: food in hand comes before goods on the way.
+  for (const b of s.buildings.slice().sort((p, q) => Number(q.kind === 'farm') - Number(p.kind === 'farm') || p.id - q.id)) {
+    if (!b.up || (b.kind !== 'farm' && b.kind !== 'mill' && b.kind !== 'bakehouse')) continue;
     for (let n = b.staff + (going.get(`worker/${b.id}`) ?? 0); n < staffWanted(s, b) && free > 0; n++) {
       if (!send('worker', b.id, b.flag)) break;
       going.set(`worker/${b.id}`, (going.get(`worker/${b.id}`) ?? 0) + 1);
     }
   }
+  // Every path a load has still to travel is manned as it sets out, not as it arrives: called one at a time,
+  // seven carriers on a new path took a minute to pass the first load along.
   const called = new Set<number>();
-  for (const f of s.flags) {
-    for (const l of f.goods) {
-      const b = net.building(l.to);
-      const r = b && net.next(f.id, b.flag);
-      if (!r || r.c || called.has(r.id) || going.get(`carrier/${r.id}`)) continue;
-      called.add(r.id);
+  const ahead = (from: number, l: Load) => {
+    const b = net.building(l.to);
+    for (let at = from, guard = 0; b && at !== b.flag && guard < 200; guard++) {
+      const r = net.next(at, b.flag);
+      if (!r) return;
+      if (r.c) r.c.busy = s.tick;
+      else if (!going.get(`carrier/${r.id}`)) called.add(r.id);
+      at = r.a === at ? r.b : r.a;
     }
-  }
+  };
+  for (const f of s.flags) for (const l of f.goods) ahead(f.id, l);
+  for (const r of s.roads) if (r.c?.load) ahead(r.c.to === 0 ? r.a : r.b, r.c.load);
   for (const r of s.roads) if (free > 0 && called.has(r.id)) {
     // He comes by whichever end is nearer the store.
     const home = nearestStore(s, net, r.a);

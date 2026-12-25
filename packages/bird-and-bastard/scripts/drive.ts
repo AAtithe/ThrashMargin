@@ -1,6 +1,6 @@
 /**
  * The harness for Rise of The Bird and The Bastard: `npm run drive:bird` (in npm run check).
- *   -- --deep      200 seeds for the long games (about four minutes) rather than 14
+ *   -- --deep      200 seeds for the long games rather than 14 (about four minutes; `--part 1/4` to `4/4` side by side)
  *   -- --seeds N   as many as you like
  *
  * What it holds: every dale can be played; the rules use no clock, dice or fractions; every order has a
@@ -35,6 +35,8 @@ function check(ok: unknown, what: string): void {
 }
 const args = process.argv.slice(2);
 const deep = args.includes('--deep');
+/** `--part k/n` plays every nth dale from the kth, so a deep run can use every core. */
+const [part, parts] = (args.includes('--part') ? args[args.indexOf('--part') + 1] : '1/1').split('/').map(Number);
 const seeds = args.includes('--seeds') ? Number(args[args.indexOf('--seeds') + 1]) : deep ? 200 : 14;
 function section(name: string, fn: () => void): void {
   const t = Date.now();
@@ -280,15 +282,17 @@ section('replay, through a save, and in any steps', () => {
 section(`whole chapters, and a stopped dale says why (${seeds} seeds)`, () => {
   const plans: [string, Plan][] = [['steady', STEADY], ['no cottages', { ...STEADY, opening: ['woodcutter', 'sawpit', 'sawpit', 'quarry', 'mill'] }], ['no roads spaced', { ...STEADY, spaced: false, choice: 'open' }]];
   let biggest = 0;
+  let lost = 0;
   const results: Record<string, number> = {};
-  for (let i = 0; i < seeds; i++) for (const [name, plan] of plans.slice(0, i % 3 ? 1 : 3)) {
+  for (let i = part - 1; i < seeds; i += parts) for (const [name, plan] of plans.slice(0, i % 3 ? 1 : 3)) {
     const at = `${name} c${i}`;
     let s = fresh(`c${i}`);
     let last = ''; let since = 0; let steps = 0;
     s = playBot(s, CHAPTER_END + 10, plan, t => {
       if (++steps % 6 === 0) invariants(t, at);
-      // Progress: anything made, used, built or being walked. A season without any must have a reason.
-      const now = `${GOODS.map(g => t.book[g].made + t.book[g].used).join()}/${t.buildings.map(b => b.done).join()}/${t.buildings.length}`;
+      // Progress: anything made, used, brought to a site or built. A season without any must have a reason.
+      const sites = t.buildings.filter(b => !b.up);
+      const now = `${GOODS.map(g => t.book[g].made + t.book[g].used).join()}/${t.buildings.length}/${sites.map(b => `${b.done}.${b.staff}.${GOODS.map(g => b.stock[g]).join('')}`).join()}`;
       if (now !== last) { last = now; since = t.tick; }
       const waiting = t.buildings.some(b => !b.up) || t.flags.some(f => f.goods.length > 0);
       if (t.tick - since >= SEASON && waiting) check(bottlenecks(t).length > 0, `${at}: stopped for a season and says nothing`);
@@ -299,14 +303,17 @@ section(`whole chapters, and a stopped dale says why (${seeds} seeds)`, () => {
         check(t.flags.every(f => f.goods.length <= FLAG_CAP), `${at}: a flag holds eight`);
       }
     });
-    if (name === 'steady') { check(s.status === 'ended' && s.result !== 'lost', `${at}: the steady plan holds the dale (${s.result} at ${(s.tick / YEAR).toFixed(1)} years)`); results[s.result ?? 'none'] = (results[s.result ?? 'none'] ?? 0) + 1; }
-    check(s.book.bread.made > 0 || name !== 'steady', `${at}: bread was baked`);
+    if (name === 'steady') { check(s.status === 'ended', `${at}: the chapter ends`); if (s.result === 'lost') lost++; results[s.result ?? 'none'] = (results[s.result ?? 'none'] ?? 0) + 1; }
+    check(s.book.bread.made > 0 || name !== 'steady' || s.result === 'lost', `${at}: bread was baked`);
     biggest = Math.max(biggest, JSON.stringify(s).length);
     if (s.result && s.result !== 'lost') {
       const more = processAction(s, { type: 'CONTINUE' });
       check(more.status === 'active' && processAction(more, { type: 'ADVANCE', ticks: 100 }).status === 'active', `${at}: the dale can go on after the chapter`);
     }
   }
+  const played = Math.ceil((seeds - part + 1) / parts);
+  // One in twenty is the target (§13); a small run is allowed the luck of one more.
+  check(lost <= Math.floor(played * 0.05) + 1, `the steady plan holds nineteen dales in twenty on Gentle (lost ${lost} of ${played})`);
   check(biggest < 60_000, `the largest save is under 60 KB (${biggest})`);
   console.log(`     results ${JSON.stringify(results)}, largest save ${(biggest / 1024).toFixed(0)} KB`);
 

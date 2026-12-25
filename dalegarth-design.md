@@ -624,8 +624,8 @@ load view, four aims, an ending with the loads accounted for, and a guided start
 Where the build departs from the contract, and why:
 
 - No event queue is stored (§13). Everything with work in hand carries the tick it ends, and each tick looks only for what falls due.
-  A stored queue would be one more thing that could disagree with the state. Cost at 26 buildings and 33 paths: four ticks in 0.14 ms
-  (median), 0.8 ms at the 99th in a hundred. The question returns at D5, with ten times as much.
+  A stored queue would be one more thing that could disagree with the state. Cost at 28 buildings and 35 paths: four ticks in under 0.2 ms
+  (median), under 1 ms at the 99th in a hundred. The question returns at D5, with ten times as much.
 - A carrier is kept only while there is something to carry. After 20 seconds without work he goes back to the free hands and another is called
   when a load waits. With one man standing on every path, fifteen hands were gone before the mill had a miller.
 - Nobody is kept standing. Farms hold their hands at seed-time and harvest only, and take them then from the woods, the saw and the
@@ -634,19 +634,26 @@ Where the build departs from the contract, and why:
 - Households fetch their own food and fuel from the stores. Only goods for work travel by carrier.
 - Trees within reach run out. A coppicer is not optional in a long game.
 
-Measured by the scripted player (12 seeds each, so a guide and not a proof; 150 are needed for any balance claim):
+Measured by one scripted player over 150 dales at each difficulty (`npm run ladder:bird -- 150`):
 
 | Difficulty | Reached the goal | Held with fewer | Lost |
 |---|---|---|---|
-| Gentle | 10 of 12 | 2 | 0 |
-| Fair | 7 of 12 | 5 | 0 |
-| Hard | 2 of 12 | 8 | 2 |
+| Gentle | 143 | 3 | 4 |
+| Fair | 111 | 34 | 5 |
+| Hard | 24 | 112 | 14 |
 
-A dale left alone is lost every time, at every difficulty. Setting flags at every second step did not beat leaving paths
-whole: the shorter walk is paid for in hands. That is the trade the design wanted, and the player has to judge it.
+Gentle meets the target of 95 in 100 surviving (§13). A dale left alone is lost at every difficulty. Setting flags at every
+second step did no better than leaving paths whole (143 against 145 on Gentle, which is within the noise): the shorter walk is
+paid for in hands. That is the trade the design wanted, and the player has to judge it.
+
+The 200 dale hunt for silent stops (`-- --deep`) changed two rules before it passed. A long path with loads waiting now says that it
+is too long for one carrier, where it had said "busy". And a load now calls a carrier to every path ahead of it as it sets out; called one
+at a time, seven carriers on a new path had taken a minute to pass on the first load. The mill and the oven are manned before carriers
+when they have something to work on, or the extra carriers starve the dale.
 
 **Not done, and known:** the frame budget has not been measured on a real phone; the first view takes a few seconds to paint on a machine
-without graphics hardware; there is no sound; the 200 seed deadlock hunt runs only with `-- --deep`; meal and oats share a sack, told
+without graphics hardware; there is no sound; the 200 dale hunt takes about four minutes, so it is not in
+`npm run check`; meal and oats share a sack, told
 apart by a band.
 
 **The question for D3** (§14): play the first chapter. Is finding and clearing a blockage satisfying in itself? If not, stop here.
