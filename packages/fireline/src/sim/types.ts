@@ -135,6 +135,8 @@ export interface Unit {
   blown?: number;
   /** The Ace's dread (ace.ts): this unit wavers until this tick. Absent: steady. */
   dread?: number;
+  /** The Ace's platoon (ace.ts, A3): the id of the Ace this tank follows. Absent: none. */
+  platoon?: number;
   // round5:D end.
   /**
    * Round 6, workstream D: the squad (GameState.squads) this unit moves in, by the squad's id.
@@ -1482,6 +1484,8 @@ export type GameAction =
   | { type: 'detonateRig'; id: number }
   /** The Ace (ace.ts): start repainting her in the other colours (painted marks or plain), or stop a repaint under way. */
   | { type: 'paint'; id: number }
+  /** The Ace's platoon (ace.ts, A3): these tanks (at most ACE_PLATOON_MAX) follow her; none breaks her platoon up. */
+  | { type: 'platoon'; id: number; ids: number[] }
   | { type: 'power'; power: SupportPower; x: number; y: number }
   | { type: 'research'; upgrade: UpgradeId }
   | { type: 'cancelResearch' }

@@ -1,3 +1,4 @@
+import { migratePlatoons } from './ace';
 import { eraCostMul, eraMul } from './eras';
 import { unpackState } from './pack';
 import { migrateAir } from './air';
@@ -1392,6 +1393,8 @@ export function migrateState(raw: unknown): GameState | null {
   migrateDebriefs(out);
   // heroes:G0.5. Prisoners (prisoners.ts), kept only when well formed.
   migratePrisoners(out);
+  // The Ace's platoon (ace.ts, A3): a mark kept only on a tank of a standing Ace's side.
+  migratePlatoons(out);
   // round7:fortification end.
   // The Commando's remote charges (commandos.ts, C1), and an older save's fuse turned into one.
   migrateCharges(out);

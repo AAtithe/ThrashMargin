@@ -18,7 +18,7 @@ import { isDetected } from '../sim/mission';
 import { phantomSeenThrough } from '../sim/doctrine';
 import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
 import { aceAfoot, aceLook, acePainted, asSeen } from '../sim/ace';
-import { ACE_CAPTURE_TICKS, ACE_REMOUNT_TICKS } from '../sim/rules';
+import { ACE_CAPTURE_TICKS, ACE_PLATOON_RANGE, ACE_REMOUNT_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS } from '../sim/rules';
 import {
   BUILDINGS,
@@ -1034,6 +1034,25 @@ export class Renderer {
       // Progress may be kept as ticks or as a fraction; either reads as 0..1 here.
       const prog = act.progress > 1 || Number.isInteger(act.progress) ? act.progress / CAPTURE_TICKS : act.progress;
       drawCaptureRing(ctx, x, y, b.x * TILE, b.y * TILE, bs.w * TILE, bs.h * TILE, Math.max(0, Math.min(1, prog)), TEAM[u.owner].main, t);
+    }
+    // The Ace's platoon (ace.ts, A3): a faint dashed tie from each of our Ace's tanks to her, within range.
+    if (cur.units.some(u => u.platoon !== undefined)) {
+      const at = new Map(drawn.map(d => [d.u.id, d]));
+      ctx.save();
+      ctx.setLineDash([3, 4]);
+      ctx.lineWidth = 1.2;
+      for (const { u, x, y } of drawn) {
+        if (u.platoon === undefined || !isAlly(cur, u.owner, 0)) continue;
+        const a = at.get(u.platoon);
+        if (!a || Math.hypot(a.u.x - u.x, a.u.y - u.y) > ACE_PLATOON_RANGE) continue;
+        ctx.strokeStyle = TEAM[u.owner].main;
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(a.x, a.y);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     // The Engineer hero mending one of his side's structures (fireline-heroes-design.md E1): the same
     // tether, its ring filling as the structure's health comes back. Only once he is beside it.

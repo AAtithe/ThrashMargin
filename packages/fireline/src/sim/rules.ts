@@ -2748,6 +2748,18 @@ export const ACE_CAPTURE_TICKS = 40;
 export const ACE_CAPTURE_RANGE = 1.5;
 /** The computer sends at most this many soldiers to take an enemy Ace it has found on foot. */
 export const ACE_CAPTURE_SQUAD = 2;
+/**
+ * The Ace's platoon (ace.ts, fireline-heroes-design.md §3 A3). In her tank, with up to ACE_PLATOON_MAX of her
+ * side's tanks (ACE_TANK_KINDS) within ACE_PLATOON_RANGE: members within that range of her reload in
+ * ACE_PLATOON_RELOAD of the time, take up her target and share Overdrive's speed. Knocked out, the platoon is
+ * broken and its members waver (the dread mark) for ACE_PLATOON_LEADERLESS_TICKS.
+ */
+export const ACE_PLATOON_MAX = 3;
+export const ACE_PLATOON_RANGE = 6;
+export const ACE_PLATOON_RELOAD = 0.9;
+export const ACE_PLATOON_LEADERLESS_TICKS = 150;
+/** The kinds the Ace counts as tanks: a platoon's members (A3) and what she may take the wheel of (A6, less the Atomic Tank). */
+export const ACE_TANK_KINDS: readonly UnitKind[] = ['tank', 'flametank', 'bastion', 'railtank', 'atomictank', 'tankdestroyer'];
 /** The Ace on foot: a pistol and a rifleman's pace. Read through unitSpecOf (specs.ts), never UNITS. */
 export const ACE_AFOOT_UNIT: UnitSpec = {
   name: 'The Ace (on foot)',

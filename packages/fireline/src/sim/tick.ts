@@ -16,7 +16,7 @@ import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
 import { engineerTick, rigsStep, worksStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
-import { aceAfoot, aceBailOut, aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
+import { platoonReloadMul, platoonSpeedMul, aceAfoot, aceBailOut, aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -830,6 +830,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
     const fuel = moduleSpeedOf(u);
     if (fuel !== 1) sp *= fuel;
   }
+  // The Ace's platoon (ace.ts, A3): a member near her keeps up with her Overdrive.
+  if (u.platoon !== undefined) sp *= platoonSpeedMul(s, u);
   // round6:D begin. Formations and squads: a squad member's speed capped at its squad's slowest
   // (one lookup; no pathing change). After every other speed, so the cap is the last word; the
   // squad's pace counts the same research and modules (formations.ts, paceOf). Nothing else in
@@ -1511,6 +1513,11 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           if (u.dread !== undefined) {
             const dm = dreadReloadMul(s, u);
             if (dm !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * dm));
+          }
+          // The Ace's platoon (ace.ts, A3): a member near her reloads faster (u.platoon exists only in one).
+          if (u.platoon !== undefined) {
+            const pm = platoonReloadMul(s, u);
+            if (pm !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * pm));
           }
         }
       } else if (

@@ -444,7 +444,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   goes through `asSeen`, or plain colours leak. Her tank destroyed, she bails out on foot (A2: `HeroState.afoot`, her
   kind still `'ace'`, so every hero record finds her; `unitSpecOf` gives her the on-foot spec, never read `UNITS.ace`
   for her numbers) and remounts at home; a second death is the old fall, and enemy infantry beside her take her
-  through `takePrisoner`. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside `npm run drive`).
+  through `takePrisoner`. Her platoon (A3) is `Unit.platoon` on each member, her id; knocked out, it wavers through the
+  same dread mark. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside `npm run drive`).
 - **Fireline's right bar never scrolls** (`fireline-heroes-design.md` §6, `src/game/RightBar.tsx`): Tech tree
   button, Credits and Power, a status line per mode gauge (at most two), Build and its queue, the radar, and
   a tabbed deck (Selection, Forces, Status) taking the rest. `useDeckFit` folds the deck before paint

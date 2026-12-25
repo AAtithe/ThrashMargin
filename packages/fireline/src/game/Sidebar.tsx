@@ -12,8 +12,8 @@ import { enemiesOf, isAlly } from '../sim/sides';
 import { arsenalHeld, arsenalOf } from '../sim/sites';
 import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 // The Ace's kill marks (ace.ts).
-import { ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
-import { aceShown, asSeen, remountCost } from '../sim/ace';
+import { ACE_PLATOON_RANGE, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
+import { aceShown, asSeen, platoonOf, remountCost } from '../sim/ace';
 import { abilityProblem } from '../sim/mission';
 import { Button } from '../lib/Kit';
 import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf, trapsOf } from '../sim/commandos';
@@ -1713,11 +1713,14 @@ function aceLine(state: GameState, u: Unit, mine: boolean): string {
     const home = h.remount ? ` Remounting: ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%.` : ` Walk her within ${ACE_REMOUNT_RANGE} tiles of a War Factory or Command Yard to remount (${ACE_REMOUNT_TICKS / 10}s${cost ? `, ${cost} credits` : ''}).`;
     return `${marks}. Bailed out and on foot: the enemy sees her only within ${ACE_AFOOT_SPOT} tiles.${home}${caught}`;
   }
-  if (!mine) return h.painted ? `${marks}, painted on${n >= ACE_DREAD_MARKS ? ': our troops near her waver' : ''}.` : `${marks}. Plain colours, but we know her.`;
+  // A3: her platoon.
+  const n2 = platoonOf(state, u).length;
+  const platoon = n2 ? ` Leads a platoon of ${n2}.` : '';
+  if (!mine) return (h.painted ? `${marks}, painted on${n >= ACE_DREAD_MARKS ? ': our troops near her waver' : ''}.` : `${marks}. Plain colours, but we know her.`) + platoon;
   const repaint = h.repaint !== undefined ? ` Repainting: ${Math.round((h.repaint / ACE_REPAINT_TICKS) * 100)}%, standing still.` : '';
-  if (h.painted) return `${marks}, painted on.${n >= ACE_DREAD_MARKS ? ` Enemy troops within ${ACE_DREAD_RADIUS} tiles who see her waver.` : ` At ${ACE_DREAD_MARKS} the enemy near her wavers.`} The enemy knows her and goes for her.${repaint}`;
+  if (h.painted) return `${marks}, painted on.${n >= ACE_DREAD_MARKS ? ` Enemy troops within ${ACE_DREAD_RADIUS} tiles who see her waver.` : ` At ${ACE_DREAD_MARKS} the enemy near her wavers.`} The enemy knows her and goes for her.${platoon}${repaint}`;
   const shown = aceShown(state, u) ? ' Given away: the enemy knows her for now.' : ' The enemy takes her for an ordinary Tank.';
-  return `${marks}. Plain colours.${shown}${repaint}`;
+  return `${marks}. Plain colours.${shown}${platoon}${repaint}`;
 }
 /**
  * Which part of the selection to show: all of it, or (the deck's tightest fit, U1.4) the units
@@ -1941,6 +1944,11 @@ export function SelectionPanel({
       {one && mine && one.kind === 'commando' && one.hero && <CommandoNote state={state} u={one} dispatch={dispatch} />}
       {/* heroes:E4 to E6. The Engineer's own lines (EngineerNotes.tsx). */}
       {one && mine && one.kind === 'engineer' && one.hero && <EngineerHeroNote state={state} u={one} touch={touch} />}
+      {one && mine && one.platoon !== undefined && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-platoon">
+          In the Ace's platoon: within {ACE_PLATOON_RANGE} tiles of her it reloads faster, takes up her target and keeps up with her Overdrive.
+        </span>
+      )}
       {one && one.kind === 'ace' && one.hero && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-marks">
           {aceLine(state, one, mine)}

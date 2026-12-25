@@ -15,7 +15,7 @@ import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
 // heroes:E6.
 import { DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../sim/rules';
-import { ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
+import { ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -631,6 +631,13 @@ export default function HowToPlay() {
               Enemy infantry beside her for {seconds(ACE_CAPTURE_TICKS)} take her prisoner, held in their Barracks or Command Yard
               like a General. On foot she still counts as alive for "must survive". The computer walks its own Ace home and sends
               soldiers to take yours.
+            </li>
+            <li>
+              Select the Ace with up to {ACE_PLATOON_MAX} of your tanks within {ACE_PLATOON_RANGE} tiles of her and press{' '}
+              <strong>Form platoon</strong>: near her they reload {Math.round((1 - ACE_PLATOON_RELOAD) * 100)}% faster, take up
+              her target and keep up with her Overdrive. If she is knocked out the platoon breaks and wavers for{' '}
+              {seconds(ACE_PLATOON_LEADERLESS_TICKS)}. The computer forms one for an attack, and goes for an Ace it knows who leads
+              one: keep her plain.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

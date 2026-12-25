@@ -7,8 +7,8 @@ import { laySeaMineProblem } from '../sim/navalcommand';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
-import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
-import { isAce, paintProblem } from '../sim/ace';
+import { ACE_DREAD_MARKS, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
+import { isAce, isTankKind, leads, paintProblem, platoonProblem } from '../sim/ace';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
 // round7:structures begin.
 import { STRUCTURE_LEVELS } from '../sim/rules';
@@ -166,6 +166,33 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
     problem: (state, sel) => {
       const ace = sel.units.find(isAce);
       return ace ? paintProblem(state, 0, ace.id) : null;
+    },
+    noKey: true,
+  },
+  // The Ace's platoon (ace.ts, A3): the selected tanks (up to three) follow her; with none selected, break it up.
+  {
+    id: 'platoon',
+    label: 'Form platoon',
+    title: `The selected tanks (up to ${ACE_PLATOON_MAX}, within ${ACE_PLATOON_RANGE} tiles of her) follow the Ace: near her they reload ${Math.round((1 - ACE_PLATOON_RELOAD) * 100)}% faster, take up her target and keep up with her Overdrive. If she is knocked out they waver for ${ACE_PLATOON_LEADERLESS_TICKS / 10} seconds.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      const ids = sel.units.filter(u => u.owner === 0 && isTankKind(u)).map(u => u.id).slice(0, ACE_PLATOON_MAX);
+      return ace && ids.length ? { type: 'platoon', id: ace.id, ids } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      const ids = sel.units.filter(u => u.owner === 0 && isTankKind(u)).map(u => u.id);
+      return ace ? platoonProblem(state, 0, ace.id, ids) : null;
+    },
+    noKey: true,
+  },
+  {
+    id: 'unplatoon',
+    label: 'Break platoon',
+    title: 'Her tanks stop following the Ace.',
+    action: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace && !sel.units.some(isTankKind) && leads(state, ace) ? { type: 'platoon', id: ace.id, ids: [] } : null;
     },
     noKey: true,
   },

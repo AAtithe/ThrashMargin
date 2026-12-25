@@ -11,13 +11,18 @@
  */
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { aceAi, aceHit, aceKnown, asSeen, homeFor, remountCost } from '../src/sim/ace';
+import { aceAi, aceFocusBonus, aceHit, aceKnown, asSeen, homeFor, platoonOf, platoonSpeedMul, remountCost } from '../src/sim/ace';
 import { heroKeptBack } from '../src/sim/aiHeroes';
 import { stealthSeen } from '../src/sim/sites';
 import { unitSpecOf } from '../src/sim/specs';
 import { buildingCentre } from '../src/sim/grid';
 import { missionOutcome } from '../src/sim/mission';
 import {
+  ACE_FOCUS_TILES,
+  ACE_PLATOON_LEADERLESS_TICKS,
+  ACE_PLATOON_RANGE,
+  ACE_PLATOON_RELOAD,
+  OVERDRIVE_SPEED,
   ACE_AFOOT_HP,
   ACE_AFOOT_SPOT,
   ACE_CAPTURE_TICKS,
@@ -754,6 +759,149 @@ function afootSaveTests(ok: Ok): void {
   ok(json(play(copy(s))) === json(play(copy(s))), 'replays byte-identically');
 }
 
+// ---------------------------------------------------------------------------------------------
+// A3: platoon leader
+
+function platoonTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-platoon');
+  const t1 = put(s, 0, 'tank', cx + 2, cy, true);
+  const t2 = put(s, 0, 'tank', cx - 2, cy, true);
+  const t3 = put(s, 0, 'flametank', cx, cy + 2, true);
+  const t4 = put(s, 0, 'tank', cx, cy - 2, true);
+  const far = put(s, 0, 'tank', cx + ACE_PLATOON_RANGE + 2, cy, true);
+  const rifle = put(s, 0, 'rifleman', cx + 1, cy + 1, true);
+  const foe = put(s, 1, 'tank', cx + 30, cy, true);
+  const refused: [string, number, unknown][] = [
+    ['four tanks', ace.id, [t1.id, t2.id, t3.id, t4.id]],
+    ['a tank out of range', ace.id, [far.id]],
+    ['a rifleman', ace.id, [rifle.id]],
+    ['an enemy tank', ace.id, [foe.id]],
+    ['a tank twice', ace.id, [t1.id, t1.id]],
+    ['not a list', ace.id, 'x'],
+    ['a Tank as leader', t1.id, [t2.id]],
+    ['nothing to break up', ace.id, []],
+  ];
+  for (const [what, id, ids] of refused) ok(processAction(s, { type: 'platoon', id, ids: ids as number[] }) === s, `a platoon of ${what} is refused`);
+  const f = processAction(s, { type: 'platoon', id: ace.id, ids: [t1.id, t2.id, t3.id] });
+  ok(f !== s && [t1, t2, t3].every(v => uOf(f, v.id)!.platoon === ace.id) && uOf(f, t4.id)!.platoon === undefined, 'three tanks follow her');
+  ok(platoonOf(f, uOf(f, ace.id)!).length === 3 && f.log.some(l => /leads a platoon of 3/.test(l.text)), 'and we are told');
+  const re = processAction(f, { type: 'platoon', id: ace.id, ids: [t4.id] });
+  ok(uOf(re, t4.id)!.platoon === ace.id && uOf(re, t1.id)!.platoon === undefined, 'a new platoon replaces the old');
+  const br = processAction(f, { type: 'platoon', id: ace.id, ids: [] });
+  ok([t1, t2, t3].every(v => uOf(br, v.id)!.platoon === undefined), 'none breaks it up');
+  // On foot she leads nobody.
+  const af = copy(s);
+  uOf(af, ace.id)!.hero!.afoot = true;
+  ok(processAction(af, { type: 'platoon', id: ace.id, ids: [t1.id] }) === af, 'on foot, refused');
+}
+
+function platoonEffectTests(ok: Ok): void {
+  // Reload: a member near her shoots faster.
+  const maxCd = (s: GameState, id: number, n: number) => {
+    let m = 0;
+    walk(s, n, x => {
+      const u = uOf(x, id);
+      if (u) m = Math.max(m, u.cooldown);
+    });
+    return m;
+  };
+  const { s, ace, cx, cy } = scene('ace-platoon-fx');
+  const mem = put(s, 0, 'tank', cx, cy + 2);
+  put(s, 1, 'bastion', cx + 4, cy + 2, true).stance = 'hold';
+  const w = UNITS.tank.weapon!.cooldown;
+  ok(maxCd(copy(s), mem.id, 80) === w, `alone, a tank reloads in ${w}`);
+  const inP = processAction(s, { type: 'platoon', id: ace.id, ids: [mem.id] });
+  ok(maxCd(copy(inP), mem.id, 80) === Math.round(w * ACE_PLATOON_RELOAD), `in her platoon near her, in ${Math.round(w * ACE_PLATOON_RELOAD)}`);
+  const away = copy(inP);
+  uOf(away, ace.id)!.x = cx - ACE_PLATOON_RANGE - 3;
+  ok(maxCd(away, mem.id, 80) === w, 'beyond her range, as ever');
+  // Her target: an idle member takes it up.
+  const tg = scene('ace-platoon-target');
+  const near = put(tg.s, 1, 'tank', tg.cx + 4, tg.cy - 1, true);
+  const farFoe = put(tg.s, 1, 'tank', tg.cx + 5, tg.cy + 3, true);
+  const m2 = put(tg.s, 0, 'tank', tg.cx + 1, tg.cy - 1, true);
+  const p2 = processAction(tg.s, { type: 'platoon', id: tg.ace.id, ids: [m2.id] });
+  uOf(p2, tg.ace.id)!.engage = farFoe.id;
+  uOf(p2, m2.id)!.engage = near.id;
+  uOf(p2, m2.id)!.order = { type: 'idle' };
+  uOf(p2, m2.id)!.stance = 'guard';
+  uOf(p2, tg.ace.id)!.stance = 'guard';
+  const t2 = tick(p2, 5);
+  ok(uOf(t2, m2.id)!.engage === farFoe.id, 'an idle member takes up her target');
+  // Overdrive: a member near her keeps up.
+  const od = processAction(inP, { type: 'ability', id: ace.id });
+  ok(platoonSpeedMul(od, uOf(od, mem.id)!) === OVERDRIVE_SPEED && platoonSpeedMul(inP, uOf(inP, mem.id)!) === 1, 'in her Overdrive a member near her moves at Overdrive\'s speed');
+  const go = (x: GameState) => {
+    const y = processAction(x, { type: 'move', ids: [mem.id], x: cx - 8, y: cy + 2 });
+    return Math.abs(uOf(tick(y, 20), mem.id)!.x - cx);
+  };
+  ok(go(od) > go(inP) + 0.3, 'and so covers more ground');
+  // Knocked out: the platoon breaks and wavers.
+  const ko = copy(inP);
+  uOf(ko, ace.id)!.hp = 0;
+  const k = tick(ko, 1);
+  ok(uOf(k, mem.id)!.platoon === undefined && uOf(k, mem.id)!.dread === k.tick + ACE_PLATOON_LEADERLESS_TICKS, `knocked out, her platoon breaks and wavers for ${ACE_PLATOON_LEADERLESS_TICKS / 10} seconds`);
+  ok(k.log.some(l => /platoon is leaderless/.test(l.text)), 'and we are told');
+  const fall = copy(k);
+  ok(uOf(fall, ace.id)!.hero!.afoot === true, 'she is on foot');
+}
+
+function platoonComputerTests(ok: Ok): void {
+  const w = scene('ace-platoon-ai');
+  w.s.units = [];
+  const cAce = put(w.s, 1, 'ace', w.cx, w.cy);
+  cAce.hero = { level: 1, xp: 0, abilityCd: 0 };
+  const ts = [1, 2, 3, 4].map(i => put(w.s, 1, 'tank', w.cx + i, w.cy + 1));
+  const outside = put(w.s, 1, 'tank', w.cx - 1, w.cy - 1);
+  const g = copy(w.s);
+  g.ai[1] = { ...g.ai[1], wavePhase: 1, waveIds: [cAce.id, ...ts.map(v => v.id)] };
+  aceAi(g, 1);
+  const got = g.units.filter(v => v.platoon === cAce.id).map(v => v.id);
+  ok(got.length === 3 && got.every(id => ts.slice(0, 3).some(v => v.id === id)) && uOf(g, outside.id)!.platoon === undefined, 'gathering a wave, the computer\'s Ace takes the three nearest tanks in it as her platoon');
+  const home = copy(w.s);
+  home.ai[1] = { ...home.ai[1], wavePhase: 0, waveIds: [] };
+  aceAi(home, 1);
+  ok(!home.units.some(v => v.platoon !== undefined), 'at home, none');
+  // Its counter: a known Ace leading a platoon is its first target.
+  const { s, ace, cx, cy } = scene('ace-platoon-focus');
+  const mem = put(s, 0, 'tank', cx + 1, cy + 2, true);
+  const p = processAction(s, { type: 'platoon', id: ace.id, ids: [mem.id] });
+  ok(aceFocusBonus(p, 1, uOf(p, ace.id)!) === 0, 'plain and unknown, she is any Tank');
+  uOf(p, ace.id)!.hero!.shown = 1_000_000;
+  ok(aceFocusBonus(p, 1, uOf(p, ace.id)!) === ACE_FOCUS_TILES, 'given away while she leads a platoon, the computer goes for her');
+  const lone = copy(s);
+  uOf(lone, ace.id)!.hero!.shown = 1_000_000;
+  ok(aceFocusBonus(lone, 1, uOf(lone, ace.id)!) === 0, 'given away alone, not singled out (as before)');
+}
+
+function platoonSaveTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-platoon-save');
+  const mem = put(s, 0, 'tank', cx + 1, cy + 2, true);
+  const other = put(s, 1, 'ace', cx + 20, cy, true);
+  other.hero = { level: 1, xp: 0, abilityCd: 0 };
+  const foeTank = put(s, 1, 'tank', cx + 22, cy, true);
+  const p = processAction(s, { type: 'platoon', id: ace.id, ids: [mem.id] });
+  const back = migrateState(copy(p))!;
+  ok(uOf(back, mem.id)!.platoon === ace.id, 'a platoon survives a save');
+  ok(json(tick(migrateState(copy(p))!, 200)) === json(tick(copy(p), 200)), 'and plays on the same');
+  const bad = (f: (x: GameState) => void, what: string, id = mem.id) => {
+    const j = copy(p);
+    f(j);
+    ok(uOf(migrateState(j)!, id)!.platoon === undefined, `a platoon mark is dropped: ${what}`);
+  };
+  bad(x => (uOf(x, mem.id)!.platoon = 1.5), 'not a whole id');
+  bad(x => (uOf(x, mem.id)!.platoon = foeTank.id), 'its leader no Ace');
+  bad(x => (uOf(x, ace.id)!.hero!.afoot = true), 'its Ace on foot');
+  bad(x => (uOf(x, foeTank.id)!.platoon = ace.id), 'on another side\'s tank', foeTank.id);
+  const sol = copy(p);
+  const r = put(sol, 0, 'rifleman', cx, cy + 4, true);
+  r.platoon = ace.id;
+  ok(uOf(migrateState(sol)!, r.id)!.platoon === undefined, 'a platoon mark is dropped: on a soldier');
+  const play = (x: GameState) => tick(processAction(x, { type: 'ability', id: ace.id }), 300);
+  ok(json(play(copy(p))) === json(play(copy(p))), 'replays byte-identically');
+  ok(!/"platoon"/.test(json(tick(copy(s), 100))), 'no platoon, no field');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Ace: kill marks', quiet(marksTests)],
   ['Ace: repainting', quiet(paintTests)],
@@ -773,4 +921,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Ace A2: on foot in a mission', afootMissionTests],
   ['Ace A2: the computer', quiet(afootComputerTests)],
   ['Ace A2: saves and replay', quiet(afootSaveTests)],
+  ['Ace A3: forming a platoon', quiet(platoonTests)],
+  ['Ace A3: the platoon in battle', quiet(platoonEffectTests)],
+  ['Ace A3: the computer', quiet(platoonComputerTests)],
+  ['Ace A3: saves and replay', quiet(platoonSaveTests)],
 ];

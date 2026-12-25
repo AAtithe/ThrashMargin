@@ -477,9 +477,9 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   after `ACE_REMOUNT_TICKS = 300` (800 credits in free play, free in missions). A second death is the old
   fallen rule. Enemy infantry beside her for `ACE_CAPTURE_TICKS = 40` take her prisoner (G0.5).
   keepAlive objectives are met on foot. Built 2026-12-25 (§3.2 below).
-- [ ] **A3 Platoon leader.** With up to three tanks selected, Form platoon: members within six tiles
+- [x] **A3 Platoon leader.** With up to three tanks selected, Form platoon: members within six tiles
   reload x0.9, fire at her target and share Overdrive's speed; leaderless for 15 seconds if she is
-  knocked out.
+  knocked out. Built 2026-12-25 (§3.3 below).
 - [ ] **A4 The nemesis.** Rival Aces sense each other within `ACE_SENSE_RANGE = 12` (a ping both ways); in
   sight within seven tiles they duel (x1.3 to each other, three marks to the winner), and one knocked out
   by the other holds a grudge. Campaign: Major Kessel of the Combine appears in Convoy North and Bastion
@@ -552,6 +552,26 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   selection panel's Ace line and the hero bar (`aceStatus`) say where she is; the colours button is disabled on
   foot. How to play (the heroes list) gives the rule with the numbers from `rules.ts`.
 - **Campaign.** `campaign-check` passes unchanged: every mission is still won at every difficulty.
+
+### 3.3 A3 as built
+
+- **Forming.** `{type:'platoon', id, ids}`: up to `ACE_PLATOON_MAX` (3) of her side's tanks (`ACE_TANK_KINDS`: Battle
+  Tank, Flame Tank, Bastion, Railgun Tank, Atomic Tank, Tank Destroyer) within `ACE_PLATOON_RANGE` (6) of her, in
+  her tank. Each member carries `Unit.platoon` (her id); a new platoon replaces the old, and an empty list breaks it
+  up. Buttons: Form platoon (the Ace and the tanks selected) and Break platoon (the Ace alone, leading one).
+- **In battle.** Within `ACE_PLATOON_RANGE` of her: reload `ACE_PLATOON_RELOAD` (0.9) times (`platoonReloadMul`, in
+  the reload chain), her Overdrive's speed (`platoonSpeedMul`, in `stepAlong`), and every few ticks an idle or
+  attack-moving member takes up her target if it can hit it (`platoonStep`). A member that has wandered off keeps
+  its place but gets nothing.
+- **Leaderless.** Knocked out (bailed out, fallen), her platoon breaks and every member gets the dread mark for
+  `ACE_PLATOON_LEADERLESS_TICKS` (15 seconds): the design's "leaderless" is the same wavering her dread causes, one
+  rule and one mark on the screen.
+- **The computer.** Its Ace takes the three nearest tanks of her gathering wave. Its counter: an enemy Ace it knows
+  only by a give-away is singled out (`aceFocusBonus`) while she leads a platoon; painted she always was. Alone and
+  given away she still is not (Ace of Spades stays winnable).
+- **Screen.** A faint dashed tie from each of our Ace's tanks to her, within range; the selection panel says she
+  leads a platoon of N and, for a member, what it gets; the hero bar's line reads "Platoon of N".
+- **Saves.** `migratePlatoons` keeps a mark only on a tank of a standing Ace's side who is in her tank.
 
 ## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
 
@@ -1030,3 +1050,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: D5 renown in Grand War (§5.4): `renown.ts`, earned by structures, cities, towns and Generals, lost by a Spy's knife, feared at 40 by weaker powers in diplomacy; a war begun before it plays on unchanged; three sections in `scripts/drive-grand.ts`.
 - 2026-12-25: D6 two more Generals (§5.5): Marlow (Logistics, the Airlift) and Reyes (Partisan, the Ambush), their talents, lines and rivalry; the seeded draw keeps the original four without the command; five sections in `scripts/drive-doctrine.ts`.
 - 2026-12-25: A2 built (§3.2): the Ace bails out on foot, unseen beyond three tiles, remounts at home, can be taken prisoner; seven sections in `drive-ace.ts`.
+- 2026-12-25: A3 built (§3.3): the Ace's platoon, faster reloads, her target and her Overdrive for up to three tanks, leaderless wavering when she is knocked out; four sections in `drive-ace.ts`.

@@ -21,6 +21,9 @@
  *   or Command Yard (aceAfootStep). Enemy infantry beside her for ACE_CAPTURE_TICKS take her prisoner
  *   (takePrisoner, prisoners.ts); killed on foot she falls as before. The computer walks its Ace home
  *   and sends soldiers to take an enemy Ace it finds on foot.
+ * - A3, platoon leader: up to ACE_PLATOON_MAX of her side's tanks follow her (`Unit.platoon`, her id): within
+ *   ACE_PLATOON_RANGE they reload faster, take up her target and share Overdrive's speed; knocked out, the
+ *   platoon breaks and wavers. The computer forms one for an attack, and goes for an enemy Ace it knows who leads one.
  *
  * Nothing here does anything in a battle without an Ace, and nothing reads a clock or the dice.
  */
@@ -28,6 +31,12 @@ import { buildingCentre, dist, distToBuilding } from './grid';
 import { heroMaxHp, setMaxHp } from './mission';
 import { takePrisoner } from './prisoners';
 import {
+  ACE_PLATOON_LEADERLESS_TICKS,
+  ACE_PLATOON_MAX,
+  ACE_PLATOON_RANGE,
+  ACE_PLATOON_RELOAD,
+  ACE_TANK_KINDS,
+  OVERDRIVE_SPEED,
   ACE_AFOOT_SPOT,
   ACE_CAPTURE_RANGE,
   ACE_CAPTURE_SQUAD,
@@ -72,10 +81,12 @@ export const aceAfoot = (u: Unit): boolean => u.kind === 'ace' && u.hero?.afoot 
 export const aceLook = (u: Unit): UnitKind => (u.kind === 'ace' && u.hero?.afoot ? 'rifleman' : u.kind);
 
 /** A short line for the hero bar about what the Ace is doing beyond her ability, or null. */
-export function aceStatus(_s: GameState, u: Unit): string | null {
+export function aceStatus(s: GameState, u: Unit): string | null {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return null;
   if (h.afoot) return h.caught ? `Taken in ${Math.ceil((ACE_CAPTURE_TICKS - h.caught) / 10)}s` : h.remount ? `Remounting ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%` : 'On foot';
+  const n = platoonOf(s, u).length;
+  if (n) return `Platoon of ${n}`;
   return null;
 }
 
@@ -196,6 +207,7 @@ export function aceTick(s: GameState, u: Unit): void {
   if (h.shown !== undefined && h.shown <= s.tick) delete h.shown;
   if (h.hits && h.hits.every(t => s.tick - t >= ACE_GIVEAWAY_TICKS)) delete h.hits;
   if (h.repaint !== undefined) repaintStep(s, u, h);
+  if ((s.tick + u.id) % 5 === 0 && s.units.some(v => v.platoon === u.id)) platoonStep(s, u);
   if (h.painted && (h.marks ?? 0) >= ACE_DREAD_MARKS && (s.tick + u.id) % ACE_DREAD_SCAN === 0) dread(s, u);
 }
 
@@ -266,7 +278,9 @@ export function dreadLapse(s: GameState, u: Unit): void {
  */
 export function aceFocusBonus(s: GameState, owner: Owner, e: Unit): number {
   if (e.kind !== 'ace' || !e.hero || playedByPerson(s, owner)) return 0;
-  return acePainted(e) ? ACE_FOCUS_TILES : 0;
+  if (acePainted(e)) return ACE_FOCUS_TILES;
+  // A3: a known Ace leading a platoon is its head; take it off.
+  return aceShown(s, e) && leads(s, e) ? ACE_FOCUS_TILES : 0;
 }
 
 /** True when the computer's wave is gathering (phase 1) with this Ace in it. */
@@ -297,6 +311,8 @@ export function aceAi(s: GameState, owner: Owner): void {
     const h = u.hero;
     if (h.repaint !== undefined || u.order.type !== 'idle' || u.path.length > 0) continue;
     const m = s.ai[owner];
+    // A3: a platoon of the nearest tanks in her wave while it gathers.
+    if (gathering(s, owner, u) && !leads(s, u)) aiPlatoon(s, owner, u);
     if (!h.painted && (h.marks ?? 0) >= ACE_DREAD_MARKS && gathering(s, owner, u)) doPaint(s, owner, u.id);
     else if (h.painted && m && m.wavePhase === 0 && !u.engage) doPaint(s, owner, u.id);
   }
@@ -321,6 +337,7 @@ export function aceAi(s: GameState, owner: Owner): void {
  * fallen Ace keeps the marks she brought (applyOutcome leaves her record's marks as they were).
  */
 export function aceFallen(s: GameState, u: Unit): void {
+  platoonBroken(s, u);
   const marks = u.kind === 'ace' ? (u.hero?.marks ?? 0) : 0;
   if (!marks) return;
   const p = s.players[u.owner];
@@ -370,6 +387,7 @@ export function aceBailOut(s: GameState, u: Unit): boolean {
   const h = u.hero;
   if (!h || u.kind !== 'ace' || h.afoot || u.deserted || u.taken) return false;
   const known = sidesOf(s).filter(o => isEnemy(s, o, u.owner) && aceKnown(s, u, o));
+  platoonBroken(s, u);
   s.effects.push({ id: s.nextId++, kind: 'boom', x: u.x, y: u.y, at: s.tick, size: 1 });
   leaveTank(h);
   const marks = Math.floor((h.marks ?? 0) / 2);
@@ -518,3 +536,114 @@ export function seenAfoot(s: GameState, a: Unit, by: Owner): boolean {
   return spottedBy(s, a, by);
 }
 
+// ---------------------------------------------------------------------------------------------
+// A3: platoon leader
+
+/** True for a tank of a kind that may follow the Ace (ACE_TANK_KINDS), not a hero. */
+export const isTankKind = (u: Unit): boolean => ACE_TANK_KINDS.includes(u.kind) && !u.hero;
+
+/** The tanks following this Ace, standing. */
+export function platoonOf(s: GameState, a: Unit): Unit[] {
+  return s.units.filter(v => v.platoon === a.id && v.hp > 0);
+}
+
+/** True when this Ace leads a platoon. */
+export const leads = (s: GameState, a: Unit): boolean => s.units.some(v => v.platoon === a.id && v.hp > 0);
+
+/** Why side `side` cannot give the Ace `id` these tanks as her platoon now (none: break it up), or null. */
+export function platoonProblem(s: GameState, side: Owner, id: number, ids: unknown): string | null {
+  const a = s.units.find(v => v.id === id);
+  if (!a || a.hp <= 0 || a.owner !== side || !isAce(a)) return 'Choose the Ace';
+  if (a.hero!.afoot) return 'On foot, the Ace leads nobody';
+  if (!Array.isArray(ids) || ids.length > ACE_PLATOON_MAX || !ids.every(x => Number.isInteger(x)) || new Set(ids).size !== ids.length) return `Choose up to ${ACE_PLATOON_MAX} tanks`;
+  if (!ids.length) return leads(s, a) ? null : 'She leads no platoon';
+  for (const x of ids as number[]) {
+    const v = s.units.find(w => w.id === x);
+    if (!v || v.hp <= 0 || v.owner !== side || !isTankKind(v)) return 'Only her own side\'s tanks can follow her';
+    if (dist(v.x, v.y, a.x, a.y) > ACE_PLATOON_RANGE) return `Her platoon must be within ${ACE_PLATOON_RANGE} tiles of her`;
+  }
+  return null;
+}
+
+/** Forms her platoon from these tanks (replacing any before), or breaks it up with none. In place; check platoonProblem first. */
+export function doPlatoon(s: GameState, side: Owner, id: number, ids: number[]): void {
+  for (const v of s.units) if (v.platoon === id) delete v.platoon;
+  for (const v of s.units) if (ids.includes(v.id)) v.platoon = id;
+  tell(s, side, ids.length ? `The Ace leads a platoon of ${ids.length}: within ${ACE_PLATOON_RANGE} tiles they reload faster, take up her target and keep up with her Overdrive.` : 'The Ace\'s platoon is broken up.', 'info');
+}
+
+/**
+ * Every few ticks, from aceTick, in place: each member within ACE_PLATOON_RANGE that is idle or attack-moving
+ * takes up her target, if it can hit it. A member that has wandered off stays hers but does nothing.
+ */
+function platoonStep(s: GameState, a: Unit): void {
+  const target = a.engage;
+  if (!target) return;
+  const tu = s.units.find(v => v.id === target && v.hp > 0);
+  const tb = tu ? undefined : s.buildings.find(b => b.id === target && b.hp > 0);
+  if (!tu && !tb) return;
+  for (const v of s.units) {
+    if (v.platoon !== a.id || v.hp <= 0 || v.engage === target) continue;
+    if (v.order.type !== 'idle' && v.order.type !== 'attackMove') continue;
+    if (dist(v.x, v.y, a.x, a.y) > ACE_PLATOON_RANGE) continue;
+    const w = unitSpecOf(s, v).weapon;
+    if (!w || !canHit(w, tu ? { unit: tu } : { building: tb! })) continue;
+    v.engage = target;
+  }
+}
+
+/** The leader of this platoon member, if she is in her tank and within ACE_PLATOON_RANGE. */
+function leaderNear(s: GameState, v: Unit): Unit | undefined {
+  const a = s.units.find(x => x.id === v.platoon);
+  if (!a || a.hp <= 0 || !a.hero || a.hero.afoot) return undefined;
+  return Math.abs(a.x - v.x) <= ACE_PLATOON_RANGE && Math.abs(a.y - v.y) <= ACE_PLATOON_RANGE && dist(a.x, a.y, v.x, v.y) <= ACE_PLATOON_RANGE ? a : undefined;
+}
+
+/** The reload multiplier her platoon gives a member near her (tick.ts): ACE_PLATOON_RELOAD, else 1. */
+export const platoonReloadMul = (s: GameState, v: Unit): number => (v.platoon !== undefined && leaderNear(s, v) ? ACE_PLATOON_RELOAD : 1);
+
+/** The speed multiplier her Overdrive gives a member near her (stepAlong, tick.ts): OVERDRIVE_SPEED, else 1. */
+export function platoonSpeedMul(s: GameState, v: Unit): number {
+  if (v.platoon === undefined) return 1;
+  const a = leaderNear(s, v);
+  return a?.hero?.active?.kind === 'overdrive' && a.hero.active.until > s.tick ? OVERDRIVE_SPEED : 1;
+}
+
+/** She is knocked out or gone (aceBailOut, aceFallen), in place: her platoon is broken and wavers for ACE_PLATOON_LEADERLESS_TICKS. */
+export function platoonBroken(s: GameState, a: Unit): void {
+  let n = 0;
+  const until = s.tick + ACE_PLATOON_LEADERLESS_TICKS;
+  for (const v of s.units) {
+    if (v.platoon !== a.id) continue;
+    delete v.platoon;
+    if (v.hp <= 0) continue;
+    v.dread = Math.max(v.dread ?? 0, until);
+    n++;
+  }
+  if (n) tell(s, a.owner, `The Ace is knocked out: her platoon is leaderless and wavers for ${ACE_PLATOON_LEADERLESS_TICKS / 10} seconds.`, 'bad');
+}
+
+/** The computer's Ace, gathering for an attack: a platoon of the nearest tanks in her wave within ACE_PLATOON_RANGE. */
+function aiPlatoon(s: GameState, owner: Owner, a: Unit): void {
+  const wave = s.ai[owner]?.waveIds;
+  if (!Array.isArray(wave)) return;
+  const near = s.units
+    .filter(v => v.owner === owner && v.hp > 0 && isTankKind(v) && wave.includes(v.id) && v.platoon === undefined && dist(v.x, v.y, a.x, a.y) <= ACE_PLATOON_RANGE)
+    .sort((p, q) => dist(p.x, p.y, a.x, a.y) - dist(q.x, q.y, a.x, a.y) || p.id - q.id)
+    .slice(0, ACE_PLATOON_MAX)
+    .map(v => v.id);
+  if (near.length && platoonProblem(s, owner, a.id, near) === null) doPlatoon(s, owner, a.id, near);
+}
+
+/** migrateState's part: a platoon mark kept only on a tank of its Ace's side whose Ace stands in her tank. */
+export function migratePlatoons(out: GameState): void {
+  if (!out.units.some(u => u.platoon !== undefined)) return;
+  out.units = out.units.map(v => {
+    if (v.platoon === undefined) return v;
+    const a = Number.isInteger(v.platoon) ? out.units.find(x => x.id === v.platoon) : undefined;
+    if (a && isAce(a) && !a.hero!.afoot && a.owner === v.owner && isTankKind(v)) return v;
+    const c = { ...v };
+    delete c.platoon;
+    return c;
+  });
+}

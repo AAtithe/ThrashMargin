@@ -10,7 +10,7 @@ import { doLayMine, layMineProblem } from './armour';
 import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
 // The Ace's kill marks: repainting.
-import { doPaint, paintProblem } from './ace';
+import { doPaint, doPlatoon, paintProblem, platoonProblem } from './ace';
 import {
   canAttack,
   canCancel,
@@ -250,6 +250,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (!Number.isInteger(a.id) || paintProblem(s, side, a.id) !== null) return s;
       const c = cloneState(s);
       doPaint(c, side, a.id);
+      return c;
+    }
+    // The Ace's platoon (ace.ts, A3): up to three tanks follow her, or none breaks it up.
+    case 'platoon': {
+      if (!Number.isInteger(a.id) || platoonProblem(s, side, a.id, a.ids) !== null) return s;
+      const c = cloneState(s);
+      doPlatoon(c, side, a.id, a.ids);
       return c;
     }
     case 'power': {
