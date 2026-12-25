@@ -22,11 +22,12 @@ import { isOverLimit, recordEvent, LIMITS } from '../_lib/rateLimit';
 
 const MODEL = 'claude-opus-5-5';
 
-export const COACH_TASKS = ['readback', 'pressure', 'call', 'letterDraft', 'letterCoach', 'talk', 'patterns', 'adapt'] as const;
+export const COACH_TASKS = ['readback', 'pressure', 'call', 'letterDraft', 'letterCoach', 'talk', 'patterns', 'adapt', 'rules', 'deck'] as const;
 
 /* What the adapt task may propose: each maps to a function the ledger already has (engine.js applyChange). */
-export const ADAPT_OPS = ['add_leader', 'add_habit', 'set_habit_target', 'remove_habit', 'add_rule', 'remove_rule', 'add_person', 'add_action', 'add_procedure', 'add_fact'] as const;
-const ADAPT_NEEDS: Record<string, string[]> = { add_leader: ['name', 'role'], add_habit: ['name'], set_habit_target: ['name'], remove_habit: ['name'], add_rule: ['text'], remove_rule: ['text'], add_person: ['name'], add_action: ['text'], add_procedure: ['name'], add_fact: ['text'] };
+const RULE_OPS = ['add_rule', 'remove_rule', 'reword_rule'];
+export const ADAPT_OPS = ['add_leader', 'add_habit', 'set_habit_target', 'remove_habit', 'add_rule', 'remove_rule', 'reword_rule', 'add_person', 'add_action', 'add_procedure', 'add_fact'] as const;
+const ADAPT_NEEDS: Record<string, string[]> = { add_leader: ['name', 'role'], add_habit: ['name'], set_habit_target: ['name'], remove_habit: ['name'], add_rule: ['text'], remove_rule: ['text'], reword_rule: ['from', 'text'], add_person: ['name'], add_action: ['text'], add_procedure: ['name'], add_fact: ['text'] };
 
 /* The Reset's pulls and sorts, as the engine names them (engine.js LOUD and SORT). */
 const LOUD_KEYS = ['cash', 'client', 'person', 'load', 'mistake', 'future', 'inbox', 'quiet', 'away', 'firm', 'deli', 'heavy'];
@@ -101,9 +102,9 @@ const OPTS = {
 };
 const CALL_PROPS = { concern: { type: 'boolean' }, title: { type: 'string' }, scene: { type: 'string' }, opts: OPTS, coach: { type: 'array', items: { type: 'string' } } };
 const CHANGE = {
-  type: 'object', additionalProperties: false, required: ['op', 'why', 'text', 'name', 'role', 'owner', 'target', 'type', 'h'],
+  type: 'object', additionalProperties: false, required: ['op', 'why', 'text', 'from', 'name', 'role', 'owner', 'target', 'type', 'h'],
   properties: {
-    op: { type: 'string', enum: [...ADAPT_OPS] }, why: { type: 'string' }, text: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' },
+    op: { type: 'string', enum: [...ADAPT_OPS] }, why: { type: 'string' }, text: { type: 'string' }, from: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' },
     owner: { type: 'string' }, target: { type: 'number' }, type: { type: 'string', enum: ['Start', 'Stop', 'Keep'] }, h: { type: 'string', enum: ['week', 'month', 'quarter'] },
   },
 };
@@ -111,7 +112,22 @@ const TODO = {
   type: 'object', additionalProperties: false, required: ['text', 'type', 'h', 'hours'],
   properties: { text: { type: 'string' }, type: { type: 'string', enum: ['Start', 'Stop', 'Keep'] }, h: { type: 'string', enum: ['week', 'month', 'quarter'] }, hours: { type: 'number' } },
 };
+const ADAPT_SCHEMA = {
+    type: 'object', additionalProperties: false, required: ['concern', 'read', 'changes', 'withCall', 'call'],
+    properties: {
+      concern: { type: 'boolean' }, read: { type: 'string' }, changes: { type: 'array', items: CHANGE }, withCall: { type: 'boolean' },
+      call: { type: 'object', additionalProperties: false, required: ['title', 'scene', 'opts', 'coach', 'todo'], properties: { title: { type: 'string' }, scene: { type: 'string' }, opts: OPTS, coach: { type: 'array', items: { type: 'string' } }, todo: TODO } },
+    },
+};
 const SCHEMAS: Record<CoachTask, Record<string, unknown>> = {
+  rules: ADAPT_SCHEMA,
+  deck: {
+    type: 'object', additionalProperties: false, required: ['concern', 'cards'],
+    properties: {
+      concern: { type: 'boolean' },
+      cards: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['k', 'title', 'scene', 'opts', 'coach'], properties: { k: { type: 'string', enum: LOUD_KEYS }, title: { type: 'string' }, scene: { type: 'string' }, opts: OPTS, coach: { type: 'array', items: { type: 'string' } } } } },
+    },
+  },
   adapt: {
     type: 'object', additionalProperties: false, required: ['concern', 'read', 'changes', 'withCall', 'call'],
     properties: {
@@ -161,7 +177,7 @@ const SCHEMAS: Record<CoachTask, Record<string, unknown>> = {
     },
   },
 };
-const EFFORT: Record<CoachTask, 'low' | 'medium'> = { readback: 'low', pressure: 'low', call: 'medium', letterDraft: 'medium', letterCoach: 'medium', talk: 'low', patterns: 'medium', adapt: 'medium' };
+const EFFORT: Record<CoachTask, 'low' | 'medium'> = { readback: 'low', pressure: 'low', call: 'medium', letterDraft: 'medium', letterCoach: 'medium', talk: 'low', patterns: 'medium', adapt: 'medium', rules: 'medium', deck: 'medium' };
 
 const OPTION_RULES = `Exactly three options: one "best" (the world-class call: works on the system, hands over with a standard, or acts calmly on facts), one "ok" (workable but stops short), one "trap" (a default game: doing it himself, firefighting, avoiding, working harder). Shuffle their order so "best" is not always first. Each option's "t" is at most 22 words. Each "n" is one sentence on what happens if he picks it. "title" is two to five words. "scene" is one or two sentences, present tense.`;
 
@@ -290,7 +306,7 @@ Propose up to six changes, only ones that follow from what he said. Each uses on
 - add_habit (name, target 1 to 7 a week): a new weekly non-negotiable.
 - set_habit_target (name exactly as listed above, target): change an existing habit's weekly target. Prefer this to adding a near duplicate.
 - remove_habit (name exactly as listed): a habit he has stopped or no longer wants.
-- add_rule (text): a short direction he can act on. remove_rule (text exactly as listed): a rule that is no longer true.
+- add_rule (text): a short direction he can act on. remove_rule (text exactly as listed): a rule that is no longer true. reword_rule (from: the rule exactly as listed, text: the new wording): a rule worth keeping that could point somewhere clearer.
 - add_person (name): someone new he can hand work to who is not a leader.
 - add_action (text, type Start, Stop or Keep, h week, month or quarter): one concrete next step, written as he would write it on his list.
 - add_procedure (name, owner if one was named): a process that should be written down and handed over.
@@ -300,6 +316,42 @@ Fill every field of every change; use an empty string or 0 for fields its operat
 Set "withCall" to true only if a practice call would help him rehearse the hardest moment this change creates; then write "call" as one coaching dilemma. Otherwise fill "call" with empty strings, three placeholder options and an empty todo, and set "withCall" to false.
 ${OPTION_RULES}
 Set "concern" to true only if his words suggest crisis or a risk to his safety; otherwise false.`;
+    }
+    case 'rules': {
+      const rules = strs(b?.rules, 14, 320);
+      if (!rules.length) return null;
+      return `Review the rules he has written for himself. On every hard moment (a three-minute reset) he picks the rule he is choosing, so you can see which ones he actually reaches for.
+His rules, with how often he chose each:
+${player(list(rules))}
+What has been loud on his resets in the last 60 days, most first: ${player(strs(b?.loud, 12, 60).join('; ') || 'nothing logged')}
+His own words on recent hard moments:
+${player(list(strs(b?.lines, 8, 280)))}
+Notes from earlier conversations about how he works:
+${player(list(strs(b?.learned, 8, 240)))}
+
+A good rule is short, true for him now, and points somewhere he can act. It is a direction, not reassurance. Propose up to five changes using only these operations:
+- reword_rule (from: the rule exactly as listed above without the bracketed counts, text: the new wording): a rule he uses that could point somewhere clearer, or one gone quiet that would be useful if it said what to do.
+- remove_rule (text exactly as listed, without the counts): a rule that is no longer true, duplicates another, or that he has stopped reaching for because it does not help.
+- add_rule (text): a rule for something loud on his resets that none of his rules speaks to.
+Fill every field of every change; use an empty string or 0 for fields the operation does not use, and "Start" and "week" for type and h. Keep the rules he reaches for unless a rewording would clearly help. Never invent facts about him.
+"read": two or three sentences as a CEO coach on what his rules and his use of them say about how he runs himself right now.
+Set "withCall" to false and fill "call" with empty strings, three placeholder options and an empty todo.
+Set "concern" to true only if his words suggest crisis or a risk to his safety; otherwise false.`;
+    }
+    case 'deck': {
+      return `Write a fresh pack of pressure cards for him: short coaching dilemmas he will meet in his three-minute resets, so he practises the judgement before the moment arrives.
+What has been loud on his resets in the last 60 days, most first: ${player(strs(b?.loud, 12, 60).join('; ') || 'nothing logged yet')}
+His own words on recent hard moments:
+${player(list(strs(b?.lines, 8, 280)))}
+Cards he chose a workable or trap answer on recently (the judgement to strengthen): ${player(strs(b?.missed, 10, 80).join('; ') || 'none')}
+His rules:
+${player(list(strs(b?.rules, 12, 200)))}
+
+Write four cards. Weight them to what is loud and to the judgement he keeps missing; at least one about leading someone on his team if he has one. Each card's "k" is the kind of moment it belongs to: ${LOUD_KEYS.join(', ')}. Make each specific to his situation now, as the facts and team above describe it, but never invent facts, names or figures.
+${OPTION_RULES}
+"coach" is one or two short paragraphs, each one or two sentences, explaining the thinking as a CEO would to a peer.
+Do not reuse these titles: ${strs(b?.titles, 80, 80).join('; ') || 'none'}.
+Set "concern" to true only if his words suggest crisis or a risk to his safety; otherwise false, and in that case still return an empty "cards" list.`;
     }
     case 'talk': {
       const text = str(b?.text, 2000);
@@ -391,18 +443,26 @@ export function checkAnswer(task: CoachTask, r: any): Record<string, unknown> | 
         reply: clean(r.reply).slice(0, 900), system: clean(r.system).slice(0, 80), rule: clean(r.rule).slice(0, 200),
         move: clean(r.move).replace(/\.$/, '').slice(0, 140), learned: clean(r.learned).slice(0, 240),
       };
+    case 'rules':
     case 'adapt': {
       if (r.concern === true) return { concern: true };
       if (!Array.isArray(r.changes) || typeof r.read !== 'string') return null;
       const seen = new Set<string>();
       const changes = r.changes.filter((c: any) => c && (ADAPT_OPS as readonly string[]).includes(c.op)).map((c: any) => ({
-        op: c.op, why: clean(c.why).slice(0, 240), text: clean(c.text).slice(0, 200), name: clean(c.name).slice(0, 80), role: clean(c.role).slice(0, 60), owner: clean(c.owner).slice(0, 60),
+        op: c.op, why: clean(c.why).slice(0, 240), text: clean(c.text).slice(0, 200), from: clean(c.from).slice(0, 200), name: clean(c.name).slice(0, 80), role: clean(c.role).slice(0, 60), owner: clean(c.owner).slice(0, 60),
         target: Math.max(1, Math.min(7, Math.round(Number(c.target)) || 1)), type: ['Start', 'Stop', 'Keep'].includes(c.type) ? c.type : 'Start', h: ['week', 'month', 'quarter'].includes(c.h) ? c.h : 'week',
       })).filter((c: any) => ADAPT_NEEDS[c.op].every(k => c[k])).filter((c: any) => {
         const k = `${c.op}|${c.name}|${c.text}`.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true;
       }).slice(0, 8);
+      if (task === 'rules') return { concern: false, read: clean(r.read).slice(0, 700), changes: changes.filter((c: any) => RULE_OPS.includes(c.op)), call: null };
       const call = r.withCall === true && validCall(r.call, true) ? cleanCall(r.call, true) : null;
       return { concern: false, read: clean(r.read).slice(0, 700), changes, call };
+    }
+    case 'deck': {
+      if (r.concern === true) return { concern: true };
+      if (!Array.isArray(r.cards)) return null;
+      const cards = r.cards.filter((c: any) => c && LOUD_KEYS.includes(c.k) && validCall(c, false)).slice(0, 6).map((c: any) => ({ k: c.k, ...cleanCall(c, false) }));
+      return cards.length ? { concern: false, cards } : null;
     }
     case 'patterns': {
       if (r.concern === true) return { concern: true };
@@ -463,6 +523,7 @@ export async function handleCoach(req: VercelRequest, res: VercelResponse, db: P
   const t = task as CoachTask;
   if ((t === 'readback' || t === 'pressure') && soundsLikeCrisis(req.body?.line)) return res.json({ result: { concern: true } });
   if ((t === 'talk' || t === 'adapt') && soundsLikeCrisis(req.body?.text)) return res.json({ result: { concern: true } });
+  if ((t === 'rules' || t === 'deck') && Array.isArray(req.body?.lines) && req.body.lines.slice(0, 8).some((l: unknown) => soundsLikeCrisis(l))) return res.json({ result: { concern: true } });
   if (t === 'patterns' && Array.isArray(req.body?.notes) && req.body.notes.slice(-60).some((n: any) => soundsLikeCrisis(n?.text))) {
     return res.json({ result: { concern: true } });
   }
