@@ -2731,6 +2731,39 @@ export const ACE_SHOWN_TICKS = 300;
 export const ACE_FOCUS_TILES = 2;
 export const ACE_FOCUS_RANGE = 8;
 /**
+ * The Ace bailed out (ace.ts, fireline-heroes-design.md §3 A2). Her tank destroyed, she climbs out on foot
+ * (ACE_AFOOT_UNIT: ACE_AFOOT_HP at level 1, her marks halved) instead of falling; on foot no enemy sees her
+ * beyond ACE_AFOOT_SPOT tiles (an enemy Spy or Intelligence Centre still does). Standing within
+ * ACE_REMOUNT_RANGE of her side's War Factory or Command Yard for ACE_REMOUNT_TICKS, she remounts in a new
+ * prototype (ACE_REMOUNT_COST credits in free play, free in a mission). Enemy infantry within
+ * ACE_CAPTURE_RANGE of her for ACE_CAPTURE_TICKS take her prisoner (prisoners.ts). Killed on foot, she falls
+ * as before.
+ */
+export const ACE_AFOOT_HP = 60;
+export const ACE_AFOOT_SPOT = 3;
+export const ACE_REMOUNT_RANGE = 2;
+export const ACE_REMOUNT_TICKS = 300;
+export const ACE_REMOUNT_COST = 800;
+export const ACE_CAPTURE_TICKS = 40;
+export const ACE_CAPTURE_RANGE = 1.5;
+/** The computer sends at most this many soldiers to take an enemy Ace it has found on foot. */
+export const ACE_CAPTURE_SQUAD = 2;
+/** The Ace on foot: a pistol and a rifleman's pace. Read through unitSpecOf (specs.ts), never UNITS. */
+export const ACE_AFOOT_UNIT: UnitSpec = {
+  name: 'The Ace (on foot)',
+  category: 'infantry',
+  cost: 0,
+  buildTicks: 0,
+  hp: ACE_AFOOT_HP,
+  armor: 'infantry',
+  speed: 0.065,
+  sight: 6,
+  weapon: { kind: 'bullet', damage: 8, range: 3, cooldown: 12 },
+  requires: [],
+  blurb: 'The Ace, bailed out of her tank and walking home to remount.',
+  hero: true,
+};
+/**
  * Spies (fireline-spies-design.md). A Spy is unseen by everything but the other side's Spies: an enemy
  * Spy within SPY_SPOT_RANGE tiles unmasks him (and he unmasks it), and so does a working enemy
  * Intelligence Centre within INTEL_SWEEP_RADIUS. Unmasked, or having fired, his cover is blown to

@@ -12,8 +12,8 @@ import { enemiesOf, isAlly } from '../sim/sides';
 import { arsenalHeld, arsenalOf } from '../sim/sites';
 import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
 // The Ace's kill marks (ace.ts).
-import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REPAINT_TICKS } from '../sim/rules';
-import { aceShown, asSeen } from '../sim/ace';
+import { ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
+import { aceShown, asSeen, remountCost } from '../sim/ace';
 import { abilityProblem } from '../sim/mission';
 import { Button } from '../lib/Kit';
 import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf, trapsOf } from '../sim/commandos';
@@ -1705,6 +1705,14 @@ function aceLine(state: GameState, u: Unit, mine: boolean): string {
   const h = u.hero!;
   const n = h.marks ?? 0;
   const marks = `${n} kill mark${n === 1 ? '' : 's'}`;
+  // A2: on foot, walking home (ace.ts).
+  if (h.afoot) {
+    if (!mine) return `${marks}. On foot: infantry beside her for ${ACE_CAPTURE_TICKS / 10} seconds take her prisoner.`;
+    const cost = remountCost(state);
+    const caught = h.caught ? ` Enemy infantry are on her: taken in ${Math.ceil((ACE_CAPTURE_TICKS - h.caught) / 10)}s unless she gets away.` : '';
+    const home = h.remount ? ` Remounting: ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%.` : ` Walk her within ${ACE_REMOUNT_RANGE} tiles of a War Factory or Command Yard to remount (${ACE_REMOUNT_TICKS / 10}s${cost ? `, ${cost} credits` : ''}).`;
+    return `${marks}. Bailed out and on foot: the enemy sees her only within ${ACE_AFOOT_SPOT} tiles.${home}${caught}`;
+  }
   if (!mine) return h.painted ? `${marks}, painted on${n >= ACE_DREAD_MARKS ? ': our troops near her waver' : ''}.` : `${marks}. Plain colours, but we know her.`;
   const repaint = h.repaint !== undefined ? ` Repainting: ${Math.round((h.repaint / ACE_REPAINT_TICKS) * 100)}%, standing still.` : '';
   if (h.painted) return `${marks}, painted on.${n >= ACE_DREAD_MARKS ? ` Enemy troops within ${ACE_DREAD_RADIUS} tiles who see her waver.` : ` At ${ACE_DREAD_MARKS} the enemy near her wavers.`} The enemy knows her and goes for her.${repaint}`;

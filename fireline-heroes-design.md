@@ -472,11 +472,11 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   elite units and a General near by are immune; an enemy Spy or Intelligence Centre sees through plain
   colours. Marks carry between missions.
   Built 2026-12-25 (§3.1 below).
-- [ ] **A2 Bailed out, walking home.** Her tank's death leaves her on foot (60 hp, unseen beyond
+- [x] **A2 Bailed out, walking home.** Her tank's death leaves her on foot (60 hp, unseen beyond
   `ACE_AFOOT_SPOT = 3`, marks halved). Within two tiles of her War Factory or Command Yard she remounts
   after `ACE_REMOUNT_TICKS = 300` (800 credits in free play, free in missions). A second death is the old
   fallen rule. Enemy infantry beside her for `ACE_CAPTURE_TICKS = 40` take her prisoner (G0.5).
-  keepAlive objectives are met on foot.
+  keepAlive objectives are met on foot. Built 2026-12-25 (§3.2 below).
 - [ ] **A3 Platoon leader.** With up to three tanks selected, Form platoon: members within six tiles
   reload x0.9, fire at her target and share Overdrive's speed; leaderless for 15 seconds if she is
   knocked out.
@@ -522,6 +522,36 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   And forged orders (`spies.ts` §13) could hand a War Factory's freshly recruited Ace to the Spy's side, giving it
   two (drive-heroes "never more than one of each hero", seed b, once this round moved that battle): a hero never
   comes out forged now, and the orders wait for the next vehicle.
+
+### 3.2 A2 as built
+
+- **Bailing out.** `aceBailOut` (ace.ts), from `removeDead` right after the taken-prisoner branch: an Ace in her
+  tank at hp 0 (not deserted, not taken) stays on the field with `HeroState.afoot`, at full health for her level
+  on foot (`heroMaxHp` of `ACE_AFOOT_UNIT`, 60 at level 1), her marks halved (rounded down; none left, the field
+  goes), and her tank's fields dropped (colours, repaint, give-away, Overdrive's run). The tank still blows up and
+  its killer still gets the kill and the mark. No fallen record, so `keepAlive` holds and `missionOutcome` brings
+  her home alive.
+- **On foot.** `unitSpecOf` (specs.ts) returns `ACE_AFOOT_UNIT` for her: infantry, infantry armour, a pistol, a
+  rifleman's pace. Her `kind` stays `'ace'`, so every hero record, `heroCount`, the campaign and the hero bar still
+  find her. `stealthSeen` (sites.ts) asks `seenAfoot`: her own team always, an enemy unit or structure within
+  `ACE_AFOOT_SPOT`, or the Spy's rule (`spottedBy`). The targeting checks in tick.ts and commands.ts that ask
+  `canHide` ask `aceAfoot` beside it. No Overdrive (`abilityProblem`) and no repaint (`paintProblem`) on foot.
+- **Remounting.** `aceAfootStep`: within `ACE_REMOUNT_RANGE` of her own War Factory or Command Yard the count
+  (`HeroState.remount`) runs to `ACE_REMOUNT_TICKS`, then `remountCost` (800 in free play, free in a mission or a
+  planet battle) is paid and she is in a new prototype at full health. Short of credits she waits at the last
+  tick, told once every 30 seconds. Leaving starts the count again.
+- **Taken.** Enemy infantry within `ACE_CAPTURE_RANGE` (1.5) count `HeroState.caught`; at `ACE_CAPTURE_TICKS` the
+  nearest soldier's side takes her through `takePrisoner` (her halved marks on the prisoner's record). With no
+  Barracks or Command Yard to hold her the count starts again. Freed, she walks out on foot (`aceFreed`, called
+  from `release` in prisoners.ts) and walks home like any Ace bailed out.
+- **The computer.** `aceAi`: its own Ace on foot walks to its nearest War Factory or Command Yard (stance hold);
+  `heroKeptBack` keeps her out of the waves. Its counter: an enemy Ace on foot that it sees draws up to
+  `ACE_CAPTURE_SQUAD` (2) of its idle or attack-moving soldiers within twice `ACE_AFOOT_SPOT`, sent to stand on her.
+- **Screen.** Drawn as a soldier (`aceLook`), half see-through to her own side like a hidden Spy, an enemy one
+  drawn only when `stealthSeen`; a bar under her fills blue as she remounts and red as she is being taken. The
+  selection panel's Ace line and the hero bar (`aceStatus`) say where she is; the colours button is disabled on
+  foot. How to play (the heroes list) gives the rule with the numbers from `rules.ts`.
+- **Campaign.** `campaign-check` passes unchanged: every mission is still won at every difficulty.
 
 ## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
 
@@ -999,3 +1029,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: D4 rivalries and intercepted orders (§5.3): `rivals.ts`, the rival's General killed readies your power and sets theirs back, the computer commits its aimed powers a minute ahead and an Intelligence Centre reads them, a Feint read so fools nobody; two sections in `scripts/drive-doctrine.ts`.
 - 2026-12-25: D5 renown in Grand War (§5.4): `renown.ts`, earned by structures, cities, towns and Generals, lost by a Spy's knife, feared at 40 by weaker powers in diplomacy; a war begun before it plays on unchanged; three sections in `scripts/drive-grand.ts`.
 - 2026-12-25: D6 two more Generals (§5.5): Marlow (Logistics, the Airlift) and Reyes (Partisan, the Ambush), their talents, lines and rivalry; the seeded draw keeps the original four without the command; five sections in `scripts/drive-doctrine.ts`.
+- 2026-12-25: A2 built (§3.2): the Ace bails out on foot, unseen beyond three tiles, remounts at home, can be taken prisoner; seven sections in `drive-ace.ts`.

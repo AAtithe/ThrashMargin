@@ -386,6 +386,15 @@ export interface HeroState {
   hits?: number[];
   /** The Ace only: given away until this tick, so every enemy knows her for the Ace. Absent: not given away. */
   shown?: number;
+  /**
+   * The Ace only (ace.ts, A2): bailed out of her tank and on foot (unitSpecOf reads ACE_AFOOT_UNIT). Absent:
+   * in her tank.
+   */
+  afoot?: true;
+  /** The Ace only, on foot: ticks spent beside her War Factory or Command Yard toward ACE_REMOUNT_TICKS. Absent: none. */
+  remount?: number;
+  /** The Ace only, on foot: ticks enemy infantry have stood beside her toward ACE_CAPTURE_TICKS. Absent: none. */
+  caught?: number;
 }
 
 /** Grand War's own state (grand.ts). */

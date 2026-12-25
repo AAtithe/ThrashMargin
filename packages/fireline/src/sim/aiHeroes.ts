@@ -87,7 +87,8 @@ const WAIT_TILES = 10;
 /** True for a unit the hero plan commands, which the wave, raid and retreat code leave alone. */
 export function heroKeptBack(s: GameState, u: Unit): boolean {
   if (!heroesInPlay(s)) return false;
-  if (isHeroKind(u.kind)) return u.kind !== 'ace';
+  // The Ace rides with the wave; on foot (ace.ts, A2) she walks home on her own.
+  if (isHeroKind(u.kind)) return u.kind !== 'ace' || u.hero?.afoot === true;
   const escort = s.ai[u.owner]?.heroEscort;
   return Array.isArray(escort) && escort.includes(u.id);
 }

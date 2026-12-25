@@ -50,6 +50,8 @@ import {
   // The Ace's kill marks (ace.ts): the bounds a save is held to.
   ACE_GIVEAWAY_HITS,
   ACE_MARKS_MAX,
+  ACE_REMOUNT_TICKS,
+  ACE_CAPTURE_TICKS,
   CHARGE_FUSE,
   COMMANDO_SATCHELS,
   // heroes:E4.
@@ -1188,6 +1190,17 @@ function migrateAceHero(h: Partial<HeroState>, out: HeroState): void {
   if (whole(h.repaint, 0, ACE_REPAINT_TICKS - 1)) out.repaint = h.repaint;
   if (Array.isArray(h.hits) && h.hits.length > 0 && h.hits.length < ACE_GIVEAWAY_HITS && h.hits.every(x => whole(x, 0, Number.MAX_SAFE_INTEGER)) && !out.painted) out.hits = h.hits.slice();
   if (whole(h.shown, 0, Number.MAX_SAFE_INTEGER)) out.shown = h.shown;
+  // A2 (ace.ts): on foot, with her remount and capture counts; her tank's fields go with the tank.
+  if (h.afoot === true) {
+    out.afoot = true;
+    delete out.active;
+    delete out.painted;
+    delete out.repaint;
+    delete out.hits;
+    delete out.shown;
+    if (whole(h.remount, 1, ACE_REMOUNT_TICKS - 1)) out.remount = h.remount;
+    if (whole(h.caught, 1, ACE_CAPTURE_TICKS - 1)) out.caught = h.caught;
+  }
 }
 
 export function migrateState(raw: unknown): GameState | null {

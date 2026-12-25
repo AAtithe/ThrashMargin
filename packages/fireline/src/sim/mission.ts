@@ -482,6 +482,8 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   const spec = HERO_ABILITY[kind];
   // The Commando (commandos.ts, C1): Detonate with no target, a charge planted with one.
   if (kind === 'commando') return commandoProblem(s, u, target);
+  // The Ace on foot (ace.ts, A2): no tank, no Overdrive.
+  if (kind === 'ace' && u.hero.afoot) return 'On foot, the Ace has no tank to overdrive';
   if (u.hero.active?.kind === 'capture') return 'Already capturing';
   // heroes:E3. Rigging or defusing a rig (engineers.ts).
   if (u.hero.active?.kind === 'rig') return 'Busy rigging';

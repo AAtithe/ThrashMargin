@@ -16,7 +16,7 @@ import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
 import { engineerTick, rigsStep, worksStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
-import { aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
+import { aceAfoot, aceBailOut, aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -1050,7 +1050,7 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
     const d = dist(x, y, e.x, e.y);
     if (d > range) return;
     // A Spy nobody has spotted is never picked as a target.
-    if ((e.kind === 'spy' || canHide(e.kind) || (s.smokes !== undefined && veiled(s, e))) && !seenBy(s, e, owner)) return;
+    if ((e.kind === 'spy' || canHide(e.kind) || aceAfoot(e) || (s.smokes !== undefined && veiled(s, e))) && !seenBy(s, e, owner)) return;
     let score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
     // The Ace (ace.ts): a computer side goes for an enemy Ace it knows; in plain colours she is any Tank.
     if (e.kind === 'ace') score -= aceFocusBonus(s, owner, e);
@@ -1269,7 +1269,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
       const from = s.units.find(v => v.id === shooter);
       if (from && !canHit(unitSpecOf(s, vu).weapon!, { unit: from })) {
         // Out of its reach: it cannot answer.
-      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind) && !(s.smokes !== undefined && veiled(s, from))) || seenBy(s, from, vu.owner)) vu.engage = shooter;
+      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind) && !aceAfoot(from) && !(s.smokes !== undefined && veiled(s, from))) || seenBy(s, from, vu.owner)) vu.engage = shooter;
     }
   }
   // An Engineer under fire loses his grip on a capture.
@@ -1424,7 +1424,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   } else if (w && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
     let current = u.engage ? lookup(ctx, u.engage) : null;
     // A Spy that has slipped out of sight is dropped as a target.
-    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind) || (s.smokes !== undefined && veiled(s, current.unit))) && !seenBy(s, current.unit, u.owner)) current = null;
+    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind) || aceAfoot(current.unit) || (s.smokes !== undefined && veiled(s, current.unit))) && !seenBy(s, current.unit, u.owner)) current = null;
     if (!current) u.engage = 0;
     // The Spy never picks targets of its own: it fires only when ordered to.
     if (u.kind !== 'spy' && (s.tick + u.id) % 4 === 0 && (!current || u.order.type === 'idle')) {
@@ -1883,7 +1883,7 @@ function updateBuilding(s: GameState, ctx: Ctx, b: Building): void {
   const cy = b.y + spec.h / 2;
   let t = b.engage ? lookup(ctx, b.engage) : null;
   if (t && (distToTarget(cx, cy, t) > w.range || !canHit(w, t))) t = null;
-  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
+  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || aceAfoot(t.unit) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
   if (!t && (s.tick + b.id) % 4 === 0) {
     const found = acquire(s, b.owner, cx, cy, w.range, true, w, ctx);
     t = found ? lookup(ctx, found) : null;
@@ -1939,7 +1939,7 @@ function bunkerFire(s: GameState, ctx: Ctx, b: Building): void {
     const range = w.range + BUNKER_RANGE;
     let t = g.engage ? lookup(ctx, g.engage) : null;
     if (t && (distToTarget(cx, cy, t) > range || distToTarget(cx, cy, t) < (w.minRange ?? 0) || !canHit(w, t))) t = null;
-    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
+    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || aceAfoot(t.unit) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
     if (!t && (s.tick + g.id) % 4 === 0) {
       const found = acquire(s, b.owner, cx, cy, range, false, w, ctx);
       t = found ? lookup(ctx, found) : null;
@@ -2102,6 +2102,8 @@ function removeDead(s: GameState): void {
         if (s.history) noteUnitDeath(s, u);
         continue;
       }
+      // heroes:A2. The Ace's tank destroyed: she bails out on foot instead of falling (ace.ts).
+      if (u.kind === 'ace' && u.hero && aceBailOut(s, u)) continue;
       if (u.hero) noteFallen(s, u);
       // The Ace: in free play her kill marks wait on the fallen record for her return (ace.ts).
       if (u.kind === 'ace' && u.hero) aceFallen(s, u);

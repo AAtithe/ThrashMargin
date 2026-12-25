@@ -11,10 +11,19 @@
  */
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
-import { aceAi, aceHit, aceKnown, asSeen } from '../src/sim/ace';
+import { aceAi, aceHit, aceKnown, asSeen, homeFor, remountCost } from '../src/sim/ace';
+import { heroKeptBack } from '../src/sim/aiHeroes';
+import { stealthSeen } from '../src/sim/sites';
+import { unitSpecOf } from '../src/sim/specs';
 import { buildingCentre } from '../src/sim/grid';
 import { missionOutcome } from '../src/sim/mission';
 import {
+  ACE_AFOOT_HP,
+  ACE_AFOOT_SPOT,
+  ACE_CAPTURE_TICKS,
+  ACE_REMOUNT_COST,
+  ACE_REMOUNT_RANGE,
+  ACE_REMOUNT_TICKS,
   ACE_DREAD_MARKS,
   ACE_DREAD_RELOAD,
   ACE_GIVEAWAY_TICKS,
@@ -28,7 +37,7 @@ import {
   type SkirmishSetup,
   type UnitKind,
 } from '../src/sim/rules';
-import { addBuilding, addUnit, createInitialState, migrateState } from '../src/sim/state';
+import { addBuilding, addUnit, createInitialState, maxHpOf, migrateState } from '../src/sim/state';
 import { createMissionState } from '../src/sim/mission';
 import { seatView } from '../src/sim/seatView';
 import { MISSIONS } from '../src/campaign/missions';
@@ -406,6 +415,8 @@ function campaignTests(ok: Ok): void {
 function freePlayTests(ok: Ok): void {
   const { s, ace } = scene('ace-fallen');
   uOf(s, ace.id)!.hero!.marks = 7;
+  // On foot already (A2), so this is the old fall.
+  uOf(s, ace.id)!.hero!.afoot = true;
   uOf(s, ace.id)!.hp = 0;
   const t = tick(s, 1);
   ok(json(t.players[0].heroFallen?.ace?.marks) === '7', 'in free play a fallen Ace\'s marks wait on her record');
@@ -494,6 +505,255 @@ function absentTests(ok: Ok): void {
   ok(!/"(dread|marks|painted|repaint|shown)"/.test(j), 'a battle without an Ace carries none of her fields');
 }
 
+// ---------------------------------------------------------------------------------------------
+// A2: bailed out, walking home
+
+/** Side 0's Ace on foot beside its own Command Yard (or `at` tiles from it). */
+function afootScene(seed: string, at = 1.5, credits = 5000) {
+  const s = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...SETUP } });
+  s.units = [];
+  const hq = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const c = buildingCentre(hq);
+  const dir = c.x < s.mapW / 2 ? 1 : -1;
+  const ace = addUnit(s, 0, 'ace', hq.x + (dir > 0 ? 3 + at : -at) - 0.5 + (dir > 0 ? 0 : 0), c.y);
+  ace.hero = { level: 1, xp: 0, abilityCd: 0, afoot: true };
+  ace.maxHp = ACE_AFOOT_HP;
+  ace.hp = ACE_AFOOT_HP;
+  ace.stance = 'hold';
+  s.players[0].credits = credits;
+  return { s, ace, hq };
+}
+
+function bailTests(ok: Ok): void {
+  const { s, ace } = scene('ace-bail');
+  const a = uOf(s, ace.id)!;
+  a.hero = { level: 1, xp: 0, abilityCd: 0, marks: 7, painted: true, active: { kind: 'overdrive', until: 999 } };
+  a.hp = 0;
+  const t = tick(s, 1);
+  const b = uOf(t, ace.id);
+  ok(!!b && b.hp > 0 && b.hero?.afoot === true, 'her tank destroyed, the Ace is on the field on foot');
+  ok(b?.hero?.marks === 3, 'her marks halved (7 to 3)');
+  ok(b?.hp === ACE_AFOOT_HP && maxHpOf(b!) === ACE_AFOOT_HP, `at ${ACE_AFOOT_HP} health`);
+  ok(!b?.hero?.painted && !b?.hero?.active, 'her colours and Overdrive went with the tank');
+  ok(unitSpecOf(t, b!).category === 'infantry' && unitSpecOf(t, b!).armor === 'infantry', 'on foot she is infantry');
+  ok(t.players[0].heroFallen === undefined && t.effects.some(e => e.kind === 'boom'), 'no fallen record, but the tank blew up');
+  ok(t.log.some(l => /she is on foot/.test(l.text)), 'we are told');
+  // Refusals on foot: the same object.
+  ok(processAction(t, { type: 'ability', id: ace.id }) === t, 'no Overdrive on foot');
+  ok(processAction(t, { type: 'paint', id: ace.id }) === t, 'no repaint on foot');
+  // One mark halves to none.
+  const one = copy(s);
+  uOf(one, ace.id)!.hero!.marks = 1;
+  ok(uOf(tick(one, 1), ace.id)!.hero!.marks === undefined, 'one mark halves to none');
+  // A second death is the old fall.
+  const again = copy(t);
+  uOf(again, ace.id)!.hp = 0;
+  const g = tick(again, 1);
+  ok(!uOf(g, ace.id) && g.players[0].heroFallen?.ace !== undefined && g.players[0].heroFallen.ace.marks === 3, 'killed on foot she falls, her halved marks kept for her return');
+  // A deserted one is not saved.
+  const des = copy(s);
+  uOf(des, ace.id)!.deserted = true;
+  ok(!uOf(tick(des, 1), ace.id), 'a deserted Ace does not bail out');
+  // In a real fight: three enemy tanks knock her out; she walks on.
+  const f = scene('ace-bail-fight', {}, true);
+  for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) put(f.s, 1, 'tank', f.cx + dx, f.cy + dy);
+  let out = -1;
+  walk(f.s, 900, x => {
+    if (out < 0 && uOf(x, f.ace.id)?.hero?.afoot) out = x.tick;
+  });
+  ok(out > 0, `four tanks knock her out and she bails out (tick ${out})`);
+}
+
+function afootSeenTests(ok: Ok): void {
+  const { s, ace } = scene('ace-afoot-seen');
+  const a = uOf(s, ace.id)!;
+  a.hero!.afoot = true;
+  a.maxHp = ACE_AFOOT_HP;
+  a.hp = ACE_AFOOT_HP;
+  const near = copy(s);
+  put(near, 1, 'tank', a.x + ACE_AFOOT_SPOT - 0.5, a.y, true);
+  ok(stealthSeen(near, uOf(near, ace.id)!, 1), `an enemy within ${ACE_AFOOT_SPOT} tiles sees her`);
+  const far = copy(s);
+  const tk = put(far, 1, 'tank', a.x + ACE_AFOOT_SPOT + 1.5, a.y);
+  tk.stance = 'guard';
+  ok(!stealthSeen(far, uOf(far, ace.id)!, 1), 'one further off does not');
+  let shot = false;
+  walk(far, 40, x => {
+    shot ||= uOf(x, tk.id)!.engage === ace.id;
+  });
+  ok(!shot, 'and so it never shoots at her');
+  ok(stealthSeen(far, uOf(far, ace.id)!, 0), 'her own side always sees her');
+  const sp = copy(far);
+  put(sp, 1, 'spy', a.x + 4, a.y + 1, true);
+  ok(stealthSeen(sp, uOf(sp, ace.id)!, 1), 'an enemy Spy within five tiles does');
+  // A plain Tank in a tank, by contrast, is seen far off.
+  const tank = scene('ace-afoot-seen-tank');
+  put(tank.s, 1, 'tank', tank.cx + 5, tank.cy, true);
+  ok(stealthSeen(tank.s, uOf(tank.s, tank.ace.id)!, 1), 'in her tank she is seen as ever');
+}
+
+function remountTests(ok: Ok): void {
+  const { s, ace } = afootScene('ace-remount');
+  const a = uOf(s, ace.id)!;
+  a.hero!.marks = 4;
+  const t = tick(s, ACE_REMOUNT_TICKS - 1);
+  ok(uOf(t, ace.id)!.hero!.afoot === true && uOf(t, ace.id)!.hero!.remount === ACE_REMOUNT_TICKS - 1, 'one tick short, still on foot');
+  const r = tick(t, 1);
+  const b = uOf(r, ace.id)!;
+  ok(!b.hero!.afoot && b.hero!.remount === undefined, `beside her Command Yard, she remounts after ${ACE_REMOUNT_TICKS} ticks`);
+  ok(b.hp === maxHpOf(b) && maxHpOf(b) === UNITS.ace.hp && unitSpecOf(r, b).category === 'vehicle', 'in a new prototype at full health');
+  ok(r.players[0].credits === 5000 - ACE_REMOUNT_COST, `for ${ACE_REMOUNT_COST} credits in free play`);
+  ok(b.hero!.marks === 4, 'with the marks she walked home with');
+  ok(processAction(r, { type: 'ability', id: ace.id }) !== r, 'and Overdrive again');
+  // Short of credits: she waits.
+  const poor = afootScene('ace-remount-poor', 1.5, 100);
+  const pw = tick(poor.s, ACE_REMOUNT_TICKS + 30);
+  ok(uOf(pw, poor.ace.id)!.hero!.afoot === true && uOf(pw, poor.ace.id)!.hero!.remount === ACE_REMOUNT_TICKS - 1 && pw.log.some(l => /needs 800 credits/.test(l.text)), 'short of credits she waits, and we are told');
+  // Too far: nothing.
+  const far = afootScene('ace-remount-far', 6);
+  ok(uOf(tick(far.s, ACE_REMOUNT_TICKS + 5), far.ace.id)!.hero!.afoot === true, `beyond ${ACE_REMOUNT_RANGE} tiles, nothing`);
+  // Walking away resets the count.
+  const away = tick(s, 100);
+  const hq = away.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const dir = buildingCentre(hq).x < away.mapW / 2 ? 1 : -1;
+  const gone = tick(processAction(away, { type: 'move', ids: [ace.id], x: uOf(away, ace.id)!.x + dir * 8, y: uOf(away, ace.id)!.y }), 120);
+  ok(uOf(gone, ace.id)!.hero!.remount === undefined, 'walking away starts the count again');
+  // A War Factory serves as well.
+  const wf = afootScene('ace-remount-wf', 30);
+  const fx = Math.floor(uOf(wf.s, wf.ace.id)!.x) + 1;
+  const fy = Math.floor(uOf(wf.s, wf.ace.id)!.y) - 1;
+  for (let yy = fy - 1; yy <= fy + 4; yy++) for (let xx = fx - 1; xx <= fx + 4; xx++) wf.s.ore[yy * wf.s.mapW + xx] = 0;
+  addBuilding(wf.s, 0, 'factory', fx, fy, -100);
+  ok(!uOf(tick(wf.s, ACE_REMOUNT_TICKS + 2), wf.ace.id)!.hero!.afoot, 'beside a War Factory she remounts too');
+  // In a mission, free.
+  const spec = MISSIONS.find(m => m.objectives.concat(m.bonus).some(o => o.kind === 'keepAlive' && o.hero === 'ace'))!;
+  let c = newCampaign('Tester');
+  c = { ...c, heroes: { ...c.heroes, ace: { ...c.heroes.ace, unlocked: true } } };
+  const ms = createMissionState(campaignMission(c, spec), missionContext(c, spec, 'm', 0));
+  ok(remountCost(ms) === 0 && remountCost(s) === ACE_REMOUNT_COST, 'remounting is free in a mission');
+}
+
+function captureTests(ok: Ok): void {
+  const { s, ace, cx, cy } = scene('ace-capture');
+  const a = uOf(s, ace.id)!;
+  a.hero!.afoot = true;
+  a.hero!.marks = 2;
+  a.maxHp = ACE_AFOOT_HP;
+  a.hp = ACE_AFOOT_HP;
+  const rifle = put(s, 1, 'rifleman', cx + 1, cy, true);
+  rifle.stance = 'hold';
+  const short = tick(s, ACE_CAPTURE_TICKS - 1);
+  ok(uOf(short, ace.id)?.hero?.caught === ACE_CAPTURE_TICKS - 1 && short.log.some(l => /take her prisoner/.test(l.text)), 'a soldier beside her counts toward taking her, and we are warned');
+  const t = tick(short, 1);
+  ok(!uOf(t, ace.id) && t.prisoners?.length === 1 && t.prisoners[0].kind === 'ace' && t.prisoners[0].hero?.marks === 2, `after ${ACE_CAPTURE_TICKS} ticks she is taken prisoner, her marks kept`);
+  ok(t.players[0].heroFallen === undefined, 'taken, not fallen');
+  // Stepping away resets it.
+  const step = tick(s, 20);
+  uOf(step, ace.id)!.x -= 4;
+  ok(uOf(tick(step, 2), ace.id)!.hero!.caught === undefined, 'out of reach the count starts again');
+  // A tank beside her takes nobody.
+  const tk = scene('ace-capture-tank');
+  const ta = uOf(tk.s, tk.ace.id)!;
+  ta.hero!.afoot = true;
+  ta.maxHp = ACE_AFOOT_HP;
+  ta.hp = ACE_AFOOT_HP;
+  const tank = put(tk.s, 1, 'tank', tk.cx + 1, tk.cy, true);
+  tank.stance = 'hold';
+  ok(uOf(tick(tk.s, 2), tk.ace.id)!.hero!.caught === undefined, 'a tank beside her takes nobody');
+  // In her tank, nobody takes her.
+  const inTank = scene('ace-capture-intank');
+  put(inTank.s, 1, 'rifleman', inTank.cx + 1, inTank.cy, true);
+  ok(!tick(inTank.s, ACE_CAPTURE_TICKS + 2).prisoners, 'in her tank nobody takes her');
+  // Freed on foot when the prison falls.
+  const freed = copy(t);
+  freed.buildings.find(b => b.id === t.prisoners![0].prison)!.hp = 0;
+  const fr = tick(freed, 2);
+  const back = fr.units.find(u => u.owner === 0 && u.kind === 'ace');
+  ok(!!back && back.hero?.afoot === true && back.hero.marks === 2, 'her prison destroyed, she walks out on foot with her marks');
+}
+
+function afootMissionTests(ok: Ok): void {
+  const spec = MISSIONS.find(m => m.objectives.concat(m.bonus).some(o => o.kind === 'keepAlive' && o.hero === 'ace'))!;
+  let c = newCampaign('Tester');
+  c = { ...c, heroes: { ...c.heroes, ace: { ...c.heroes.ace, unlocked: true, marks: 6 } } };
+  const st = createMissionState(campaignMission(c, spec), missionContext(c, spec, 'm', 0));
+  for (const o of [0, 1, 2, 3] as Owner[]) setAutopilotAi(() => {}, o);
+  try {
+    const a = st.units.find(u => u.kind === 'ace')!;
+    a.hp = 0;
+    const t = processAction(st, { type: 'tick' });
+    const keep = t.mission!.objectives.concat(t.mission!.bonus).find(o => o.spec.kind === 'keepAlive' && o.spec.hero === 'ace')!;
+    ok(uOf(t, a.id)?.hero?.afoot === true && !keep.failed && keep.progress === 1, `${spec.title}: knocked out, she is on foot and "must survive" still holds`);
+    const won = copy(t);
+    won.mission!.result = 'won';
+    const out = missionOutcome(won)!;
+    ok(out.heroes.ace?.alive === true && out.heroes.ace.marks === 3, 'on foot at the end, she comes home alive with her halved marks');
+    const k = copy(t);
+    uOf(k, a.id)!.hp = 0;
+    const kt = processAction(k, { type: 'tick' });
+    ok(kt.mission!.objectives.concat(kt.mission!.bonus).find(o => o.spec.kind === 'keepAlive' && o.spec.hero === 'ace')!.failed, 'killed on foot, the objective fails');
+  } finally {
+    for (const o of [0, 1, 2, 3] as Owner[]) setAutopilotAi(null, o);
+  }
+}
+
+function afootComputerTests(ok: Ok): void {
+  // Its own Ace on foot walks home.
+  const s = createInitialState('ace-ai-home', 'ace-ai-home', { seed: 'ace-ai-home', createdAt: 0, setup: SETUP });
+  s.units = [];
+  const cx = Math.floor(s.mapW / 2) + 0.5;
+  const cy = Math.floor(s.mapH / 2) + 0.5;
+  const mine = put(s, 1, 'ace', cx, cy);
+  mine.hero = { level: 1, xp: 0, abilityCd: 0, afoot: true };
+  aceAi(s, 1);
+  const home = homeFor(s, mine)!;
+  const hc = buildingCentre(home);
+  ok(mine.order.type === 'move' && Math.abs(mine.order.x - hc.x) < 1 && Math.abs(mine.order.y - hc.y) < 1, 'the computer walks its Ace on foot home');
+  // An enemy Ace on foot that it sees: two soldiers go to take her.
+  const e = scene('ace-ai-take');
+  const ea = uOf(e.s, e.ace.id)!;
+  ea.hero!.afoot = true;
+  ea.maxHp = ACE_AFOOT_HP;
+  ea.hp = ACE_AFOOT_HP;
+  const r1 = put(e.s, 1, 'rifleman', e.cx + 2.5, e.cy);
+  const r2 = put(e.s, 1, 'rifleman', e.cx + 4, e.cy + 1);
+  const r3 = put(e.s, 1, 'rifleman', e.cx + 4, e.cy - 1);
+  const g = copy(e.s);
+  aceAi(g, 1);
+  const going = [r1, r2, r3].filter(r => uOf(g, r.id)!.order.type === 'move').length;
+  ok(going === 2, `it sends ${going} soldiers (at most two) to take her`);
+  const unseen = copy(e.s);
+  for (const r of [r1, r2, r3]) uOf(unseen, r.id)!.x += 3;
+  aceAi(unseen, 1);
+  ok([r1, r2, r3].every(r => uOf(unseen, r.id)!.order.type === 'idle'), 'unseen, nobody goes');
+  // It never steers a side a person plays (its own Ace aside).
+  ok(heroKeptBack({ ...s, setup: { ...s.setup!, heroes: true, tech: 'advanced' } } as GameState, mine), 'the wave leaves its Ace on foot alone');
+}
+
+function afootSaveTests(ok: Ok): void {
+  const { s, ace } = afootScene('ace-afoot-save');
+  uOf(s, ace.id)!.hero = { level: 1, xp: 0, abilityCd: 0, afoot: true, remount: 12, caught: 5 };
+  const back = migrateState(copy(s))!;
+  const bh = uOf(back, ace.id)!.hero!;
+  ok(bh.afoot === true && bh.remount === 12 && bh.caught === 5, 'on foot, her remount and capture counts survive a save');
+  ok(json(tick(migrateState(copy(s))!, 200)) === json(tick(copy(s), 200)), 'and play on the same');
+  const junk: [string, unknown][] = [['afoot', 'yes'], ['afoot', 1], ['remount', ACE_REMOUNT_TICKS], ['remount', 0], ['remount', 2.5], ['caught', ACE_CAPTURE_TICKS], ['caught', -1]];
+  for (const [k, v] of junk) {
+    const j = copy(s) as unknown as { units: { id: number; hero: Record<string, unknown> }[] };
+    j.units.find(u => u.id === ace.id)!.hero[k] = v;
+    ok((migrateState(j)!.units.find(u => u.id === ace.id)!.hero as unknown as Record<string, unknown>)[k] === undefined, `an unsound ${k} is dropped (${json(v)})`);
+  }
+  const notAfoot = copy(s) as unknown as { units: { id: number; hero: Record<string, unknown> }[] };
+  delete notAfoot.units.find(u => u.id === ace.id)!.hero.afoot;
+  const nh = migrateState(notAfoot)!.units.find(u => u.id === ace.id)!.hero!;
+  ok(nh.remount === undefined && nh.caught === undefined, 'in her tank, no remount or capture count is kept');
+  const painted = copy(s);
+  uOf(painted, ace.id)!.hero!.painted = true;
+  ok(uOf(migrateState(painted)!, ace.id)!.hero!.painted === undefined, 'on foot, no paint is kept');
+  const play = (x: GameState) => tick(x, ACE_REMOUNT_TICKS + 40);
+  ok(json(play(copy(s))) === json(play(copy(s))), 'replays byte-identically');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Ace: kill marks', quiet(marksTests)],
   ['Ace: repainting', quiet(paintTests)],
@@ -506,4 +766,11 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Ace: saves and replay', quiet(saveTests)],
   ['Ace: forged orders never take a hero', quiet(forgedTests)],
   ['Ace: no Ace, no change', absentTests],
+  ['Ace A2: bailed out', quiet(bailTests)],
+  ['Ace A2: unseen on foot', quiet(afootSeenTests)],
+  ['Ace A2: remounting', quiet(remountTests)],
+  ['Ace A2: taken prisoner', quiet(captureTests)],
+  ['Ace A2: on foot in a mission', afootMissionTests],
+  ['Ace A2: the computer', quiet(afootComputerTests)],
+  ['Ace A2: saves and replay', quiet(afootSaveTests)],
 ];

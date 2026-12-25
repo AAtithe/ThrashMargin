@@ -2,6 +2,7 @@
 // Naval Command (round 12): Wolf packs.
 import { gainRenown } from './renown';
 import { RENOWN_CITY } from './rules';
+import { aceAfoot, seenAfoot } from './ace';
 import { revealTicks } from './navalcommand';
 import { camoHidden } from './infantry';
 // Armour Command (round 11): the Tank Destroyer's ambush and the Smoke screen.
@@ -667,6 +668,8 @@ function arsenalStep(s: GameState): void {
  * last shot, or inside a recon sweep of side 0's team. The Spy has its own rule (isDetected).
  */
 export function stealthSeen(s: GameState, u: Unit, by: Owner): boolean {
+  // The Ace on foot (ace.ts, A2): seen only within ACE_AFOOT_SPOT, or by a Spy or Intelligence Centre.
+  if (u.kind === 'ace' && u.hero?.afoot) return seenAfoot(s, u, by);
   // The range an enemy must come within to see it: the Stealth Tank's, the Marksman's while settled
   // and quiet (Infantry Command, camoHidden), and Armour Command's (the Tank Destroyer's ambush, the
   // Smoke screen), the smallest of those that apply. With none, and to its own side, it is seen.
@@ -714,7 +717,7 @@ export function seenBy(s: GameState, u: Unit, by: Owner): boolean {
  */
 function stealthStep(s: GameState): void {
   let any = false;
-  for (const u of s.units) if (u.hp > 0 && canHide(u.kind)) any = true;
+  for (const u of s.units) if (u.hp > 0 && (canHide(u.kind) || aceAfoot(u))) any = true;
   // Armour Command (round 11): anything inside a Smoke screen may be lost from sight too.
   if (s.smokes) any = true;
   if (!any) return;
@@ -724,7 +727,7 @@ function stealthStep(s: GameState): void {
     if (u && canHide(u.kind)) u.lastShot = s.tick;
   }
   for (const u of s.units) {
-    if (u.hp <= 0 || !(canHide(u.kind) || (s.smokes !== undefined && veiled(s, u)))) continue;
+    if (u.hp <= 0 || !(canHide(u.kind) || aceAfoot(u) || (s.smokes !== undefined && veiled(s, u)))) continue;
     for (const by of sidesOf(s)) {
       if (!isEnemy(s, u.owner, by) || stealthSeen(s, u, by)) continue;
       for (const v of s.units) {

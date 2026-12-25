@@ -50,6 +50,7 @@ import { goodsPart, hasGoods, oreInReach, payGoods, refundGoods, type Goods } fr
 import { buildingSpec, buildingSpecOf, kindSpec, unitSpecOf } from './specs';
 // round5:D. Tier three: the Stealth Tank is targetable only when seen (fireline-round5-design.md).
 import { stealthSeen } from './sites';
+import { aceAfoot } from './ace';
 import { highTierQueueable } from './hightiers';
 // round6:B. Heroes in free play: recruit limits (fireline-round6-design.md).
 import { heroesInPlay, heroRecruitProblem } from './heroes';
@@ -567,7 +568,7 @@ export function doFormation(s: GameState, owner: Owner, ids: number[], shape: Fo
 
 /** The enemy unit or structure with this id, or null. */
 function enemyTarget(s: GameState, owner: Owner, target: number): Target | null {
-  const u = s.units.find(v => v.id === target && isEnemy(s, owner, v.owner) && (!(canHide(v.kind) || (s.smokes !== undefined && veiled(s, v))) || stealthSeen(s, v, owner)));
+  const u = s.units.find(v => v.id === target && isEnemy(s, owner, v.owner) && (!(canHide(v.kind) || aceAfoot(v) || (s.smokes !== undefined && veiled(s, v))) || stealthSeen(s, v, owner)));
   if (u) return { unit: u };
   const b = s.buildings.find(v => v.id === target && isEnemy(s, owner, v.owner));
   return b ? { building: b } : null;

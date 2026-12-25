@@ -21,6 +21,7 @@
 import { gainRenown } from './renown';
 import { RENOWN_GENERAL } from './rules';
 import { isAir } from './air';
+import { aceFreed } from './ace';
 import { buildingCentre, dist, distToBuilding, nearestPassable, occupancy } from './grid';
 import { fieldGenerals, generalFalls, generalUp, generalsOf } from './generals';
 import { approach, type ErrandHooks } from './heroErrand';
@@ -146,6 +147,8 @@ function release(s: GameState, p: Prisoner, how: string): Unit | null {
   u.hp = Math.max(1, Math.round(maxHpOf(u) * PRISON_FREED_HP));
   if (p.hero) u.hero = { level: p.hero.level, xp: p.hero.xp, abilityCd: 0, ...(p.hero.talents !== undefined ? { talents: p.hero.talents } : {}), ...(p.hero.marks !== undefined ? { marks: p.hero.marks } : {}) };
   if (p.kind === 'general') generalUp(s, p.of, u);
+  // The Ace walks out on foot, to remount at home like any Ace bailed out (ace.ts, A2).
+  if (p.kind === 'ace' && u.hero) aceFreed(s, u);
   const who = nameOf(p);
   tell(s, p.of, `Our ${who} is free: ${how}.${p.kind === 'general' ? ' He takes command again.' : ''}`, 'good');
   for (const o of sidesOf(s)) if (o !== p.of && isAlly(s, o, p.by)) tell(s, o, `The enemy ${who} we held has got away: ${how}.`, 'bad');

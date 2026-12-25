@@ -6,6 +6,7 @@ import { maxHpOf, perksFor } from '../sim/state';
 import { engineerStatus } from '../sim/engineers';
 import { commandoStatus, satchelsOf } from '../sim/commandos';
 import { taskLine } from '../sim/bridges';
+import { aceStatus } from '../sim/ace';
 import { airCommandOn, armourCommandOn, infantryCommandOn, navalCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
@@ -354,7 +355,8 @@ export function HeroBar({
         const busy = u.hero.active;
         // The Engineer's errand and sweep (fireline-heroes-design.md E1, E2): mending, on his way, sweeping.
         // The Commando's satchels and charges set (commandos.ts, C1).
-        const doing = taskLine(u) ?? engineerStatus(s, u) ?? commandoStatus(s, u);
+        // The Ace on foot, remounting or about to be taken (ace.ts, A2).
+        const doing = taskLine(u) ?? engineerStatus(s, u) ?? commandoStatus(s, u) ?? aceStatus(s, u);
         return (
           <div key={kind} className="fl-hero-slot" data-selected={selected.has(u.id) ? '1' : '0'} data-testid={`hero-${kind}`}>
             <button
@@ -409,8 +411,9 @@ export function HeroBar({
                 data-testid="ace-paint"
                 data-painted={u.hero.painted ? '1' : '0'}
                 aria-pressed={u.hero.repaint !== undefined}
+                disabled={!!u.hero.afoot}
                 onClick={() => onPaint(u.id)}
-                title={paintTitle(u.hero)}
+                title={u.hero.afoot ? 'On foot, the Ace has no tank to paint: walk her home to remount.' : paintTitle(u.hero)}
               >
                 <span>{u.hero.painted ? 'Painted' : 'Plain'}</span>
                 <small>

@@ -16,10 +16,25 @@
  * - The computer paints its Ace while a wave gathers and goes plain once it is home, and its units go
  *   for an enemy Ace wearing her marks painted (aceFocusBonus in acquire, aceAi's switch).
  *
+ * - A2, bailed out: her tank destroyed, she climbs out on foot (aceBailOut, from removeDead) with her marks
+ *   halved, unseen beyond ACE_AFOOT_SPOT (stealthSeen, sites.ts), and remounts standing by her War Factory
+ *   or Command Yard (aceAfootStep). Enemy infantry beside her for ACE_CAPTURE_TICKS take her prisoner
+ *   (takePrisoner, prisoners.ts); killed on foot she falls as before. The computer walks its Ace home
+ *   and sends soldiers to take an enemy Ace it finds on foot.
+ *
  * Nothing here does anything in a battle without an Ace, and nothing reads a clock or the dice.
  */
-import { dist } from './grid';
+import { buildingCentre, dist, distToBuilding } from './grid';
+import { heroMaxHp, setMaxHp } from './mission';
+import { takePrisoner } from './prisoners';
 import {
+  ACE_AFOOT_SPOT,
+  ACE_CAPTURE_RANGE,
+  ACE_CAPTURE_SQUAD,
+  ACE_CAPTURE_TICKS,
+  ACE_REMOUNT_COST,
+  ACE_REMOUNT_RANGE,
+  ACE_REMOUNT_TICKS,
   ACE_DREAD_MARKS,
   ACE_DREAD_RADIUS,
   ACE_DREAD_RELOAD,
@@ -35,6 +50,7 @@ import {
   SUPPRESS_AT,
   UNITS,
   type Owner,
+  type UnitKind,
 } from './rules';
 import { isAlly, isEnemy, playedByPerson, sidesOf } from './sides';
 import { spottedBy } from './spies';
@@ -43,11 +59,25 @@ import { veiled } from './armour';
 import { canHit, isAir } from './air';
 import { infantryCommandOn } from './infantry';
 import { unitSpecOf } from './specs';
-import { maxHpOf, tell } from './state';
-import type { GameState, HeroState, Unit } from './types';
+import { alarmTo, maxHpOf, tell } from './state';
+import type { Building, GameState, HeroState, Unit } from './types';
 
 /** True for the Ace hero (a unit of kind 'ace' with her hero state). */
 export const isAce = (u: Unit): boolean => u.kind === 'ace' && !!u.hero;
+
+/** True for the Ace bailed out and on foot (A2). */
+export const aceAfoot = (u: Unit): boolean => u.kind === 'ace' && u.hero?.afoot === true;
+
+/** The kind the screen draws her as: a soldier on foot, otherwise her own (anything else, itself). Never for the rules. */
+export const aceLook = (u: Unit): UnitKind => (u.kind === 'ace' && u.hero?.afoot ? 'rifleman' : u.kind);
+
+/** A short line for the hero bar about what the Ace is doing beyond her ability, or null. */
+export function aceStatus(_s: GameState, u: Unit): string | null {
+  const h = u.hero;
+  if (!h || u.kind !== 'ace') return null;
+  if (h.afoot) return h.caught ? `Taken in ${Math.ceil((ACE_CAPTURE_TICKS - h.caught) / 10)}s` : h.remount ? `Remounting ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%` : 'On foot';
+  return null;
+}
 
 /** Her kill marks, 0 when none. */
 export const marksOf = (u: Unit): number => u.hero?.marks ?? 0;
@@ -124,6 +154,7 @@ export function paintProblem(s: GameState, side: Owner, id: number): string | nu
   const u = s.units.find(v => v.id === id);
   if (!u || u.hp <= 0 || u.owner !== side) return 'No such unit';
   if (!isAce(u)) return 'Only the Ace wears kill marks';
+  if (u.hero!.afoot) return 'On foot, the Ace has no tank to paint';
   return null;
 }
 
@@ -158,6 +189,10 @@ const steady = (s: GameState, v: Unit): boolean => v.vet >= 2 || !!v.hero || UNI
 export function aceTick(s: GameState, u: Unit): void {
   const h = u.hero;
   if (!h || u.kind !== 'ace') return;
+  if (h.afoot) {
+    aceAfootStep(s, u, h);
+    return;
+  }
   if (h.shown !== undefined && h.shown <= s.tick) delete h.shown;
   if (h.hits && h.hits.every(t => s.tick - t >= ACE_GIVEAWAY_TICKS)) delete h.hits;
   if (h.repaint !== undefined) repaintStep(s, u, h);
@@ -253,6 +288,11 @@ export function aceAi(s: GameState, owner: Owner): void {
   for (const u of s.units) {
     if (u.kind !== 'ace' || !u.hero || u.hp <= 0) continue;
     any = true;
+    if (u.hero.afoot) {
+      if (u.owner === owner) walkHome(s, u);
+      else if (isEnemy(s, owner, u.owner)) goTake(s, owner, u);
+      continue;
+    }
     if (u.owner !== owner) continue;
     const h = u.hero;
     if (h.repaint !== undefined || u.order.type !== 'idle' || u.path.length > 0) continue;
@@ -262,7 +302,7 @@ export function aceAi(s: GameState, owner: Owner): void {
   }
   if (!any) return;
   for (const a of s.units) {
-    if (a.kind !== 'ace' || !a.hero || a.hp <= 0 || !isEnemy(s, owner, a.owner) || isAir(a) || !acePainted(a)) continue;
+    if (a.kind !== 'ace' || !a.hero || a.hp <= 0 || !isEnemy(s, owner, a.owner) || isAir(a) || !acePainted(a) || a.hero.afoot) continue;
     const r = ACE_FOCUS_RANGE;
     for (const v of s.units) {
       if (v.owner !== owner || v.hp <= 0 || v.engage === a.id || v.stance === 'hold' || v.hero || v.kind === 'hauler') continue;
@@ -287,3 +327,194 @@ export function aceFallen(s: GameState, u: Unit): void {
   const f = p.heroFallen?.ace;
   if (f) p.heroFallen = { ...p.heroFallen, ace: { ...f, marks } };
 }
+
+// ---------------------------------------------------------------------------------------------
+// A2: bailed out, walking home
+
+/** A structure she remounts at: her own side's War Factory or Command Yard, standing. */
+const remountsAt = (b: Building, owner: Owner): boolean => b.owner === owner && b.hp > 0 && (b.kind === 'factory' || b.kind === 'hq');
+
+/** Her side's War Factory or Command Yard nearest her, or null. */
+export function homeFor(s: GameState, u: Unit): Building | null {
+  let best: Building | null = null;
+  let bd = Infinity;
+  for (const b of s.buildings) {
+    if (!remountsAt(b, u.owner)) continue;
+    const d = distToBuilding(u.x, u.y, b);
+    if (d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+/** What remounting costs this side: ACE_REMOUNT_COST in free play, nothing in a mission or a planet battle. */
+export const remountCost = (s: GameState): number => (s.mission || s.planet ? 0 : ACE_REMOUNT_COST);
+
+/** The hero fields that belong to her tank (colours, repaint, give-away, the ability's run). */
+function leaveTank(h: HeroState): void {
+  delete h.painted;
+  delete h.repaint;
+  delete h.hits;
+  delete h.shown;
+  delete h.active;
+}
+
+/**
+ * The Ace's tank is destroyed this tick (removeDead, tick.ts, before a fallen hero is noted), in place. In her
+ * tank, she bails out: on foot at full health for her level, her marks halved, standing where the tank
+ * was, and true (she stays on the field). On foot already, deserted or taken, false: the old rule runs.
+ */
+export function aceBailOut(s: GameState, u: Unit): boolean {
+  const h = u.hero;
+  if (!h || u.kind !== 'ace' || h.afoot || u.deserted || u.taken) return false;
+  const known = sidesOf(s).filter(o => isEnemy(s, o, u.owner) && aceKnown(s, u, o));
+  s.effects.push({ id: s.nextId++, kind: 'boom', x: u.x, y: u.y, at: s.tick, size: 1 });
+  leaveTank(h);
+  const marks = Math.floor((h.marks ?? 0) / 2);
+  if (marks > 0) h.marks = marks;
+  else delete h.marks;
+  h.afoot = true;
+  delete h.remount;
+  delete h.caught;
+  setMaxHp(u, heroMaxHp(s, u, h.level));
+  u.hp = maxHpOf(u);
+  u.order = { type: 'idle' };
+  u.path = [];
+  u.pathGoal = -1;
+  u.queue = [];
+  u.engage = 0;
+  u.cooldown = 0;
+  const cost = remountCost(s);
+  tell(s, u.owner, `The Ace's tank is destroyed, but she got out: she is on foot. Walk her within ${ACE_REMOUNT_RANGE} tiles of a War Factory or Command Yard to remount (${ACE_REMOUNT_TICKS / 10} seconds${cost ? `, ${cost} credits` : ''}).`, 'bad');
+  for (const o of known) tell(s, o, 'The enemy Ace\'s tank is destroyed: she bailed out and is on foot. Infantry beside her will take her prisoner.', 'good');
+  return true;
+}
+
+/**
+ * One tick of the Ace on foot (aceTick), in place: enemy infantry beside her count toward taking her
+ * prisoner, and standing by her War Factory or Command Yard counts toward remounting.
+ */
+function aceAfootStep(s: GameState, u: Unit, h: HeroState): void {
+  // Taken: enemy infantry within ACE_CAPTURE_RANGE, the nearest soldier's side holding her.
+  let by: Owner | null = null;
+  let bd = Infinity;
+  for (const v of s.units) {
+    if (v.hp <= 0 || Math.abs(v.x - u.x) > ACE_CAPTURE_RANGE || Math.abs(v.y - u.y) > ACE_CAPTURE_RANGE || !isEnemy(s, u.owner, v.owner)) continue;
+    if (unitSpecOf(s, v).category !== 'infantry' || isAir(v)) continue;
+    const d = dist(u.x, u.y, v.x, v.y);
+    if (d <= ACE_CAPTURE_RANGE && d < bd) {
+      bd = d;
+      by = v.owner;
+    }
+  }
+  if (by === null) delete h.caught;
+  else {
+    const n = (h.caught ?? 0) + 1;
+    if (n === 1) tell(s, u.owner, `Enemy infantry are on the Ace: get her away or they take her prisoner in ${ACE_CAPTURE_TICKS / 10} seconds.`, 'bad');
+    if (n >= ACE_CAPTURE_TICKS) {
+      delete h.caught;
+      if (takePrisoner(s, u, by)) return;
+    } else h.caught = n;
+  }
+  // Remounting: within ACE_REMOUNT_RANGE of her side's War Factory or Command Yard.
+  const home = s.buildings.some(b => remountsAt(b, u.owner) && distToBuilding(u.x, u.y, b) <= ACE_REMOUNT_RANGE);
+  if (!home) {
+    delete h.remount;
+    return;
+  }
+  const n = (h.remount ?? 0) + 1;
+  if (n < ACE_REMOUNT_TICKS) {
+    if (n === 1) tell(s, u.owner, `The Ace is home: a new prototype in ${ACE_REMOUNT_TICKS / 10} seconds.`, 'info');
+    h.remount = n;
+    return;
+  }
+  const cost = remountCost(s);
+  const p = s.players[u.owner];
+  if (p.credits < cost) {
+    h.remount = ACE_REMOUNT_TICKS - 1;
+    alarmTo(s, u.owner, 'aceremount', `The Ace's new prototype needs ${cost} credits.`, 300, 'bad');
+    return;
+  }
+  p.credits -= cost;
+  remount(s, u, h);
+  tell(s, u.owner, 'The Ace is back in a new prototype.', 'good');
+}
+
+/** A freed Ace (prisoners.ts release) walks out on foot at PRISON_FREED_HP of her on-foot health, in place. */
+export function aceFreed(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  const share = u.hp / Math.max(1, maxHpOf(u));
+  leaveTank(h);
+  h.afoot = true;
+  setMaxHp(u, heroMaxHp(s, u, h.level));
+  u.hp = Math.max(1, Math.round(maxHpOf(u) * share));
+}
+
+/** Back in a prototype tank, in place: on foot no more, full health for her level, the tank's fields fresh. */
+export function remount(s: GameState, u: Unit, h: HeroState): void {
+  delete h.afoot;
+  delete h.remount;
+  delete h.caught;
+  leaveTank(h);
+  setMaxHp(u, heroMaxHp(s, u, h.level));
+  u.hp = maxHpOf(u);
+  u.cooldown = 0;
+}
+
+/** Her own side's Ace on foot, for the computer: walked to the nearest War Factory or Command Yard unless already going or there. */
+function walkHome(s: GameState, u: Unit): void {
+  const b = homeFor(s, u);
+  if (!b || distToBuilding(u.x, u.y, b) <= ACE_REMOUNT_RANGE - 0.5) return;
+  const c = buildingCentre(b);
+  if (u.order.type === 'move' && Math.abs(u.order.x - c.x) < 4 && Math.abs(u.order.y - c.y) < 4) return;
+  u.order = { type: 'move', x: c.x, y: c.y };
+  u.path = [];
+  u.pathGoal = -1;
+  u.queue = [];
+  u.engage = 0;
+  u.stance = 'hold';
+}
+
+/**
+ * The computer's counter to an enemy Ace on foot that it can see (within ACE_AFOOT_SPOT of its units, or
+ * through its Spy): up to ACE_CAPTURE_SQUAD of its idle or attack-moving infantry within twice that walk
+ * onto her to take her prisoner, if it has a Barracks or Command Yard to hold her.
+ */
+function goTake(s: GameState, owner: Owner, a: Unit): void {
+  if (!seenAfoot(s, a, owner)) return;
+  if (!s.buildings.some(b => b.owner === owner && b.hp > 0 && (b.kind === 'barracks' || b.kind === 'hq'))) return;
+  const r = ACE_AFOOT_SPOT * 2;
+  let sent = 0;
+  for (const v of s.units) {
+    if (v.owner !== owner || v.hp <= 0 || v.hero || isAir(v) || unitSpecOf(s, v).category !== 'infantry') continue;
+    if (Math.abs(v.x - a.x) > r || Math.abs(v.y - a.y) > r) continue;
+    if (v.order.type === 'move' && Math.abs(v.order.x - a.x) < 1 && Math.abs(v.order.y - a.y) < 1) {
+      sent++;
+      continue;
+    }
+    if (v.order.type !== 'idle' && v.order.type !== 'attackMove') continue;
+    if (sent >= ACE_CAPTURE_SQUAD) break;
+    v.order = { type: 'move', x: a.x, y: a.y };
+    v.path = [];
+    v.pathGoal = -1;
+    v.engage = 0;
+    sent++;
+  }
+}
+
+/** Whether side `by` sees this Ace on foot: its own team always; an enemy within ACE_AFOOT_SPOT, or by its Spy or Intelligence Centre. */
+export function seenAfoot(s: GameState, a: Unit, by: Owner): boolean {
+  if (isAlly(s, a.owner, by)) return true;
+  for (const v of s.units) {
+    if (v.hp <= 0 || !isAlly(s, v.owner, by)) continue;
+    if (Math.abs(v.x - a.x) <= ACE_AFOOT_SPOT && Math.abs(v.y - a.y) <= ACE_AFOOT_SPOT && dist(v.x, v.y, a.x, a.y) <= ACE_AFOOT_SPOT) return true;
+  }
+  for (const b of s.buildings) {
+    if (b.hp <= 0 || !isAlly(s, b.owner, by) || Math.abs(b.x - a.x) > ACE_AFOOT_SPOT + 4 || Math.abs(b.y - a.y) > ACE_AFOOT_SPOT + 4) continue;
+    if (distToBuilding(a.x, a.y, b) <= ACE_AFOOT_SPOT) return true;
+  }
+  return spottedBy(s, a, by);
+}
+

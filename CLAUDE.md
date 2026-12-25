@@ -441,8 +441,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   by the renderer, the selection panel and `seatView`; never by the rules) and the computer's Spy leaves her alone
   until three hits in ten seconds give her away. Painted, the computer's troops go for her first, and with five or
   more marks enemy ground units near her that see her waver (`Unit.dread`). Anything a screen shows of an enemy Ace
-  goes through `asSeen`, or plain colours leak. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside
-  `npm run drive`).
+  goes through `asSeen`, or plain colours leak. Her tank destroyed, she bails out on foot (A2: `HeroState.afoot`, her
+  kind still `'ace'`, so every hero record finds her; `unitSpecOf` gives her the on-foot spec, never read `UNITS.ace`
+  for her numbers) and remounts at home; a second death is the old fall, and enemy infantry beside her take her
+  through `takePrisoner`. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside `npm run drive`).
 - **Fireline's right bar never scrolls** (`fireline-heroes-design.md` §6, `src/game/RightBar.tsx`): Tech tree
   button, Credits and Power, a status line per mode gauge (at most two), Build and its queue, the radar, and
   a tabbed deck (Selection, Forces, Status) taking the rest. `useDeckFit` folds the deck before paint

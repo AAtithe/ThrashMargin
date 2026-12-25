@@ -17,7 +17,8 @@ import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
 import { phantomSeenThrough } from '../sim/doctrine';
 import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
-import { acePainted, asSeen } from '../sim/ace';
+import { aceAfoot, aceLook, acePainted, asSeen } from '../sim/ace';
+import { ACE_CAPTURE_TICKS, ACE_REMOUNT_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS } from '../sim/rules';
 import {
   BUILDINGS,
@@ -890,6 +891,8 @@ export class Renderer {
         // Infantry Command: a settled, quiet Marksman hides by the same rule (canHide).
         // Armour Command: a Tank Destroyer in ambush, and anything inside enemy smoke, likewise (veiled).
         if ((canHide(u.kind) || veiled(cur, u)) && !stealthSeen(cur, u, 0)) continue;
+        // The Ace on foot (ace.ts, A2): seen only close up, or by a Spy or Intelligence Centre.
+        if (aceAfoot(u) && !stealthSeen(cur, u, 0)) continue;
       }
       // Aircraft are drawn in their own pass, after every ground unit (below).
       if (UNITS[u.kind].category === 'air') aloft.push({ u, x, y });
@@ -970,7 +973,9 @@ export class Renderer {
     for (const { u, x, y } of drawn) {
       const p = prevById.get(u.id) ?? u;
       const moving = Math.abs(u.x - p.x) + Math.abs(u.y - p.y) > 0.001;
-      const spec = UNITS[u.kind];
+      // The Ace is drawn as what she is in (ace.ts aceLook): a soldier on foot.
+      const look = aceLook(u);
+      const spec = UNITS[look];
       const w = spec.weapon;
       const sinceShot = w && u.cooldown > 0 ? (w.cooldown - u.cooldown) / TICKS_PER_SECOND : 9;
       const upose: UnitPoseX = {
@@ -1002,15 +1007,15 @@ export class Renderer {
       }
       // Your own Spy is cloaked: drawn at about half strength, at full strength once his cover is blown.
       // Infantry Command: your own Marksman likewise while it is hidden.
-      const cloaked = ((u.kind === 'spy' && !coverBlown(cur, u)) || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
+      const cloaked = ((u.kind === 'spy' && !coverBlown(cur, u)) || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u)) || aceAfoot(u)) && u.owner === 0;
       if (cloaked) ctx.globalAlpha = 0.55;
-      drawUnit(ctx, u.kind, u.owner, x, y, upose);
+      drawUnit(ctx, look, u.owner, x, y, upose);
       // Hit: the same stamp again, added on top for a moment, so the unit under fire flashes.
       const hf = this.sparkle ? this.flashOf(u.id, now) : Infinity;
       if (hf < 1) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = (cloaked ? 0.4 : 0.7) * (1 - hf);
-        drawUnit(ctx, u.kind, u.owner, x, y, upose);
+        drawUnit(ctx, look, u.owner, x, y, upose);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
       }
@@ -1041,7 +1046,7 @@ export class Renderer {
       drawCaptureRing(ctx, x, y, b.x * TILE, b.y * TILE, bs.w * TILE, bs.h * TILE, Math.max(0, Math.min(1, b.hp / structureMaxHp(cur, b))), TEAM[u.owner].main, t);
     }
     for (const { u, x, y } of drawn) {
-      const spec = UNITS[u.kind];
+      const spec = UNITS[aceLook(u)];
       const frac = u.hp / maxHpOf(u);
       const r = spec.category === 'infantry' ? 9 : u.kind === 'bastion' ? 20 : 14;
       const ghost = this.ghostOf(u.id, frac, now);
@@ -1059,6 +1064,14 @@ export class Renderer {
       if (group !== undefined) groupBadge(ctx, x, y + r + 1, group);
       if (u.hero) drawHeroBadge(ctx, x - r + 4, y - r - 13, u.hero.level);
       // The Ace's kill marks: painted, a tally anyone may read; plain, only on our own, faint.
+      // The Ace on foot (A2): a bar filling as she remounts at home, red as enemy soldiers close to take her.
+      if (u.kind === 'ace' && u.hero?.afoot && (u.hero.remount || u.hero.caught)) {
+        const k = u.hero.caught ? u.hero.caught / ACE_CAPTURE_TICKS : (u.hero.remount ?? 0) / ACE_REMOUNT_TICKS;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(x - r, y + r + 2, r * 2, 3);
+        ctx.fillStyle = u.hero.caught ? '#e0533d' : '#7fc4ff';
+        ctx.fillRect(x - r, y + r + 2, r * 2 * Math.min(1, k), 3);
+      }
       if (u.kind === 'ace' && u.hero && (u.hero.marks || u.hero.repaint !== undefined)) drawKillMarks(ctx, x + r - 2, y - r - 13, u.hero.marks ?? 0, acePainted(u), u.hero.repaint, cur.tick);
     }
 
