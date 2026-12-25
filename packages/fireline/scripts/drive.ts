@@ -249,6 +249,8 @@ const HEAVY: Record<string, number> = {
   'Doctrine Generals: the computer': 28,
   // heroes:D2 and D3: two whole computer battles with the command off, against fingerprints.
   'Doctrine Generals: battles without the command unchanged': 12,
+  // The field General's rank and morale (scripts/drive-general.ts): three whole battles and a replay.
+  'General rank and morale: whole battles and replay': 40,
   'Variety: a computer battle': 22,
   'Adaptive commander: side 0 fields one category': 21,
   'Sharper commander: whole battles': 20,

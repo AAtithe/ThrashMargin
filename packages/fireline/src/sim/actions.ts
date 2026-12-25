@@ -66,6 +66,7 @@ import {
 import { doGeneralOrder, generalOrderProblem } from './generalOrders';
 import { takeTalent, talentProblem } from './doctrineTalents';
 import { refreshDoctrinePerks } from './generals';
+import { doRankPick, rankPickProblem } from './generalRank';
 import { step } from './tick';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
@@ -339,6 +340,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (talentProblem(s, side, a.talent) !== null) return s;
       const c = cloneState(s);
       takeTalent(c, side, a.talent, refreshDoctrinePerks);
+      return c;
+    }
+    // heroes:F2. The field General's pick at a rank (generalRank.ts).
+    case 'generalRank': {
+      if (rankPickProblem(s, side, a.pick) !== null) return s;
+      const c = cloneState(s);
+      doRankPick(c, side, a.pick);
       return c;
     }
     // round6:D begin. Formations and squads: the 'formation' case (until then refused by the

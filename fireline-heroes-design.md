@@ -195,10 +195,10 @@ Today: one per side, a 10% damage and reload aura, and the doctrine halves while
   Charge (15 s: x1.3 speed, x1.15 damage dealt and taken), Rally (instant: clears suppression, heals
   infantry 15%). Each is shown and logged to anyone in sight. Computer charges in a staged attack, holds
   when outnumbered at home, rallies a battered wave, and answers a seen Charge with Hold.
-- [ ] **F2 Rank and a choice.** Merit from kills inside his aura; ranks at 1500, 4500 and 10000, one of two
+- [x] **F2 Rank and a choice.** Merit from kills inside his aura; ranks at 1500, 4500 and 10000, one of two
   picks each (Wide command or Iron will; Staff officers or Dig in; Inspiring or Old soldier). Lost when
   he falls. The computer's Spy goes for a General of rank two first.
-- [ ] **F3 Morale.** Units in his aura shed suppression twice as fast; when he falls his units within eight
+- [x] **F3 Morale.** Units in his aura shed suppression twice as fast; when he falls his units within eight
   tiles waver for 30 seconds (reload x1.25, infantry pinned with Infantry Command). A replacement's Rally
   ends it. The computer pulls a wavering wave back and focuses an enemy General in reach.
 - [ ] **F4 The bodyguard.** Squad members within 1.5 tiles take half of each hit on him; with two or more
@@ -227,6 +227,48 @@ for three seconds and a mark over each unit under Hold or Charge. In a Grand War
 field General alone: `applyDoctrines` gives the computer powers no doctrine there. The name "Hold the
 line" is also an Infantry Command research doctrine; the two are unrelated. Tests:
 `scripts/drive-general.ts` (seven sections in `npm run drive`).
+
+**As built (F2 and F3, 2026-12-25).** The rules are in `src/sim/generalRank.ts`, the computer's side in
+`src/sim/aiGeneralRank.ts` (called at the top of `generalPlan`), all behind `setup.generals`.
+
+- **The fall.** Every way a side loses its field General goes through one helper, `generalFalls(s, owner,
+  at?, how?)` in `generals.ts`: `removeDead` calls it the tick he dies, with where he stood; the old fall
+  check in `fieldStep` calls it for a General found gone some other way (with his body's place if it is
+  still there); the prisoners module (G0.5, F6) is to call it with `how: 'taken'` where he is taken. It is
+  idempotent. It books the fall as before (doctrine at half, the replacement wait), drops the side's merit
+  and talents, sets the waver marks, and tells every side (an allied General's fall now reads as allied).
+- **Merit and rank.** `PlayerState.generalMerit`: the price (`unitSpecOf(...).cost`) of each enemy unit
+  killed by a unit with a live aura mark while the side's General stands, added in `credit` (tick.ts)
+  through `generalKill`. Ranks at `GENERAL_RANK_MERIT` (1500, 4500, 10000); a new rank is announced with
+  its two choices. Picks are the `generalRank` action, in order, one per rank reached
+  (`PlayerState.generalTalents`); nothing is picked for a player who leaves it.
+- **The six talents** (the design named them only; the numbers are new, in `rules.ts`): Wide command,
+  the aura to `GENERAL_WIDE_RANGE` 9 (the scan and the ring); Iron will, the General takes
+  `GENERAL_IRON_TAKEN` 0.7; Staff officers, orders every `GENERAL_STAFF_CD` 540 ticks (`orderCooldownOf`);
+  Dig in, his units in his aura and not on a move order take `GENERAL_DIG_TAKEN` 0.85; Inspiring, the
+  aura's shot at x1.2 damage and x0.8 reload in place of x1.1 and x0.9 (`auraWeapon(w, true)`); Old
+  soldier, he mends 2% of his health every two seconds and kills in his aura count twice toward
+  veterancy. Iron will and Dig in are read in `damageTakenMul` only for a unit with an aura mark.
+- **Morale.** Inside the aura, suppression wears off `GENERAL_STEADY_DECAY` (2) times as fast
+  (`infantryStep`). His ground units within `GENERAL_WAVER_RANGE` of his fall carry `Unit.waver` for
+  `GENERAL_WAVER_TICKS`: reload x`GENERAL_WAVER_RELOAD` (tick.ts, after veterancy), and with Infantry
+  Command their infantry held at `SUPPRESS_AT` at the start of every tick (`generalRankStep`; never under
+  Hold the line, a steady kind or a hero). A Rally (in practice the replacement's) clears it; a new
+  General arriving does not.
+- **The computer.** Picks by its character (`RANK_PICKS`; Steady without one): Bulwark Iron will, Dig in,
+  Old soldier; Striker and Steady Wide command, Staff officers, Inspiring; Hunter and Builder a mix. A wave
+  out on the attack with half or more (at least two) wavering is stood down at the staging point the way
+  a broken wave is, and the next wave comes no later than a minute on. Not on Easy, its armed ground units
+  within their weapon's reach plus three tiles of an enemy General it can see turn on him. Its Spy
+  (`preyFor`, aiHeroes.ts, now exported) takes an enemy General of rank two or more within 16 tiles
+  before any nearer hero.
+- **Screen.** Rank picks on the General's bar (`RankPicks`) and in the selection panel with a rank line
+  (merit toward the next rank, talents, the order wait); a star plate per rank over a ranked General and
+  a zigzag over each wavering unit (`drawGeneralRanks`, art.ts); the aura ring drawn at Wide command's
+  reach; How to play's Generals panel has a rank and a morale entry, numbers from the constants.
+- Saves: merit, talents (in the offered order and no more than the merit pays for) and waver marks are
+  checked in `migrateGeneralRank`, all dropped without Generals on. Tests: six new sections in
+  `scripts/drive-general.ts`. Not measured by `ladder:fire`: Generals are off in every preset.
 
 ## 5. The doctrine Generals (`src/sim/generals.ts`, `aiDoctrine.ts`, `scripts/drive-doctrine.ts`)
 
@@ -440,3 +482,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: A1 (the Ace's kill marks, painted or plain) built: `ace.ts`, `drive-ace.ts`; hero talents now survive a reload.
 - 2026-12-25: U1.1 to U1.6 and U2.1 to U2.5, the right bar that never scrolls and the Tech tree button; `RightBar.tsx`, `techNews.ts`, `scripts/tours/fireline-sidebar.cjs`, `scripts/drive-technews.ts`.
 - 2026-12-25: D2 doctrine talents and D3 the computer in its General's style, behind `setup.generalCommand` (§5.2): `doctrineTalents.ts`, `DoctrineTalents.tsx`, five sections in `drive-doctrine.ts`.
+- 2026-12-25: F2 rank and a choice, F3 morale (`generalRank.ts`, `aiGeneralRank.ts`, the fall through `generalFalls`); six new sections in `scripts/drive-general.ts`.

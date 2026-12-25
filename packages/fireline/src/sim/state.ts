@@ -104,6 +104,7 @@ import { markBugs, markDebriefs } from './spies';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
 import { migrateGeneralOrders } from './generalOrders';
+import { migrateGeneralRank } from './generalRank';
 import { grantDoctrinePowers, migrateDoctrine } from './doctrine';
 // round7:planet begin
 import { migratePlanetLinks, supportHeld } from './planetLinks';
@@ -1648,6 +1649,7 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   migrateGenerals(out);
   // heroes:F1. The field General's orders: junk, and any order without Generals on, dropped.
   migrateGeneralOrders(out);
+  migrateGeneralRank(out);
   // round6:C end.
   // Doctrine Generals' command (doctrine.ts): signature powers, effects and phantoms kept only where they may be.
   migrateDoctrine(out);

@@ -20,7 +20,7 @@
  *
  * Pure, like the rest of src/sim: no Math.random, no clock.
  */
-import { fieldGenerals, generalOf } from './generals';
+import { fieldGenerals, generalHas, generalOf } from './generals';
 import {
   CHARGE_DAMAGE,
   CHARGE_SPEED,
@@ -30,6 +30,7 @@ import {
   GENERAL_ORDER_KINDS,
   GENERAL_ORDER_NAMES,
   GENERAL_ORDER_RANGE,
+  GENERAL_STAFF_CD,
   HOLD_SPEED,
   HOLD_TAKEN,
   HOLD_TICKS,
@@ -66,10 +67,13 @@ export function orderSpeedMul(s: GameState, u: Unit): number {
 /** The field orders' share of the damage this unit deals: CHARGE_DAMAGE or 1. */
 export const orderDamageMul = (s: GameState, u: Unit): number => (charging(s, u) ? CHARGE_DAMAGE : 1);
 
+/** heroes:F2. Ticks between this side's orders: GENERAL_STAFF_CD with Staff officers, GENERAL_ORDER_CD otherwise. */
+export const orderCooldownOf = (s: GameState, owner: Owner): number => (generalHas(s, owner, 'staff') ? GENERAL_STAFF_CD : GENERAL_ORDER_CD);
+
 /** Ticks until this side's General may give his next order; 0 when he may. */
 export function generalOrderCooldown(s: GameState, owner: Owner): number {
   const last = s.players[owner]?.fieldOrder;
-  return last ? Math.max(0, last.tick + GENERAL_ORDER_CD - s.tick) : 0;
+  return last ? Math.max(0, last.tick + orderCooldownOf(s, owner) - s.tick) : 0;
 }
 
 /** Why this side's General cannot give this order now, or null. */
@@ -103,6 +107,8 @@ export function doGeneralOrder(s: GameState, owner: Owner, kind: GeneralOrderKin
       if (u.holdUntil !== undefined) delete u.holdUntil;
     } else {
       if (u.suppress !== undefined) delete u.suppress;
+      // heroes:F3. A Rally steadies units wavering since a General fell.
+      if (u.waver !== undefined) delete u.waver;
       if (UNITS[u.kind].category === 'infantry') {
         const max = maxHpOf(u);
         u.hp = Math.min(max, u.hp + Math.round(max * RALLY_HEAL));

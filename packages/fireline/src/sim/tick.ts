@@ -159,7 +159,9 @@ import { seenBy, sitesStep } from './sites';
 // Round 6 groundwork: per-side specs and perks (fireline-round6-design.md).
 import { buildingSpec, buildingSpecOf, perksFor, unitSpec, unitSpecOf } from './specs';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
-import { auraWeapon, generalsStep, inAura } from './generals';
+import { auraWeapon, fieldGenerals, generalFalls, generalHas, generalsStep, inAura } from './generals';
+// heroes:F2/F3. The field General's rank and morale.
+import { generalKill, generalRankStep, waverReload } from './generalRank';
 // heroes:F1. The field General's orders.
 import { generalOrdersStep, orderDamageMul, orderSpeedMul } from './generalOrders';
 import { lostAboard, transportStep } from './transport';
@@ -361,6 +363,8 @@ export function step(s: GameState): void {
   generalsStep(s);
   // heroes:F1. The field General's orders: spent Hold and Charge marks taken off (generalOrders.ts).
   generalOrdersStep(s);
+  // heroes:F2/F3. Waver marks run out, wavering infantry pinned, an Old soldier mending (generalRank.ts).
+  generalRankStep(s);
   // round6:C end.
   {
     const arr = s.units;
@@ -587,6 +591,8 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   }
   if (!killer) return;
   killer.kills++;
+  // heroes:F2. A kill inside a General's aura earns him merit (and, with Old soldier, counts twice). Generals on only.
+  if (killer.aura !== undefined && t.unit) generalKill(s, killer, t.unit);
   const rank = vetFor(killer.kills);
   if (rank > killer.vet) {
     killer.vet = rank;
@@ -1384,7 +1390,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // this block-scoped `w` stands for the unit's own weapon for the rest of this block.
           // Since the merge with development lines the unit's own weapon is weaponOf's (a long barrel
           // counts), as main fires it; without a module it is spec.weapon, as before.
-          const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!) : weaponOf(s, u)!;
+          // heroes:F2: under an Inspiring General, the stronger copy.
+          const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!, generalHas(s, u.owner, 'inspiring')) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
           if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
@@ -1396,6 +1403,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Armour Command (round 11): so does a Tank Destroyer's (its shell may land before stealthStep looks).
           if (spec.ambush) u.lastShot = s.tick;
           u.cooldown = vet ? Math.round(w.cooldown * (VET_RELOAD[vet] ?? 1)) : w.cooldown;
+          // heroes:F3. Wavering since its General fell: slower to fire. The mark exists only with Generals on.
+          if (u.waver !== undefined && u.waver > s.tick) u.cooldown = waverReload(u.cooldown);
           if (u.hero && overdrive(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * OVERDRIVE_RELOAD));
           // Autoloaders (development lines): ground vehicles.
           const reload = reloadMulOf(s, u);
@@ -2007,6 +2016,8 @@ function removeDead(s: GameState): void {
       if (u.kind === 'ace' && u.hero) aceFallen(s, u);
       // Double agent: a Spy falling in reach of an enemy Intelligence Centre is taken and talks.
       if (u.kind === 'spy') takenAlive(s, u);
+      // heroes:F2/F3. The field General falls where he stands: rank lost, his units near him waver (generals.ts).
+      if (u.kind === 'general' && fieldGenerals(s) && s.players[u.owner]?.generalUnit === u.id) generalFalls(s, u.owner, { x: u.x, y: u.y });
       // round7:review begin. The after-action review: the loss and any riders aboard, for the history
       // (reads only; before lostAboard, which empties the carrier).
       if (s.history) noteUnitDeath(s, u);

@@ -73,6 +73,11 @@ import { drawSeaMine } from './fx/naval';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
 import { drawGeneralOrders } from './art';
+// heroes:F2/F3. The rank badge and the waver mark.
+import { drawGeneralRanks } from './art';
+import { auraRangeOf } from '../sim/generals';
+import { generalRankOf } from '../sim/generalRank';
+import { GENERAL_WAVER_TICKS } from '../sim/rules';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
 import { drawBatteryMark, drawIntercept, INTERCEPT_LIFT } from './fx/fortification';
 import { structureMaxHp } from '../sim/fortify';
@@ -937,7 +942,10 @@ export class Renderer {
     }
 
     // round6:C. Generals (fireline-round6-design.md): the command aura's ring round each General drawn.
-    drawGeneralAuras(ctx, drawn, t);
+    drawGeneralAuras(ctx, drawn, t, cur.players.some(p => p.generalTalents) ? cur.players.map((_, o) => auraRangeOf(cur, o as Owner)) : undefined);
+    // heroes:F2/F3. A rank badge over each ranked General, and a mark over each wavering unit.
+    if (cur.players.some(p => p.generalMerit) || cur.units.some(u => u.waver !== undefined))
+      drawGeneralRanks(ctx, drawn, cur.players.map((_, o) => generalRankOf(cur, o as Owner)), cur.tick + alpha, GENERAL_WAVER_TICKS);
     // heroes:F1. The field General's orders: the order's ring round him, and a mark on each unit under one.
     if (cur.players.some(p => p.fieldOrder)) drawGeneralOrders(ctx, drawn, cur.players.map(p => p.fieldOrder), cur.tick + alpha);
 

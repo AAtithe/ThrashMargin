@@ -37,6 +37,27 @@ import {
   type GeneralOrderKind,
 } from '../sim/rules';
 import { keyFor } from '../lib/keymap';
+// heroes:F2/F3. The field General's rank and morale.
+import { generalRankOf, pendingPick, rankPickProblem } from '../sim/generalRank';
+import { orderCooldownOf } from '../sim/generalOrders';
+import {
+  GENERAL_DIG_TAKEN,
+  GENERAL_INSPIRING_DAMAGE,
+  GENERAL_INSPIRING_RELOAD,
+  GENERAL_IRON_TAKEN,
+  GENERAL_OLD_HEAL,
+  GENERAL_OLD_HEAL_TICKS,
+  GENERAL_RANK_MERIT,
+  GENERAL_STAFF_CD,
+  GENERAL_STEADY_DECAY,
+  GENERAL_TALENT_CHOICES,
+  GENERAL_TALENT_NAMES,
+  GENERAL_WAVER_RANGE,
+  GENERAL_WAVER_RELOAD,
+  GENERAL_WAVER_TICKS,
+  GENERAL_WIDE_RANGE,
+  type GeneralTalent,
+} from '../sim/rules';
 import { Button } from '../lib/Kit';
 import {
   DOCTRINE_DOWN_RATE,
@@ -152,12 +173,15 @@ export function GeneralButton({
   inline = false,
   compact = false,
   onOrder,
+  onRank,
 }: {
   s: GameState;
   selected: Set<number>;
   onPress: () => void;
   /** heroes:F1. Gives a field order; with it, the inline bar shows the three order buttons. */
   onOrder?: (order: GeneralOrderKind) => void;
+  /** heroes:F2. Takes a rank's pick; with it, the bar shows the two choices while one waits. */
+  onRank?: (pick: GeneralTalent) => void;
   lift?: number;
   /** In the bar row beside the hero and power bars (round 6 integration), rather than in its own corner. */
   inline?: boolean;
@@ -176,6 +200,9 @@ export function GeneralButton({
   else if (wait > 0) status = `Fallen: a replacement in ${seconds(wait)}s`;
   else if (p.generalLostAt !== undefined) status = 'Fallen: train a replacement';
   else status = 'Train one at the Barracks';
+  // heroes:F2. His rank, beside the doctrine.
+  const rank = g ? generalRankOf(s, 0) : 0;
+  if (rank > 0) status = `Rank ${rank}: ${status}`;
   const hp = g ? Math.max(0, Math.min(1, g.hp / maxHpOf(g))) : 0;
   if (compact) {
     const short = g ? null : queued ? 'Training' : wait > 0 ? `${seconds(wait)}s` : 'None';
@@ -195,6 +222,11 @@ export function GeneralButton({
         <span className="fl-genbtn-star" aria-hidden="true">
           ★
         </span>
+        {rank > 0 && (
+          <small aria-hidden="true" data-testid="general-rank-compact">
+            {rank}
+          </small>
+        )}
         {g ? (
           <span className="fl-genbtn-hp" aria-hidden="true">
             <span style={{ width: `${hp * 100}%` }} data-low={hp < 0.4 ? '1' : '0'} />
@@ -240,6 +272,7 @@ export function GeneralButton({
         </span>
       </button>
       {g && onOrder && <OrderButtons s={s} onOrder={onOrder} />}
+      {g && onRank && <RankPicks s={s} onPick={onRank} />}
     </div>
   );
 }
@@ -253,7 +286,12 @@ export function GeneralNote({ units, state, dispatch }: { units: Unit[]; state?:
         Command aura: your units within {GENERAL_AURA_RANGE} tiles hit {pct(GENERAL_AURA_DAMAGE)} harder and fire {pct(GENERAL_AURA_RELOAD)} faster. Two auras do not add up.
       </p>
       {state && dispatch && fieldGenerals(state) && units.some(u => u.kind === 'general' && u.owner === 0) && (
-        <OrderButtons s={state} onOrder={order => dispatch({ type: 'generalOrder', order })} panel />
+        <>
+          <OrderButtons s={state} onOrder={order => dispatch({ type: 'generalOrder', order })} panel />
+          {/* heroes:F2. His rank, his merit toward the next, his talents and any pick waiting. */}
+          <RankLine s={state} />
+          <RankPicks s={state} onPick={pick => dispatch({ type: 'generalRank', pick })} panel />
+        </>
       )}
     </>
   );
@@ -306,6 +344,64 @@ export function OrderButtons({ s, onOrder, panel = false }: { s: GameState; onOr
 }
 // heroes:F1 end.
 
+// heroes:F2 begin. The field General's rank on screen (fireline-heroes-design.md §4 F2).
+
+/** What each talent does, in a line, with the numbers from rules.ts. */
+export const TALENT_BLURBS: Record<GeneralTalent, string> = {
+  wide: `His aura reaches ${GENERAL_WIDE_RANGE} tiles, not ${GENERAL_AURA_RANGE}.`,
+  iron: `He takes ${pct(GENERAL_IRON_TAKEN)} less damage.`,
+  staff: `His orders come every ${seconds(GENERAL_STAFF_CD)} seconds, not ${seconds(GENERAL_ORDER_CD)}.`,
+  dig: `Your units in his aura take ${pct(GENERAL_DIG_TAKEN)} less damage while they are not on the move.`,
+  inspiring: `His aura gives ${pct(GENERAL_INSPIRING_DAMAGE)} more damage and ${pct(GENERAL_INSPIRING_RELOAD)} faster fire, not ${pct(GENERAL_AURA_DAMAGE)}.`,
+  old: `He mends ${Math.round(GENERAL_OLD_HEAL * 100)}% of his health every ${seconds(GENERAL_OLD_HEAL_TICKS)} seconds, and kills in his aura count twice toward veterancy.`,
+};
+
+/** His rank, merit toward the next rank, and the talents taken. */
+export function RankLine({ s }: { s: GameState }) {
+  if (!fieldGenerals(s) || !generalOf(s, 0)) return null;
+  const p = s.players[0];
+  const merit = p.generalMerit ?? 0;
+  const rank = generalRankOf(s, 0);
+  const nextAt = GENERAL_RANK_MERIT[rank];
+  const talents = p.generalTalents ?? [];
+  return (
+    <p className="fl-gen-note" data-testid="general-rank" data-rank={rank}>
+      <strong>Rank {rank}</strong>
+      {nextAt !== undefined ? `: merit ${merit} of ${nextAt} for rank ${rank + 1}` : `: merit ${merit}, the highest rank`}
+      {talents.length > 0 ? `. ${talents.map(t => GENERAL_TALENT_NAMES[t]).join(', ')}.` : '.'} Orders every {seconds(orderCooldownOf(s, 0))}s.
+    </p>
+  );
+}
+
+/** The two choices at a rank reached, while one waits. */
+export function RankPicks({ s, onPick, panel = false }: { s: GameState; onPick: (pick: GeneralTalent) => void; panel?: boolean }) {
+  const pair = pendingPick(s, 0);
+  if (!pair) return null;
+  const rank = (s.players[0].generalTalents?.length ?? 0) + 1;
+  return (
+    <div className={panel ? 'fl-genorders fl-genorders-panel' : 'fl-genorders'} data-testid={panel ? 'general-rank-picks-panel' : 'general-rank-picks'} role="group" aria-label={`General's rank ${rank}: choose one`}>
+      <span className="fl-genorders-state">Rank {rank}: choose one</span>
+      <div className="fl-genorders-row">
+        {pair.map(t => (
+          <Button
+            key={t}
+            size="small"
+            className="fl-genorder"
+            data-testid={`general-rank-${t}`}
+            disabled={rankPickProblem(s, 0, t) !== null}
+            title={`${GENERAL_TALENT_NAMES[t]}: ${TALENT_BLURBS[t]}`}
+            aria-label={`${GENERAL_TALENT_NAMES[t]}: ${TALENT_BLURBS[t]}`}
+            onClick={() => onPick(t)}
+          >
+            {GENERAL_TALENT_NAMES[t]}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+// heroes:F2 end.
+
 /** How to play: Generals. */
 export function GeneralsPanel() {
   return (
@@ -346,6 +442,29 @@ export function GeneralsPanel() {
         <li>
           Anyone who can see a General when he gives an order hears it. The computer charges when its attack meets yours, holds when it is
           outnumbered at home, rallies a battered wave, and answers a Charge it sees with Hold the line.
+        </li>
+        {/* heroes:F2. Rank and a choice. */}
+        <li data-testid="general-rank-help">
+          Your General earns <strong>merit</strong>: the price of every enemy unit killed by your units inside his aura. At{' '}
+          {GENERAL_RANK_MERIT.join(', ').replace(/, (?=[^,]*$)/, ' and ')} merit he reaches ranks one to three, and at each you choose one of
+          two (on his button and in the selection panel):
+          <ul style={{ margin: '4px 0 0', paddingLeft: '1.1rem' }}>
+            {GENERAL_TALENT_CHOICES.map(([a, b], i) => (
+              <li key={a}>
+                Rank {i + 1}: <strong>{GENERAL_TALENT_NAMES[a]}</strong> ({TALENT_BLURBS[a]}) or <strong>{GENERAL_TALENT_NAMES[b]}</strong> (
+                {TALENT_BLURBS[b]})
+              </li>
+            ))}
+          </ul>
+          His rank and choices are lost when he falls: a replacement starts again. The computer chooses by its character, and its Spy goes
+          first for a General of rank two or more.
+        </li>
+        {/* heroes:F3. Morale. */}
+        <li data-testid="general-morale-help">
+          <strong>Morale.</strong> Inside his aura, suppression wears off {GENERAL_STEADY_DECAY} times as fast. When a General falls, his
+          ground units within {GENERAL_WAVER_RANGE} tiles <strong>waver</strong> for {seconds(GENERAL_WAVER_TICKS)} seconds: they fire{' '}
+          {pct(GENERAL_WAVER_RELOAD)} slower, and with Infantry Command his infantry are pinned down. A replacement&apos;s Rally ends it. The
+          computer pulls back a wavering wave, and turns its fire on an enemy General in reach.
         </li>
       </ul>
     </ManualSection>

@@ -4922,6 +4922,52 @@ export const RALLY_HEAL = 0.15;
 export const GENERAL_ORDER_RING_TICKS = 30;
 // heroes:F1 end.
 
+// heroes:F2 begin. The field General's rank and choices (fireline-heroes-design.md §4 F2, generalRank.ts).
+/** A talent the General picks at a rank: one of two at each. */
+export type GeneralTalent = 'wide' | 'iron' | 'staff' | 'dig' | 'inspiring' | 'old';
+/** Merit (the price of enemy units killed by his units inside his aura) for ranks one, two and three. */
+export const GENERAL_RANK_MERIT = [1500, 4500, 10000];
+/** The two talents offered at each rank, rank one first. */
+export const GENERAL_TALENT_CHOICES: [GeneralTalent, GeneralTalent][] = [
+  ['wide', 'iron'],
+  ['staff', 'dig'],
+  ['inspiring', 'old'],
+];
+export const GENERAL_TALENT_NAMES: Record<GeneralTalent, string> = {
+  wide: 'Wide command',
+  iron: 'Iron will',
+  staff: 'Staff officers',
+  dig: 'Dig in',
+  inspiring: 'Inspiring',
+  old: 'Old soldier',
+};
+/** Wide command: his aura reaches this many tiles (GENERAL_AURA_RANGE without it). */
+export const GENERAL_WIDE_RANGE = 9;
+/** Iron will: the General himself takes this share of every hit. */
+export const GENERAL_IRON_TAKEN = 0.7;
+/** Staff officers: ticks between his field orders (GENERAL_ORDER_CD without it; 54 seconds). */
+export const GENERAL_STAFF_CD = 540;
+/** Dig in: his units inside his aura and not on the move take this share of every hit. */
+export const GENERAL_DIG_TAKEN = 0.85;
+/** Inspiring: inside his aura, damage times this and the time between shots times GENERAL_INSPIRING_RELOAD (in place of the plain aura's). */
+export const GENERAL_INSPIRING_DAMAGE = 1.2;
+export const GENERAL_INSPIRING_RELOAD = 0.8;
+/** Old soldier: he mends this share of his full health every GENERAL_OLD_HEAL_TICKS, and his units' kills inside his aura count twice toward their veterancy. */
+export const GENERAL_OLD_HEAL = 0.02;
+export const GENERAL_OLD_HEAL_TICKS = 20;
+// heroes:F2 end.
+
+// heroes:F3 begin. Morale (fireline-heroes-design.md §4 F3, generalRank.ts).
+/** Steady: inside his aura, suppression wears off this many times as fast. */
+export const GENERAL_STEADY_DECAY = 2;
+/** When he falls, his ground units within this many tiles of him waver... */
+export const GENERAL_WAVER_RANGE = 8;
+/** ...for this many ticks (30 seconds)... */
+export const GENERAL_WAVER_TICKS = 300;
+/** ...with the time between their shots times this, and, with Infantry Command, their infantry pinned down. */
+export const GENERAL_WAVER_RELOAD = 1.25;
+// heroes:F3 end.
+
 /** Round 6, workstream D: the shapes a group can move in. */
 export type FormationShape = 'line' | 'column' | 'wedge' | 'box';
 export const FORMATION_SHAPES: FormationShape[] = ['line', 'column', 'wedge', 'box'];

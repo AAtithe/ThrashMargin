@@ -367,6 +367,12 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`holdUntil`, `chargeUntil`) are read only where they exist, so battles without Generals replay unchanged.
   The computer's use and its answer to a seen Charge are in `aiGeneralOrders.ts`; the Grand War lobby's
   Generals switch brings the field General without doctrines. Tested in `scripts/drive-general.ts`.
+- **Fireline's field General's rank and morale** (`fireline-heroes-design.md` §4 F2, F3, `src/sim/generalRank.ts`,
+  behind `setup.generals`): merit from enemy units killed inside his aura, ranks at 1500, 4500 and 10000, a
+  pick of two talents at each (the `generalRank` action); his units waver when he falls, until a Rally. Every
+  way a side loses its General goes through `generalFalls` (`generals.ts`), which drops the rank and sets the
+  waver: a capture must call it too, never delete the unit and leave the fall check to notice. The computer's
+  picks, pull-back and focus are in `aiGeneralRank.ts`. Tested in `scripts/drive-general.ts`.
 - **Fireline's hero errand and Engineer** (`fireline-heroes-design.md` §0 and §2, `src/sim/heroErrand.ts`,
   `src/sim/engineers.ts`): a hero's `attack` order on a structure is walked and used in the simulation, never
   the browser (the old `pendingAbility` walk forgot itself on a reload): the Spy goes in, the Engineer captures
