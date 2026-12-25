@@ -1,4 +1,4 @@
-import { chargesSeenBy } from '../sim/commandos';
+import { chargesSeenBy, paintSeenBy } from '../sim/commandos';
 // heroes:E3.
 import { rigsSeenBy } from '../sim/engineers';
 import { brokenSet } from '../sim/bridges';
@@ -23,6 +23,8 @@ import {
   BUILDINGS,
   CAPTURE_TICKS,
   CHARGE_FUSE,
+  PAINT_SPLASH,
+  PAINT_TICKS,
   ENGINEER_REPAIR_RANGE,
   MAP_H as DEFAULT_MAP_H,
   MAP_W as DEFAULT_MAP_W,
@@ -783,6 +785,32 @@ export class Renderer {
           }
         }
       }
+    }
+    // heroes:C3. A Commando's beam on a painted target (commandos.ts): ours always, an enemy's once we see either
+    // end of it. A red line, and a ring on the point closing as the shells come nearer.
+    for (const u of cur.units) {
+      const p = u.hero?.paint;
+      if (!p || u.hp <= 0 || (u.owner !== 0 && !paintSeenBy(cur, u, 0))) continue;
+      const ux = u.x * TILE;
+      const uy = u.y * TILE;
+      const px = p[0] * TILE;
+      const py = p[1] * TILE;
+      if (!inView(ux, uy, 400) && !inView(px, py, 60)) continue;
+      const left = Math.max(0, Math.min(1, 1 - (rt - p[2]) / PAINT_TICKS));
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,40,30,${0.55 + 0.35 * Math.sin(t * 18)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ux, uy);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, (PAINT_SPLASH * left + 0.3) * TILE, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,40,30,0.9)';
+      ctx.fillRect(px - 2, py - 2, 4, 4);
+      ctx.restore();
     }
     // The Commando's remote charges (commandos.ts, C1): ours always, an enemy's on our structures only
     // once spotted. Waiting, the ring is full; set off (or an old save's fuse), it empties to the blast.

@@ -54,6 +54,7 @@ import {
   COMMANDO_SATCHELS,
   // heroes:E4.
   FIELDWORKS_LENGTH,
+  PAINT_COOLDOWN,
   ACE_REPAINT_TICKS,
   UNITS,
   vetFor,
@@ -1225,6 +1226,12 @@ export function migrateState(raw: unknown): GameState | null {
             out.hero.works = { x: w.x, y: w.y, v: w.v, i: w.i, n: w.n, sx: w.sx!, sy: w.sy! };
         }
         if (u.kind === 'commando' && Number.isInteger(h.satchels) && h.satchels! >= 0 && h.satchels! < COMMANDO_SATCHELS + 1) out.hero.satchels = h.satchels;
+        // heroes:C3. The Commando's beam ([x, y, tick begun, health]) and Paint's cooldown, kept only when sound.
+        if (u.kind === 'commando') {
+          const p = h.paint as unknown;
+          if (Array.isArray(p) && p.length === 4 && p.every(Number.isFinite) && Number.isInteger(p[2]) && p[2] >= 0 && p[3] > 0 && p[0] >= 0 && p[1] >= 0) out.hero.paint = [p[0], p[1], p[2], p[3]];
+          if (Number.isInteger(h.paintCd) && h.paintCd! > 0 && h.paintCd! <= PAINT_COOLDOWN) out.hero.paintCd = h.paintCd;
+        }
       }
     }
     if (u.dread !== undefined && !(Number.isInteger(u.dread) && u.dread >= 0)) delete out.dread;

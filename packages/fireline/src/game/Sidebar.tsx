@@ -62,6 +62,8 @@ import {
   PROJECT_ORDER,
   TICKS_PER_SECOND,
   DETONATE_RANGE,
+  PAINT_RANGE,
+  PAINT_TICKS,
   DEFUSE_TICKS,
   type Armor,
   type BuildingKind,
@@ -1672,6 +1674,14 @@ function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispa
       <Button size="small" data-testid="commando-detonate" disabled={why !== null} disabledReason={why ?? undefined} onClick={() => dispatch({ type: 'ability', id: u.id })}>
         Detonate <kbd>F</kbd>
       </Button>
+      {/* heroes:C3. Paint: the key G, then a click on the point. */}
+      <span data-testid="commando-paint">
+        {u.hero!.paint
+          ? `Painting: shells in ${Math.max(0, Math.ceil((PAINT_TICKS - (state.tick - u.hero!.paint[2])) / TICKS_PER_SECOND))}s. Hold still.`
+          : u.hero!.paintCd
+            ? `Paint ready in ${Math.ceil(u.hero!.paintCd / TICKS_PER_SECOND)}s.`
+            : `Paint ready: press G, then click a point within ${PAINT_RANGE} tiles.`}
+      </span>
     </span>
   );
 }

@@ -2654,6 +2654,20 @@ export const BRIDGE_REACH = 1.5;
 export const AI_BRIDGE_WAVE = 6;
 export const AI_BRIDGE_WATCH = 16;
 /**
+ * heroes:C3. Painting a target (commandos.ts, §1 C3). The Commando's Paint (key G, the `mark` action): he
+ * holds a beam on a point within PAINT_RANGE for PAINT_TICKS, standing still; then PAINT_SHELLS shells of
+ * PAINT_SHELL_DAMAGE (splash PAINT_SPLASH) land on it over PAINT_SALVO_TICKS, and every artillery piece of his
+ * side with the point in range fires on it once, exactly there. PAINT_COOLDOWN before he paints again. The
+ * beam is seen by every enemy who sees either end; moving, any wound, or smoke at either end cancels it.
+ */
+export const PAINT_RANGE = 8;
+export const PAINT_TICKS = 40;
+export const PAINT_SHELLS = 5;
+export const PAINT_SHELL_DAMAGE = 110;
+export const PAINT_SPLASH = 1.5;
+export const PAINT_SALVO_TICKS = 20;
+export const PAINT_COOLDOWN = 1200;
+/**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
  *

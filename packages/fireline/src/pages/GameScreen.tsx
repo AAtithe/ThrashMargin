@@ -57,7 +57,7 @@ import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/missi
 import { radarJammed } from '../sim/doctrine';
 import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
-import { defuseFits, satchelsOf } from '../sim/commandos';
+import { defuseFits, markProblem, satchelsOf } from '../sim/commandos';
 import { engineerErrandFits, fieldworksProblem, ownJob } from '../sim/engineers';
 import { taskFor } from '../sim/bridges';
 import { unitSpecOf } from '../sim/specs';
@@ -70,6 +70,8 @@ import {
   TICKS_PER_SECOND,
   DEFUSE_TICKS,
   BRIDGE_REPAIR_TICKS,
+  PAINT_RANGE,
+  PAINT_TICKS,
   UNITS,
   type BuildingKind,
   type HeroKind,
@@ -828,6 +830,19 @@ export function Battle({
         return;
       }
       overlay.current.pings.push({ x, y, at: now, kind: 'attack' });
+      setTargeting(null);
+      return;
+    }
+    // heroes:C3. The Commando's Paint: the point clicked, within his reach.
+    if (t.kind === 'paint') {
+      const problem = markProblem(s, 0, t.heroId, wx, wy);
+      if (problem || !dispatch({ type: 'mark', id: t.heroId, x: wx, y: wy })) {
+        sound.play('denied');
+        showToast(problem ?? 'Not now');
+        return;
+      }
+      showToast(`Painting the target: shells in ${Math.round(PAINT_TICKS / TICKS_PER_SECOND)} seconds if he holds still`);
+      overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
       setTargeting(null);
       return;
     }
@@ -1660,7 +1675,22 @@ export function Battle({
         }
       } else if (k === 'g' && !e.ctrlKey && !e.metaKey) {
         const b = cur.current.buildings.find(x => ov.selected.has(x.id) && x.owner === 0);
+        // heroes:C3. The Commando alone selected: Paint, which wants a click on the point.
+        const sel = ownSelectedUnits();
+        const com = !b && sel.length === 1 && sel[0].kind === 'commando' && sel[0].hero ? sel[0] : undefined;
         if (b) dispatch({ type: 'repair', id: b.id });
+        else if (com) {
+          const cd = com.hero!.paintCd;
+          if (com.hero!.paint || cd) {
+            sound.play('denied');
+            showToast(com.hero!.paint ? 'Already painting' : `Paint is ready in ${Math.ceil(cd! / TICKS_PER_SECOND)}s`);
+          } else {
+            setPlacing(null);
+            setAttackMode(false);
+            const t = targetingRef.current;
+            setTargeting(t?.kind === 'paint' ? null : { kind: 'paint', heroId: com.id });
+          }
+        }
       } else if (e.key === '?') {
         setHelp(h => !h);
       } else if (k === 'm' && !e.ctrlKey && !e.metaKey) {
@@ -2137,6 +2167,8 @@ export function Battle({
             ? `${HERO_ABILITY[targeting.hero].name}: ${verb} an enemy structure for ${heroName(targeting.hero)}. ${stopHint}`
             : targeting?.kind === 'power'
               ? `${POWERS[targeting.power].name}: ${verb} the map to call it in. ${stopHint}`
+              : targeting?.kind === 'paint'
+                ? `Paint: ${verb} a point within ${PAINT_RANGE} tiles of the Commando. He must hold still. ${stopHint}`
               : `Attack-move: ${verb} where to go. Units fight anything they meet on the way.`}
       </div>
     )}
@@ -2815,7 +2847,7 @@ export function Controls({ campaign = false, skirmish = !campaign, touch = false
     ['Tab', 'Next build list: Structures, Infantry, Vehicles, then Air and Research when you have them (Shift + Tab goes back)'],
     ['V', "The tech tree, docked on the right on the advisor's suggestion; the Tech tree button at the top of the right bar lights and names what is new (where a fourth hero stands, V selects him instead)"],
     ['Production strip', 'Under the Build button: click an item to cancel the last one queued; click a ready structure to place it'],
-    ['G', 'Toggle repair on the selected structure'],
+    ['G', 'Toggle repair on the selected structure; with the Commando alone selected, Paint (then click the point)'],
     // round6:B begin. Heroes in free play: the Z X C V row for a skirmish with heroes on.
     ...(skirmish
       ? ([

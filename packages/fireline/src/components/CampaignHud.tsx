@@ -39,7 +39,12 @@ import { HeroPortrait } from './CampaignArt';
 export const HERO_KEYS = ['z', 'x', 'c', 'v'] as const;
 export const POWER_ORDER: SupportPower[] = ['recon', 'barrage', 'reinforce', 'paradrop', 'irondome', 'cruise', 'missile', /* Air Command */ 'airstrike', /* Infantry Command */ 'rangers', /* Armour Command */ 'smoke', /* Naval Command */ 'bombard'];
 
-export type Targeting = { kind: 'ability'; heroId: number; hero: HeroKind } | { kind: 'power'; power: SupportPower } | null;
+export type Targeting =
+  | { kind: 'ability'; heroId: number; hero: HeroKind }
+  | { kind: 'power'; power: SupportPower }
+  /** heroes:C3. The Commando's Paint (key G): a click on the point to paint (commandos.ts). */
+  | { kind: 'paint'; heroId: number }
+  | null;
 
 /** A hero's name mid-sentence: "the Spy". */
 export const heroName = (k: HeroKind) => UNITS[k].name.replace(/^The /, 'the ');

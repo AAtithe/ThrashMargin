@@ -20,7 +20,7 @@
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
-import { aiDefuse, chargeSeen, satchelsMax } from '../src/sim/commandos';
+import { aiDefuse, aiDodgePaint, aiPaint, chargeSeen, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
 import { aiBridgeTarget, aiRebuild, doTask, spanOf } from '../src/sim/bridges';
 import { findPath, occupancy, passable } from '../src/sim/grid';
 import { packBroken, packState, unpackBroken } from '../src/sim/pack';
@@ -36,6 +36,13 @@ import {
   DEFUSE_TICKS,
   DETONATE_RANGE,
   INTEL_SWEEP_RADIUS,
+  PAINT_COOLDOWN,
+  PAINT_RANGE,
+  PAINT_SALVO_TICKS,
+  PAINT_SHELL_DAMAGE,
+  PAINT_SHELLS,
+  PAINT_SPLASH,
+  PAINT_TICKS,
   SATCHEL_REFILL_TICKS,
   TALENT_COOLDOWN_MUL,
   type BuildingKind,
@@ -651,6 +658,129 @@ function bridgeAiTests(ok: Ok): void {
   }
 }
 
+// ---- C3: painting a target ------------------------------------------------------------------------
+
+function paintTests(ok: Ok): void {
+  const { s, gens, com, dir } = scene('paint');
+  const g = gens[1];
+  const gc = buildingCentre(g);
+  // He stands within reach of their Generator.
+  const k = uOf(s, com.id);
+  k.x = gc.x;
+  k.y = gc.y + dir * 6;
+  const far = { x: gc.x, y: gc.y + dir * (6 + PAINT_RANGE + 2) };
+  ok(markProblem(s, 0, com.id, far.x, far.y) !== null && processAction(s, { type: 'mark', id: com.id, x: far.x, y: far.y }) === s, `a point beyond ${PAINT_RANGE} tiles is refused (the same state)`);
+  const rif = addUnit(copy(s), 0, 'rifleman', k.x, k.y);
+  ok(processAction(s, { type: 'mark', id: rif.id, x: gc.x, y: gc.y }) === s, 'a rifleman cannot paint');
+  const a = processAction(s, { type: 'mark', id: com.id, x: gc.x, y: gc.y });
+  const h = uOf(a, com.id).hero!;
+  ok(a !== s && !!h.paint && h.paintCd === PAINT_COOLDOWN && uOf(a, com.id).order.type === 'idle', 'he paints: the beam on, Paint cooling down');
+  ok(processAction(a, { type: 'mark', id: com.id, x: gc.x, y: gc.y }) === a, 'painting again at once is refused');
+  const before = tick(a, PAINT_TICKS - 2);
+  ok(!before.projectiles.some(p => p.shooter === com.id) && !!uOf(before, com.id).hero!.paint, `nothing called before ${PAINT_TICKS} ticks`);
+  const called = tick(before, 2);
+  const shells = called.projectiles.filter(p => p.shooter === com.id);
+  ok(shells.length === PAINT_SHELLS && shells.every(p => p.damage === PAINT_SHELL_DAMAGE && p.toX === gc.x && p.toY === gc.y && p.target === 0), `${PAINT_SHELLS} shells of ${PAINT_SHELL_DAMAGE} on the point exactly`);
+  const last = Math.max(...shells.map(p => p.hitAt));
+  ok(last - called.tick <= PAINT_SALVO_TICKS + 1, `over ${PAINT_SALVO_TICKS} ticks`);
+  const after = tick(called, PAINT_SALVO_TICKS + 2);
+  const hp = bOf(after, g.id)?.hp ?? 0;
+  ok(hp < BUILDINGS.power.hp, `their Generator is shelled (${hp} of ${BUILDINGS.power.hp})`);
+  // His side's guns in range fire on it too.
+  {
+    const x = copy(a);
+    const gun = addUnit(x, 0, 'artillery', gc.x, gc.y + dir * 7);
+    const farGun = addUnit(x, 0, 'artillery', gc.x, gc.y + dir * 30);
+    const y = tick(x, PAINT_TICKS + 1);
+    ok(y.projectiles.some(p => p.shooter === gun.id && p.toX === gc.x && p.toY === gc.y), 'an artillery piece of ours in range fires on the point');
+    ok(!y.projectiles.some(p => p.shooter === farGun.id), 'one out of range does not');
+  }
+  // Cancelled: a step, a wound, smoke.
+  {
+    const m = processAction(tick(a, 5), { type: 'move', ids: [com.id], x: k.x + 3, y: k.y });
+    const x = tick(m, PAINT_TICKS);
+    ok(!uOf(x, com.id).hero!.paint && !x.projectiles.some(p => p.shooter === com.id) && x.log.some(l => /beam is lost/.test(l.text)), 'a step loses the beam: no shells');
+    const w = tick(a, 5);
+    uOf(w, com.id).hp -= 3;
+    ok(!uOf(tick(w, 1), com.id).hero!.paint, 'a wound loses it');
+    const sm = tick(a, 5);
+    sm.smokes = [[gc.x, gc.y, 2, sm.tick + 100, 1]];
+    const sx = tick(sm, 1);
+    ok(!uOf(sx, com.id).hero!.paint && sx.log.some(l => /Smoke: the beam is lost/.test(l.text)), 'smoke on the point loses it');
+    ok(uOf(sx, com.id).hero!.paintCd! > 0, 'and Paint still cools down');
+  }
+  // The cooldown runs out.
+  {
+    const x = tick(called, PAINT_COOLDOWN);
+    ok(uOf(x, com.id).hero!.paintCd === undefined && markProblem(x, 0, com.id, gc.x, gc.y) === null, `ready again after ${PAINT_COOLDOWN} ticks`);
+  }
+  // Seen by an enemy who sees either end.
+  {
+    const x = copy(a);
+    x.units = x.units.filter(u => u.owner === 0);
+    const cu = uOf(x, com.id);
+    ok(!paintSeenBy(x, cu, 1) && paintSeenBy(x, cu, 0), 'no enemy near: only we see the beam');
+    const watcher = addUnit(x, 1, 'rifleman', gc.x + 3, gc.y);
+    ok(paintSeenBy(x, cu, 1), 'an enemy who sees the point sees the beam');
+    x.units = x.units.filter(u => u.id !== watcher.id);
+    addUnit(x, 1, 'rifleman', cu.x + 2, cu.y);
+    ok(paintSeenBy(x, cu, 1), 'and one who sees him');
+  }
+  // Saves.
+  {
+    const mid = tick(a, 10);
+    const back = migrateState(copy(mid))!;
+    ok(json(uOf(back, com.id).hero!.paint) === json(uOf(mid, com.id).hero!.paint) && uOf(back, com.id).hero!.paintCd === uOf(mid, com.id).hero!.paintCd, 'the beam and the cooldown survive a save');
+    ok(json(tick(back, 60)) === json(tick(mid, 60)), 'and play on the same');
+    for (const [p, cd] of [[[1, 2, 3], 0], [[1, 2, 'x', 4], 1.5], [[1, 2, 1.5, 4], 'x'], [[1, 2, 3, 0], -1], [5, PAINT_COOLDOWN + 1]] as const) {
+      const j = copy(mid) as unknown as { units: { id: number; hero?: { paint?: unknown; paintCd?: unknown } }[] };
+      const jh = j.units.find(u => u.id === com.id)!.hero!;
+      jh.paint = p;
+      jh.paintCd = cd;
+      const out = migrateState(j)!.units.find(u => u.id === com.id)!.hero!;
+      ok(out.paint === undefined && out.paintCd === undefined, `unsound paint dropped (${json(p)}, ${json(cd)})`);
+    }
+    ok(json(tick(processAction(copy(s), { type: 'mark', id: com.id, x: gc.x, y: gc.y }), 80)) === json(tick(a, 80)), 'replays byte-identically');
+  }
+}
+
+function paintAiTests(ok: Ok): void {
+  // Side 1's Commando by our War Factory: it paints it. Our side's units under a beam we see walk out.
+  const { s, fac0, hq1 } = scene('paint-ai');
+  s.units = [];
+  const fc = buildingCentre(fac0);
+  const k = hero(addUnit(s, 1, 'commando', fc.x, fac0.y - 5));
+  const x = copy(s);
+  ok(aiPaint(x, 1, uOf(x, k.id)), 'the computer paints a structure of ours in reach');
+  const p = uOf(x, k.id).hero!.paint!;
+  ok(dist(p[0], p[1], fc.x, fc.y) < 0.01, 'our War Factory');
+  // Three of our units together: worth painting too (no structure in reach).
+  {
+    const y = copy(s);
+    const k2 = uOf(y, k.id);
+    k2.x = fc.x;
+    k2.y = fac0.y - 20;
+    const at = { x: k2.x + 4, y: k2.y };
+    for (let i = 0; i < 3; i++) addUnit(y, 0, 'rifleman', at.x + i * 0.4, at.y);
+    ok(aiPaint(y, 1, k2), 'and three of our units close together');
+    const two = copy(s);
+    const k3 = uOf(two, k.id);
+    k3.x = fc.x;
+    k3.y = fac0.y - 20;
+    for (let i = 0; i < 2; i++) addUnit(two, 0, 'rifleman', k3.x + 4 + i * 0.4, k3.y);
+    ok(!aiPaint(two, 1, k3), 'but not two');
+  }
+  // The answer, played by the computer for side 0: out from under the beam.
+  {
+    const y = copy(x);
+    const under = addUnit(y, 0, 'rifleman', p[0] + 0.5, p[1] + BUILDINGS.factory.h / 2 + 0.6);
+    aiDodgePaint(y, 0);
+    const o = uOf(y, under.id).order;
+    ok(o.type === 'move' && dist(o.x, o.y, p[0], p[1]) > PAINT_SPLASH + 2, 'a unit of ours under a beam we see walks out of it');
+  }
+  ok(!!hq1, 'scene');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: planting and satchels', quiet(plantTests)],
   ['Commando: Detonate', quiet(detonateTests)],
@@ -661,4 +791,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: blowing and rebuilding bridges', quiet(bridgeTests)],
   ['Commando: blown bridges in saves', quiet(bridgeSaveTests)],
   ['Commando: the computer blows a bridge and rebuilds one', quiet(bridgeAiTests)],
+  ['Commando: painting a target', quiet(paintTests)],
+  ['Commando: the computer paints and dodges a beam', quiet(paintAiTests)],
 ];

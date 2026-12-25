@@ -105,7 +105,7 @@ ground (the Marksman already hides when still).
   hold); units on it die. Rebuilt by an Engineer or Pioneers (`BRIDGE_REPAIR_TICKS = 400`). Computer
   blows a bridge in front of a wave of six or more and reroutes round broken spans (`regions`, `aiFerry`).
   Packed in `pack.ts`.
-- [ ] **C3 Painting a target.** Paint (key G): a beam on a point within `PAINT_RANGE = 8` for
+- [x] **C3 Painting a target.** Paint (key G): a beam on a point within `PAINT_RANGE = 8` for
   `PAINT_TICKS = 40`, then `PAINT_SHELLS = 5` shells of 110 over two seconds, and his side's artillery in
   range fires on it without scatter. `PAINT_COOLDOWN = 1200`. Counter: the beam is drawn for every enemy
   who sees either end; moving, a hit or smoke cancels it.
@@ -194,6 +194,29 @@ and save sections moved to remote charges, and `drive-talents.ts` holding Extra 
   (`aiSpanReady`; a bridge charge never goes on the 30-second timer). Its Engineer hero or Pioneers rebuild the
   blown span nearest home within 40 tiles (`aiRebuild`, ai.ts). Its armies reroute by the route map.
 - **Screen.** The selection panel and the hero bar show the job (`taskLine`); How to play has a Bridges entry.
+
+### 1.3 C3 as built (2026-12-25)
+
+In `commandos.ts`; constants `PAINT_RANGE`, `PAINT_TICKS`, `PAINT_SHELLS`, `PAINT_SHELL_DAMAGE`, `PAINT_SPLASH`
+(1.5), `PAINT_SALVO_TICKS` (20, the design's two seconds) and `PAINT_COOLDOWN`; two sections in
+`drive-commando.ts`.
+
+- **The order** is a new action, `mark` (the Ace already owns `paint`), from the key G with the Commando alone
+  selected (G still repairs a selected structure) and a click on the point. Refused (the same state) beyond
+  `PAINT_RANGE`, while painting, or while Paint cools down. He stops where he is; `HeroState.paint` is
+  `[x, y, tick begun, his health]` and `paintCd` the cooldown, which starts when he begins (a lost beam still
+  costs it, or the beam could be tried for free).
+- **The strike.** Held `PAINT_TICKS`, `PAINT_SHELLS` shells (splash projectiles, target 0, his id as shooter, so
+  the kills are his) land on the point over `PAINT_SALVO_TICKS`, from his base; and every artillery-weapon unit
+  of his side with the point between its minimum and full range fires one shell of its own on it, exactly
+  there, its cooldown spent. A step, any wound or smoke at either end loses the beam.
+- **Seen.** `paintSeenBy`: his own team, or an enemy with a unit whose sight takes in him or the point. The
+  renderer draws the beam and a closing ring for side 0 by that rule; the side under it hears the shells.
+- **The computer.** Its Commando paints an enemy structure in reach (a Command Yard first), or three enemy ground
+  units within `PAINT_SPLASH` of one another (`aiPaint`); its counter (`aiDodgePaint`, ai.ts) walks its units
+  out from under a beam it sees and sets its idle armed units in range on the Commando.
+- **Screen.** The selection panel says when Paint is ready and how long the beam has to run; the hint bar
+  names the click; the keys list and How to play give it with the numbers.
 
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
@@ -732,3 +755,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: E5 built (§2.3): a captured War Factory, Barracks, Research Lab or Tech Centre taken apart by the Engineer (`Building.takenFrom`, `PlayerState.reversed`, plans kept from a mission through the stolen-plans path).
 - 2026-12-25: E6 built (§2.4): Detonate on a rigged structure while its Engineer lives, the computer's threshold, friendly fire on an ally costing trust in a Grand War.
 - 2026-12-25: C2 and E4's bridge half built (§1.2): the Commando blows a bridge on a vast map, the span read as ravine by occupancy and the route maps, packed in saves; Engineers and Pioneers rebuild it; the computer blows one in front of a wave and rebuilds near home (`bridges.ts`, three sections in `drive-commando.ts`).
+- 2026-12-25: C3 built (§1.3): the Commando paints a target (key G, the `mark` action), shells and his side's guns on it, the beam seen from either end and lost to a step, a wound or smoke; the computer paints and dodges.

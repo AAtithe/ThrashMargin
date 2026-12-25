@@ -23,11 +23,12 @@
  * a charge is planted, so nothing here acts anywhere else. Everything reads only the state and the tick:
  * no clock, no dice.
  */
-import { doAttack } from './commands';
+import { doAttack, doMove } from './commands';
+import { smokeAt } from './armour';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { aiSpanReady, blowSpan, isBroken } from './bridges';
 import { approach, type ErrandHooks } from './heroErrand';
-import { abilityCooldown, hasTalent } from './mission';
+import { abilityCooldown, baseCentre, hasTalent } from './mission';
 import {
   CHARGE_HQ_CHARGES,
   CHARGE_HQ_SHARE,
@@ -39,11 +40,19 @@ import {
   DETONATE_RANGE,
   HERO_ABILITY,
   INTEL_SWEEP_RADIUS,
+  PAINT_COOLDOWN,
+  PAINT_RANGE,
+  PAINT_SALVO_TICKS,
+  PAINT_SHELL_DAMAGE,
+  PAINT_SHELLS,
+  PAINT_SPLASH,
+  PAINT_TICKS,
+  TICKS_PER_SECOND,
   UNITS,
   type Owner,
 } from './rules';
 import { isAlly, isEnemy, sidesOf } from './sides';
-import { buildingSpecOf } from './specs';
+import { buildingSpecOf, unitSpecOf } from './specs';
 import { maxHpOf, tell } from './state';
 import { workingIntel } from './structures';
 import type { Building, Charge, GameState, Unit } from './types';
@@ -141,6 +150,8 @@ export function commandoErrandStep(s: GameState, u: Unit, h: ErrandHooks): boole
 /** One tick of the Commando's own business, in place (tick.ts, with the hero tick): a satchel back, and the plant. */
 export function commandoTick(s: GameState, u: Unit): void {
   const h = u.hero!;
+  // heroes:C3. The beam on a painted target, and Paint's cooldown.
+  if (h.paint || h.paintCd !== undefined) paintTick(s, u);
   // A satchel back each time the refill runs out, while he carries fewer than his most.
   if (h.satchels !== undefined && h.abilityCd === 0) {
     const n = h.satchels + 1;
@@ -412,4 +423,139 @@ export function commandoStatus(s: GameState, u: Unit): string | null {
   const n = satchelsOf(u);
   const set = liveCharges(s, u).length;
   return `${n} satchel${n === 1 ? '' : 's'}${set ? ` · ${set} set` : ''}`;
+}
+
+// ---- C3: painting a target ---------------------------------------------------------------------
+
+/** Why side `side`'s Commando `id` cannot paint (x, y) now, or null. */
+export function markProblem(s: GameState, side: Owner, id: number, x: number, y: number): string | null {
+  const u = s.units.find(v => v.id === id && v.owner === side && v.hp > 0);
+  if (!u || u.kind !== 'commando' || !u.hero) return 'Choose the Commando';
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= s.mapW || y >= s.mapH) return 'Off the map';
+  if (u.hero.paint) return 'Already painting';
+  if (u.hero.paintCd) return `Paint is ready in ${Math.ceil(u.hero.paintCd / TICKS_PER_SECOND)}s`;
+  if (dist(u.x, u.y, x, y) > PAINT_RANGE) return `Within ${PAINT_RANGE} tiles of him`;
+  return null;
+}
+
+/** Applies what markProblem has passed, in place: he stops and holds the beam on the point. */
+export function doMark(s: GameState, side: Owner, id: number, x: number, y: number): void {
+  const u = s.units.find(v => v.id === id && v.owner === side)!;
+  const h = u.hero!;
+  h.paint = [x, y, s.tick, u.hp];
+  h.paintCd = PAINT_COOLDOWN;
+  u.order = { type: 'idle' };
+  u.queue = [];
+  u.engage = 0;
+  u.path = [];
+  u.pathGoal = -1;
+  if (u.task) delete u.task;
+  if (h.active?.kind === 'plant') delete h.active;
+  tell(s, side, 'The Commando is painting the target: hold still.', 'info');
+}
+
+/** True when side `viewer` sees point (x, y): one of its team's units has it within sight. */
+function sees(s: GameState, viewer: Owner, x: number, y: number): boolean {
+  for (const v of s.units) {
+    if (v.hp <= 0 || !isAlly(s, v.owner, viewer)) continue;
+    const r = unitSpecOf(s, v).sight;
+    if (Math.abs(v.x - x) <= r && Math.abs(v.y - y) <= r && dist(v.x, v.y, x, y) <= r) return true;
+  }
+  return false;
+}
+
+/** True when side `viewer` sees this Commando's beam: his own team always, an enemy who sees either end. */
+export function paintSeenBy(s: GameState, u: Unit, viewer: Owner): boolean {
+  const p = u.hero?.paint;
+  if (!p) return false;
+  return isAlly(s, viewer, u.owner) || sees(s, viewer, u.x, u.y) || sees(s, viewer, p[0], p[1]);
+}
+
+/**
+ * One tick of the beam (commandoTick): the cooldown down; a step, a wound or smoke at either end cancels it;
+ * held PAINT_TICKS, the shells are called down and his side's artillery in range fires on the point.
+ */
+function paintTick(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  if (h.paintCd !== undefined) {
+    if (h.paintCd > 1) h.paintCd--;
+    else delete h.paintCd;
+  }
+  const p = h.paint;
+  if (!p) return;
+  const moved = u.order.type !== 'idle' || u.path.length > 0;
+  const hurt = u.hp < p[3];
+  const smoke = s.smokes !== undefined && (smokeAt(s, u.x, u.y) || smokeAt(s, p[0], p[1]));
+  if (moved || hurt || smoke) {
+    delete h.paint;
+    tell(s, u.owner, hurt ? 'The Commando was hit: the beam is lost.' : smoke ? 'Smoke: the beam is lost.' : 'The Commando moved: the beam is lost.', 'bad');
+    return;
+  }
+  if (u.hp > p[3]) h.paint = [p[0], p[1], p[2], u.hp];
+  if (s.tick - p[2] < PAINT_TICKS) return;
+  delete h.paint;
+  const [x, y] = p;
+  const from = baseCentre(s, u.owner);
+  for (let i = 0; i < PAINT_SHELLS; i++) {
+    const at = s.tick + 1 + Math.round((i * PAINT_SALVO_TICKS) / Math.max(1, PAINT_SHELLS - 1));
+    s.projectiles.push({ id: s.nextId++, owner: u.owner, weapon: 'artillery', fromX: from.x, fromY: from.y, toX: x, toY: y, firedAt: s.tick, hitAt: at, target: 0, damage: PAINT_SHELL_DAMAGE, splash: PAINT_SPLASH, shooter: u.id });
+  }
+  // His side's guns in range: one shell each, on the point exactly.
+  let guns = 0;
+  for (const v of s.units) {
+    if (v.hp <= 0 || v.owner !== u.owner || v.id === u.id) continue;
+    const w = unitSpecOf(s, v).weapon;
+    if (!w || w.kind !== 'artillery') continue;
+    const d = dist(v.x, v.y, x, y);
+    if (d > w.range || (w.minRange !== undefined && d < w.minRange)) continue;
+    s.projectiles.push({ id: s.nextId++, owner: u.owner, weapon: 'artillery', fromX: v.x, fromY: v.y, toX: x, toY: y, firedAt: s.tick, hitAt: s.tick + 1 + Math.ceil(d / 2), target: 0, damage: w.damage, splash: Math.max(w.splash ?? 0, 0.5), shooter: v.id });
+    v.cooldown = Math.max(v.cooldown, w.cooldown);
+    guns++;
+  }
+  tell(s, u.owner, guns ? `Target painted: shells incoming, and ${guns} of our guns firing on it.` : 'Target painted: shells incoming.', 'good');
+  // The side under it hears, if it sees the beam (the beam was visible to them all along).
+  for (const o of sidesOf(s)) if (isEnemy(s, o, u.owner) && (sees(s, o, x, y) || sees(s, o, u.x, u.y))) tell(s, o, 'Incoming shells on a painted target!', 'bad');
+}
+
+/** The computer's Commando paints when it pays: an enemy structure, or three enemy units together, within PAINT_RANGE. */
+export function aiPaint(s: GameState, owner: Owner, u: Unit): boolean {
+  if (markProblem(s, owner, u.id, u.x, u.y) !== null || u.hero!.active || u.task) return false;
+  let best: { x: number; y: number; v: number } | null = null;
+  for (const b of s.buildings) {
+    if (b.hp <= 0 || !isEnemy(s, owner, b.owner) || b.kind === 'wall') continue;
+    const c = buildingCentre(b);
+    if (dist(u.x, u.y, c.x, c.y) > PAINT_RANGE || !sees(s, owner, c.x, c.y)) continue;
+    const v = 2 + (b.kind === 'hq' ? 1 : 0);
+    if (!best || v > best.v) best = { x: c.x, y: c.y, v };
+  }
+  for (const f of s.units) {
+    if (f.hp <= 0 || !isEnemy(s, owner, f.owner) || UNITS[f.kind].category === 'air' || UNITS[f.kind].category === 'naval') continue;
+    if (dist(u.x, u.y, f.x, f.y) > PAINT_RANGE) continue;
+    const n = s.units.filter(g => g.hp > 0 && isEnemy(s, owner, g.owner) && UNITS[g.kind].category !== 'air' && dist(g.x, g.y, f.x, f.y) <= PAINT_SPLASH).length;
+    if (n >= 3 && (!best || n > best.v)) best = { x: f.x, y: f.y, v: n };
+  }
+  if (!best) return false;
+  doMark(s, owner, u.id, best.x, best.y);
+  return true;
+}
+
+/**
+ * The computer's answer to a beam it sees (ai.ts, each decision): its units within reach of the painted
+ * point walk out of it, and anything armed in range of the Commando fires on him. A no-op without one.
+ */
+export function aiDodgePaint(s: GameState, owner: Owner): void {
+  for (const k of s.units) {
+    const p = k.hero?.paint;
+    if (!p || k.hp <= 0 || !isEnemy(s, owner, k.owner) || !paintSeenBy(s, k, owner)) continue;
+    for (const v of s.units) {
+      if (v.owner !== owner || v.hp <= 0 || v.hero?.paint || UNITS[v.kind].category === 'air' || UNITS[v.kind].category === 'naval') continue;
+      const d = dist(v.x, v.y, p[0], p[1]);
+      if (d > PAINT_SPLASH + 1.5) continue;
+      const ex = d > 0.01 ? (v.x - p[0]) / d : 1;
+      const ey = d > 0.01 ? (v.y - p[1]) / d : 0;
+      doMove(s, owner, [v.id], Math.max(0, Math.min(s.mapW - 1, p[0] + ex * 5)), Math.max(0, Math.min(s.mapH - 1, p[1] + ey * 5)), false, false);
+    }
+    const shooters = s.units.filter(v => v.owner === owner && v.hp > 0 && !v.hero && unitSpecOf(s, v).weapon && v.order.type === 'idle' && dist(v.x, v.y, k.x, k.y) <= unitSpecOf(s, v).weapon!.range + 1);
+    if (shooters.length) doAttack(s, owner, shooters.map(v => v.id), k.id);
+  }
 }

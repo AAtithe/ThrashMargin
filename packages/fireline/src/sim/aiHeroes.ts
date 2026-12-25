@@ -46,7 +46,7 @@ import { reversible } from './engineers';
 // heroes:E6.
 import { aiRigDetonate } from './engineers';
 import { RIG_MAX } from './rules';
-import { AI_CHARGES, aiCommandoDetonate, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
+import { AI_CHARGES, aiCommandoDetonate, aiPaint, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
 import { structureMaxHp } from './fortify';
 import { BUILDINGS, ENGINEER_SWEEP_REACH, HERO_ACADEMY, INTEL_SWEEP_RADIUS, SITE_CAPTURE_RANGE, SITES, UNITS, hardPlay, type Difficulty, type HeroKind, type Owner } from './rules';
@@ -210,6 +210,8 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
       if (aiCommandoDetonate(s, owner, u, mem.waveIds)) doAbility(s, owner, u.id);
       // heroes:C2. On his way to a bridge, or with a charge on one: he waits for them to come on to it.
       if (u.task) continue;
+      // heroes:C3. Painting, or a target worth painting in reach: the shells come down on it.
+      if (u.hero.paint || aiPaint(s, owner, u)) continue;
       const set = liveCharges(s, u);
       const satchels = satchelsOf(u);
       if (set.some(c => c.span !== undefined)) {

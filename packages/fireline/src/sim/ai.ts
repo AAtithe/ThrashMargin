@@ -1,4 +1,4 @@
-import { aiDefuse } from './commandos';
+import { aiDefuse, aiDodgePaint } from './commandos';
 import { aiRebuild } from './bridges';
 import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
@@ -341,6 +341,8 @@ export function runAi(s: GameState, owner: Owner): void {
     aiDefuse(s, owner);
     // heroes:E4. A blown bridge near home: its Engineer or Pioneers rebuild it (bridges.ts). A no-op until one is blown.
     aiRebuild(s, owner);
+    // heroes:C3. A painted target it sees: out from under it, and fire on the Commando. A no-op without a beam.
+    aiDodgePaint(s, owner);
   }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);

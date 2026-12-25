@@ -328,6 +328,13 @@ export interface HeroState {
    * that one (n), and where he stands to work (sx, sy). Replaced whole, never edited in place. Absent: none.
    */
   works?: { x: number; y: number; v: 0 | 1; i: number; n: number; sx: number; sy: number };
+  /**
+   * heroes:C3. The Commando painting a target (commandos.ts): [x, y, the tick he began, his health then].
+   * Absent: not painting. Replaced whole, never changed in place.
+   */
+  paint?: [number, number, number, number];
+  /** heroes:C3. Ticks until the Commando may paint again. Absent: ready. */
+  paintCd?: number;
   /** The Ace only (ace.ts): kill marks, 1 to ACE_MARKS_MAX. Absent: none. */
   marks?: number;
   /** The Ace only: her kill marks are painted on (dread). Absent: plain colours, the default. */
@@ -1457,6 +1464,8 @@ export type GameAction =
    * 'trap' lays a tripwire there (a Commando) or defuses an enemy one seen there (infantry).
    */
   | { type: 'task'; ids: number[]; x: number; y: number; act: 'bridge' | 'trap' }
+  /** heroes:C3. The Commando paints a target at a point within PAINT_RANGE (commandos.ts). */
+  | { type: 'mark'; id: number; x: number; y: number }
   ;
 
 /** Armour Command (round 11, armour.ts): an anti-tank mine. */

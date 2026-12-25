@@ -73,6 +73,7 @@ import { refreshDoctrinePerks } from './generals';
 import { doRankPick, rankPickProblem } from './generalRank';
 import { step } from './tick';
 import { doTask, taskProblem } from './bridges';
+import { doMark, markProblem } from './commandos';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
 import type { Owner } from './rules';
@@ -448,6 +449,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (taskProblem(s, side, ids(a.ids), a.x, a.y, a.act) !== null) return s;
       const c = cloneState(s);
       doTask(c, side, ids(a.ids), a.x, a.y, a.act);
+      return c;
+    }
+    // heroes:C3. The Commando paints a target (commandos.ts).
+    case 'mark': {
+      if (!Number.isInteger(a.id) || markProblem(s, side, a.id, a.x, a.y) !== null) return s;
+      const c = cloneState(s);
+      doMark(c, side, a.id, a.x, a.y);
       return c;
     }
     // Online battles: giving up, applied at one tick in every browser (lockstep), so all agree on it.
