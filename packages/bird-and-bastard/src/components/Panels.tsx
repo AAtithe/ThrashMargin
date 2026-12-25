@@ -2,13 +2,16 @@
 import { useMemo } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
+import { Household } from './Manor';
+import { money } from '../sim/money';
+import { handsOf } from '../sim/manor';
 import { network } from '../sim/route';
 import { inStore, isHome } from '../sim/tick';
 import { isStore, wants } from '../sim/logistics';
-import { refusal } from '../sim/orders';
+import { refusal, toolsFor } from '../sim/orders';
 import { cropOf } from '../sim/farm';
 import { bottlenecks, roadLoad, whyBuilding, whyRoad, type Bottleneck, type Why } from '../sim/why';
-import { OBJECTIVES, finalAim } from '../sim/objectives';
+import { objectives, finalAim } from '../sim/objectives';
 import { BUILDABLE, FLAG_CAP, GOODS, GOOD_NAME, RULES, SEASONS, TICKS_PER_SECOND, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind } from '../sim/types';
 import type { Picked } from '../game/scene';
@@ -48,10 +51,11 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
       <h2>{rule.name}</h2>
       <p className="bb-soft">
         {!b.up ? `Being built: ${b.done} of ${cost.reduce((n, g) => n + (rule.cost[g] ?? 0), 0)} parts done`
-          : b.kind === 'cottage' ? (isHome(b) ? `A household, ${many(b.adults, 'pair', 'pairs')} of hands` : 'No household yet')
+          : b.kind === 'cottage' ? (isHome(b) ? `A household of ${b.adults} grown, giving ${many(handsOf(b), 'hand')}` : 'No household yet')
           : rule.staff ? `${b.staff} of ${rule.staff} at work` : rule.does}
       </p>
       <Reason why={why} />
+      {b.kind === 'cottage' && isHome(b) && s.setup.manor && <Household state={s} b={b} act={act} />}
       {!b.up && <Goods list={cost.map(g => [g, `${b.stock[g]} of ${rule.cost[g]}`])} />}
       {b.up && isStore(b) && <Goods list={GOODS.filter(g => b.stock[g] > 0).map(g => [g, String(b.stock[g])])} />}
       {b.up && takes.length > 0 && <Goods list={takes.map(g => [g, `${b.stock[g]} of ${wants(b, g) || rule.takes[g]}`])} />}
@@ -130,7 +134,7 @@ export function SidePanel(props: Props) {
         <>
           <h3>Aims</h3>
           <ul className="bb-lines">
-            {OBJECTIVES.map(o => {
+            {objectives(s).map(o => {
               const met = s.chapter.met.includes(o.id);
               const [now, need] = o.at(s);
               return <li key={o.id} className="bb-aim"><span>{o.text}</span><b data-tone={met ? 'good' : undefined}>{met ? 'Done' : `${now} of ${need}`}</b></li>;
@@ -159,6 +163,7 @@ export function BuildList({ state: s, pick }: { state: GameState; pick: (k: Kind
               <BuildingIcon kind={k} />
               <span style={{ color: 'inherit' }}><b>{r.name}</b><span>{r.does}{r.staff ? `. ${many(r.staff, 'hand')}` : ''}</span></span>
               <span className="bb-cost" style={{ color: 'inherit' }}>
+                {toolsFor(s, k) > 0 && <i data-short={toolsFor(s, k) > s.silver ? '' : undefined}>{money(toolsFor(s, k))}</i>}
                 {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}>{r.cost[g]} {GOOD_NAME[g]}{have[g] < (r.cost[g] ?? 0) ? ` (have ${have[g]})` : ''}</i>)}
               </span>
             </button>

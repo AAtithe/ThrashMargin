@@ -5,9 +5,11 @@ import { occupied, network, findRoad } from './route';
 import { siteProblem } from './build';
 import { place, layRoad } from './orders';
 import { settle } from './tick';
+import { openingSilver } from './manor';
+import { money } from './money';
 import { DIFFICULTY, GOODS, MAP_DIMS, PRESETS } from './rules';
 import { seedFromString } from './rng';
-import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Setup } from './types';
+import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
 
 /** Settings read key by key, so nothing unrecognised in a request reaches the game. */
 export function setupFrom(raw: unknown): Setup {
@@ -22,6 +24,7 @@ export function setupFrom(raw: unknown): Setup {
     // The story is the story: the pestilence comes. Plain play never has it.
     pestilence: mode === 'story',
     weather: typeof r.weather === 'boolean' ? r.weather : base.weather,
+    manor: mode === 'story' || (typeof r.manor === 'boolean' ? r.manor : base.manor),
   };
 }
 
@@ -31,6 +34,10 @@ export interface NewGameOptions {
   createdAt: number;
 }
 
+const emptyPurse = (): Purse => ({ rents: 0, sales: 0, fines: 0, wages: 0, tools: 0, bought: 0, tax: 0 });
+const noOrders = (): GameState['trade'] => { const t = {} as GameState['trade']; for (const g of GOODS) t[g] = { sell: -1, buy: 0 }; return t; };
+const copyBook = (b: Record<Good, BookLine>) => { const c = {} as Record<Good, BookLine>; for (const g of GOODS) c[g] = { ...b[g] }; return c; };
+
 export const STORY_SEED = 'austhwaite';
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
@@ -39,14 +46,17 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   const m = mapFor(seed, setup.size);
   const start = DIFFICULTY[setup.difficulty].start;
   const book = {} as Record<Good, BookLine>;
-  for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, used: 0 };
+  for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, in: 0, used: 0, sold: 0 };
+  const silver = openingSilver({ setup });
   const s: GameState = {
-    schema: 1, id, name, createdAt: opts.createdAt, seed, setup, mapSum: m.sum,
+    schema: 2, id, name, createdAt: opts.createdAt, seed, setup, mapSum: m.sum,
     tick: 0, rng: seedFromString(`${seed}/dice`), nextId: 1, status: 'active', result: null,
     trees: m.trees, saplings: [], rocks: m.rocks.map(r => [r[0], r[1]]),
     flags: [], roads: [], buildings: [], walkers: [], book, harvest: 4,
     news: [{ tick: 0, text: 'You have married Constance of Austhwaite. The hall, a farm and six households are yours.', tone: 'plain' }],
     chapter: { stage: 'before', choice: null, dead: 0, peak: 0, met: [] },
+    silver, purse: emptyPurse(), owed: 0, terms: { wage: 'custom', rent: 'custom', unpaid: false }, trade: noOrders(), idle: [],
+    since: { tick: 0, silver, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
     orders: 0,
   };
   // The hamlet as the marriage found it: raised by the player's own rules, then finished at once.
@@ -88,6 +98,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     join(c.flag);
   }
   s.news.push({ tick: 0, text: setup.pestilence ? 'Bread for a year is in store. The oats will want a mill and an oven before it is gone.' : 'The dale is yours to build as you like.', tone: 'plain' });
+  if (setup.manor) s.news.push({ tick: 0, text: `The strongbox holds ${money(silver)}. Stones, saws and ploughs must be bought until the dale can make its own.`, tone: 'plain' });
   s.orders = 0;
   return s;
 }
@@ -95,11 +106,26 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
 /** Whether a stored object is a game this build can play: right shape, and the ground it was made on. */
 export function isCurrentShape(raw: unknown): raw is GameState {
   const s = raw as Partial<GameState> | null;
-  if (!s || typeof s !== 'object' || s.schema !== 1 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter) return false;
+  if (!s || typeof s !== 'object' || s.schema !== 2 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
   if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
   const m = mapFor(s.seed, s.setup.size);
   return m.sum === s.mapSum && s.trees.length === m.w * m.h;
 }
 
-export const migrateState = (raw: unknown): GameState => raw as GameState;
+/**
+ * A save from an older build, brought up to date. The first chapter's builds (schema 1) had no manor: such a game
+ * carries on without one, exactly as it was, and gains the stock side of the Michaelmas account from here on.
+ */
+export function migrateState(raw: unknown): GameState {
+  const old = raw as (Omit<GameState, 'schema'> & { schema: number }) | null;
+  if (!old || typeof old !== 'object' || old.schema !== 1 || !old.setup || !old.book || !Array.isArray(old.buildings)) return raw as GameState;
+  const book = {} as Record<Good, BookLine>;
+  for (const g of GOODS) book[g] = { open: old.book[g]?.open ?? 0, made: old.book[g]?.made ?? 0, in: 0, used: old.book[g]?.used ?? 0, sold: 0 };
+  return {
+    ...old, schema: 2, setup: { ...old.setup, manor: false }, book,
+    buildings: old.buildings.map(b => ({ ...b, tenure: 'cottar', since: 0, heart: 60 })),
+    silver: 0, purse: emptyPurse(), owed: 0, terms: { wage: 'custom', rent: 'custom', unpaid: false }, trade: noOrders(), idle: [],
+    since: { tick: old.tick, silver: 0, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
+  };
+}

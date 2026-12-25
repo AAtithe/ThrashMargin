@@ -6,9 +6,11 @@ import { distance } from './lattice';
 import type { DaleMap } from './maps';
 import { stepTicks, walkByRoad, type Net } from './route';
 import { cropOf } from './farm';
+import { handsOf } from './manor';
 import { FLAG_CAP, GOODS, RULES, IDLE_REST, STORE_OUT_CAP, WORK_TICKS, seasonOf } from './rules';
 import type { Building, Flag, GameState, Good, Load, Role } from './types';
 
+export const inStore = (s: GameState, g: Good) => s.buildings.filter(isStore).reduce((n, b) => n + b.stock[g], 0);
 export const isStore = (b: Building) => b.kind === 'hall' || (b.kind === 'store' && b.up);
 
 /** Loads of each good already on their way to each building, on flags or on backs. */
@@ -119,7 +121,8 @@ export function setDown(s: GameState, net: Net, b: Building, g: Good): boolean {
   return true;
 }
 
-export const totalHands = (s: GameState) => s.buildings.reduce((n, b) => n + b.adults, 0);
+/** Hands the lord can call on: a tenant with land of his own keeps one back. */
+export const totalHands = (s: GameState) => s.buildings.reduce((n, b) => n + handsOf(b), 0);
 
 /** Hands with work: carriers, builders, workers, and whoever is walking to a job. */
 export function busyHands(s: GameState): number {

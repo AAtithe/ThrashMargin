@@ -1,14 +1,15 @@
 # RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-25): D0 to D3 built, behind the admin switch. The owner's decision at D3 is open (§14). This
+Status (2026-12-25): D0 to D4 built, behind the admin switch. At D3 the owner chose to go on. This
 file is the contract the build is held to. Every number in it is a starting value to be measured by the
 harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
 otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
 
-The title: the Stanleys' badge is the Eagle and Child, and the family's old legend has an heir found as a baby in
-an eagle's nest, in some tellings a natural son of the lord who "found" him. That reading of the owner's title is
-an assumption, and nothing in the game yet tells the story.
+The title: the Stanleys' badge is the Eagle and Child, and the family's old legend has an heir found as a baby under an
+eagle's nest, a natural son of Sir Thomas Lathom who had staged the finding. His daughter Isabel married Sir John Stanley, and the
+badge came with her. The owner has confirmed this reading. The lobby tells the story, marked as a legend written down long after, and a
+packman brings it to the dale in the autumn of 1346. It needs a source read in full with the rest of the history (§16).
 
 Read first: `CLAUDE.md` (invariants), `house-of-niccolo-design.md` (chapters, modes, real time saves),
 `fireline-grand-war-design.md` (packed saves, tick cost), `multiplayer-scope.md` (lockstep).
@@ -180,6 +181,19 @@ come from births, and from incomers when there is an empty dwelling, a food surp
 Contentment runs 0 to 100, driven by food, fuel, rent, levy days and the church. Low contentment
 means people leave, then refuse levy, then riot. After 1349 the player must choose between holding wages down, as the
 statute demands, and keeping tenants. That choice is chapter 2.
+
+### 7a. Silver, as built
+
+Pence, whole. Tools are bought in until there is a smithy (D5).
+
+| Thing | Pence |
+|---|---|
+| Tools for a mill, farm, sawpit, quarry, woodcutter | 48, 24, 12, 12, 6 |
+| A hand's wage each quarter, by custom or good | 1, 2 |
+| A customary tenant's rent, a year | 60 |
+| A new household's entry fine; the king's tax on each household | 12; 5 a year |
+| Packmen give for a load of boards, stone, bread | 12, 8, 24. They ask half as much again |
+| Silver to begin with: Gentle, Fair, Hard | 480, 420, 330 |
 
 ### Roads and carriers
 
@@ -657,3 +671,39 @@ without graphics hardware; there is no sound; the 200 dale hunt takes about four
 apart by a band.
 
 **The question for D3** (§14): play the first chapter. Is finding and clearing a blockage satisfying in itself? If not, stop here.
+
+### 2026-12-25: D4, the account
+
+The owner played on from D3. All of this sits behind one rule, `manor`: always on in Story, off in Plain unless the lobby's
+switch puts it on. Saves from before it (schema 1) open and carry on without a manor, and gain the stock side of the account.
+
+- **Tenures.** Cottar, husbandman and customary tenant, set at each cottage and standing for a year. Each trades hands against rent:
+  a tenant keeps one hand for his own strip, and pays in oats or in silver. Household men wait for the levy (D7).
+- **Contentment.** 0 to 100 for each household, drifting each quarter toward the sum of reasons shown on its cottage. Sullen households leave, and
+  a dale with a bad name draws nobody. Riot and refused levies wait for D7.
+- **Silver.** Wages at each quarter day, rents and tax at Michaelmas, entry fines, tools for a new building.
+- **Trade.** Packmen in spring, summer and autumn while the road is open, dealing at the hall by standing orders: sell over so many, buy up to
+  so many. Corn follows the harvest.
+- **The account.** Opens by itself at Michaelmas and stops the clock. Charge and discharge, the stock, what held the dale back with its cost, the change
+  since last year, and a question that never instructs.
+
+How the constraint is found: every 50 ticks the reeve looks at each workplace whose goods the dale is short of. If it stands idle for a reason,
+the work lost is put to that reason, followed back to where it began. A bakehouse without meal because the mill has no miller is a want of hands.
+
+Acceptance (200 dales over three difficulties and four policies): 1,154 accounts, every one balancing to the penny and to the load, each opening where the
+last closed. The harness makes its own finding from the sentences on screen, and it named the same cause as the reeve in 895 of 950, 94 in 100
+against a target of 90. The first run gave 91, and the gap was two wrong sentences: "every hand is busy" while a man was walking there, and
+"on the way" for a load stuck on a path that could not keep up. Both are corrected.
+
+| 150 dales | Reached the goal | Held or faded | Lost | Silver at the end | Mean contentment |
+|---|---|---|---|---|---|
+| Gentle, all cottars | 144 | 4 | 2 | 7s 6d | 41 |
+| Gentle, larger households made customary tenants | 147 | 1 | 2 | £2 19s 2d | 52 |
+| Fair, all cottars | 99 | 41 | 10 | 2s 7d | 38 |
+| Hard, all cottars | 5 | 123 | 22 | 1s 10d | 33 |
+
+Paying no wages lost 5 dales in 40 on Gentle and left the rest half empty (measured before the last change of sentences). Hard is harder than it was at D3, when it
+lost 9 in 100 and reached the goal 16 times in 100. A person who uses tenures should do better than this plan does; if not, Hard comes down.
+
+Departures from the contract: silver goes straight to the strongbox and is not carried (§7), until the port at D5; nothing is ever lost from the stock, so the
+account has no Lost column until fire and raids can cause one; repairs wait for decay.

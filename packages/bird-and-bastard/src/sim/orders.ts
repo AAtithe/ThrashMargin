@@ -8,10 +8,15 @@ import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { isStore } from './logistics';
 import { advance, draft, tell } from './tick';
-import { BUILDABLE, FLAG_CAP, GOODS, OPEN_GIFT, RULES, noStock } from './rules';
+import { money } from './money';
+import { TENURE_IDS, pay } from './manor';
+import { BUILDABLE, FLAG_CAP, GOODS, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, WAGES, noStock } from './rules';
 import type { Building, Flag, GameAction, GameState, Kind, Road } from './types';
 
 export const MAX_ADVANCE = 2400;
+
+/** What must be bought in to begin a building, in pence. */
+export const toolsFor = (s: Pick<GameState, 'setup'>, k: Kind) => (s.setup.manor ? TOOLS[k] ?? 0 : 0);
 
 export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
@@ -25,7 +30,28 @@ export function refusal(s: GameState, a: GameAction): string | null {
   switch (a.type) {
     case 'PLACE':
       if (!BUILDABLE.includes(a.kind)) return 'That cannot be built.';
+      if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : 'its gear'}.`;
       return node(a.node) ? siteProblem(m, occupied(s), s, a.kind, a.node) : 'Off the edge of the dale.';
+    case 'TENURE': {
+      const b = s.buildings.find(x => x.id === a.id);
+      if (!s.setup.manor) return 'There are no tenures in this game.';
+      if (!b || b.kind !== 'cottage' || b.adults < 1) return 'Nobody lives there to hold on any terms.';
+      if (!TENURE_IDS.includes(a.tenure)) return 'There is no such tenure.';
+      if (b.tenure === a.tenure) return 'He holds on those terms already.';
+      return s.tick - b.since < TERMS_STAND && b.since > 0 ? 'His terms were set within the year, and stand until it is out.' : null;
+    }
+    case 'TERMS':
+      if (!s.setup.manor) return 'There are no wages or rents in this game.';
+      if (!Object.prototype.hasOwnProperty.call(WAGES, a.wage) || !Object.prototype.hasOwnProperty.call(RENTS, a.rent)) return 'Those are not terms.';
+      return s.terms.wage === a.wage && s.terms.rent === a.rent ? 'Those are the terms already.' : null;
+    case 'TRADE': {
+      if (!s.setup.manor) return 'No packmen come in this game.';
+      if (!GOODS.includes(a.good)) return 'They do not deal in that.';
+      const whole = (n: unknown, least: number) => typeof n === 'number' && Number.isInteger(n) && n >= least && n <= 99;
+      if (!whole(a.sell, -1) || !whole(a.buy, 0)) return 'Not a number of loads.';
+      if (a.sell >= 0 && a.buy > a.sell) return 'You would be buying what you had just sold.';
+      return s.trade[a.good].sell === a.sell && s.trade[a.good].buy === a.buy ? 'Those are your orders already.' : null;
+    }
     case 'FLAG':
       return node(a.node) ? flagProblem(m, occupied(s), a.node) : 'Off the edge of the dale.';
     case 'ROAD': {
@@ -89,7 +115,10 @@ export function processAction(s: GameState, a: GameAction): GameState {
   const m = mapFor(d.seed, d.setup.size);
   d.orders++;
   switch (a.type) {
-    case 'PLACE': place(d, m, a.kind, a.node); break;
+    case 'PLACE': pay(d, 'tools', toolsFor(d, a.kind)); place(d, m, a.kind, a.node); break;
+    case 'TENURE': { const b = d.buildings.find(x => x.id === a.id)!; if (TENURE_IDS.indexOf(a.tenure) < TENURE_IDS.indexOf(b.tenure)) b.heart = Math.max(0, b.heart - 25); b.tenure = a.tenure; b.since = d.tick; break; }
+    case 'TERMS': d.terms.wage = a.wage; d.terms.rent = a.rent; break;
+    case 'TRADE': d.trade[a.good] = { sell: a.sell, buy: a.buy }; break;
     case 'FLAG': setFlag(d, m, a.node); break;
     case 'ROAD': layRoad(d, m, a.path); break;
     case 'SPACE': {
@@ -106,7 +135,7 @@ export function processAction(s: GameState, a: GameAction): GameState {
       d.chapter.choice = a.choice;
       if (a.choice === 'open') {
         const hall = d.buildings.find(b => b.kind === 'hall')!;
-        for (const g of GOODS) { const n = OPEN_GIFT[g] ?? 0; hall.stock[g] += n; d.book[g].open += n; }
+        for (const g of GOODS) { const n = OPEN_GIFT[g] ?? 0; hall.stock[g] += n; d.book[g].in += n; }
         tell(d, 'The road stays open. The packmen trade well: 8 loads of bread and 8 of boards.');
       } else tell(d, 'The road is shut. Nobody comes in, and nobody new will settle until it is over.');
       break;
@@ -134,7 +163,7 @@ export function place(d: GameState, m: DaleMap, kind: Kind, node: number): Build
   const fields = kind === 'farm' ? fieldsFor(m, occupied(d), d, node) : [];
   const b: Building = {
     id: d.nextId++, kind, node, flag: flag.id, up: false, done: 0, stock: noStock(), staff: 0, due: -1, on: true, first: false, out: [],
-    adults: 0, health: 0, eat: 0, fire: 0, hungry: 0, cold: false, fields, sown: 0, reaped: 0, w0: 0, w1: 0,
+    adults: 0, health: 0, eat: 0, fire: 0, hungry: 0, cold: false, tenure: 'cottar', since: 0, heart: 0, fields, sown: 0, reaped: 0, w0: 0, w1: 0,
   };
   d.buildings.push(b);
   clearGround(d, [node, ...fields]);

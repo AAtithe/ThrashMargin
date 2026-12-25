@@ -15,12 +15,14 @@ import { buildMap, mapFor, mapProblem, passable } from '../src/sim/maps';
 import { findRoad, network, occupied } from '../src/sim/route';
 import { busyHands, totalHands } from '../src/sim/logistics';
 import { processAction, refusal } from '../src/sim/orders';
-import { createInitialState, isCurrentShape, setupFrom } from '../src/sim/state';
+import { createInitialState, isCurrentShape, migrateState, setupFrom } from '../src/sim/state';
+import { TENURE_IDS, openingSilver } from '../src/sim/manor';
+import { isWanted, lostIn } from '../src/sim/account';
 import { households } from '../src/sim/tick';
 import { bottlenecks, whyBuilding, whyRoad } from '../src/sim/why';
 import { BUILDABLE, CHAPTER_END, DIFFICULTY, FLAG_CAP, GOODS, PRESETS, RULES, SEASON, WARNED_AT, YEAR } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
-import type { GameAction, GameState, MapSize } from '../src/sim/types';
+import type { Account, Building, GameAction, GameState, MapSize } from '../src/sim/types';
 import { spotFor } from '../src/sim/suggest';
 import { STEADY, botTurn, build, playBot, type Plan } from './bot';
 
@@ -60,8 +62,12 @@ function invariants(s: GameState, at: string): void {
     for (const f of s.flags) n += f.goods.filter(l => l.g === g).length;
     for (const r of s.roads) if (r.c?.load?.g === g) n++;
     for (const b of s.buildings) n += b.stock[g] + b.out.filter(x => x === g).length;
-    check(s.book[g].open + s.book[g].made - s.book[g].used === n, `${at}: ${g} balances (opened ${s.book[g].open}, made ${s.book[g].made}, used ${s.book[g].used}, found ${n})`);
+    check(s.book[g].open + s.book[g].made + s.book[g].in - s.book[g].used - s.book[g].sold === n, `${at}: ${g} balances (opened ${s.book[g].open}, made ${s.book[g].made}, used ${s.book[g].used}, found ${n})`);
   }
+  const p = s.purse;
+  check(s.silver >= 0 && s.owed >= 0, `${at}: the strongbox is never below nothing`);
+  check(s.silver === openingSilver(s) + p.rents + p.sales + p.fines - p.wages - p.tools - p.bought - p.tax, `${at}: the silver is what came in less what went out`);
+  check(s.setup.manor || (s.silver === 0 && s.buildings.every(b => b.tenure === 'cottar')), `${at}: no silver and no tenures without a manor`);
   const ids = [...s.flags, ...s.roads, ...s.buildings].map(x => x.id);
   check(new Set(ids).size === ids.length && ids.every(i => i < s.nextId), `${at}: ids are unique`);
   const nodes = new Set<number>();
@@ -76,7 +82,7 @@ function invariants(s: GameState, at: string): void {
     check(flags.get(b.flag)?.node === step(m, b.node, 1), `${at}: a building's flag is at its door`);
     check(b.staff >= 0 && b.staff <= Math.max(1, RULES[b.kind].staff), `${at}: ${b.kind} has a right number of hands`);
     check(GOODS.every(g => b.stock[g] >= 0), `${at}: no stock below nought`);
-    check(b.kind !== 'cottage' || (b.adults >= 0 && b.adults <= 3 && b.health >= 0 && b.health <= 100), `${at}: a household is whole`);
+    check(b.kind !== 'cottage' || (b.adults >= 0 && b.adults <= 3 && b.health >= 0 && b.health <= 100 && b.heart >= 0 && b.heart <= 100), `${at}: a household is whole`);
     for (const n of b.fields) { check(!nodes.has(n), `${at}: a field has its node to itself`); nodes.add(n); }
   }
   for (const r of s.roads) {
@@ -117,8 +123,9 @@ section('every preset states every rule', () => {
     check(Object.keys(p.setup).sort().join() === keys, `${id} states every key`);
     check(JSON.stringify(setupFrom(p.setup)) === JSON.stringify(p.setup), `${id} is its own normal form`);
   }
-  check(!PRESETS.plain.setup.pestilence && !PRESETS.plain.setup.weather, 'plain has no pestilence and no bad years');
-  for (const junk of [null, 7, 'x', [], { mode: 'x', size: '__proto__', difficulty: 9, pestilence: 'no', weather: 1, extra: 1 }]) {
+  check(!PRESETS.plain.setup.pestilence && !PRESETS.plain.setup.weather && !PRESETS.plain.setup.manor, 'plain has no pestilence, no bad years and no manor');
+  check(setupFrom({ mode: 'story', manor: false }).manor === true && setupFrom({ mode: 'plain', manor: true }).manor === true, 'the story always has its manor; plain may be given one');
+  for (const junk of [null, 7, 'x', [], { mode: 'x', size: '__proto__', difficulty: 9, pestilence: 'no', weather: 1, manor: 'x', extra: 1 }]) {
     const s = setupFrom(junk);
     check(Object.keys(s).sort().join() === keys && s.mode === 'story' && s.size === 'hamlet', 'junk settings fall back');
   }
@@ -209,6 +216,26 @@ section('orders: a refusal and a legal case for each', () => {
   same({ type: 'CHOOSE', choice: 'shut' }, 'choose too soon');
   same({ type: 'CONTINUE' }, 'carry on mid-chapter');
   same({ type: 'NONSENSE' } as never, 'nonsense');
+  // The manor's orders.
+  const cot = s.buildings.find(b => b.adults > 0)!;
+  legal({ type: 'TENURE', id: cot.id, tenure: 'customary' }, 'make him a tenant');
+  same({ type: 'TENURE', id: cot.id, tenure: 'cottar' }, 'the tenure he has');
+  same({ type: 'TENURE', id: cot.id, tenure: 'duke' as never }, 'no such tenure');
+  same({ type: 'TENURE', id: hall.id, tenure: 'customary' }, 'a tenure for the hall');
+  const held = processAction(s, { type: 'TENURE', id: cot.id, tenure: 'customary' });
+  check(processAction(held, { type: 'TENURE', id: cot.id, tenure: 'cottar' }) === held, 'terms stand for a year');
+  check(totalHands(held) === totalHands(s) - 1, 'a tenant keeps one hand for his own strip');
+  legal({ type: 'TERMS', wage: 'good', rent: 'low' }, 'new terms');
+  same({ type: 'TERMS', wage: 'custom', rent: 'custom' }, 'the terms there are');
+  same({ type: 'TERMS', wage: 'constructor' as never, rent: 'custom' }, 'terms of nonsense');
+  legal({ type: 'TRADE', good: 'fish', sell: 4, buy: 2 }, 'a standing order');
+  for (const [sell, buy] of [[2, 5], [-2, 0], [1.5, 0], [100, 0], [3, -1]]) same({ type: 'TRADE', good: 'fish', sell, buy }, `trade ${sell}/${buy}`);
+  same({ type: 'TRADE', good: 'gold' as never, sell: 1, buy: 0 }, 'trade in gold');
+  const poor = freeze({ ...s, silver: 3 });
+  const site = spotFor(s, 'sawpit', 24);
+  check(processAction(poor, { type: 'PLACE', kind: 'sawpit', node: site }) === poor && /strongbox/.test(refusal(poor, { type: 'PLACE', kind: 'sawpit', node: site }) ?? ''), 'no silver, no saw');
+  const plain = freeze(fresh('plain-orders', PRESETS.plain.setup));
+  for (const a of [{ type: 'TENURE', id: 1, tenure: 'customary' }, { type: 'TERMS', wage: 'good', rent: 'low' }, { type: 'TRADE', good: 'fish', sell: 4, buy: 2 }] as GameAction[]) check(processAction(plain, a) === plain, `plain has no ${a.type}`);
   // The choice holds the clock.
   s = processAction(playBot(fresh(), WARNED_AT - 50), { type: 'ADVANCE', ticks: 1200 });
   freeze(s);
@@ -230,7 +257,7 @@ function monkey(seed: string, turns: number): GameState {
   const near = within(m, m.hall, 15);
   for (let i = 0; i < turns; i++) {
     const pick = <T,>(a: readonly T[]) => a[die(a.length)];
-    const k = die(12);
+    const k = die(15);
     const b = pick(s.buildings);
     const road = s.roads.length ? pick(s.roads).id : 0;
     const before = s;
@@ -243,6 +270,9 @@ function monkey(seed: string, turns: number): GameState {
     else if (k === 8) s = processAction(s, { type: 'FIRST', id: b.id, first: !b.first });
     else if (k === 9) s = processAction(s, { type: 'SPACE', road });
     else if (k === 10) { const o = occupied(s); const p = findRoad(m, o, pick(s.flags).node, n => o.flag.has(n) || o.road.has(n)); if (p) s = processAction(s, { type: 'ROAD', path: p }); }
+    else if (k === 11) s = processAction(s, { type: 'TENURE', id: b.id, tenure: pick(TENURE_IDS) });
+    else if (k === 12) s = processAction(s, { type: 'TERMS', wage: pick(['none', 'custom', 'good'] as const), rent: pick(['low', 'custom', 'high'] as const) });
+    else if (k === 13) s = processAction(s, { type: 'TRADE', good: pick(GOODS), sell: die(12) - 1, buy: die(6) });
     else if (s.chapter.stage === 'warned') s = processAction(s, { type: 'CHOOSE', choice: die(2) ? 'shut' : 'open' });
     if (s !== before && i % 3 === 0) invariants(s, `monkey ${seed} after order ${k}`);
     s = processAction(s, { type: 'ADVANCE', ticks: 1 + die(60) });
@@ -276,7 +306,103 @@ section('replay, through a save, and in any steps', () => {
   const mid = playBot(fresh('keys'), 2500);
   const on = (s: GameState) => JSON.stringify(shuffle(playBot(s, 4200)));
   check(on(mid) === on(shuffle(mid) as GameState), 'a save whose keys come back in another order plays the same');
-  for (const bad of [null, {}, { schema: 1 }, { ...mid, mapSum: 1 }, { ...mid, trees: '1' }, { ...mid, setup: { ...mid.setup, size: 'vast' } }]) check(!isCurrentShape(bad), 'a broken save is refused');
+  for (const bad of [null, {}, { schema: 1 }, { schema: 2 }, { ...mid, mapSum: 1 }, { ...mid, trees: '1' }, { ...mid, setup: { ...mid.setup, size: 'vast' } }]) check(!isCurrentShape(bad), 'a broken save is refused');
+});
+
+/** The money and the stock of an account add up, and each opens where the last one closed. */
+function audit(a: Account, before: Account | undefined, at: string): void {
+  const p = a.purse;
+  check(a.opened + p.rents + p.sales + p.fines - p.wages - p.tools - p.bought - p.tax === a.closed, `${at}: the ${a.year} account balances to the penny`);
+  for (const l of a.stock) {
+    check(l.had + l.made + l.in - l.used - l.sold === l.left && l.left >= 0, `${at}: ${l.good} balances in ${a.year}`);
+    check(l.had >= 0 && l.made >= 0 && l.in >= 0 && l.used >= 0 && l.sold >= 0, `${at}: no ${l.good} line below nought in ${a.year}`);
+    if (before) check(before.stock.find(x => x.good === l.good)!.left === l.had, `${at}: ${l.good} opens ${a.year} where ${before.year} closed`);
+  }
+  if (before) check(before.closed === a.opened, `${at}: the silver opens ${a.year} where ${before.year} closed`);
+  check(a.text.length > 20 && a.ask.length > 20 && a.ask.trim().endsWith('?') && !/undefined|NaN|null/.test(a.text + a.ask + a.since), `${at}: the reeve speaks sense in ${a.year}`);
+  check(!/should|must|ought|build|set flags/i.test(a.ask), `${at}: the reeve asks, and never instructs`);
+}
+
+/**
+ * The harness's own finding, by a different road: it reads the sentence each idle building shows the player, follows
+ * "look at the mill" to the mill, and adds up the year. The reeve's comes from the state. They must agree.
+ */
+class Watcher {
+  private lost = new Map<string, number>();
+  look(s: GameState): void {
+    for (const b of s.buildings) {
+      const gives = RULES[b.kind].gives;
+      if (!gives || !b.up || !b.on || !isWanted(s, gives)) continue;
+      const c = this.read(s, b, 0);
+      if (c) this.lost.set(c, (this.lost.get(c) ?? 0) + lostIn(b));
+    }
+  }
+  private read(s: GameState, b: Building, depth: number): string | null {
+    const w = whyBuilding(s, b);
+    if (w.tone !== 'stuck' || depth > 4) return null;
+    if (/every hand/.test(w.text)) return 'hands';
+    if (/flag|carrier has|No path/.test(w.text)) return 'path';
+    if (/left within reach|worked out|cannot be reached/.test(w.text)) return 'spent';
+    if (/nothing in the dale makes|until the/.test(w.text)) return 'none';
+    const m = /Look at the ([a-z ]+)\./.exec(w.text);
+    if (!m) return null;
+    for (const x of s.buildings) if (x.up && RULES[x.kind].name.toLowerCase() === m[1]) { const c = this.read(s, x, depth + 1); if (c) return c; }
+    return 'more';
+  }
+  top(): [string, number][] { const t = [...this.lost].sort((p, q) => q[1] - p[1]); this.lost.clear(); return t; }
+}
+
+section('the Michaelmas account', () => {
+  let agree = 0; let judged = 0; let n = 0;
+  const off: string[] = [];
+  const dales = deep ? 200 : 16;
+  for (let i = part - 1; i < dales; i += parts) {
+    let s = fresh(`a${i}`, { mode: 'story', difficulty: ['gentle', 'fair', 'hard'][i % 3] });
+    const w = new Watcher();
+    const plan: Plan = i % 4 === 1 ? { ...STEADY, tenure: 'customary', wage: 'good' } : i % 4 === 2 ? { ...STEADY, tenure: 'husbandman', choice: 'open' } : STEADY;
+    let seen = 0;
+    while (s.status === 'active') {
+      s = botTurn(s, plan);
+      const t = processAction(s, { type: 'ADVANCE', ticks: 50 });
+      if (t === s) continue;
+      s = t;
+      const a = s.accounts[s.accounts.length - 1];
+      if (a && a.tick !== seen) {
+        seen = a.tick;
+        n++;
+        audit(a, s.accounts[s.accounts.length - 2], `a${i}`);
+        // The last look before Michaelmas fell on the same tick as the account, and belongs to the new year.
+        const mine = w.top();
+        const best = mine[0];
+        if (a.held && best && best[1] >= 200 && a.held.lost >= 200) {
+          judged++;
+          // Paths are judged as one kind here: a sentence does not name which path.
+          if (best[0] === a.held.kind || mine.some(([k, v]) => k === a.held!.kind && v >= best[1] * 0.9)) agree++;
+          else off.push(`a${i} ${a.year}: reeve ${a.held.kind}/${a.held.good ?? ''} ${a.held.lost}, harness ${mine.slice(0, 3).map(x => x.join(' ')).join(', ')}`);
+        }
+      }
+      w.look(s);
+    }
+    invariants(s, `a${i} at the end`);
+  }
+  console.log(`     ${n} accounts; the reeve and the harness agree on ${agree} of ${judged}`);
+  if (agree < judged * 0.9) off.slice(0, 12).forEach(x => console.log(`     ${x}`));
+  check(judged > 20 / parts && agree >= judged * 0.9, `the reeve names what the harness finds nine times in ten (${agree} of ${judged})`);
+});
+
+section('a save from before the manor', () => {
+  const now = playBot(fresh('old', { ...PRESETS.plain.setup, size: 'hamlet' }), 2000);
+  const { silver, purse, owed, terms, trade, idle, since, accounts, ...rest } = now;
+  void silver; void purse; void owed; void terms; void trade; void idle; void since; void accounts;
+  const old = JSON.parse(JSON.stringify({ ...rest, schema: 1, setup: { ...rest.setup, manor: undefined }, book: Object.fromEntries(GOODS.map(g => [g, { open: now.book[g].open, made: now.book[g].made, used: now.book[g].used }])), buildings: rest.buildings.map(({ tenure, since: a, heart, ...b }) => { void tenure; void a; void heart; return b; }) }));
+  check(!isCurrentShape(old), 'an old save is not taken as it stands');
+  const s = migrateState(old);
+  check(isCurrentShape(s) && s.setup.manor === false, 'it is brought up to date, without a manor');
+  invariants(s, 'migrated');
+  const later = processAction(s, { type: 'ADVANCE', ticks: 2400 });
+  invariants(later, 'migrated and played on');
+  audit(later.accounts[0], undefined, 'migrated');
+  for (const junk of [null, 5, 'x', [], { schema: 1 }]) check(!isCurrentShape(migrateState(junk)), 'junk is not made into a game');
 });
 
 section(`whole chapters, and a stopped dale says why (${seeds} seeds)`, () => {
@@ -304,7 +430,7 @@ section(`whole chapters, and a stopped dale says why (${seeds} seeds)`, () => {
       }
     });
     if (name === 'steady') { check(s.status === 'ended', `${at}: the chapter ends`); if (s.result === 'lost') lost++; results[s.result ?? 'none'] = (results[s.result ?? 'none'] ?? 0) + 1; }
-    check(s.book.bread.made > 0 || name !== 'steady' || s.result === 'lost', `${at}: bread was baked`);
+    check(s.book.bread.made + s.book.meal.made > 0 || name !== 'steady' || s.result === 'lost', `${at}: the oats were ground or baked`);
     biggest = Math.max(biggest, JSON.stringify(s).length);
     if (s.result && s.result !== 'lost') {
       const more = processAction(s, { type: 'CONTINUE' });

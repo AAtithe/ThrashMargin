@@ -4,10 +4,13 @@
  * be able to say why, and scripts/drive.ts holds it to that.
  */
 import { mapFor } from './maps';
-import { errand, inSeason, isHome } from './tick';
+import { isHome } from './tick';
+import { errand, inSeason } from './work';
+import { LONG_WALK, roadLoad } from './roads';
+import { SULLEN, reasons } from './manor';
 import { network, occupied, type Net } from './route';
 import { busyHands, hasWork, isStore, nearestStore, onTheWay, staffWanted, totalHands } from './logistics';
-import { FLAG_CAP, GOODS, GOOD_NAME, RULES, SEASON, SEASONS, seasonOf } from './rules';
+import { FLAG_CAP, GOODS, GOOD_NAME, RULES, SEASONS, seasonOf } from './rules';
 import type { Building, GameState, Good, Road } from './types';
 
 export interface Why {
@@ -31,6 +34,7 @@ function heldUp(s: GameState, net: Net, b: Building, g: Good): string | null {
     const n = f.goods.filter(l => l.g === g && l.to === b.id).length;
     const r = n ? net.next(f.id, b.flag) : null;
     if (r && !r.c && !s.walkers.some(w => w.role === 'carrier' && w.to === r.id)) return `${loads(n, g)} ${n === 1 ? 'waits' : 'wait'} on a path with no carrier: every hand is busy.`;
+    if (r && r.c && roadLoad(s, r, net).level === 'full') return `${loads(n, g)} ${n === 1 ? 'waits' : 'wait'} on a path that cannot keep up.`;
   }
   return null;
 }
@@ -54,6 +58,7 @@ export function whyBuilding(s: GameState, b: Building): Why {
   const m = mapFor(s.seed, s.setup.size);
   if (b.kind === 'hall') return good('Goods come in and go out by its flag.');
   const joined = nearestStore(s, net, b.flag) !== null;
+  const coming = (role: 'worker' | 'builder') => s.walkers.some(w => w.role === role && w.to === b.id);
   const noHands = () => (busyHands(s) >= totalHands(s) ? 'every hand in the dale is busy' : 'one is on the way');
   if (!b.up) {
     if (!joined) return stuck('No path leads here from the hall.');
@@ -61,7 +66,7 @@ export function whyBuilding(s: GameState, b: Building): Why {
     const miss = GOODS.find(g => b.stock[g] < (cost[g] ?? 0));
     const here = GOODS.reduce((n, g) => n + b.stock[g], 0);
     if (b.done < here && b.staff > 0) return good('Building.');
-    if (here > b.done && b.staff < 1) return busyHands(s) >= totalHands(s) ? stuck('Waiting for a builder: every hand in the dale is busy.') : wait('Waiting for a builder: one is on the way.');
+    if (here > b.done && b.staff < 1) return !coming('builder') && busyHands(s) >= totalHands(s) ? stuck('Waiting for a builder: every hand in the dale is busy.') : wait('Waiting for a builder: one is on the way.');
     if (miss) { const t = short(s, net, b, miss); return { tone: /on the way/.test(t) ? 'wait' : 'stuck', text: `Waiting for ${GOOD_NAME[miss]}. ${t}` }; }
     return good('Building.');
   }
@@ -69,6 +74,10 @@ export function whyBuilding(s: GameState, b: Building): Why {
     if (!isHome(b)) return wait('Empty. A household comes when there is food to spare in store.');
     if (b.hungry > 1) return stuck('Hungry. There is no bread, fish or meal in store.');
     if (b.cold) return stuck('Cold. There was no peat or timber to burn this winter.');
+    if (s.setup.manor && b.heart < SULLEN) {
+      const worst = reasons(s, b).sort((p, q) => p.by - q.by)[0];
+      return stuck(`Sullen, and may leave. ${worst && worst.by < 0 ? `${worst.text}.` : 'It is slow to forgive.'}`);
+    }
     return good(b.health >= 80 ? 'Fed and warm.' : 'Recovering.');
   }
   if (b.kind === 'store') return joined ? good('Goods come in and go out by its flag.') : stuck('No path leads here from the hall.');
@@ -87,7 +96,7 @@ export function whyBuilding(s: GameState, b: Building): Why {
   if (!inSeason(b, s.tick)) return wait(b.kind === 'peat' ? 'Peat is cut in spring and summer. The cutter is free until then.' : 'Nothing is planted in winter.');
   const need = GOODS.find(g => (RULES[b.kind].takes[g] ?? 0) > 0 && b.stock[g] < 1 && !(g === 'peat' && b.reaped > 0));
   if (need && b.sown !== 1) { const t = short(s, net, b, need); return { tone: /on the way/.test(t) ? 'wait' : 'stuck', text: `Waiting for ${GOOD_NAME[need]}. ${t}` }; }
-  if (b.staff < 1) return busyHands(s) >= totalHands(s) ? stuck(`Nobody to work it: ${noHands()}.`) : wait('A hand is on the way.');
+  if (b.staff < 1) return !coming('worker') && busyHands(s) >= totalHands(s) ? stuck(`Nobody to work it: ${noHands()}.`) : wait('A hand is on the way.');
   const less = b.staff < staffWanted(s, b) ? ' It is a hand short.' : '';
   if (b.kind === 'farm') return good(seasonOf(s.tick) === 0 ? `Sowing: ${b.sown} of ${b.fields.length} fields.${less}` : `Harvest: ${b.reaped} loads in so far.${less}`);
   if (s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id)) return good(b.kind === 'fishery' ? 'Fishing.' : b.kind === 'coppice' ? 'Planting.' : `Out for ${GOOD_NAME[RULES[b.kind].gives!]}.`);
@@ -96,29 +105,6 @@ export function whyBuilding(s: GameState, b: Building): Why {
     return stuck({ woodcutter: 'No trees left within reach. A coppicer nearby would plant more.', quarry: 'The outcrop is worked out.', coppice: 'No open ground left to plant.', peat: 'The moss cannot be reached.', fishery: 'The water cannot be reached.' }[b.kind as 'woodcutter'] ?? 'Nothing to do.');
   }
   return good(`Working.${less}`);
-}
-
-/** One way in ticks, past which a path with loads waiting is too long for one carrier. */
-const LONG_WALK = 80;
-
-export interface RoadLoad {
-  /** Share of the last season its carrier spent working, in a hundred. */
-  share: number;
-  waiting: number;
-  level: 'light' | 'busy' | 'full';
-}
-
-/** How hard a road is worked: the last season's work, weighed with this season's so far. */
-export function roadLoad(s: GameState, r: Road, net: Net = network(s)): RoadLoad {
-  const gone = s.tick % SEASON;
-  const share = Math.min(100, Math.floor(((r.w0 * (SEASON - gone)) / SEASON + r.w1) * 100 / SEASON));
-  const waiting = [r.a, r.b].reduce((n, id) => n + (net.flag(id)?.goods.filter(l => {
-    const b = net.building(l.to);
-    return !!b && net.next(id, b.flag)?.id === r.id;
-  }).length ?? 0), 0);
-  // A long path with a queue is overworked whatever its carrier's hours say: his next trip is too far off.
-  const full = r.c?.stuck || waiting >= 6 || (waiting >= 2 && r.len >= LONG_WALK);
-  return { share, waiting, level: full || share >= 85 ? 'full' : share >= 50 || waiting >= 3 ? 'busy' : 'light' };
 }
 
 export function whyRoad(s: GameState, r: Road): Why {
@@ -156,3 +142,4 @@ export function bottlenecks(s: GameState): Bottleneck[] {
 }
 
 export const seasonName = (tick: number) => SEASONS[seasonOf(tick)];
+export { roadLoad };

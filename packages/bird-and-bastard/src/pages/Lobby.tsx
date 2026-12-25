@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';
-import { Button, Field, SelectField } from '../lib/Kit';
+import { Button, Field, SelectField, Toggle } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import PortalNav from '../components/PortalNav';
 import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
@@ -102,6 +102,7 @@ export default function Lobby() {
                 <SelectField label="Land" value={setup.size} onChange={e => setSetup({ ...setup, size: e.target.value as MapSize })}>
                   {(Object.keys(MAP_DIMS) as MapSize[]).map(z => <option key={z} value={z}>{MAP_DIMS[z].label}</option>)}
                 </SelectField>
+                <Toggle pressed={setup.manor} onPressedChange={v => setSetup({ ...setup, manor: v })}>Silver, tenures and packmen</Toggle>
                 <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same dale." onChange={e => setSeed(e.target.value)} />
               </>
             )}
@@ -140,6 +141,18 @@ export default function Lobby() {
             )}
           </section>
         </div>
+        <section className="bb-tale" aria-labelledby="tale">
+          <h2 id="tale">The bird and the bastard</h2>
+          <p>
+            The great Stanleys wear a badge of an eagle and a child. The story told of it, written down long after, is that Sir
+            Thomas Lathom had no lawful son, but a boy by another woman. He had the child laid beneath an eagle’s nest, walked his
+            wife that way, and let her find it. She took the bird’s gift home and raised him.
+          </p>
+          <p>
+            Before he died the old man owned to the trick, and left most of his land to his daughter Isabel. She married a
+            Stanley, and the bird went with her. Yours is the smaller house, over the fells in Eskdale, with neither yet.
+          </p>
+        </section>
       </main>
       <PortalNav variant="footer" />
     </div>

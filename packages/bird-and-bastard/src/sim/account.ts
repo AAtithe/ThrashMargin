@@ -1,0 +1,164 @@
+/**
+ * The Michaelmas account (dalegarth-design.md §9): charge and discharge, the stock, the one thing that held the
+ * dale back, and a question. The money and the stock are made up from running books, so they balance because the
+ * dale does. The constraint is measured: every IDLE_EVERY ticks, each workplace standing idle for a reason, whose
+ * work was wanted, is put down to its cause, and a cause is followed back to where it began. A bakehouse without
+ * meal because the mill has no miller is a want of hands, not of meal.
+ */
+import { errand, inSeason } from './work';
+import { hasWork, inStore, isStore, onTheWay, staffWanted, workedGood } from './logistics';
+import { mapFor } from './maps';
+import { occupied, type Net } from './route';
+import { roadLoad } from './roads';
+import { FLAG_CAP, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RULES, WORK_TICKS, YEAR, yearOf } from './rules';
+import type { Account, Building, GameState, Good, IdleLine, Road, Snapshot } from './types';
+
+export type CauseKind = IdleLine['kind'];
+export interface Cause { kind: CauseKind; good: Good | null; road: number }
+const cause = (kind: CauseKind, good: Good | null = null, road = 0): Cause => ({ kind, good, road });
+
+const households = (s: GameState) => s.buildings.filter(b => b.kind === 'cottage' && b.up && b.adults > 0).length;
+
+/** Whether the dale is short enough of a good for its want to matter. An idle mill beside a full store costs nothing. */
+export function isWanted(s: GameState, g: Good): boolean {
+  const n = households(s);
+  if (g === 'boards') return inStore(s, 'boards') < 8;
+  if (g === 'timber') return inStore(s, 'timber') < 6;
+  if (g === 'stone') return inStore(s, 'stone') < 6;
+  if (g === 'peat') return inStore(s, 'peat') < n + 4;
+  return inStore(s, 'bread') + inStore(s, 'fish') + inStore(s, 'meal') < n * 2;
+}
+
+/** What a load left at a flag, or stuck behind one, is waiting for. */
+function onPath(s: GameState, net: Net, r: Road): Cause | null {
+  if (!r.c) return s.walkers.some(w => w.role === 'carrier' && w.to === r.id) ? null : cause('hands');
+  return roadLoad(s, r, net).level === 'full' ? cause('path', null, r.id) : null;
+}
+
+/** Why a workplace is doing nothing, followed back to where the trouble began; null when it is working or resting. */
+export function holdUp(s: GameState, net: Net, b: Building, depth = 0): Cause | null {
+  const gives = RULES[b.kind].gives;
+  if (!gives || !b.up || !b.on || depth > 4) return null;
+  if (b.out.length) {
+    const f = net.flag(b.flag)!;
+    if (f.goods.length < FLAG_CAP) return null;
+    // A full door: whichever path has the most waiting is the one that cannot keep up.
+    const worst = net.roadsAt(f.id).slice().sort((p, q) => roadLoad(s, q, net).waiting - roadLoad(s, p, net).waiting || p.id - q.id)[0];
+    return worst ? onPath(s, net, worst) ?? cause('path', null, worst.id) : cause('path');
+  }
+  if (!inSeason(b, s.tick)) return null;
+  const need = workedGood(b);
+  if (need && b.sown !== 1) {
+    const g = b.stock[need] < 1 ? need : b.kind === 'bakehouse' && b.reaped < 1 && b.stock.peat < 1 ? 'peat' : null;
+    if (g) {
+      if (onTheWay(s)(b.id, g)) {
+        for (const f of s.flags) {
+          if (!f.goods.some(l => l.g === g && l.to === b.id)) continue;
+          const r = net.next(f.id, b.flag);
+          const c = r && onPath(s, net, r);
+          if (c) return c;
+        }
+        return null;
+      }
+      const store = s.buildings.find(x => isStore(x) && x.stock[g] > 0);
+      if (store) {
+        const r = net.next(store.flag, b.flag);
+        return r ? onPath(s, net, r) : cause('path');
+      }
+      const makers = s.buildings.filter(x => x.up && RULES[x.kind].gives === g);
+      if (!makers.length) return cause('none', g);
+      for (const x of makers) { const c = holdUp(s, net, x, depth + 1); if (c) return c; }
+      return cause('more', g);
+    }
+  }
+  if (!hasWork(s, b)) return null;
+  if (b.staff < 1) return s.walkers.some(w => w.role === 'worker' && w.to === b.id) ? null : cause('hands');
+  if (b.kind === 'farm') return b.staff < staffWanted(s, b) && !s.walkers.some(w => w.role === 'worker' && w.to === b.id) ? cause('hands') : null;
+  if (!need && !s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id) && errand(s, mapFor(s.seed, s.setup.size), occupied(s), b) === null) return cause('spent', gives);
+  return null;
+}
+
+/** Hundredths of a load that a workplace would have made in the time between two looks. */
+export const lostIn = (b: Building) => Math.floor((IDLE_EVERY * 100) / (WORK_TICKS[b.kind] ?? OUT_TICKS));
+
+/** One look round the dale, added to the year's tally. */
+export function lookRound(s: GameState, net: Net): void {
+  for (const b of s.buildings) {
+    const gives = RULES[b.kind].gives;
+    if (!gives || !b.up || !isWanted(s, gives)) continue;
+    const c = holdUp(s, net, b);
+    if (!c) continue;
+    let line = s.idle.find(x => x.kind === c.kind && x.good === c.good && x.road === c.road);
+    if (!line) { line = { kind: c.kind, good: c.good, road: c.road, lost: 0, ticks: 0 }; s.idle.push(line); }
+    line.lost += lostIn(b);
+    line.ticks += IDLE_EVERY;
+  }
+}
+
+export function snapshot(s: GameState): Snapshot {
+  const book = {} as Snapshot['book'];
+  for (const g of GOODS) book[g] = { ...s.book[g] };
+  return { tick: s.tick, silver: s.silver, purse: { ...s.purse }, book };
+}
+
+/** The path nearest a door, named by the building there. */
+export function roadName(s: GameState, id: number): string {
+  const r = s.roads.find(x => x.id === id);
+  if (!r) return 'a path since taken up';
+  const at = s.buildings.filter(b => b.flag === r.a || b.flag === r.b).sort((p, q) => Number(p.kind === 'cottage') - Number(q.kind === 'cottage') || p.id - q.id)[0];
+  return at ? `the path at the ${RULES[at.kind].name.toLowerCase().replace('austhwaite ', '')} door` : 'a path in the middle of the dale';
+}
+
+const loads = (hundredths: number) => { const n = Math.max(1, Math.round(hundredths / 100)); return `${n} ${n === 1 ? 'load' : 'loads'}`; };
+const days = (ticks: number) => Math.round((ticks * 365) / YEAR);
+
+function found(s: GameState, l: IdleLine): { text: string; ask: string } {
+  const cost = loads(l.lost);
+  const stood = `${days(l.ticks)} days’ work stood idle`;
+  switch (l.kind) {
+    case 'hands': return { text: `Want of hands. ${stood} with nobody to do it, and ${cost} went unmade.`, ask: 'There was work and nobody to put to it. What would you have me do?' };
+    case 'path': return { text: `${l.road ? roadName(s, l.road).replace(/^t/, 'T').replace(/^a/, 'A') : 'A door with no path'}. It could not carry what was asked of it: ${stood}, and ${cost} went unmade.`, ask: 'Goods lay at a flag while those who needed them sat still. What would you have me do?' };
+    case 'none': return { text: `No ${GOOD_NAME[l.good!]}. Nobody in the dale makes it: ${stood}, and ${cost} went unmade.`, ask: `They sent to me for ${GOOD_NAME[l.good!]} and I had none to send. What would you have me do?` };
+    case 'more': return { text: `Too little ${GOOD_NAME[l.good!]}. Those who make it made all they could: ${stood} for want of more, and ${cost} went unmade.`, ask: `All the ${GOOD_NAME[l.good!]} we made was used the day it came. What would you have me do?` };
+    case 'spent': return { text: `${l.good === 'timber' ? 'The wood is felled out' : l.good === 'stone' ? 'The outcrop is worked out' : `No more ${GOOD_NAME[l.good!]} within reach`}. ${stood}, and ${cost} went unmade.`, ask: 'A man goes out each morning and finds nothing left to bring back. What would you have me do?' };
+  }
+}
+
+/** The dearest cause of the year, or null when nothing cost as much as a load. */
+export const dearest = (idle: readonly IdleLine[]): IdleLine | null => {
+  const top = idle.slice().sort((p, q) => q.lost - p.lost)[0];
+  return top && top.lost >= 100 ? top : null;
+};
+
+/** Make up the account from the books since the last one, and open the next. */
+export function makeUpAccount(s: GameState): Account {
+  const from = s.since;
+  const top = dearest(s.idle);
+  const last = s.accounts[s.accounts.length - 1];
+  const said = top ? found(s, top) : { text: 'Nothing I could find. Nobody stood idle whose work was wanted.', ask: 'The dale did all that was asked of it. What would you ask of it next?' };
+  let since = '';
+  if (last?.held) {
+    const h = last.held;
+    const now = s.idle.find(x => x.kind === h.kind && x.good === h.good && x.road === h.road)?.lost ?? 0;
+    const what = h.kind === 'hands' ? 'want of hands' : h.kind === 'path' ? 'that path' : h.kind === 'spent' ? 'ground worked out' : `want of ${GOOD_NAME[h.good!]}`;
+    since = `Last year ${what} cost us ${loads(h.lost)}. This year it cost ${now >= 50 ? loads(now) : 'nothing'}.`;
+  }
+  const purse = {} as Account['purse'];
+  for (const k of ['rents', 'sales', 'fines', 'wages', 'tools', 'bought', 'tax'] as const) purse[k] = s.purse[k] - from.purse[k];
+  const stock = GOODS.map(g => {
+    const a = from.book[g];
+    const b = s.book[g];
+    const had = a.open + a.made + a.in - a.used - a.sold;
+    const line = { good: g, had, made: b.made - a.made + (b.open - a.open), in: b.in - a.in, used: b.used - a.used, sold: b.sold - a.sold, left: 0 };
+    return { ...line, left: line.had + line.made + line.in - line.used - line.sold };
+  });
+  const account: Account = {
+    year: yearOf(s.tick), tick: s.tick, whole: s.tick - from.tick >= YEAR, opened: from.silver, purse, closed: s.silver, owed: s.owed, stock,
+    households: households(s), held: top, text: said.text, ask: said.ask, since,
+  };
+  s.accounts.push(account);
+  if (s.accounts.length > 8) s.accounts.shift();
+  s.since = snapshot(s);
+  s.idle = [];
+  return account;
+}

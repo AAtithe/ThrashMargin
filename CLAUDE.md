@@ -415,7 +415,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   building or good needs its sentence there). `npm run ladder:bird` plays the chapter by four plans at each difficulty
   (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **any
   change to `src/sim/maps.ts` makes every existing save unopenable**, so after release it needs a versioned maker.
-  Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. The picture
+  Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. Silver moves only through
+  `pay` (`manor.ts`), so the Michaelmas account (`account.ts`) can be made up from the purse; it and everything else of the
+  manor is off in Plain and in saves from before it (`migrateState`, schema 1). The harness checks the reeve's finding against
+  its own, read from the sentences on screen, so a change to either `holdUp` or `why.ts` can fail it. The picture
   (`src/game/`) reads the state and never the other way round; its squares are painted in workers.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the

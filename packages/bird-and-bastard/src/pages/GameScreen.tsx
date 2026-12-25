@@ -9,6 +9,8 @@ import { usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
 import { BuildList, SidePanel, StockBar, when } from '../components/Panels';
+import { AccountSheet, ManorPanel } from '../components/Manor';
+import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
 import { mapFor } from '../sim/maps';
 import { siteProblem } from '../sim/build';
@@ -56,6 +58,12 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   const [picked, setPicked] = useState<Picked>(null);
   const [view, setView] = useState<View>('dale');
   const [building, setBuilding] = useState(false);
+  const [manor, setManor] = useState(false);
+  // The reeve's account opens by itself on the day it is made up, once, and by its button afterwards.
+  const lastAccount = state.accounts.length ? state.accounts[state.accounts.length - 1].tick : 0;
+  const readAccount = useRef(lastAccount);
+  const [account, setAccount] = useState(false);
+  useEffect(() => { if (lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount]);
   const [placing, setPlacing] = useState<Kind | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -70,7 +78,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   const choice = state.chapter.stage === 'warned' && state.chapter.choice === null;
   const [closed, setClosed] = useState(false);
   const over = state.status === 'ended' && !closed;
-  const held = choice || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
+  const held = choice || account || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
@@ -161,6 +169,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
       return;
     }
     setBuilding(false);
+    setManor(false);
     setPicked(hit);
   };
 
@@ -184,13 +193,13 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, select, textarea')) return;
-      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (building) setBuilding(false); else setPicked(null); }
+      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (account) setAccount(false); else if (building || manor) { setBuilding(false); setManor(false); } else setPicked(null); }
       if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setSpeed(x => (x ? 0 : 1)); }
-      if (e.key.toLowerCase() === 'b') { stopAiming(); setBuilding(x => !x); }
+      if (e.key.toLowerCase() === 'b') { stopAiming(); setManor(false); setBuilding(x => !x); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, building, stopAiming]);
+  }, [placing, from, building, manor, account, stopAiming]);
 
   const overlay: Overlay = { view, picked, placing, from, way, hover };
   const free = totalHands(state) - busyHands(state);
@@ -201,7 +210,8 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
       <header className="bb-bar bb-slate">
         <div className="bb-when" data-testid="when">{when(state.tick)}</div>
         <StockBar state={state} />
-        <ul className="bb-stock bb-people" aria-label="People">
+        <ul className="bb-stock bb-people" aria-label="People and silver">
+          {state.setup.manor && <li data-testid="silver">{money(state.silver)}<span className="kit-sr-only"> in silver</span></li>}
           <li>{homes} <small>{homes === 1 ? 'household' : 'households'}</small></li>
           <li data-testid="hands">{Math.max(0, free)} <small>of {totalHands(state)} hands free</small></li>
         </ul>
@@ -227,9 +237,11 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
               <BuildList state={state} pick={k => { setBuilding(false); setFrom(null); setPicked(null); setPlacing(k); }} />
             </section>
           )}
+          {manor && <section className="bb-build bb-slate" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
           <div className="bb-dock">
             <div className="bb-group bb-slate">
-              <Button tone={building ? 'default' : 'primary'} aria-expanded={building} data-testid="build-open" onClick={() => { stopAiming(); setBuilding(x => !x); }}>{building ? 'Close' : 'Build'}</Button>
+              <Button tone={building ? 'default' : 'primary'} aria-expanded={building} data-testid="build-open" onClick={() => { stopAiming(); setManor(false); setBuilding(x => !x); }}>{building ? 'Close' : 'Build'}</Button>
+              {state.setup.manor && <Button aria-expanded={manor} aria-pressed={manor} data-testid="manor-open" onClick={() => { stopAiming(); setBuilding(false); setManor(x => !x); }}>Manor</Button>}
             </div>
             <div className="bb-group bb-views bb-slate" role="group" aria-label="What to show">
               {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground']] as [View, string][]).map(([v, label]) => (
@@ -248,7 +260,8 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
           {picked && <div className="bb-acts"><Button tone="quiet" onClick={() => setPicked(null)}>Back to the whole dale</Button></div>}
           {!picked && (
             <div className="bb-acts">
-              <Button size="small" onClick={() => { stopAiming(); setBuilding(false); setView('dale'); setPicked(null); setTour(0); }} data-testid="tour-open">Guided start</Button>
+              {state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)} data-testid="account-open">The reeve’s account</Button>}
+              <Button size="small" onClick={() => { stopAiming(); setManor(false); setBuilding(false); setView('dale'); setPicked(null); setTour(0); }} data-testid="tour-open">Guided start</Button>
               <Button size="small" onClick={leave}>Your dales</Button>
             </div>
           )}
@@ -277,6 +290,8 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
         </div>
       )}
 
+      {account && !choice && !over && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
+
       {over && (
         <div className="bb-over">
           <section className="bb-card bb-slate" role="dialog" aria-modal="true" aria-labelledby="end-title" data-testid="ending">
@@ -284,11 +299,11 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
             <p>
               {state.result === 'lost'
                 ? 'The last household has gone. Look back at when the store first ran short, and at what stood idle in the season before.'
-                : `Lady Day, 1351. ${homes} households, against the ${DIFFICULTY[state.setup.difficulty].goal} you set out to have. The pestilence took ${state.chapter.dead} pairs of hands.`}
+                : `Lady Day, 1351. ${homes} households, against the ${DIFFICULTY[state.setup.difficulty].goal} you set out to have.${state.setup.manor ? ` ${money(state.silver)} in the strongbox.` : ''} The pestilence took ${state.chapter.dead} pairs of hands.`}
             </p>
             <table className="bb-table">
-              <thead><tr><th>Loads</th><th>Began with</th><th>Made</th><th>Used</th><th>Left</th></tr></thead>
-              <tbody>{GOODS.map(g => { const b = state.book[g]; return <tr key={g}><td>{GOOD_NAME[g]}</td><td>{b.open}</td><td>{b.made}</td><td>{b.used}</td><td>{b.open + b.made - b.used}</td></tr>; })}</tbody>
+              <thead><tr><th>Loads</th><th>Began with</th><th>Made</th>{state.setup.manor && <th>Came in</th>}<th>Used</th>{state.setup.manor && <th>Sold</th>}<th>Left</th></tr></thead>
+              <tbody>{GOODS.map(g => { const b = state.book[g]; return <tr key={g}><td>{GOOD_NAME[g]}</td><td>{b.open}</td><td>{b.made}</td>{state.setup.manor && <td>{b.in}</td>}<td>{b.used}</td>{state.setup.manor && <td>{b.sold}</td>}<td>{b.open + b.made + b.in - b.used - b.sold}</td></tr>; })}</tbody>
             </table>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {state.result !== 'lost' && <Button tone="primary" onClick={() => { setClosed(true); dispatch({ type: 'CONTINUE' }); setSpeed(0); }}>Carry on in this dale</Button>}
@@ -298,7 +313,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
           </section>
         </div>
       )}
-      <GuidedTour screen={{ s: state, building, placing, view }} index={tour} setIndex={setTour} hidden={choice || over} />
+      <GuidedTour screen={{ s: state, building, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
     </div>
   );
 }

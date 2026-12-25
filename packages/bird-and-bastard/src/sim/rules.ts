@@ -2,7 +2,7 @@
  * The numbers, in one place. Ten ticks a second at Normal speed; a season is 600 ticks (a minute) and a
  * year 2,400. Tick 0 is Lady Day, 25 March 1345: spring. The starting values are dalegarth-design.md §7.
  */
-import type { Difficulty, Good, Kind, MapSize, Setup, Stock } from './types';
+import type { Difficulty, Good, Kind, MapSize, Rent, Setup, Stock, Wage } from './types';
 
 export const TICKS_PER_SECOND = 10;
 export const SEASON = 600;
@@ -100,10 +100,10 @@ export const MAP_DIMS: Record<MapSize, { w: number; h: number; label: string }> 
   wide: { w: 128, h: 72, label: 'A long dale (128 by 72)' },
 };
 
-export const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; start: Partial<Stock>; death: number; goal: number }> = {
-  gentle: { label: 'Gentle', blurb: 'A full store to begin with, and a lighter pestilence.', start: { timber: 16, boards: 20, stone: 16, bread: 18, oats: 6, peat: 12 }, death: 30, goal: 7 },
-  fair: { label: 'Fair', blurb: 'A fair store. The first winter needs planning.', start: { timber: 12, boards: 14, stone: 12, bread: 14, oats: 6, peat: 8 }, death: 38, goal: 8 },
-  hard: { label: 'Hard', blurb: 'A lean store and a cruel pestilence.', start: { timber: 9, boards: 9, stone: 9, bread: 11, oats: 3, peat: 5 }, death: 46, goal: 9 },
+export const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; start: Partial<Stock>; silver: number; death: number; goal: number }> = {
+  gentle: { label: 'Gentle', blurb: 'A full store to begin with, and a lighter pestilence.', start: { timber: 16, boards: 20, stone: 16, bread: 18, oats: 6, peat: 12 }, silver: 480, death: 30, goal: 7 },
+  fair: { label: 'Fair', blurb: 'A fair store. The first winter needs planning.', start: { timber: 12, boards: 14, stone: 12, bread: 14, oats: 6, peat: 8 }, silver: 420, death: 38, goal: 8 },
+  hard: { label: 'Hard', blurb: 'A lean store and a cruel pestilence.', start: { timber: 9, boards: 9, stone: 9, bread: 11, oats: 3, peat: 5 }, silver: 330, death: 46, goal: 9 },
 };
 /** Shutting the dale takes this off the chance of each death, in a hundred. */
 export const SHUT_SAVES = 14;
@@ -113,9 +113,40 @@ export const OPEN_GIFT: Partial<Stock> = { bread: 8, boards: 8 };
 export type PresetId = 'story' | 'plain';
 /** Every preset states every rule (CLAUDE.md, invariant 3); scripts/drive.ts compares the key sets. */
 export const PRESETS: Record<PresetId, { label: string; blurb: string; setup: Setup }> = {
-  story: { label: 'The Heiress, 1345', blurb: 'Six households, six years, and the pestilence in the fourth. The best way to learn.', setup: { mode: 'story', size: 'hamlet', difficulty: 'gentle', pestilence: true, weather: true } },
-  plain: { label: 'Plain', blurb: 'Roads, goods and households on a dale of your own. No pestilence, no bad years, no end.', setup: { mode: 'plain', size: 'dale', difficulty: 'fair', pestilence: false, weather: false } },
+  story: { label: 'The Heiress, 1345', blurb: 'Six households, six years, and the pestilence in the fourth. The best way to learn.', setup: { mode: 'story', size: 'hamlet', difficulty: 'gentle', pestilence: true, weather: true, manor: true } },
+  plain: { label: 'Plain', blurb: 'Roads, goods and households on a dale of your own. No pestilence, no silver, no bad years, no end.', setup: { mode: 'plain', size: 'dale', difficulty: 'fair', pestilence: false, weather: false, manor: false } },
 };
+
+/**
+ * Silver, in pence. Starting values: dalegarth-design.md §7a. Tools are what the dale cannot make for itself until it
+ * has a smithy, paid for when a building is begun.
+ */
+export const TOOLS: Partial<Record<Kind, number>> = { woodcutter: 6, sawpit: 12, quarry: 12, farm: 24, mill: 48, fishery: 6, bakehouse: 6 };
+export const WAGES: Record<Wage, { label: string; pence: number; heart: number; says: string }> = {
+  none: { label: 'None', pence: 0, heart: -20, says: 'Works for nothing' },
+  custom: { label: 'By custom', pence: 1, heart: 0, says: '' },
+  good: { label: 'Good', pence: 2, heart: 14, says: 'Well paid' },
+};
+export const RENTS: Record<Rent, { label: string; share: number; heart: number; says: string }> = {
+  low: { label: 'Low', share: 3, heart: 8, says: 'A light rent' },
+  custom: { label: 'By custom', share: 4, heart: 0, says: '' },
+  high: { label: 'High', share: 6, heart: -18, says: 'A heavy rent' },
+};
+/** What a tenant owes a year by custom: silver, or loads of oats. */
+export const SILVER_RENT = 60;
+export const KIND_RENT = 4;
+export const ENTRY_FINE = 12;
+export const TAX_EACH = 5;
+/** What the packmen give for a load. They ask half as much again. */
+export const PRICE: Record<Good, number> = { timber: 6, boards: 12, stone: 8, oats: 12, meal: 17, bread: 24, fish: 14, peat: 6 };
+export const LOADS_A_VISIT = 8;
+/** They come half way through spring, summer and autumn. */
+export const PACKMEN_AT = 300;
+/** Terms, once changed, stand for a year. */
+export const TERMS_STAND = YEAR;
+/** How often the reeve looks round for idle work, and the ticks a load takes from a workplace that sends a man out. */
+export const IDLE_EVERY = 50;
+export const OUT_TICKS = 200;
 
 /** The chapter's dates, in ticks. */
 export const WARNED_AT = 3 * YEAR + SEASON; // summer 1348

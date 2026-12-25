@@ -2,15 +2,17 @@
  * The clock. Everybody and everything with work in hand carries the tick it ends (`t1`, `due`), so a
  * tick only touches what falls due. Changes a draft made by `advance`, never the state it was given.
  */
-import { distance, within } from './lattice';
-import { mapFor, passable, type DaleMap } from './maps';
-import { network, occupied, stepTicks, walkOut, waterside, type Net, type Occupied } from './route';
-import { plantable } from './build';
+import { mapFor, type DaleMap } from './maps';
+import { network, occupied, stepTicks, type Net, type Occupied } from './route';
+import { errand, inSeason } from './work';
+import { drift, deal, meanHeart, michaelmasDues, payWages, roadOpen, takeUpHolding } from './manor';
+import { lookRound, makeUpAccount } from './account';
+import { money } from './money';
 import { cropOf } from './farm';
-import { findWork, isStore, workedGood, sendGoods, setDown, storesNear } from './logistics';
+import { findWork, inStore, isStore, workedGood, sendGoods, setDown, storesNear } from './logistics';
 import {
-  ACT_TICKS, BREAD_PER_PEAT, BUILD_TICKS, CARRIER_REST, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, HUNGRY_AGAIN,
-  INCOMERS_AGAIN, INCOMERS_EVERY, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
+  ACT_TICKS, BREAD_PER_PEAT, BUILD_TICKS, CARRIER_REST, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, HUNGRY_AGAIN, IDLE_EVERY,
+  INCOMERS_AGAIN, INCOMERS_EVERY, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
   WARNED_AT, WORK_TICKS, YEAR, seasonOf,
 } from './rules';
 import { roll } from './rng';
@@ -32,6 +34,11 @@ export function draft(s: GameState): GameState {
     book,
     news: s.news.slice(),
     chapter: { ...s.chapter, met: s.chapter.met.slice() },
+    purse: { ...s.purse },
+    terms: { ...s.terms },
+    trade: { ...s.trade },
+    idle: s.idle.map(l => ({ ...l })),
+    accounts: s.accounts.slice(),
   };
 }
 
@@ -46,10 +53,10 @@ const dice = (s: GameState, n: number): number => {
   return r.value;
 };
 
+export { inStore };
 export const isHome = (b: Building) => b.kind === 'cottage' && b.up && b.adults > 0;
 export const households = (s: GameState) => s.buildings.filter(isHome).length;
 export const foodInStore = (s: GameState) => s.buildings.filter(isStore).reduce((n, b) => n + FOOD.reduce((t, g) => t + b.stock[g], 0), 0);
-export const inStore = (s: GameState, g: Good) => s.buildings.filter(isStore).reduce((n, b) => n + b.stock[g], 0);
 
 // ---------------------------------------------------------------------------------------------
 // Carriers.
@@ -178,28 +185,6 @@ function walkerDue(s: GameState, m: DaleMap, net: Net, w: Walker): void {
 // ---------------------------------------------------------------------------------------------
 // Workplaces.
 
-/** Where a workplace's hand goes next, or null when there is nothing in reach. */
-export function errand(s: GameState, m: DaleMap, o: Occupied, b: Building): number[] | null {
-  const taken = new Set(s.walkers.filter(w => w.role === 'out').map(w => w.path[w.path.length - 1]));
-  const reach = b.kind === 'peat' ? 4 : b.kind === 'fishery' ? 3 : RULES[b.kind].near?.within ?? 5;
-  let spots: number[];
-  if (b.kind === 'woodcutter') spots = within(m, b.node, reach).filter(n => s.trees[n] === '1' && passable(m, n));
-  else if (b.kind === 'quarry') spots = s.rocks.filter(r => r[1] > 0 && distance(m, r[0], b.node) <= reach).sort((p, q) => distance(m, p[0], b.node) - distance(m, q[0], b.node) || p[0] - q[0]).map(r => r[0]);
-  else if (b.kind === 'coppice') spots = within(m, b.node, reach).filter(n => distance(m, n, b.node) > 1 && plantable(m, o, s, n));
-  else if (b.kind === 'peat') spots = within(m, b.node, reach).filter(n => m.ground[n] === 's');
-  else spots = waterside(m, b.node, reach).filter(n => !o.building.has(n));
-  for (const n of spots.slice(0, 12)) {
-    if (taken.has(n) || n === b.node) continue;
-    const p = walkOut(m, o, b.node, n, reach + 4);
-    if (p) return p;
-  }
-  return null;
-}
-
-/** Whether a workplace of this kind works at all in this season. */
-export const inSeason = (b: Pick<Building, 'kind'>, tick: number) =>
-  b.kind === 'peat' ? seasonOf(tick) < 2 : b.kind === 'coppice' ? seasonOf(tick) !== 3 : true;
-
 const GOES_OUT = new Set(['woodcutter', 'coppice', 'quarry', 'peat', 'fishery']);
 
 function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b: Building): void {
@@ -305,7 +290,8 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
       const g = FOOD.find(k => from.stock[k] > 0)!;
       from.stock[g]--;
       s.book[g].used++;
-      b.eat = s.tick + (g === 'meal' ? POTTAGE_EVERY : MEAL_EVERY);
+      // A husbandman's own strip feeds his house half the time.
+      b.eat = s.tick + (g === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (b.tenure === 'husbandman' ? 2 : 1);
       b.hungry = 0;
       b.health = Math.min(100, b.health + (g === 'meal' ? 8 : 25));
     } else {
@@ -342,7 +328,10 @@ function incomers(s: GameState): void {
   if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < INCOMERS_AGAIN) || (c.stage === 'warned' && c.choice === 'shut'))) return;
   const empty = s.buildings.find(b => b.kind === 'cottage' && b.up && b.adults === 0);
   if (!empty || foodInStore(s) * 2 < households(s) + 1) return;
+  // Nobody moves to a dale with a bad name.
+  if (s.setup.manor && meanHeart(s) < 40) return;
   settle(s, empty, 2 + dice(s, 2));
+  takeUpHolding(s);
   tell(s, 'A household has taken the empty cottage.', 'good');
 }
 
@@ -351,6 +340,9 @@ export function settle(s: GameState, b: Building, adults: number): void {
   b.health = 80;
   b.hungry = 0;
   b.cold = false;
+  b.tenure = 'cottar';
+  b.since = s.tick;
+  b.heart = 60;
   b.eat = s.tick + MEAL_EVERY / 2 + dice(s, 400);
   const y = Math.floor(s.tick / YEAR);
   const winter = y * YEAR + 3 * SEASON;
@@ -361,13 +353,43 @@ export function settle(s: GameState, b: Building, adults: number): void {
 // ---------------------------------------------------------------------------------------------
 // The year.
 
+/** A quarter day on the manor: wages, then what each household makes of its lot. */
+function quarterDay(s: GameState): void {
+  if (!s.setup.manor) return;
+  const short = payWages(s);
+  if (short > 0) tell(s, `The strongbox was ${money(short)} short of the wages.`, 'bad');
+  for (const b of drift(s)) {
+    b.adults = 0;
+    b.health = 0;
+    tell(s, 'A household has packed up and gone, sick of its terms.', 'bad');
+  }
+}
+
+/** The packmen's tale, in the autumn of 1346, when Sir Thomas Lathom was alive to be talked of. */
+const TALE_AT = YEAR + 2 * SEASON + PACKMEN_AT;
+function packmen(s: GameState): void {
+  if (!s.setup.manor || !roadOpen(s)) return;
+  const d = deal(s);
+  const list = (x: [Good, number][]) => x.map(([g, n]) => `${n} ${g}`).join(', ');
+  if (s.setup.mode === 'story' && s.tick === TALE_AT) tell(s, 'A packman has a tale from Lathom: a lord with no son, an eagle’s nest, and a child found crying under it. His lady believes it.');
+  if (d.sold.length) tell(s, `The packmen took ${list(d.sold)} for ${money(d.got)}.`, 'good');
+  if (d.bought.length) tell(s, `The packmen left ${list(d.bought)} for ${money(d.spent)}.`);
+}
+
 function newSeason(s: GameState): void {
   const season = seasonOf(s.tick);
+  quarterDay(s);
   for (const r of s.roads) { r.w0 = r.w1; r.w1 = 0; }
   for (const b of s.buildings) { b.w0 = b.w1; b.w1 = 0; }
   if (season === 0) {
     s.harvest = s.setup.weather ? [3, 4, 4, 4, 5][dice(s, 5)] : 4;
     for (const b of s.buildings) if (b.kind === 'farm' && b.up) { b.sown = 0; b.reaped = 0; }
+  }
+  if (season === 2) {
+    if (s.setup.manor) michaelmasDues(s);
+    makeUpAccount(s);
+    if (s.owed > 0) tell(s, `The king is still owed ${money(s.owed)}.`, 'bad');
+    tell(s, `Michaelmas, ${s.accounts[s.accounts.length - 1].year}. The reeve has his account ready.`);
   }
   if (season === 1 && s.setup.weather && s.harvest !== 4) {
     tell(s, s.harvest < 4 ? 'A wet summer. The harvest will be poor: a quarter down.' : 'A fine summer. The harvest will be good: a quarter up.', s.harvest < 4 ? 'bad' : 'good');
@@ -453,6 +475,8 @@ export function advance(before: GameState, ticks: number): GameState {
       findWork(s, m, net);
       checkObjectives(s);
     }
+    if (s.tick % IDLE_EVERY === 0) lookRound(s, net);
+    if (s.tick % SEASON === PACKMEN_AT) packmen(s);
     if (s.tick % INCOMERS_EVERY === 0) incomers(s);
     endCheck(s);
     if (s.status !== 'active' || (s.chapter.stage === 'warned' && s.chapter.choice === null)) break;

@@ -560,8 +560,9 @@ async function suite(mode: 'fresh' | 'legacy') {
     const st = made.body.state;
     ok(made.status === 201 && st.setup.size === 'dale' && st.setup.difficulty === 'hard' && st.seed === 'api' && st.setup.pestilence === false, 'bird: the setup reaches the game, and plain play has no pestilence whatever is asked');
     ok(st.buildings.length === 8 && !('height' in st) && JSON.stringify(st).length < 40000, 'bird: a hamlet is raised, and its ground is not in the save');
+    ok(st.setup.manor === false && st.silver === 0, 'bird: plain play has no silver unless asked');
     const junk = await play('POST', bird, A2, undefined, { name: 7, setup: { mode: '__proto__', size: 'vast', difficulty: 1, extra: 1 }, seed: { a: 1 } });
-    ok(junk.status === 201 && junk.body.state.setup.mode === 'story' && junk.body.state.setup.size === 'hamlet' && !('extra' in junk.body.state.setup) && junk.body.state.seed === 'austhwaite', 'bird: a junk setup falls back to the story');
+    ok(junk.status === 201 && junk.body.state.setup.mode === 'story' && junk.body.state.setup.size === 'hamlet' && !('extra' in junk.body.state.setup) && junk.body.state.seed === 'austhwaite' && junk.body.state.setup.manor === true && junk.body.state.silver === 480, 'bird: a junk setup falls back to the story');
     ok((await play('PUT', bird, A2, made.body.gameId, { state: { ...st, tick: 14400, status: 'ended', result: 'held' }, version: 0 })).status === 200, 'bird: a save is stored');
     const row = (await play('GET', bird, A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId);
     ok(row?.status === 'victory' && row.turn === 1351 && row.name === 'api dale', `bird: a finished chapter lists as finished in its year (got ${JSON.stringify(row)})`);

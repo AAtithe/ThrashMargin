@@ -20,6 +20,8 @@ export interface Setup {
   pestilence: boolean;
   /** Good and poor harvests. */
   weather: boolean;
+  /** Silver, tenures, contentment and the packmen (manor.ts). */
+  manor: boolean;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
@@ -86,6 +88,11 @@ export interface Building {
   fire: number;
   hungry: number;
   cold: boolean;
+  tenure: Tenure;
+  /** The tick these terms began. */
+  since: number;
+  /** Contentment, 0 to 100. */
+  heart: number;
   // Farms.
   fields: number[];
   sown: number;
@@ -111,10 +118,66 @@ export interface Walker {
   act: boolean;
 }
 
+/** One good's running book, from the first day: had, made, brought in (bought, given or paid as rent), used and sold. */
 export interface BookLine {
   open: number;
   made: number;
+  in: number;
   used: number;
+  sold: number;
+}
+
+export type Tenure = 'cottar' | 'husbandman' | 'customary';
+export type Wage = 'none' | 'custom' | 'good';
+export type Rent = 'low' | 'custom' | 'high';
+export type PurseLine = 'rents' | 'sales' | 'fines' | 'wages' | 'tools' | 'bought' | 'tax';
+export type Purse = Record<PurseLine, number>;
+/** A standing order with the packmen: sell what is over `sell` (-1: none), buy up to `buy` (0: none). */
+export interface TradeOrder {
+  sell: number;
+  buy: number;
+}
+/** Work lost to one cause since the last account, in hundredths of a load. */
+export interface IdleLine {
+  kind: 'hands' | 'path' | 'none' | 'more' | 'spent';
+  good: Good | null;
+  road: number;
+  lost: number;
+  ticks: number;
+}
+/** The books as they stood at the last account. */
+export interface Snapshot {
+  tick: number;
+  silver: number;
+  purse: Purse;
+  book: Record<Good, BookLine>;
+}
+export interface StockLine {
+  good: Good;
+  had: number;
+  made: number;
+  in: number;
+  used: number;
+  sold: number;
+  left: number;
+}
+/** One Michaelmas account, as it was presented. */
+export interface Account {
+  year: number;
+  tick: number;
+  /** Covers a full year; the first covers the half year from Lady Day. */
+  whole: boolean;
+  opened: number;
+  purse: Purse;
+  closed: number;
+  /** Tax that could not be paid, carried to the next. */
+  owed: number;
+  stock: StockLine[];
+  households: number;
+  held: IdleLine | null;
+  text: string;
+  ask: string;
+  since: string;
 }
 
 export type Tone = 'good' | 'bad' | 'plain';
@@ -140,7 +203,7 @@ export interface Chapter {
 export type Result = 'thriving' | 'held' | 'faded' | 'lost';
 
 export interface GameState {
-  schema: 1;
+  schema: 2;
   id: string;
   name: string;
   createdAt: number;
@@ -168,6 +231,16 @@ export interface GameState {
   harvest: number;
   news: News[];
   chapter: Chapter;
+  /** In pence. */
+  silver: number;
+  purse: Purse;
+  /** Tax still owed to the king. */
+  owed: number;
+  terms: { wage: Wage; rent: Rent; unpaid: boolean };
+  trade: Record<Good, TradeOrder>;
+  idle: IdleLine[];
+  since: Snapshot;
+  accounts: Account[];
   orders: number;
 }
 
@@ -182,5 +255,8 @@ export type GameAction =
   | { type: 'DEMOLISH'; id: number }
   | { type: 'WORK'; id: number; on: boolean }
   | { type: 'FIRST'; id: number; first: boolean }
+  | { type: 'TENURE'; id: number; tenure: Tenure }
+  | { type: 'TERMS'; wage: Wage; rent: Rent }
+  | { type: 'TRADE'; good: Good; sell: number; buy: number }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
   | { type: 'CONTINUE' };

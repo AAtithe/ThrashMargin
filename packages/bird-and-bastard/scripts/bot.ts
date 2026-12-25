@@ -9,7 +9,7 @@ import { processAction } from '../src/sim/orders';
 import { roadLoad } from '../src/sim/why';
 import { foodInStore, households, inStore } from '../src/sim/tick';
 import { GOODS, RULES } from '../src/sim/rules';
-import type { GameState, Kind } from '../src/sim/types';
+import type { GameState, Good, Kind, Tenure, Wage } from '../src/sim/types';
 
 export interface Plan {
   /** What to raise, in order; cottages and farms are added as the dale needs them. */
@@ -17,6 +17,9 @@ export interface Plan {
   choice: 'shut' | 'open';
   /** Set a flag every second step, or leave roads whole. */
   spaced: boolean;
+  wage?: Wage;
+  /** Put the larger households on this footing after the first year. */
+  tenure?: Tenure;
 }
 
 export const STEADY: Plan = {
@@ -51,6 +54,15 @@ export function build(s: GameState, kind: Kind, spaced: boolean): GameState {
 export function botTurn(s: GameState, plan: Plan = STEADY): GameState {
   if (s.status !== 'active') return s;
   if (s.chapter.stage === 'warned' && s.chapter.choice === null) return processAction(s, { type: 'CHOOSE', choice: plan.choice });
+  if (s.setup.manor) {
+    // Standing orders: sell what is over a working stock, and buy bread when the store is thin and the box is not.
+    const want: [Good, number, number][] = [['boards', 12, 0], ['stone', 10, 0], ['timber', 12, 0], ['peat', households(s) + 8, 0], ['bread', -1, s.silver > 200 && foodInStore(s) < households(s) ? 6 : 0]];
+    for (const [good, sell, buy] of want) { const t = processAction(s, { type: 'TRADE', good, sell, buy }); if (t !== s) return t; }
+    const wage = plan.wage ?? 'custom';
+    if (s.terms.wage !== wage) return processAction(s, { type: 'TERMS', wage, rent: 'custom' });
+    const b = plan.tenure && s.tick > 2400 ? s.buildings.find(x => x.adults === 3 && x.tenure === 'cottar') : undefined;
+    if (b && plan.tenure) { const t = processAction(s, { type: 'TENURE', id: b.id, tenure: plan.tenure }); if (t !== s) return t; }
+  }
   if (plan.spaced) {
     const slow = s.roads.find(r => r.path.length > 4 && roadLoad(s, r).level === 'full');
     if (slow) { const t = processAction(s, { type: 'SPACE', road: slow.id }); if (t !== s) return t; }
