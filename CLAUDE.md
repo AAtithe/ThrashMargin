@@ -361,6 +361,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   his side's listening posts in the captor's base are found and his commander's next attack wave is shown until it is
   spent (`GameState.debriefs`, `markDebriefs`; absent until a Spy is taken). At a War Factory he also leaves forged orders
   (`Building.forged`, `forgedFor` read by `spawnFromQueue`): after the stop, its next vehicle comes out on his side.
+- **Fireline's Ace keeps kill marks** (`fireline-heroes-design.md` §3 A1, `src/sim/ace.ts`): one per enemy unit,
+  carried between missions in her hero record. Plain (the default), the enemy sees an ordinary Tank (`asSeen`, used
+  by the renderer, the selection panel and `seatView`; never by the rules) and the computer's Spy leaves her alone
+  until three hits in ten seconds give her away. Painted, the computer's troops go for her first, and with five or
+  more marks enemy ground units near her that see her waver (`Unit.dread`). Anything a screen shows of an enemy Ace
+  goes through `asSeen`, or plain colours leak. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside
+  `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

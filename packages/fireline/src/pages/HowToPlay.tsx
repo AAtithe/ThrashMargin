@@ -3,6 +3,7 @@ import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
+import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -474,6 +475,18 @@ export default function HowToPlay() {
               garrison and talks: every listening post his side has in your base is found, and the computer's next attack
               wave is shown to you, first the point where it gathers and then every unit in it, until that wave is spent or{' '}
               {Math.round(DEBRIEF_TICKS / 600)} minutes pass. Theirs works the same on yours.
+            </li>
+            <li>
+              The <strong>Ace</strong> keeps a kill mark for every enemy unit she destroys, up to {ACE_MARKS_MAX}, and carries
+              them from mission to mission. She starts in plain colours: the enemy takes her for an ordinary Tank and the
+              computer's Spy leaves her alone, until {ACE_GIVEAWAY_HITS} hits within{' '}
+              {seconds(ACE_GIVEAWAY_TICKS)} give her away for {seconds(ACE_SHOWN_TICKS)}. An enemy Spy within {SPY_SPOT_RANGE}{' '}
+              tiles or an enemy Intelligence Centre sees through plain colours. Press Repaint (or her colours button on the hero
+              bar) and she paints her marks on, standing still for {seconds(ACE_REPAINT_TICKS)}: with {ACE_DREAD_MARKS} or more,
+              enemy troops within {ACE_DREAD_RADIUS} tiles who can see her waver (vehicles reload {Math.round((ACE_DREAD_RELOAD - 1) * 100)}%
+              slower, and with Infantry Command soldiers are pinned down), but every enemy knows her and the computer's troops go for her first. Elite
+              units, troops beside their own General, heroes and Generals do not waver, and smoke hides her. The computer paints
+              its own Ace for an attack: break its line of sight, or bring elite troops.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.

@@ -26,7 +26,7 @@ import type { AiMemory, Building, GameState, Unit } from './types';
 export const coverBlown = (s: GameState, u: Unit): boolean => u.blown !== undefined && s.tick < u.blown;
 
 /** True when a Spy of `by`'s team stands within SPY_SPOT_RANGE of this one, or one of its working Intelligence Centres covers him. */
-function spottedBy(s: GameState, u: Unit, by: Owner): boolean {
+export function spottedBy(s: GameState, u: Unit, by: Owner): boolean {
   for (const e of s.units) {
     if (e.kind !== 'spy' || e.hp <= 0 || e === u || !isAlly(s, e.owner, by)) continue;
     if (Math.abs(e.x - u.x) <= SPY_SPOT_RANGE && Math.abs(e.y - u.y) <= SPY_SPOT_RANGE && dist(e.x, e.y, u.x, u.y) <= SPY_SPOT_RANGE) return true;

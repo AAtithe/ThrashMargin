@@ -14,6 +14,8 @@ import {
   MISSION_STRUCTURE_POWERS,
   SKIRMISH_POWERS,
   TICKS_PER_SECOND,
+  ACE_DREAD_MARKS,
+  ACE_REPAINT_TICKS,
   UNITS,
   type BuildingKind,
   type HeroKind,
@@ -280,6 +282,16 @@ function ObjectiveRow({
   );
 }
 
+/** The Ace's colours button's title (ace.ts): what she wears, and what a press does. */
+function paintTitle(h: NonNullable<GameState['units'][number]['hero']>): string {
+  const n = h.marks ?? 0;
+  const now = h.painted
+    ? `Painted: her ${n} kill marks show${n >= ACE_DREAD_MARKS ? ', and enemy troops near her who see her waver' : ` (at ${ACE_DREAD_MARKS} the enemy near her wavers)`}, but the enemy knows her and goes for her.`
+    : `Plain colours: the enemy takes her for an ordinary Tank until three hits in ten seconds give her away. ${n} kill mark${n === 1 ? '' : 's'}.`;
+  if (h.repaint !== undefined) return `${now} Repainting: press to stop.`;
+  return `${now} Press to repaint her ${h.painted ? 'plain' : 'with her marks'}, standing still for ${ACE_REPAINT_TICKS / TICKS_PER_SECOND} seconds.`;
+}
+
 export function HeroBar({
   s,
   heroes,
@@ -287,6 +299,7 @@ export function HeroBar({
   targeting,
   onSelect,
   onAbility,
+  onPaint,
 }: {
   s: GameState;
   /** Heroes fielded in this mission, in bar order, fallen ones included. */
@@ -295,6 +308,8 @@ export function HeroBar({
   targeting: Targeting;
   onSelect: (kind: HeroKind) => void;
   onAbility: (kind: HeroKind) => void;
+  /** The Ace's kill marks (ace.ts): repaint her (painted marks or plain colours), by unit id. Absent: no button. */
+  onPaint?: (id: number) => void;
 }) {
   if (!heroes.length) return null;
   return (
@@ -367,6 +382,23 @@ export function HeroBar({
               {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
               {!busy && u.hero.abilityCd > 0 && <small>{Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s</small>}
             </button>
+            {kind === 'ace' && onPaint && (
+              <button
+                type="button"
+                className="fl-ability fl-ace-paint"
+                data-ready="1"
+                data-testid="ace-paint"
+                data-painted={u.hero.painted ? '1' : '0'}
+                aria-pressed={u.hero.repaint !== undefined}
+                onClick={() => onPaint(u.id)}
+                title={paintTitle(u.hero)}
+              >
+                <span>{u.hero.painted ? 'Painted' : 'Plain'}</span>
+                <small>
+                  {u.hero.repaint !== undefined ? `Repainting ${Math.round((u.hero.repaint / ACE_REPAINT_TICKS) * 100)}%` : `${u.hero.marks ?? 0} mark${u.hero.marks === 1 ? '' : 's'}`}
+                </small>
+              </button>
+            )}
           </div>
         );
       })}

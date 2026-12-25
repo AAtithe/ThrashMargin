@@ -133,6 +133,8 @@ export interface Unit {
   lastShot?: number;
   /** Spies only (spies.ts): the tick until which his cover is blown and every enemy sees him. Absent: covered. */
   blown?: number;
+  /** The Ace's dread (ace.ts): this unit wavers until this tick. Absent: steady. */
+  dread?: number;
   // round5:D end.
   /**
    * Round 6, workstream D: the squad (GameState.squads) this unit moves in, by the squad's id.
@@ -201,6 +203,16 @@ export interface HeroState {
   active?:
     | { kind: 'overdrive'; until: number }
     | { kind: 'capture'; target: number; progress: number };
+  /** The Ace only (ace.ts): kill marks, 1 to ACE_MARKS_MAX. Absent: none. */
+  marks?: number;
+  /** The Ace only: her kill marks are painted on (dread). Absent: plain colours, the default. */
+  painted?: true;
+  /** The Ace only: ticks spent repainting, standing still, toward ACE_REPAINT_TICKS. Absent: not repainting. */
+  repaint?: number;
+  /** The Ace only, plain: the ticks of the last hits taken from an enemy (at most ACE_GIVEAWAY_HITS - 1). Absent: none. */
+  hits?: number[];
+  /** The Ace only: given away until this tick, so every enemy knows her for the Ace. Absent: not given away. */
+  shown?: number;
 }
 
 /** Grand War's own state (grand.ts). */
@@ -390,7 +402,7 @@ export interface PlayerState {
    * the tick it may be recruited again and the experience it had. Present: the next one costs
    * HERO_REVIVE_SHARE of the price and arrives wounded. Removed once the hero stands again. Absent: none.
    */
-  heroFallen?: Partial<Record<HeroKind, { at: number; xp: number }>>;
+  heroFallen?: Partial<Record<HeroKind, { at: number; xp: number; /** The Ace's kill marks, kept for her return (ace.ts). */ marks?: number }>>;
   // round6:B end.
   // round6:C begin. Generals: optional PlayerState fields (the doctrine General, the field General's replacement cooldown).
   /** The doctrine General this side fights under (GENERALS in rules.ts). Absent: none. */
@@ -1143,7 +1155,7 @@ export interface MissionOutcome {
   kills: number;
   losses: number;
   /** Experience each hero ended the battle with (level is derived), and whether it survived. */
-  heroes: Partial<Record<HeroKind, { xp: number; alive: boolean }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; alive: boolean; /** The Ace's kill marks, when she ended the battle standing with any. */ marks?: number }>>;
   /** Spies: kinds whose plans the Spy copied in this battle; the campaign keeps them on a win. */
   stolen?: UnitKind[];
 }
@@ -1166,7 +1178,7 @@ export interface MissionContext {
   createdAt: number;
   perks: Perks;
   /** Heroes brought into this mission and their carried-over xp. Wounded heroes start at half health. */
-  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string; /** The Ace's kill marks (ace.ts). */ marks?: number }>>;
   /** Tech the campaign has unlocked so far, added to the mission's own list. */
   extraTech: (BuildingKind | UnitKind)[];
   extraPowers: SupportPower[];
@@ -1210,6 +1222,8 @@ export type GameAction =
   | { type: 'repair'; id: number }
   | { type: 'rally'; id: number; x: number; y: number }
   | { type: 'ability'; id: number; target?: number }
+  /** The Ace (ace.ts): start repainting her in the other colours (painted marks or plain), or stop a repaint under way. */
+  | { type: 'paint'; id: number }
   | { type: 'power'; power: SupportPower; x: number; y: number }
   | { type: 'research'; upgrade: UpgradeId }
   | { type: 'cancelResearch' }

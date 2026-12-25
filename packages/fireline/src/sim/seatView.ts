@@ -16,6 +16,7 @@
  * Pure: a copy, the state passed in untouched.
  */
 import type { Owner } from './rules';
+import { asSeen } from './ace';
 import type { GameState } from './types';
 
 export function seatView(s: GameState, seat: number): GameState {
@@ -73,6 +74,10 @@ export function seatView(s: GameState, seat: number): GameState {
       ...(s.setup.generalPicks ? { generalPicks: pair(s.setup.generalPicks as never[]) as never } : {}),
     };
   }
+  // The Ace's plain colours (ace.ts): an enemy Ace this seat does not know is an ordinary Tank on its view,
+  // as she is on side 0's screen (the renderer's asSeen). Only with an Ace on the field; the one loss in a
+  // view swapped twice, and harmless, since a view is never stepped, saved or sent.
+  if (s.units.some(u => u.kind === 'ace' && u.hero)) v.units = v.units.map(u => asSeen(v, u, 0));
   if (s.starts) v.starts = pair(s.starts);
   if (s.powers) v.powers = pair(s.powers);
   if (s.blackoutUntil) v.blackoutUntil = pair(s.blackoutUntil);

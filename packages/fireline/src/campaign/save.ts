@@ -1,4 +1,4 @@
-import { HERO_KINDS, type HeroKind } from '../sim/rules';
+import { ACE_MARKS_MAX, HERO_KINDS, type HeroKind } from '../sim/rules';
 import { migrateState } from '../sim/state';
 import { isCampaignLevel } from './difficulty';
 import { MISSIONS } from './missions';
@@ -35,6 +35,8 @@ function migrateCampaignState(raw: unknown, fallbackName: string): CampaignState
       const t = [0, 1].map(i => (h.talents![i] === 'a' || h.talents![i] === 'b' ? h.talents![i] : null));
       if (t.some(x => x)) heroes[k].talents = t;
     }
+    // The Ace's kill marks (2026-12-25, ace.ts): a whole number from 1 to ACE_MARKS_MAX, on the Ace only.
+    if (k === 'ace' && Number.isInteger(h.marks) && h.marks! >= 1) heroes[k].marks = Math.min(ACE_MARKS_MAX, h.marks!);
   }
 
   const missions: Record<string, MissionRecord> = {};

@@ -47,6 +47,10 @@ import {
   START_CREDITS,
   difficultyForPace,
   heroLevelFor,
+  // The Ace's kill marks (ace.ts): the bounds a save is held to.
+  ACE_GIVEAWAY_HITS,
+  ACE_MARKS_MAX,
+  ACE_REPAINT_TICKS,
   UNITS,
   vetFor,
   // round6:B. Heroes in free play: the recruit numbers.
@@ -1147,6 +1151,16 @@ export function alarm(s: GameState, key: string, text: string, gap: number, tone
  * queues and stances get those fields filled with their defaults (rookie, empty queue, guard), so
  * a battle in progress keeps loading. Returns a new object; the input is not modified.
  */
+/** The Ace's hero fields from a save (ace.ts), each kept only when sound; `out` is the hero being rebuilt. */
+function migrateAceHero(h: Partial<HeroState>, out: HeroState): void {
+  const whole = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+  if (whole(h.marks, 1, ACE_MARKS_MAX)) out.marks = h.marks;
+  if (h.painted === true) out.painted = true;
+  if (whole(h.repaint, 0, ACE_REPAINT_TICKS - 1)) out.repaint = h.repaint;
+  if (Array.isArray(h.hits) && h.hits.length > 0 && h.hits.length < ACE_GIVEAWAY_HITS && h.hits.every(x => whole(x, 0, Number.MAX_SAFE_INTEGER)) && !out.painted) out.hits = h.hits.slice();
+  if (whole(h.shown, 0, Number.MAX_SAFE_INTEGER)) out.shown = h.shown;
+}
+
 export function migrateState(raw: unknown): GameState | null {
   // A vast battle's save has its per-tile fields packed (pack.ts): unpacked before anything reads them.
   const s = unpackState(raw) as Partial<GameState> | null;
@@ -1171,8 +1185,13 @@ export function migrateState(raw: unknown): GameState | null {
         const abilityCd = Number.isFinite(h.abilityCd) && h.abilityCd! > 0 ? Math.round(h.abilityCd!) : 0;
         const active = h.active && (h.active.kind === 'overdrive' || h.active.kind === 'capture') ? { ...h.active } : undefined;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
+        // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
+        if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
+        // The Ace's kill marks, colours, repaint, recent hits and give-away (ace.ts): kept only when sound, on the Ace.
+        if (u.kind === 'ace') migrateAceHero(h, out.hero);
       }
     }
+    if (u.dread !== undefined && !(Number.isInteger(u.dread) && u.dread >= 0)) delete out.dread;
     if (u.maxHp !== undefined && !(Number.isFinite(u.maxHp) && u.maxHp > 0)) delete out.maxHp;
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
     if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;
@@ -1571,7 +1590,7 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   if (out.players.some(p => p.heroFallen !== undefined)) {
     out.players = out.players.map(p => {
       if (p.heroFallen === undefined) return p;
-      const kept: Partial<Record<HeroKind, { at: number; xp: number }>> = {};
+      const kept: Partial<Record<HeroKind, { at: number; xp: number; marks?: number }>> = {};
       let any = false;
       const raw = p.heroFallen as unknown;
       if (raw && typeof raw === 'object')
@@ -1579,6 +1598,9 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
           const e = (raw as Record<string, { at?: unknown; xp?: unknown } | undefined>)[k];
           if (!e || typeof e !== 'object' || !Number.isInteger(e.at)) continue;
           kept[k] = { at: e.at as number, xp: Number.isFinite(e.xp) && (e.xp as number) > 0 ? (e.xp as number) : 0 };
+          // The Ace's kill marks waiting for her return (ace.ts): a whole number from 1 to ACE_MARKS_MAX, else dropped.
+          const marks = (e as { marks?: unknown }).marks;
+          if (k === 'ace' && Number.isInteger(marks) && (marks as number) >= 1 && (marks as number) <= ACE_MARKS_MAX) kept[k]!.marks = marks as number;
           any = true;
         }
       const { heroFallen: _old, ...rest } = p;

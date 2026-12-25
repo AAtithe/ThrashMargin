@@ -45,6 +45,7 @@ import { easeOut, paced, usePace } from '../lib/motion';
 import { clearToken, getStoredUser } from '../lib/portalAuth';
 import { processAction } from '../sim/actions';
 import { seatView } from '../sim/seatView';
+import { asSeen, paintProblem } from '../sim/ace';
 import type { LockstepLink } from '../online/lockstepClient';
 import { placementProblem } from '../sim/commands';
 import { citiesFullProblem } from '../sim/cities';
@@ -557,7 +558,7 @@ export function Battle({
       } else cur.current = next;
       if (a.type === 'queue' || a.type === 'cancel' || a.type === 'research' || a.type === 'cancelResearch') sound.play('queue');
       else if (a.type === 'place') sound.play('place');
-      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto')
+      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto' || a.type === 'paint')
         sound.play('order');
       refresh();
       return true;
@@ -815,9 +816,11 @@ export function Battle({
           else if (mine.length === 1) showToast(why?.endsWith('is not ready') ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in');
         }
         // Assassinate (§11): the Spy given an enemy hero or General follows him and kills him.
-        const killer = targetUnit && assassinTarget(s, 0, targetUnit) ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
-        if (killer && targetUnit && mine.length === 1)
-          showToast(killer.hero!.abilityCd > 0 ? `The Spy will follow the ${unitSpecOf(s, targetUnit).name} and strike once Infiltrate is ready` : `The Spy is going after the ${unitSpecOf(s, targetUnit).name}`);
+        // The Ace in plain colours (ace.ts) is a Tank to us here as on the map: no toast names her.
+        const seenTarget = targetUnit ? asSeen(s, targetUnit, 0) : undefined;
+        const killer = seenTarget && assassinTarget(s, 0, seenTarget) ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
+        if (killer && seenTarget && mine.length === 1)
+          showToast(killer.hero!.abilityCd > 0 ? `The Spy will follow the ${unitSpecOf(s, seenTarget).name} and strike once Infiltrate is ready` : `The Spy is going after the ${unitSpecOf(s, seenTarget).name}`);
         dispatch({ type: 'attack', ids, target, queue });
         const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u)).map(u => u.id);
         if (haulers.length) dispatch({ type: 'move', ids: haulers, x: wx, y: wy, queue });
@@ -1904,6 +1907,10 @@ export function Battle({
       onAbility={k => {
         triggerAbility(k);
         if (phoneDock) closeHeroDrawer(true);
+      }}
+      // The Ace's kill marks (ace.ts): repaint her, marks painted on or plain colours.
+      onPaint={id => {
+        if (!dispatch({ type: 'paint', id })) showToast(paintProblem(cur.current, 0, id) ?? 'Not now');
       }}
     />
   );

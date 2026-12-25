@@ -7560,6 +7560,13 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-hero-drawer .fl-hero-slot {
   border-color: var(--d-well-rule);
 }
+/* The Ace's colours (ace.ts): a narrower button beside Overdrive; painted, the bad tone's rule. */
+.fl-ace-paint {
+  width: 58px;
+}
+.fl-ace-paint[data-painted="1"] {
+  border-color: var(--ui-bad);
+}
 .fl-hero-drawer .fl-hero-info {
   flex: 1;
   width: auto;

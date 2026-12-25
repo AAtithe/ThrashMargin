@@ -9,6 +9,8 @@ import { doLayMine, layMineProblem } from './armour';
 // Naval Command (round 12): laying sea mines.
 import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
+// The Ace's kill marks: repainting.
+import { doPaint, paintProblem } from './ace';
 import {
   canAttack,
   canCancel,
@@ -215,6 +217,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (abilityProblem(s, side, a.id, target) !== null) return s;
       const c = cloneState(s);
       doAbility(c, side, a.id, target);
+      return c;
+    }
+    // The Ace (ace.ts): repaint her, painted marks or plain colours.
+    case 'paint': {
+      if (!Number.isInteger(a.id) || paintProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doPaint(c, side, a.id);
       return c;
     }
     case 'power': {
