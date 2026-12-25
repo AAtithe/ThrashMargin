@@ -306,7 +306,7 @@ export interface HeroState {
       }
     // heroes:E3. The Engineer rigging his own structure, or defusing an enemy's rig before a capture
     // (engineers.ts): progress 0 to 1, done at 1; any loss below `hp` stops him.
-    | { kind: 'rig' | 'unrig'; target: number; progress: number; hp: number };
+    | { kind: 'rig' | 'unrig' | /* heroes:E5, dismantling a captured structure */ 'reverse'; target: number; progress: number; hp: number };
   /**
    * The Commando only (commandos.ts, C1): satchels carried, 0 to his most. Absent: full. While he
    * carries fewer than his most, `abilityCd` counts down to the next one.
@@ -419,6 +419,8 @@ export interface Building {
    * finishes before tick `until` come out on `side`. Replaced, never changed in place. Absent: none.
    */
   forged?: [number, number, number];
+  /** heroes:E5. The side it was captured from by an Engineer (engineers.ts reverse engineering). Absent: built, or never captured. */
+  takenFrom?: Owner;
   // round5:C begin. Engineering vehicles: optional Building fields.
   // round5:C end.
   // round6:B begin. Heroes in free play: optional Building fields.
@@ -495,6 +497,8 @@ export interface PlayerState {
   stats: { built: number; trained: number; lost: number; killed: number; harvested: number };
   /** Upgrades researched, in the order they were finished. Absent: none. */
   upgrades?: UpgradeId[];
+  /** heroes:E5. Units the side's Engineer has reverse-engineered: on its build list for the battle (engineers.ts). Absent: none. */
+  reversed?: UnitKind[];
   /** The upgrade being researched, already paid for; ticks of work done. Absent or null: none. */
   research?: { id: UpgradeId; progress: number; /** The era tree: credits paid, refunded on cancelling. Absent: its price now. */ paid?: number } | null;
   /**

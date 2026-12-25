@@ -248,8 +248,14 @@ export const menuFor = (tab: Tab, state?: GameState): (BuildingKind | UnitKind)[
   tab === 'research' || tab === 'upgrades'
     ? []
     : state
-      ? menuOf(factionOf(state, 0), tab).filter(k => STANDARD_TECH.includes(k) || techAllowed(state, 0, k))
+      ? withReversed(state, tab, menuOf(factionOf(state, 0), tab).filter(k => STANDARD_TECH.includes(k) || techAllowed(state, 0, k)))
       : menuOf('meridian', tab).slice();
+
+/** heroes:E5. Units our Engineer reverse-engineered from the other army, after the tab's own (engineers.ts). */
+const withReversed = (state: GameState, tab: Tab, list: (BuildingKind | UnitKind)[]): (BuildingKind | UnitKind)[] => {
+  const extra = (state.players[0]?.reversed ?? []).filter(k => UNITS[k].category === tab && !list.includes(k));
+  return extra.length ? [...list, ...extra] : list;
+};
 
 /** How many units a shift-click or shift+hotkey queues. */
 export const BATCH = 5;

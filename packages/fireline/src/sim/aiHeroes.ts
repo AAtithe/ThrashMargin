@@ -40,6 +40,8 @@ import { mendable } from './engineers';
 import { rigProblem, rigsOf, rigsSeenBy } from './engineers';
 // heroes:E4.
 import { doFieldworks, fieldworksProblem } from './engineers';
+// heroes:E5.
+import { reversible } from './engineers';
 import { RIG_MAX } from './rules';
 import { AI_CHARGES, aiCommandoDetonate, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
@@ -143,7 +145,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
 
     if (kind === 'engineer') {
-      if (u.hero.active?.kind === 'capture' || u.hero.active?.kind === 'rig' || u.hero.active?.kind === 'unrig') continue;
+      if (u.hero.active?.kind === 'capture' || u.hero.active?.kind === 'rig' || u.hero.active?.kind === 'unrig' || u.hero.active?.kind === 'reverse') continue;
       if (e && s.tick - e.since > ERRAND_TICKS) {
         drop(e, true);
         goHome(u);
@@ -419,6 +421,19 @@ function engineerIdle(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p
   }
   if (worst) {
     doAttack(s, owner, [u.id], worst.id, false);
+    return;
+  }
+  // heroes:E5. A captured Research Lab or Tech Centre, or a captured War Factory or Barracks beside one of its
+  // own of the kind, near home and unguarded: it takes it apart.
+  const taken = s.buildings.find(
+    b =>
+      reversible(s, u, b) &&
+      (b.kind === 'researchlab' || b.kind === 'techcentre' || s.buildings.some(o => o.owner === owner && o.kind === b.kind && o.takenFrom === undefined && o.hp > 0)) &&
+      dist(buildingCentre(b).x, buildingCentre(b).y, home.x, home.y) <= MEND_REACH * 2 &&
+      !guarded(buildingCentre(b), 6),
+  );
+  if (taken) {
+    doAttack(s, owner, [u.id], taken.id, false);
     return;
   }
   // heroes:E3. Capture ready and room for another rig: it rigs the structure of its own nearest the enemy.

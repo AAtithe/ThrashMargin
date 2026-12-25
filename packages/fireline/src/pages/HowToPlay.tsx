@@ -8,6 +8,8 @@ import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RAN
 import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS } from '../sim/rules';
 // heroes:E4.
 import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
+// heroes:E5.
+import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
@@ -524,6 +526,17 @@ export default function HowToPlay() {
               build on is skipped. The computer's Engineer lays one line in front of its Command Yard, toward you.
             </li>
             {/* heroes:E4 end. */}
+            {/* heroes:E5 begin. Reverse engineering (engineers.ts). */}
+            <li data-testid="howto-engineer-reverse">
+              The <strong>Engineer</strong> takes captured structures apart. Right-click a War Factory, Barracks, Research Lab or
+              Tech Centre your Engineer captured: he dismantles it in {seconds(DISMANTLE_TICKS)} beside it (a hit or a step stops
+              him). A War Factory or Barracks of the other army puts its best vehicle or soldier that your army cannot field on
+              your build list for the rest of the battle; in a campaign mission you keep its plans if you win. A Research Lab or
+              Tech Centre pays back {Math.round(DISMANTLE_REFUND * 100)}% of its price and gives you one technology they have
+              finished; anything with nothing to teach pays back the same share. A damaged one is mended first. The computer
+              takes apart the labs it captures, and a War Factory or Barracks when it has its own.
+            </li>
+            {/* heroes:E5 end. */}
             <li>
               The <strong>Commando</strong> plants remote charges. Select him and right-click an enemy structure: he walks there
               and plants one, {seconds(CHARGE_PLANT_TICKS)} standing beside it (a hit or a step stops him). Shift-click more

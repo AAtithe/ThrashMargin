@@ -390,7 +390,7 @@ export function HeroBar({
               style={{ '--sweep': `${Math.round(sweep * 360)}deg` } as CSSProperties}
             >
               <span>{ab.name}</span>
-              {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : busy.kind === 'plant' ? `Planting ${Math.round(busy.progress * 100)}%` : /* heroes:E3 */ busy.kind === 'rig' ? `Rigging ${Math.round(busy.progress * 100)}%` : busy.kind === 'unrig' ? `Defusing ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
+              {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : busy.kind === 'plant' ? `Planting ${Math.round(busy.progress * 100)}%` : /* heroes:E3 */ busy.kind === 'rig' ? `Rigging ${Math.round(busy.progress * 100)}%` : busy.kind === 'unrig' ? `Defusing ${Math.round(busy.progress * 100)}%` : busy.kind === 'reverse' ? `Dismantling ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
               {!busy && (u.hero.abilityCd > 0 || doing) && (
                 <small>{[u.hero.abilityCd > 0 ? `${Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s` : null, doing].filter(Boolean).join(' · ')}</small>
               )}

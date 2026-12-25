@@ -485,6 +485,8 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   // heroes:E3. Rigging or defusing a rig (engineers.ts).
   if (u.hero.active?.kind === 'rig') return 'Busy rigging';
   if (u.hero.active?.kind === 'unrig') return 'Busy defusing';
+  // heroes:E5.
+  if (u.hero.active?.kind === 'reverse') return 'Busy dismantling';
   if (u.hero.abilityCd > 0) return `${spec.name} is not ready`;
   if (spec.target === 'none') return null;
   const b = Number.isInteger(target) ? s.buildings.find(v => v.id === target && v.hp > 0) : undefined;
@@ -789,6 +791,8 @@ export function completeCapture(s: GameState, u: Unit, b: Building): void {
   b.ty = -b.ty;
   delete b.sabotagedUntil;
   delete b.forged;
+  // heroes:E5. Where it came from, for reverse engineering (engineers.ts); taken back, it is plain again.
+  if (from !== u.owner) b.takenFrom = from;
   const c = buildingCentre(b);
   s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: Math.max(BUILDINGS[b.kind].w, BUILDINGS[b.kind].h) });
   tell(s, u.owner, `The Engineer captured the enemy ${buildingSpecOf(s, b).name}.`, 'good');

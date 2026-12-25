@@ -2615,6 +2615,17 @@ export const FIELDWORKS_LENGTH = 3;
 export const FIELDWORKS_TICKS = 30;
 export const FIELDWORKS_REACH = 2;
 // heroes:E4 end.
+// heroes:E5 begin. The Engineer's reverse engineering (engineers.ts, fireline-heroes-design.md §2 E5).
+/**
+ * (The design's REVERSE_TICKS: that name is the Armour Command's reverse.) Told to a structure his side captured (`Building.takenFrom`), a War Factory, Barracks, Research Lab or
+ * Tech Centre, the Engineer dismantles it in DISMANTLE_TICKS standing beside it (any wound stops him). A War
+ * Factory or Barracks adds the other army's best unit of its kind that his side cannot field to his side's
+ * build list for the battle; a Research Lab or Tech Centre pays back DISMANTLE_REFUND of its price and gives
+ * one technology the other side has finished. With nothing to learn, the structure pays back DISMANTLE_REFUND.
+ */
+export const DISMANTLE_TICKS = 200;
+export const DISMANTLE_REFUND = 0.5;
+// heroes:E5 end.
 /**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.

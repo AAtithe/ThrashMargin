@@ -371,9 +371,11 @@ export const setupOf = (s: GameState): SkirmishSetup => s.setup ?? LEGACY_SETUP;
  * 'advanced' tech, the original game's with 'standard'.
  */
 export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | UnitKind): boolean {
-  if (owner === 0 && s.allowed && !s.allowed.includes(kind)) return false;
+  // heroes:E5. A unit the side's Engineer reverse-engineered is on its list whatever its army (engineers.ts).
+  const reversed = s.players[owner]?.reversed?.includes(kind as UnitKind) === true;
+  if (owner === 0 && s.allowed && !s.allowed.includes(kind) && !reversed) return false;
   // Round 6: an army fields only its own list (FACTION_MENUS); every kind for 'meridian' today.
-  if (!factionAllows(factionOf(s, owner), kind)) return false;
+  if (!factionAllows(factionOf(s, owner), kind) && !reversed) return false;
   // round6:B begin. Heroes in free play: heroes allowed in a skirmish only with setup.heroes (and advanced tech).
   // The Command Academy likewise, and the heroes themselves only once this side's Academy stands (so
   // they join the build lists with it). Never in a mission: its heroes are the campaign's own.
@@ -1208,7 +1210,7 @@ export function migrateState(raw: unknown): GameState | null {
         const act = migrateActive(h.active);
         // A charge being planted only on the Commando (commandos.ts, C1).
         // heroes:E3. Rigging and defusing a rig only on the Engineer (engineers.ts).
-        const active = (act?.kind === 'plant' && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig') && u.kind !== 'engineer') ? undefined : act;
+        const active = (act?.kind === 'plant' && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig' || act?.kind === 'reverse') && u.kind !== 'engineer') ? undefined : act;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
         // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
         if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
@@ -1352,6 +1354,8 @@ export function migrateState(raw: unknown): GameState | null {
   migrateCharges(out);
   // heroes:E3. The Engineer's rigs (engineers.ts), kept only when well formed.
   migrateRigs(out);
+  // heroes:E5. Reverse engineering: where a structure was taken from, and what a side has learned.
+  migrateReversed(out);
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
   // A campaign battle: its mission must at least have its objective lists, or it is not trusted.
@@ -1417,7 +1421,7 @@ function migrateActive(a: unknown): HeroState['active'] {
       ? { kind: 'plant', target: v.target as number, progress: v.progress as number, hp: v.hp as number }
       : undefined;
   // heroes:E3. The Engineer rigging or defusing a rig (engineers.ts): the same shape as a plant.
-  if (v.kind === 'rig' || v.kind === 'unrig')
+  if (v.kind === 'rig' || v.kind === 'unrig' || v.kind === 'reverse')
     return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
       ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number }
       : undefined;
@@ -1608,6 +1612,31 @@ function migrateRigs(out: GameState): void {
   out.rigs = kept;
 }
 // heroes:E3 end.
+
+// heroes:E5 begin.
+/**
+ * Reverse engineering (engineers.ts, fireline-heroes-design.md E5) from a save: a structure's `takenFrom`
+ * only as another side's number, a side's `reversed` only as distinct trainable unit kinds. Junk dropped.
+ */
+function migrateReversed(out: GameState): void {
+  const n = out.players.length;
+  if (out.buildings.some(b => b && typeof b === 'object' && 'takenFrom' in b))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object' || !('takenFrom' in b)) return b;
+      const t = b.takenFrom as unknown;
+      if (Number.isInteger(t) && (t as number) >= 0 && (t as number) < n && t !== b.owner) return b;
+      const { takenFrom: _t, ...rest } = b;
+      return rest as Building;
+    });
+  out.players = out.players.map(p => {
+    if (!p || typeof p !== 'object' || !('reversed' in p)) return p;
+    const r = (p as { reversed?: unknown }).reversed;
+    const kept = Array.isArray(r) ? r.filter((k, i) => typeof k === 'string' && k in UNITS && !UNITS[k as UnitKind].hero && r.indexOf(k) === i) : [];
+    const { reversed: _r, ...rest } = p;
+    return (kept.length ? { ...rest, reversed: kept as UnitKind[] } : rest) as PlayerState;
+  });
+}
+// heroes:E5 end.
 
 // round7:fortification begin.
 /**

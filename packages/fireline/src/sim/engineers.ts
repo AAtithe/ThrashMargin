@@ -24,6 +24,11 @@
  *   way there, one every FIELDWORKS_TICKS, free (worksStep). The computer lays one line in front of its
  *   Command Yard, toward the enemy, when its Engineer is idle.
  *
+ * - E5, reverse engineering (heroes:E5): told to a War Factory, Barracks, Research Lab or Tech Centre his
+ *   side captured (`Building.takenFrom`), he dismantles it in DISMANTLE_TICKS (reverseEngineer): the other
+ *   army's best unit of its kind his side lacks goes on its build list (`PlayerState.reversed`; in a
+ *   campaign mission the stolen-plans path, kept on a win), or half its price back and a technology.
+ *
  * Heroes exist only in missions, planet battles and free play with heroes on, so nothing here acts
  * anywhere else. Everything reads only the state and the tick: no clock, no dice.
  */
@@ -31,6 +36,10 @@ import { buildingCentre, dist, distToBuilding, occupancy, onMap } from './grid';
 // heroes:E4.
 import { doMove, placementProblem } from './commands';
 import { addBuilding } from './state';
+// heroes:E5.
+import { syncSkirmishPowers, techAllowed } from './state';
+import { grantUpgrade, stealableUpgrade } from './research';
+import { DISMANTLE_REFUND, DISMANTLE_TICKS, UPGRADES, type UnitKind } from './rules';
 import { FIELDWORKS_LENGTH, FIELDWORKS_REACH, FIELDWORKS_TICKS } from './rules';
 import { defuseCharge } from './commandos';
 import { approach, type ErrandHooks } from './heroErrand';
@@ -66,8 +75,10 @@ export function engineerErrandFits(s: GameState, u: Unit, target: number): boole
  * What the Engineer `u` does when told to one of his own team's structures: mend it while damaged
  * (E1); heroes:E3, rig one of his own side's whole structures. Null: nothing (the order is refused).
  */
-export function ownJob(s: GameState, u: Unit, b: Building): 'mend' | 'rig' | null {
+export function ownJob(s: GameState, u: Unit, b: Building): 'mend' | 'reverse' | 'rig' | null {
   if (mendable(s, u, b)) return 'mend';
+  // heroes:E5. A structure his side captured, of a kind worth taking apart.
+  if (reversible(s, u, b)) return 'reverse';
   if (rigProblem(s, u, b, true) === null) return 'rig';
   return null;
 }
@@ -88,12 +99,20 @@ export function engineerErrandStep(s: GameState, u: Unit, h: ErrandHooks): boole
   const lost = 'The Engineer cannot reach it.';
   // heroes:E3. Rigging it or defusing a rig on it: he stands and works (engineerTick).
   const busy = u.hero.active;
-  if (busy && (busy.kind === 'rig' || busy.kind === 'unrig') && busy.target === b.id) {
+  if (busy && (busy.kind === 'rig' || busy.kind === 'unrig' || busy.kind === 'reverse') && busy.target === b.id) {
     h.stop();
     return true;
   }
   if (isAlly(s, u.owner, b.owner)) {
     const job = ownJob(s, u, b);
+    // heroes:E5. Dismantling a structure his side captured: beside it, at once.
+    if (job === 'reverse') {
+      if (!approach(s, u, b, HERO_ABILITY.engineer.range, h.go, h.done, lost)) return true;
+      h.stop();
+      u.hero.active = { kind: 'reverse', target: b.id, progress: 0, hp: u.hp };
+      tell(s, u.owner, `The Engineer is taking the captured ${buildingSpecOf(s, b).name} apart.`, 'info');
+      return true;
+    }
     // heroes:E3. Rigging his own whole structure: beside it, once Capture is ready.
     if (job === 'rig') {
       if (!approach(s, u, b, HERO_ABILITY.engineer.range, h.go, h.done, lost)) return true;
@@ -183,12 +202,15 @@ export function engineerStatus(s: GameState, u: Unit): string | null {
   const a = u.hero.active;
   if (a?.kind === 'rig') return `Rigging ${Math.floor(a.progress * 100)}%`;
   if (a?.kind === 'unrig') return `Defusing ${Math.floor(a.progress * 100)}%`;
+  // heroes:E5. Taking a captured structure apart.
+  if (a?.kind === 'reverse') return `Dismantling ${Math.floor(a.progress * 100)}%`;
   // heroes:E4. Raising a sandbag line.
   if (u.hero.works) return `Sandbags ${u.hero.works.i}/${FIELDWORKS_LENGTH}`;
   if (u.order.type === 'attack') {
     const id = u.order.target;
     const b = s.buildings.find(x => x.id === id);
     if (b && isAlly(s, u.owner, b.owner) && ownJob(s, u, b) === 'rig') return 'To rig';
+    if (b && isAlly(s, u.owner, b.owner) && ownJob(s, u, b) === 'reverse') return 'To dismantle';
     if (b && isAlly(s, u.owner, b.owner)) {
       return distToBuilding(u.x, u.y, b) <= HERO_ABILITY.engineer.range ? `Mending ${Math.floor((b.hp / structureMaxHp(s, b)) * 100)}%` : 'To mend';
     }
@@ -255,6 +277,11 @@ export function startUnrig(s: GameState, u: Unit, b: Building): boolean {
 export function engineerTick(s: GameState, u: Unit): void {
   const h = u.hero!;
   const a = h.active;
+  // heroes:E5. Dismantling a captured structure has its own step.
+  if (a?.kind === 'reverse') {
+    reverseTick(s, u);
+    return;
+  }
   if (!a || (a.kind !== 'rig' && a.kind !== 'unrig')) return;
   const b = s.buildings.find(x => x.id === a.target);
   const moved = u.path.length > 0 || !(u.order.type === 'idle' || (u.order.type === 'attack' && u.order.target === a.target));
@@ -437,3 +464,83 @@ export function worksStep(s: GameState, u: Unit): void {
   tell(s, u.owner, 'The Engineer has raised the sandbag line.', 'good');
 }
 // heroes:E4 end.
+
+// heroes:E5 begin. Reverse engineering (fireline-heroes-design.md §2 E5).
+
+/** The structures worth taking apart, and the kind of unit each teaches. */
+const REVERSE_KINDS: Partial<Record<Building['kind'], 'vehicle' | 'infantry' | 'tech'>> = { factory: 'vehicle', barracks: 'infantry', researchlab: 'tech', techcentre: 'tech' };
+
+/** True for a structure the Engineer `u` would take apart: his side's own, captured from another side, of REVERSE_KINDS. */
+export function reversible(s: GameState, u: Unit, b: Building): boolean {
+  return u.kind === 'engineer' && !!u.hero && b.hp > 0 && b.owner === u.owner && b.takenFrom !== undefined && b.takenFrom !== u.owner && REVERSE_KINDS[b.kind] !== undefined;
+}
+
+/**
+ * The unit side `owner` would learn from a `category` structure of side `from`: the dearest kind of that
+ * category `from` may field and `owner` may not (yet could, its requirements met), never a hero or a
+ * General; ties by name. Null: nothing to learn.
+ */
+export function reverseBlueprint(s: GameState, owner: Owner, from: Owner, category: 'vehicle' | 'infantry'): UnitKind | null {
+  let best: UnitKind | null = null;
+  for (const k of (Object.keys(UNITS) as UnitKind[]).sort()) {
+    const spec = UNITS[k];
+    if (spec.category !== category || spec.hero || spec.powerOnly || k === 'general' || spec.cost <= 0) continue;
+    if (!techAllowed(s, from, k) || techAllowed(s, owner, k)) continue;
+    // Its requirements are structures the side may build (a mission's list included).
+    if (!spec.requires.every(r => techAllowed(s, owner, r))) continue;
+    if (!best || spec.cost > UNITS[best].cost) best = k;
+  }
+  return best;
+}
+
+/** One tick of dismantling, in place: a wound, a step or the structure gone stops him; done, reverseEngineer. */
+function reverseTick(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  const a = h.active as { kind: 'reverse'; target: number; progress: number; hp: number };
+  const b = s.buildings.find(x => x.id === a.target);
+  const moved = u.path.length > 0 || !(u.order.type === 'idle' || (u.order.type === 'attack' && u.order.target === a.target));
+  const hurt = u.hp < a.hp;
+  if (u.hp > a.hp) a.hp = u.hp;
+  if (!b || !reversible(s, u, b) || moved || hurt || distToBuilding(u.x, u.y, b) > HERO_ABILITY.engineer.range + 0.6) {
+    delete h.active;
+    if (b && b.hp > 0) tell(s, u.owner, hurt ? 'The Engineer was hit: the dismantling stopped.' : 'The Engineer stopped dismantling.', 'bad');
+    return;
+  }
+  const n = Math.round(a.progress * DISMANTLE_TICKS) + 1;
+  a.progress = Math.min(1, n / DISMANTLE_TICKS);
+  if (n < DISMANTLE_TICKS) return;
+  delete h.active;
+  reverseEngineer(s, u.owner, b);
+}
+
+/**
+ * Side `owner` has taken captured structure `b` apart, in place: it is gone (no crew, no wreck), and the
+ * side learns its unit, or gets DISMANTLE_REFUND of its price and a technology. In a campaign mission, side
+ * 0's new unit goes the way of the Spy's stolen plans (`s.allowed` and `mission.stolen`, kept on a win).
+ */
+export function reverseEngineer(s: GameState, owner: Owner, b: Building): void {
+  const from = b.takenFrom!;
+  const spec = buildingSpecOf(s, b);
+  const what = REVERSE_KINDS[b.kind]!;
+  s.buildings = s.buildings.filter(x => x.id !== b.id);
+  s.effects.push({ id: s.nextId++, kind: 'sold', x: b.x + spec.w / 2, y: b.y + spec.h / 2, at: s.tick, size: Math.max(spec.w, spec.h) });
+  const refund = Math.floor((spec.cost * DISMANTLE_REFUND) / 10) * 10;
+  const p = s.players[owner];
+  const unit = what === 'tech' ? null : reverseBlueprint(s, owner, from, what);
+  if (unit) {
+    p.reversed = [...(p.reversed ?? []), unit];
+    if (owner === 0 && s.mission && s.allowed) {
+      s.allowed = [...s.allowed, unit];
+      s.mission.stolen = [...(s.mission.stolen ?? []), unit];
+    }
+    tell(s, owner, `The Engineer took the captured ${spec.name} apart: we can build the ${UNITS[unit].name} now${owner === 0 && s.mission ? ', and keep it if we win' : ''}.`, 'good');
+  } else {
+    p.credits += refund;
+    const tech = what === 'tech' ? stealableUpgrade(s, owner, from) : null;
+    if (tech) grantUpgrade(s, owner, tech);
+    tell(s, owner, `The Engineer took the captured ${spec.name} apart: ${refund} credits back${tech ? ` and ${UPGRADES[tech].name}` : ''}.`, 'good');
+  }
+  tell(s, from, `The enemy has taken our captured ${spec.name} apart.`, 'bad');
+  syncSkirmishPowers(s);
+}
+// heroes:E5 end.

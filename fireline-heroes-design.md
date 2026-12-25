@@ -205,7 +205,7 @@ Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
 - [ ] **E4 Bridges and field works.** Rebuilds a blown bridge (C2) and raises a sandbag line on his own
   ground. (Replaces the dropped hot-wire.) The sandbag line is built (§2.2); the bridge half goes with C2,
   in the Commando's strand.
-- [ ] **E5 Reverse engineering.** Right-click a structure you captured (`Building.takenFrom`): he dismantles
+- [x] **E5 Reverse engineering.** Right-click a structure you captured (`Building.takenFrom`): he dismantles
   it over `REVERSE_TICKS = 200`. A War Factory or Barracks of the other army adds its best unit your army
   lacks to your build list for the battle (`Player.reversed`); a Lab or Tech Centre refunds half its cost
   and gives one upgrade. In a mission the plans are kept if you win.
@@ -252,7 +252,7 @@ The rules are the block marked `heroes:E3` in `src/sim/engineers.ts`; the consta
 - **Screen.** A RIGGED badge (ours always, theirs once our Engineer sees it); a line in the structure's
   selection panel (`src/game/EngineerNotes.tsx`); the hero bar says Rigging, Defusing or To rig; the toast on
   the right-click says rig or mend; How to play has its own paragraph with the numbers from `rules.ts`.
-- **Tests.** `scripts/drive-engineer.ts`, six sections marked (E3), 110 assertions.
+- **Tests.** `scripts/drive-engineer.ts`, six sections marked (E3), 72 assertions.
 
 ### 2.2 E4, the field works half, as built (2026-12-25)
 
@@ -274,7 +274,33 @@ The block marked `heroes:E4` in `engineers.ts`; `FIELDWORKS_LENGTH` (3), `FIELDW
   stands near that spot (`worksSpot`, `aiHeroes.ts`). The counter is the wall's own: it is a target like any.
 - **Screen.** The hero bar says Sandbags n/3; the Engineer's selection line (`EngineerHeroNote`) shows the
   line's progress or how to start one; How to play has a paragraph.
-- **Tests.** Two sections marked (E4) in `drive-engineer.ts`, 62 assertions.
+- **Tests.** Two sections marked (E4) in `drive-engineer.ts`, 24 assertions.
+
+### 2.3 E5 as built (2026-12-25)
+
+The block marked `heroes:E5` in `engineers.ts`. The design's `REVERSE_TICKS` was taken (Armour Command's
+reverse), so the constants are `DISMANTLE_TICKS` (200) and `DISMANTLE_REFUND` (0.5) in `rules.ts`.
+
+- **The mark.** `completeCapture` sets `Building.takenFrom` to the side it was taken from (cleared again if
+  that side takes it back). `migrateReversed` keeps it only as another side's number.
+- **The order.** The right-click on his own structure (`ownJob`): damaged, mended first; captured (a War
+  Factory, Barracks, Research Lab or Tech Centre), taken apart (`reversible`); otherwise rigged (E3). He
+  starts at once beside it (no Capture needed), `hero.active` kind `reverse`, stopped by a wound or a step.
+- **What it gives.** The structure goes, no crew and no wreck. A War Factory or Barracks: the dearest vehicle
+  or soldier the other side may field and his side may not, with its requirements within his side's reach
+  (`reverseBlueprint`), goes into `PlayerState.reversed`, which `techAllowed` reads past the army's list and,
+  in a mission, past `s.allowed`; the build tab shows it after its own items (`menuFor`). In a campaign mission
+  side 0's unit also joins `s.allowed` and `mission.stolen`, the Spy's stolen-plans path, kept on a win. A
+  Research Lab or Tech Centre, or anything with nothing to teach: `DISMANTLE_REFUND` of its price, and for a lab
+  one technology the other side has finished (`stealableUpgrade`, `grantUpgrade`).
+- **The computer.** Its idle Engineer takes apart a captured lab near home, and a captured War Factory or
+  Barracks only when it has one of its own of the kind (the computer's builder does not use a learned unit,
+  so a factory it cannot replace is worth more standing).
+- **Screen.** A line on our captured structure saying what taking it apart would give (`TakenNote`); the hero
+  bar says Dismantling or To dismantle; the toast says so; How to play has a paragraph.
+- **Tests.** Four sections marked (E5) in `drive-engineer.ts`, 30 assertions: Meridian learning Ashen's
+  vehicle in free play, a lab's refund and technology, a mission's plans kept through `missionOutcome`, the
+  computer.
 
 ## 3. The Ace (`src/sim/ace.ts`, `scripts/drive-ace.ts`)
 
@@ -646,3 +672,4 @@ D1, U1 to U2), then the later rounds strand by strand.
   and nothing stalls.
 - 2026-12-25: E3 built (§2.1): the Engineer rigs his own structures, set off by an enemy capture or Spy, seen and defused only by an enemy Engineer; the computer rigs its front and its Spy avoids a found rig; the Combine's rigged Refinery in Fireline (`engineers.ts`, six sections in `drive-engineer.ts`).
 - 2026-12-25: E4's field works half (§2.2): the Engineer's sandbag line on his own ground (`fieldworks` action, Ctrl + right-click), the computer's line before its Command Yard; the bridge half stays with the Commando's C2.
+- 2026-12-25: E5 built (§2.3): a captured War Factory, Barracks, Research Lab or Tech Centre taken apart by the Engineer (`Building.takenFrom`, `PlayerState.reversed`, plans kept from a mission through the stolen-plans path).

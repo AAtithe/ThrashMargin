@@ -553,7 +553,7 @@ function heroes(s: GameState, ctx: Ctx): void {
     // The Engineer patches up friendly vehicles beside him, and sweeps his side's structures (engineers.ts, E2).
     if (u.kind === 'engineer') {
       // heroes:E3. Rigging his own structure or defusing an enemy's rig.
-      if (h.active?.kind === 'rig' || h.active?.kind === 'unrig') engineerTick(s, u);
+      if (h.active?.kind === 'rig' || h.active?.kind === 'unrig' || /* heroes:E5 */ h.active?.kind === 'reverse') engineerTick(s, u);
       // heroes:E4. A sandbag line he is raising.
       if (h.works) worksStep(s, u);
       engineerSweepStep(s, u);

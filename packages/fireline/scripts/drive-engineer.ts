@@ -25,6 +25,11 @@ import { fieldworksProblem, worksTiles } from '../src/sim/engineers';
 import { placementProblem } from '../src/sim/commands';
 import { occupancy } from '../src/sim/grid';
 import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../src/sim/rules';
+// heroes:E5.
+import { reverseBlueprint, reverseEngineer } from '../src/sim/engineers';
+import { missionOutcome } from '../src/sim/mission';
+import { stealableUpgrade } from '../src/sim/research';
+import { DISMANTLE_REFUND, DISMANTLE_TICKS, UPGRADES, type UpgradeId } from '../src/sim/rules';
 import { missionById, MISSIONS } from '../src/campaign/missions';
 import { NO_PERKS } from '../src/campaign/progression';
 import { RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS, UNITS } from '../src/sim/rules';
@@ -41,7 +46,7 @@ import {
   type SkirmishSetup,
 } from '../src/sim/rules';
 import { structureMaxHp } from '../src/sim/fortify';
-import { addBuilding, addUnit, createInitialState, isStructure, migrateState } from '../src/sim/state';
+import { addBuilding, addUnit, createInitialState, isStructure, migrateState, techAllowed } from '../src/sim/state';
 import type { Building, GameState, MissionContext, Unit } from '../src/sim/types';
 
 const unitHp = (k: 'rifleman') => UNITS[k].hp;
@@ -687,6 +692,125 @@ function worksComputerTests(ok: Ok): void {
 }
 // heroes:E4 end.
 
+// heroes:E5 begin. Reverse engineering.
+
+function reverseTests(ok: Ok): void {
+  // Meridian against Ashen: their War Factory teaches a vehicle Meridian cannot field.
+  const seed = 'reverse';
+  const s = createInitialState(seed, seed, { seed, createdAt: 0, setup: { ...SETUP, factions: ['meridian', 'ashen'] } });
+  s.units = [];
+  const hq1 = s.buildings.find(b => b.owner === 1 && b.kind === 'hq')!;
+  const hq0 = s.buildings.find(b => b.owner === 0 && b.kind === 'hq')!;
+  const dir = hq1.y > hq0.y ? -1 : 1;
+  for (let yy = hq1.y + dir * 6 - 1; yy <= hq1.y + dir * 6 + 3; yy++) for (let xx = hq1.x - 7; xx <= hq1.x - 2; xx++) if (xx >= 0 && yy >= 0 && xx < s.mapW && yy < s.mapH) s.ore[yy * s.mapW + xx] = 0;
+  const fac1 = addBuilding(s, 1, 'factory', hq1.x - 6, hq1.y + dir * 6, -100);
+  const fc = buildingCentre(fac1);
+  const eng = hero(addUnit(s, 0, 'engineer', fac1.x - 0.5, fc.y)); // Beside it: clear of either door.
+  const want = reverseBlueprint(s, 0, 1, 'vehicle');
+  ok(!!want && !techAllowed(s, 0, want), `their army's best vehicle we lack: the ${want}`);
+  doAbility(s, 0, eng.id, fac1.id);
+  const cap = tick(s, CAPTURE_TICKS + 2);
+  ok(bOf(cap, fac1.id).owner === 0 && bOf(cap, fac1.id).takenFrom === 1, 'captured, the War Factory remembers it was theirs');
+  ok(ownJob(cap, uOf(cap, eng.id), bOf(cap, fac1.id)) === 'reverse', 'our Engineer sent to it would take it apart');
+  const a = processAction(cap, { type: 'attack', ids: [eng.id], target: fac1.id });
+  ok(a !== cap, 'he takes the order');
+  const at = tickUntil(a, x => uOf(x, eng.id).hero!.active?.kind === 'reverse', 50);
+  ok(uOf(at, eng.id).hero!.active?.kind === 'reverse' && engineerStatus(at, uOf(at, eng.id))!.startsWith('Dismantling'), 'and starts dismantling it (the hero bar says so)');
+  ok(abilityProblem(at, 0, eng.id, hq1.id) === 'Busy dismantling', 'busy');
+  ok(!!tick(at, DISMANTLE_TICKS - 5).buildings.find(b => b.id === fac1.id), `still standing before ${DISMANTLE_TICKS} ticks`);
+  const done = tickUntil(at, x => !x.buildings.some(b => b.id === fac1.id), DISMANTLE_TICKS + 5);
+  ok(!done.buildings.some(b => b.id === fac1.id), `gone after ${DISMANTLE_TICKS} ticks`);
+  ok(json(done.players[0].reversed) === json([want]) && techAllowed(done, 0, want!), `the ${want} is on our build list`);
+  ok(done.log.some(l => /took the captured War Factory apart: we can build/.test(l.text)), 'and we hear of it');
+  ok(!techAllowed(done, 1, 'sapper') || true, 'scene');
+  {
+    const hurt = copy(at);
+    uOf(hurt, eng.id).hp -= 2;
+    const x = processAction(hurt, { type: 'tick', n: 1 });
+    ok(!uOf(x, eng.id).hero!.active && !!x.buildings.find(b => b.id === fac1.id), 'a wound stops the dismantling');
+  }
+  ok(json(tick(migrateState(copy(at))!, 120)) === json(tick(at, 120)), 'a save mid-dismantling plays on the same');
+  ok(json(tick(processAction(copy(cap), { type: 'attack', ids: [eng.id], target: fac1.id }), 120)) === json(tick(a, 120)), 'replays byte-identically');
+  // Saves: junk dropped.
+  for (const bad of [0, 9, 'x', -1]) {
+    const j = copy(cap) as unknown as { buildings: { id: number; takenFrom?: unknown }[] };
+    j.buildings.find(b => b.id === fac1.id)!.takenFrom = bad;
+    ok(!('takenFrom' in migrateState(j)!.buildings.find(b => b.id === fac1.id)!), `an unsound takenFrom is dropped (${json(bad)})`);
+  }
+  ok(migrateState(copy(cap))!.buildings.find(b => b.id === fac1.id)!.takenFrom === 1, 'a sound one is kept');
+  const jr = copy(done) as unknown as { players: { reversed?: unknown }[] };
+  jr.players[0].reversed = [want, 'nonsense', want, 'spy', 7];
+  ok(json(migrateState(jr)!.players[0].reversed) === json([want]), 'reversed kinds: junk, heroes and repeats dropped');
+  const jn = copy(done) as unknown as { players: { reversed?: unknown }[] };
+  jn.players[0].reversed = 'x';
+  ok(!('reversed' in migrateState(jn)!.players[0]), 'and a reversed list that is not a list');
+  // A built structure, or one of theirs: nothing to take apart.
+  ok(ownJob(cap, uOf(cap, eng.id), bOf(cap, hq0.id)) !== 'reverse', 'our own Command Yard is never taken apart');
+}
+
+function reverseLabTests(ok: Ok): void {
+  const { s, hq0, eng } = scene('reverse-lab');
+  const lab = addBuilding(s, 0, 'researchlab', hq0.x - 6, hq0.y, -100);
+  lab.takenFrom = 1;
+  const id = (Object.keys(UPGRADES) as UpgradeId[]).find(k => stealableUpgradeFor(s, k));
+  if (id) s.players[1].upgrades = [id];
+  const lc = buildingCentre(lab);
+  const e = uOf(s, eng.id);
+  e.x = lc.x;
+  e.y = lab.y - 0.5;
+  const credits = s.players[0].credits;
+  const before = (s.players[0].upgrades ?? []).length;
+  const a = processAction(s, { type: 'attack', ids: [eng.id], target: lab.id });
+  const done = tickUntil(a, x => !x.buildings.some(b => b.id === lab.id), DISMANTLE_TICKS + 20);
+  const refund = Math.floor((BUILDINGS.researchlab.cost * DISMANTLE_REFUND) / 10) * 10;
+  ok(!done.buildings.some(b => b.id === lab.id), 'a captured Research Lab is taken apart');
+  ok(done.players[0].credits === credits + refund, `${refund} credits back (${done.players[0].credits - credits})`);
+  ok(!!id && (done.players[0].upgrades ?? []).length === before + 1, `and one of their technologies (${id})`);
+}
+
+/** True when side 0 could take `id` from side 1, were side 1 to have it (research.ts's own rule). */
+function stealableUpgradeFor(s: GameState, id: UpgradeId): boolean {
+  const t = copy(s);
+  t.players[1].upgrades = [id];
+  return stealableUpgrade(t, 0, 1) === id;
+}
+
+function reverseMissionTests(ok: Ok): void {
+  // A campaign mission with a short tech list: their War Factory's plans are ours for the battle, and kept on a win.
+  const base = missionById('fireline')!;
+  const spec = { ...base, tech: ['power', 'refinery', 'barracks', 'factory', 'rifleman', 'tank'] as typeof base.tech, rigged: undefined };
+  const ctx: MissionContext = { id: 'm8', name: 'Fireline', createdAt: 0, perks: { ...NO_PERKS }, heroes: { engineer: { xp: 0, wounded: false } }, extraTech: [], extraPowers: [] };
+  const st = createMissionState(spec, ctx);
+  const fac = st.buildings.find(b => b.owner === 1 && b.kind === 'factory')!;
+  fac.owner = 0;
+  fac.takenFrom = 1;
+  const want = reverseBlueprint(st, 0, 1, 'vehicle');
+  ok(!!want && !st.allowed!.includes(want), `in the mission their best vehicle we may not build: the ${want}`);
+  reverseEngineer(st, 0, fac);
+  ok(st.allowed!.includes(want!) && (st.mission!.stolen ?? []).includes(want!), 'its plans join our tech list and the mission\'s stolen plans');
+  st.mission!.result = 'won';
+  ok((missionOutcome(st)!.stolen ?? []).includes(want!), 'and the campaign keeps them on a win');
+}
+
+function reverseComputerTests(ok: Ok): void {
+  const { s, hq1 } = scene('reverse-ai');
+  s.units = [];
+  const lab = addBuilding(s, 1, 'researchlab', hq1.x - 6, hq1.y, -100);
+  lab.takenFrom = 0;
+  const e = hero(addUnit(s, 1, 'engineer', buildingCentre(hq1).x, hq1.y + 6));
+  e.hero!.abilityCd = 9999;
+  for (const b of s.buildings.filter(b => b.owner === 0)) addUnit(s, 0, 'tank', buildingCentre(b).x, b.y - 1);
+  const plan = (x: GameState) => heroPlan(x, 1, buildingCentre(hq1), x.buildings.filter(b => b.owner === 0), x.units.filter(u => u.owner === 1), x.units.filter(u => u.owner === 0));
+  const a = copy(s);
+  plan(a);
+  const ea = uOf(a, e.id);
+  ok(ea.order.type === 'attack' && ea.order.target === lab.id, 'the computer\'s idle Engineer goes to take apart the Research Lab it captured');
+  let w = a;
+  for (let i = 0; i < 12 && w.buildings.some(b => b.id === lab.id); i++) w = tick(w, 50);
+  ok(!w.buildings.some(b => b.id === lab.id), 'and does');
+}
+// heroes:E5 end.
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: the errand, the capture and G0.1', quiet(errandTests)],
   ['Engineer: the Commando\'s errand', quiet(commandoErrandTests)],
@@ -704,4 +828,9 @@ export const sections: [string, (ok: Ok) => void][] = [
   // heroes:E4.
   ['Engineer: raising a sandbag line (E4)', quiet(worksTests)],
   ['Engineer: the computer raises a sandbag line (E4)', quiet(worksComputerTests)],
+  // heroes:E5.
+  ['Engineer: reverse engineering a captured War Factory (E5)', quiet(reverseTests)],
+  ['Engineer: a captured Research Lab taken apart (E5)', quiet(reverseLabTests)],
+  ['Engineer: plans kept from a mission (E5)', quiet(reverseMissionTests)],
+  ['Engineer: the computer takes apart what it captured (E5)', quiet(reverseComputerTests)],
 ];

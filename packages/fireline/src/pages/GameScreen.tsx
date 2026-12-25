@@ -965,7 +965,8 @@ export function Battle({
         if (menders.length && dispatch({ type: 'attack', ids: menders, target: targetBuilding.id, queue })) {
           // heroes:E3. Or rig it, when it is whole (engineers.ts).
           const job = ownJob(s, mine[0], targetBuilding);
-          if (mine.length === 1) showToast(job === 'rig' ? (mine[0].hero!.abilityCd > 0 ? `The Engineer will rig the ${BUILDINGS[targetBuilding.kind].name} once Capture is ready` : `The Engineer is going to rig the ${BUILDINGS[targetBuilding.kind].name}`) : `The Engineer is going to mend the ${BUILDINGS[targetBuilding.kind].name}`);
+          if (mine.length === 1 && job === 'reverse') showToast(`The Engineer is going to take the captured ${BUILDINGS[targetBuilding.kind].name} apart`);
+          else if (mine.length === 1) showToast(job === 'rig' ? (mine[0].hero!.abilityCd > 0 ? `The Engineer will rig the ${BUILDINGS[targetBuilding.kind].name} once Capture is ready` : `The Engineer is going to rig the ${BUILDINGS[targetBuilding.kind].name}`) : `The Engineer is going to mend the ${BUILDINGS[targetBuilding.kind].name}`);
           const rest = mine.filter(u => !menders.includes(u.id)).map(u => u.id);
           if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
           ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
