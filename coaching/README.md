@@ -67,3 +67,12 @@ A CEO coaching game for Tom Stanley.
   weekly call theme becomes leading the people he hired, the stop-being-CFO challenge stands down
   (`gone`), and handing the CFO the month end counts as CFO execution handed over. The ten opening
   calls are a fixed diagnostic and stay as they are. Rules in `scripts/drive.ts`.
+- What has changed (portal): Future, What has changed (also linked from the foot of Today). He writes a
+  change in plain words; the coach task `adapt` (coach.ts) reads it against a snapshot of the ledger
+  (`adaptSnapshot`) and proposes up to six changes from a fixed set of operations (`ADAPT_OPS`: add a
+  leader, add, retarget or remove a habit, add or retire a rule, add a person, an action, a procedure, or
+  a standing fact), plus an optional practice call. Each change maps to an existing engine function
+  (`applyChange`), is checked on the server and again in the browser (`readAdapt`), and applies only
+  when he taps Apply. Standing facts (`S.facts`, at most 30) are sent with every coach request and
+  placed in every prompt by `roleBlock`, so the coach keeps adapting afterwards. With the coach off he can
+  still keep facts. Applied changes are logged in `S.adaptLog`. Rules in `scripts/drive.ts`.

@@ -521,7 +521,7 @@ const hoursChip=h=>{const n=Number(h)||0;const opts=PICK.hours.map(x=>parseInt(x
 const wc=s=>(String(s||'').trim().match(/\S+/g)||[]).length;
 
 const blankFuture=()=>({game:'',gameWords:'',targetHours:45,daysOff:30,income:0,hourly:200,letter:'',pillars:Object.fromEntries(PILLARS.map(([k])=>[k,{now:5,ten:''}]))});
-const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),team:[],handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
+const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),team:[],facts:[],adaptLog:[],handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
 
 function seedHabits(s,seen){
   const hs=Array.isArray(s.habits)?s.habits.slice():[];
@@ -1114,6 +1114,74 @@ function teamSummary(now=Date.now()){
       planOpen:plan.filter(t=>!t.done),planDone:plan.filter(t=>t.done).length,planTotal:plan.length,pulls:(S.handovers||[]).filter(h=>h.who===m.name).length};});
 }
 
+/* ---------- What has changed: he says it, the coach proposes, he applies ----------
+   The ledger adapts by data, not by code. He writes what has changed in plain words; the coach reads it
+   against a snapshot of his ledger and proposes a short list of changes from a fixed set of operations,
+   each mapped to a function the ledger already has. Nothing changes until he taps Apply, and every change
+   is checked again here. What should stay true becomes a standing fact, sent with every coach request, so
+   the coach keeps adapting long after the conversation. With the coach off he can still keep facts. */
+const ADAPT_OPS=['add_leader','add_habit','set_habit_target','remove_habit','add_rule','remove_rule','add_person','add_action','add_procedure','add_fact'];
+const ADAPT_NEEDS={add_leader:['name','role'],add_habit:['name'],set_habit_target:['name'],remove_habit:['name'],add_rule:['text'],remove_rule:['text'],add_person:['name'],add_action:['text'],add_procedure:['name'],add_fact:['text']};
+const facts=()=>(Array.isArray(S.facts)?S.facts:[]);
+const oneLine=(v,n)=>String(v==null?'':v).replace(/\s+/g,' ').replace(/\s*[\u2014\u2013]\s*/g,', ').trim().slice(0,n);
+function addFact(text,now=Date.now()){const v=oneLine(text,200);if(!v)return null;if(facts().some(f=>f.text.toLowerCase()===v.toLowerCase()))return null;const f={id:'f'+uid(),text:v,ts:now};S.facts=facts().concat(f).slice(-30);return f;}
+const habitByName=n=>habits().find(h=>h.name.toLowerCase()===oneLine(n,80).toLowerCase());
+const ruleByText=t=>rules().find(r=>r.toLowerCase().replace(/[.?]$/,'')===oneLine(t,200).toLowerCase().replace(/[.?]$/,''));
+const targetOf=v=>Math.max(1,Math.min(7,Math.round(Number(v))||1));
+function describeChange(c){
+  const n=oneLine(c.name,60),t=oneLine(c.text,200);
+  switch(c.op){
+    case 'add_leader':return `Add ${n} to your leadership team as ${oneLine(c.role,60)}`;
+    case 'add_habit':return `New non-negotiable: ${n}, ${targetOf(c.target)} a week`;
+    case 'set_habit_target':return `${n}: ${targetOf(c.target)} a week`;
+    case 'remove_habit':return `Stop tracking ${n}`;
+    case 'add_rule':return `New rule: ${t}`;
+    case 'remove_rule':return `Retire the rule: ${t}`;
+    case 'add_person':return `Add ${n} to the people you hand work to`;
+    case 'add_action':return `On your list, this ${HORIZONS[c.h]?c.h:'week'}: ${t}`;
+    case 'add_procedure':return `New procedure in Systems: ${n}${oneLine(c.owner,60)?`, owned by ${oneLine(c.owner,60)}`:''}`;
+    case 'add_fact':return `Remember: ${t}`;
+  }
+  return '';
+}
+/* Applies one proposed change. Returns what it did, or null when it does not apply (already there, missing, empty). */
+function applyChange(c,now=Date.now()){
+  if(!c||!ADAPT_OPS.includes(c.op))return null;
+  const n=oneLine(c.name,80),t=oneLine(c.text,200);
+  switch(c.op){
+    case 'add_leader':{const m=addLeader(c.role,c.name,now,now);return m?describeChange(c):null;}
+    case 'add_habit':{if(!n||habitByName(n))return null;S.habits=habits().concat({id:'h'+uid(),name:n,target:targetOf(c.target)});return describeChange(c);}
+    case 'set_habit_target':{const h=habitByName(n);if(!h||h.target===targetOf(c.target))return null;S.habits=habits().map(x=>x.id===h.id?{...x,target:targetOf(c.target)}:x);return describeChange(c);}
+    case 'remove_habit':{const h=habitByName(n);if(!h)return null;S.habits=habits().filter(x=>x.id!==h.id);return describeChange(c);}
+    case 'add_rule':{if(!t||ruleByText(t))return null;S.rules=rules().slice().concat(/[.?]$/.test(t)?t:t+'.');return describeChange(c);}
+    case 'remove_rule':{const r=ruleByText(t);if(!r)return null;S.rules=rules().filter(x=>x!==r);return describeChange(c);}
+    case 'add_person':{if(!n||(S.people||[]).includes(n))return null;S.people=(S.people||DEFAULT_PEOPLE.slice()).concat(n);return describeChange(c);}
+    case 'add_action':{if(!t||S.todos.some(x=>!x.done&&x.text.toLowerCase()===t.toLowerCase()))return null;addTodo({text:t,type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week',hours:0,source:'adapt-'+uid()});return describeChange(c);}
+    case 'add_procedure':{if(!n)return null;const pr=wtsAdd(n,'Firm',now);if(!pr)return null;const o=oneLine(c.owner,60);if(o)pr.owner=o;return describeChange(c);}
+    case 'add_fact':{return addFact(t,now)?describeChange(c):null;}
+  }
+  return null;
+}
+function logAdapt(said,summary,now=Date.now()){S.adaptLog=(Array.isArray(S.adaptLog)?S.adaptLog:[]).concat({ts:now,said:oneLine(said,300),summary:oneLine(summary,240)}).slice(-100);}
+/* What the coach sees of his ledger when he tells it something has changed. */
+function adaptSnapshot(){
+  return {habits:habits().map(h=>`${h.name}: ${h.target} a week`),rules:rules().slice(0,12),team:teamFacts().map(m=>`${m.name}, ${m.role}, since ${m.since}`),
+    people:(S.people||[]).slice(0,12),facts:facts().map(f=>f.text),openActions:S.todos.filter(t=>!t.done&&!isResetMove(t)).slice(0,10).map(t=>t.text),
+    procedures:wtsProcs().slice(0,30).map(p=>p.name+(p.owner?` (owner ${p.owner})`:'')),targetHours:Number(S.future.targetHours)||0,
+    chosenGame:(GAMES.find(g=>g.id===S.future.game)||{}).name||''};
+}
+/* The coach's answer, checked again here: unknown operations, empty fields and duplicates are dropped. */
+function readAdapt(r){
+  if(!r||typeof r!=='object')return null;if(r.concern===true)return {concern:true};
+  if(!Array.isArray(r.changes))return null;
+  const seen=new Set();
+  const changes=r.changes.filter(c=>c&&ADAPT_OPS.includes(c.op)).map(c=>({op:c.op,why:oneLine(c.why,240),text:oneLine(c.text,200),name:oneLine(c.name,80),role:oneLine(c.role,60),owner:oneLine(c.owner,60),target:targetOf(c.target),type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week'}))
+    .filter(c=>ADAPT_NEEDS[c.op].every(k=>c[k])).filter(c=>{const k=describeChange(c).toLowerCase();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
+  const call=r.call&&validCall({...r.call,todo:r.call.todo||{text:'x'}})&&r.call.todo?{title:clean(r.call.title),scene:clean(r.call.scene),opts:r.call.opts.slice(0,3).map(o=>({t:clean(o.t),v:o.v,n:clean(o.n)})),coach:r.call.coach.slice(0,3).map(clean),
+    todo:{text:clean(r.call.todo.text),type:['Start','Stop','Keep'].includes(r.call.todo.type)?r.call.todo.type:'Start',h:HORIZONS[r.call.todo.h]?r.call.todo.h:'week',hours:Math.max(0,Math.min(20,Number(r.call.todo.hours)||0))}}:null;
+  return {read:oneLine(r.read,700),changes,call};
+}
+
 /* ---------- Monthly close: his own month end ---------- */
 const MONTH_PTS=20;
 const MONTH_FOCUS=['Profit','Space','The deli turnaround','Handing over','My health'];
@@ -1368,7 +1436,7 @@ const GROUPS=[
   {k:'numbers',label:'Numbers',ico:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',pages:[['deli','Deli'],['stats','Stats'],['month','Month']]},
   {k:'ideas',label:'Ideas',ico:'<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>',pages:[['ideas','Ideas']]},
   {k:'coach',label:'Coach',ico:'<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',pages:[['journal','Notes'],['line','The line'],['coach','Session'],['calls','Play']]},
-  {k:'future',label:'Future',ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',pages:[['future','2030']]}
+  {k:'future',label:'Future',ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',pages:[['future','2030'],['adapt','What has changed']]}
 ];
 const groupOf=view=>GROUPS.find(G=>G.pages.some(([k])=>k===view))||GROUPS[0];
 function openGroup(k){const G=GROUPS.find(x=>x.k===k);if(!G)return null;const last=(S.lastPage||{})[k];return G.pages.some(([p])=>p===last)&&last!=='reset'?last:G.pages[0][0];}
@@ -1395,6 +1463,7 @@ function vToday(){
   ${vProgressCard(bookendDue?'':bookend)}
   ${rest.length?`<div class="card up-next"><div class="eyebrow">Also today</div>${rest.slice(0,5).map(vNowRow).join('')}${rest.length>5?`<p class="small muted">and ${rest.length-5} more in Week and Numbers.</p>`:''}</div>`:''}
   ${stars.length?`<div class="card big3-mini"><div class="spread"><div class="eyebrow">This week’s big three</div><button class="btn small ghost" data-tab="actions">Actions</button></div><ol>${stars.map(t=>`<li>${esc(t.text)}</li>`).join('')}</ol></div>`:''}
+  <div class="card"><div class="spread"><div><div class="eyebrow">Something changed?</div><p class="small muted">A hire, a new goal, a decision. Tell the ledger and it adapts.</p></div><button class="btn small ghost" data-tab="adapt">Tell it</button></div></div>
   </section>`;
 }
 /* ---------- Work the System: the business as a set of systems, written down and handed over ---------- */
@@ -1807,6 +1876,39 @@ function vRemindersCard(){
    <p class="small muted">Reminders go into your phone’s own calendar, so they arrive even when the ledger is closed. Pick the ones you want.</p>
    ${chipRow('rem',REMINDERS.map(r=>r.name),{multi:true,max:REMINDERS.length,selected:REMINDERS.filter(r=>r.on).map(r=>r.name)})}
    <div class="row"><button class="btn small" data-act="remindersIcs">Add to my calendar</button></div></div>`;
+}
+let AD={text:'',asking:false,res:null,done:{},err:''};
+function vAdapt(){
+  const r=AD.res;const log=(Array.isArray(S.adaptLog)?S.adaptLog:[]).slice(-6).reverse();
+  return `<section>
+  <div class="card" id="adapt"><div class="eyebrow">What has changed</div><h2>Tell the ledger. It adapts to you.</h2>
+   <p class="muted">A hire, a new goal, a decision, something you have stopped. Write it the way you would say it. ${AI?'The coach reads it against your ledger and suggests exactly what to change. Nothing changes until you apply it.':'The coach is not switched on, so the ledger cannot read this for you yet. Keep it as a standing fact now: every coach request uses your facts once the coach is on.'}</p>
+   <textarea id="adapt-text" rows="4" maxlength="1500" aria-label="What has changed" placeholder="I have hired Charlie Parker as CFO. I want to run five times a week, even short ones.">${esc(AD.text)}</textarea>
+   <div class="row">${AI?`<button class="btn" data-act="adaptAsk"${AD.asking?' disabled':''}>${AD.asking?'Reading your ledger...':'Adapt my ledger'}</button>`:''}<button class="btn small${AI?' ghost':''}" data-act="adaptFact">Keep it as a fact</button></div>
+   ${AD.err?`<p class="small delta-down">${esc(AD.err)}</p>`:''}</div>
+  ${r&&r.concern?SUPPORT:''}
+  ${r&&!r.concern?`<div class="card" id="adapt-result"><div class="eyebrow">The coach&rsquo;s read</div>${r.read?`<p>${esc(r.read)}</p>`:''}
+   ${r.changes.length?`<div class="lbl small">Suggested changes</div>${r.changes.map((c,i)=>`<div class="habit"><div><div class="lbl">${esc(describeChange(c))}</div>${c.why?`<div class="small muted">${esc(c.why)}</div>`:''}</div>${AD.done[i]?`<span class="small ${AD.done[i]==='applied'?'delta-up':'muted'}">${AD.done[i]==='applied'?'Applied':AD.done[i]==='dropped'?'Not this':'Already there'}</span>`:`<div class="row"><button class="btn small" data-act="adaptApply" data-i="${i}">Apply</button><button class="btn small ghost" data-act="adaptDrop" data-i="${i}">Not this</button></div>`}</div>`).join('')}
+    ${r.changes.some((_,i)=>!AD.done[i])?`<div class="row"><button class="btn" data-act="adaptApplyAll">Apply all</button></div>`:''}`:'<p class="small muted">Nothing in the ledger needs to change for this.</p>'}
+   ${r.call?`<div class="row"><button class="btn small ghost" data-act="adaptCall">Practise the hard part: ${esc(r.call.title)}</button></div>`:''}</div>`:''}
+  <div class="card" id="facts"><div class="eyebrow">What the ledger knows about you now</div><h3>${facts().length?'Standing facts the coach always reads':'No standing facts yet'}</h3>
+   <p class="small muted">Things that stay true until you remove them: a decision, a goal, how the firm works now. Every coach request carries them.</p>
+   ${facts().map(f=>`<div class="note"><span class="kd">${esc(fmtDate(f.ts))}</span><span>${esc(f.text)} <button class="icon-btn" data-act="factDel" data-id="${f.id}">Remove</button></span></div>`).join('')}</div>
+  ${log.length?`<div class="card"><div class="eyebrow">How it has adapted</div>${log.map(x=>`<div class="note"><span class="kd">${esc(fmtDate(x.ts))}</span><span>${esc(x.summary)}</span></div>`).join('')}</div>`:''}
+  </section>`;
+}
+async function adaptAsk(){
+  const el=byId('adapt-text');const v=el?el.value.trim().slice(0,1500):AD.text;AD.text=v;
+  if(!v){setStatus('Write what has changed first.');return;}
+  AD.asking=true;AD.err='';AD.res=null;AD.done={};render();
+  const r=readAdapt(await askCoach('adapt',{text:v,ledger:adaptSnapshot()}));
+  AD.asking=false;
+  if(r)AD.res=r;else AD.err='The coach could not answer just now. Keep what you wrote as a fact, or try again in a minute.';
+  render();
+}
+function adaptApply(i){
+  const c=AD.res&&AD.res.changes[i];if(!c||AD.done[i])return null;
+  const did=applyChange(c);AD.done[i]=did?'applied':'there';if(did)logAdapt(AD.text,did);return did;
 }
 function vTeamCard(){
   const ts=teamSummary();const d=new Date();const iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -2268,7 +2370,7 @@ function vCalls(){
   let body='';
   if(cur){
     const a=S.answers[cur.id];
-    body=`<div class="card"><div class="eyebrow">${isFounding?`Call ${FOUNDING.indexOf(cur)+1} of 10`:'Weekly call &middot; '+fmtDate(cur.ts||Date.now())+(cur.gen==='claude'?' &middot; written for your week':cur.gen==='team'?' &middot; leading your team':'')} &middot; ${esc(cur.title)}</div><div class="scene">${esc(cur.scene)}</div>
+    body=`<div class="card"><div class="eyebrow">${isFounding?`Call ${FOUNDING.indexOf(cur)+1} of 10`:'Weekly call &middot; '+fmtDate(cur.ts||Date.now())+(cur.gen==='claude'?' &middot; written for your week':cur.gen==='team'?' &middot; leading your team':cur.gen==='adapt'?' &middot; for what has changed':'')} &middot; ${esc(cur.title)}</div><div class="scene">${esc(cur.scene)}</div>
      <div class="opts">${cur.opts.map((o,i)=>`<button class="opt ${a===i?'picked':a!=null?'dim':''}" data-pick="${i}" data-call="${cur.id}"><span class="k">${'ABC'[i]}</span><span>${esc(o.t)}</span></button>`).join('')}</div>`;
     if(a!=null){
       const o=cur.opts[a];const vl={best:'World-class call',ok:'Workable',trap:'The trap'}[o.v]||'Workable';const best=cur.opts.find(x=>x.v==='best');const dl=deltaFor(cur,a);
@@ -2344,7 +2446,7 @@ function announceHonours(){
 function render(){
   renderBoard();renderTabs();
   const rt=byId('resetTop');if(rt)rt.hidden=S.view==='reset';
-  const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,ideas:vIdeas,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
+  const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,ideas:vIdeas,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),adapt:vAdapt,future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
   $('#view').innerHTML=v();
   prunePicks();
   announceHonours();
@@ -2355,7 +2457,7 @@ function render(){
    and gets back a checked object or null. Every caller has a built-in fallback for null. */
 async function askCoach(task,payload){
   if(!AI||typeof opts.coach!=='function')return null;
-  try{const r=await opts.coach(task,Object.assign({},payload,{team:teamFacts()}));return r&&typeof r==='object'?r:null;}catch(e){return null;}
+  try{const r=await opts.coach(task,Object.assign({},payload,{team:teamFacts(),facts:facts().map(f=>f.text)}));return r&&typeof r==='object'?r:null;}catch(e){return null;}
 }
 
 /* ---------- Persistence: the host saves; this only reports every change ---------- */
@@ -2584,6 +2686,13 @@ on('click',async e=>{
       $('#view').insertAdjacentHTML('afterbegin',`<div class="toast"><strong>Week closed. +${gained} points, streak ${streak()} week${streak()===1?'':'s'}.</strong><span class="small">${S.pendingCall?'Your next call is ready to deal below.':'Review updated.'}</span></div>`);
       break;}
     case 'dealCall':dealCall(b);break;
+    case 'adaptAsk':adaptAsk();break;
+    case 'adaptApply':{const did=adaptApply(Number(d.i));save();render();setStatus(did?`Done. ${did}.`:'Already in your ledger, so nothing changed.');break;}
+    case 'adaptApplyAll':{const n=(AD.res?AD.res.changes:[]).map((_,i)=>adaptApply(i)).filter(Boolean).length;save();render();setStatus(n?`${plural(n,'change')} applied.`:'Nothing new to apply.');break;}
+    case 'adaptDrop':{AD.done[Number(d.i)]='dropped';render();break;}
+    case 'adaptCall':{const c=AD.res&&AD.res.call;if(!c)break;const call={...JSON.parse(JSON.stringify(c)),id:'a'+uid(),gen:'adapt',ts:Date.now()};S.calls=S.calls.concat(call);AD.res.call=null;logAdapt(AD.text,'A practice call: '+call.title);save();render();setStatus('Your practice call is ready in Coach, Play.');break;}
+    case 'adaptFact':{const el=byId('adapt-text');const v=el?el.value.trim():'';AD.text=v;if(!v){setStatus('Write what has changed first.');break;}const f=addFact(v);if(f){logAdapt(v,'Remember: '+f.text);AD.text='';}save();render();setStatus(f?'Kept. The coach reads it with every request.':'That is already a standing fact.');break;}
+    case 'factDel':{S.facts=facts().filter(f=>f.id!==d.id);save();render();break;}
     case 'sysPick':{const c=SYSTEM.find(x=>x.id===d.id);if(!c)return;if(playSys(c.id,Number(d.i))){save();render();const o=c.opts[Number(d.i)];setStatus(o.v==='best'?'World-class. That one is yours.':'Noted. It comes back round.');}break;}
     case 'sysAdd':{const c=SYSTEM.find(x=>x.id===d.id);if(!c)return;addTodo({text:c.todo.text,type:c.todo.type,h:c.todo.h,hours:c.todo.hours||0,source:'sys-'+c.id});save();render();setStatus('On your list. It scores when it is done.');break;}
     case 'offPlan':{
@@ -2788,6 +2897,7 @@ return {
   JOURNAL_KINDS, THEMES, themesOf, journalAdd, journalPatterns, decideIdea, dailyReminder, reminderDue,
   IDEA_DONE_PTS, IDEA_MIN_LIVE, IDEA_QUARTER, IDEA_REVIEW_EVERY, IDEA_EFFECT, IDEA_EFFORT, ideaAdd, ideaScore, ideaGoLive, ideaRetire, ideaFinish, ideaKeepParked, ideaStep, ideaSteps, ideaLive, ideasParked, ideasReviewDue, ideasSummary, ideaPoints,
   BOOKEND_PTS, bookendDays, PULSE, PULSE_PTS, pulseChange, pulseLine, PULL_WHAT, DEFAULT_PEOPLE, logPull, handoverMap, handoverDone,
+  ADAPT_OPS, addFact, applyChange, describeChange, readAdapt, adaptSnapshot, logAdapt,
   ROLE_KINDS, LEAD_DAYS, LEAD_CALLS, coveredBy, addLeader, removeLeader, teamDeal, teamSummary, roleKind, roleLine, teamFacts, leadPlan, hasRole,
   MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_PILLARS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,
   AWAY_PLANS, WEEK_TYPES, awayOn, awayDaysThisWeek, pullsThisWeek, planAway, workedReviews,
