@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Dalegarth visual design</title>
+<meta name="claude:search" content="A visual design study for Dalegarth, a medieval settlement-building strategy game in the style of classic road-and-carrier village builders. You pan across a pen and wash valley, change the year from 1345 to 1485, change the season, click buildings and view road loads. Also shows building sheets, carriers, a battlefield and the yearly account screen.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f1,#18211f);--ink:light-dark(#1c2522,#eef1e8);--soft:light-dark(#4d5a55,#b4c0b9);--rule:light-dark(#b9c3bb,#43524c);--slate:#26332f;--slate2:#34443f;--lime:#f5f4ea;--gorse:#ffd83a;--field:light-dark(#dfe6d6,#22302b);--fell:"IM Fell English",Georgia,serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.5 "Alegreya Sans",Calibri,sans-serif;font-variant-numeric:lining-nums;overflow-x:clip}
+h1,h2,h3{font-family:var(--fell);font-weight:400;line-height:1.08;margin:0}h2{font-size:clamp(32px,4.4vw,50px);max-width:22ch;text-wrap:balance}h3{font-size:25px}p{max-width:66ch;margin:.7em 0 0}
+.band{padding:clamp(40px,5.5vw,80px) max(5vw,16px)}.band>*{max-width:1240px;margin-inline:auto}.band.f{background:var(--field)}
+button{font:700 16px "Alegreya Sans",sans-serif;color:inherit;background:none;border:0;min-height:44px;padding:0 13px;cursor:pointer;border-radius:3px}
+button:focus-visible,canvas:focus-visible{outline:3px solid var(--gorse);outline-offset:-3px}
+/* the game */
+#game{position:relative;height:min(860px,94svh);min-height:600px;background:#8fb2c6;overflow:hidden;color:var(--lime)}
+#dale{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+.bar{position:absolute;inset:0 0 auto;background:var(--slate);display:flex;align-items:center;gap:4px 26px;padding:8px max(16px,2vw);box-shadow:0 2px 0 #111a17}
+.bar h1{font-size:28px;margin-right:auto}.bar dl{display:flex;gap:26px;margin:0}.bar dt{font-size:14px;color:#b9c7c0;line-height:1.1}.bar dd{margin:0;font-size:19px;font-weight:800;line-height:1.2;font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.seg{display:flex;background:var(--slate);border-radius:5px;padding:3px;box-shadow:0 2px 0 #111a17}.seg button{flex:1 0 auto;white-space:nowrap}.seg button:hover{background:var(--slate2)}.seg button[aria-pressed=true]{background:var(--gorse);color:#1c2522}
+.dock{position:absolute;left:max(16px,2vw);right:max(16px,2vw);bottom:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:end;pointer-events:none}.dock>*{pointer-events:auto}
+#zoom{margin-left:auto}#zoom button{min-width:44px;font-size:22px}
+#panel{position:absolute;right:max(16px,2vw);top:78px;width:300px;background:var(--slate);border-radius:5px;padding:16px 18px 18px;box-shadow:0 2px 0 #111a17}
+#panel p{margin:.35em 0 0;line-height:1.35}#panel .why{background:var(--gorse);color:#1c2522;margin:12px -18px 0;padding:9px 18px;font-weight:700}#panel .why.ok{background:var(--slate2);color:var(--lime)}
+.flow{display:flex;gap:18px;margin-top:10px}.flow span{display:block;font-size:14px;color:#b9c7c0}.flow b{font-size:18px}
+#wait{position:absolute;inset:0;display:grid;place-items:center;background:#8fb2c6;color:#1c2522;font:28px var(--fell)}
+/* sheets */
+.sheet{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:30px}.sheet b{font:400 26px var(--fell);padding-bottom:6px;border-bottom:1px solid var(--ink)}
+.sheet h3{grid-column:1/-1;padding-top:20px;border-top:1px solid var(--rule)}.sheet canvas{width:100%;aspect-ratio:1.25;display:block}.sheet h3.a{border:0}
+#folk{width:100%;height:330px;display:block;margin-top:24px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(28px,5vw,80px);align-items:start}
+#field{display:block;width:100%;height:min(640px,82svh);background:#b3ab62}
+.over{background:var(--slate);color:var(--lime);display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:10px max(16px,2vw)}.over .seg{box-shadow:none;margin-left:auto;flex-wrap:wrap}
+.leaf{background:light-dark(#fdfdf8,#e9ede2);color:#1c2522;padding:clamp(18px,3vw,38px);box-shadow:0 1px 0 #8d9a91,7px 9px 0 light-dark(#c3cdbd,#0f1614)}
+.leaf table{width:100%;border-collapse:collapse;font-size:17px}.leaf td,.leaf th{padding:5px 0;text-align:right;border-bottom:1px solid #c9d0c6;font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap}.leaf td:first-child,.leaf th:first-child{text-align:left;white-space:normal}.leaf .t td{font-weight:800;border-bottom:3px double #1c2522}.leaf th{font-size:15px;color:#4d5a55;padding-left:10px}.leaf td{padding-left:10px}.leaf h3{margin:26px 0 6px}
+.ask{background:var(--gorse);margin:26px calc(-1*clamp(18px,3vw,38px)) calc(-1*clamp(18px,3vw,38px));padding:18px clamp(18px,3vw,38px) 22px;font:23px/1.3 var(--fell)}
+.scroll{overflow-x:auto}.cols{display:flex;height:120px;margin-top:22px}.cols i{flex:1}.cols+.nm{display:flex;font-size:15px;color:var(--soft)}.nm span{flex:1}
+#rows{display:grid;gap:18px}ul{padding-left:1.1em;margin:.8em 0 0;max-width:66ch}li+li{margin-top:.4em}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.bar{flex-wrap:wrap}.bar h1{font-size:24px}#speed{display:none}.bar dl{order:3;width:100%;justify-content:space-between;gap:8px}#panel{top:auto;bottom:152px;right:0;left:0;width:auto;padding:9px 16px 0;border-radius:0;box-shadow:none}#panel h3{font-size:22px}#panel h3+p{position:absolute;right:16px;top:9px}#panel .why{margin:7px -16px 0;padding:6px 16px}.flow{margin-top:3px}.flow div{display:flex;gap:7px;align-items:baseline}.dock{left:0;right:0;bottom:0;gap:0;background:var(--slate);height:152px;align-content:center}.dock .seg{width:100%;box-shadow:none;border-radius:0}#zoom{position:absolute;right:12px;top:calc(max(-94svh,-860px) + 246px);width:auto!important;border-radius:5px!important}.seg button{padding:0 6px;font-size:16px}}
+@media(max-width:420px){.bar dd{font-size:17px}.bar dt{font-size:13px}.leaf table{font-size:15px}}
+</style></head><body>
+<section id="game" aria-label="Dalegarth, playable view">
+<canvas id="dale" tabindex="0" role="img" aria-label="A Lake District valley with a village, roads and carriers. Drag or use the arrow keys to move, click a building to inspect it."></canvas>
+<div class="bar"><h1>Dalegarth</h1><dl><div><dt id="sn"></dt><dd id="yr"></dd></div><div><dt>Silver</dt><dd id="ag"></dd></div><div><dt>Food</dt><dd id="fd"></dd></div><div><dt>Hands free</dt><dd id="hd"></dd></div><div><dt>Households</dt><dd id="hh"></dd></div></dl>
+<div class="seg" id="speed" role="group" aria-label="Speed"></div></div>
+<aside id="panel" aria-live="polite"></aside>
+<div class="dock"><div class="seg" id="year" role="group" aria-label="Year"></div><div class="seg" id="season" role="group" aria-label="Season"></div><div class="seg" id="view" role="group" aria-label="Map view"></div><div class="seg" id="zoom" role="group" aria-label="Zoom"></div></div>
+<div id="wait">Painting the dale</div></section>
+
+<section class="band"><h2>Every building keeps its place and changes its fabric</h2>
+<p>Turf and wattle give way to timber, then rubble stone, then limewash and slate. A player should be able to date a village by its roofs.</p>
+<div class="sheet" id="sheet"></div></section>
+
+<section class="band f"><div><h2>What a man carries is what the dale has</h2>
+<p>Each good has its own outline, readable at the size of a thumbnail. A carrier with no work sits down. A busy road earns a pony.</p></div>
+<canvas id="folk" role="img" aria-label="Carriers with a log, sack, fleece, peat, cloth and iron, a seated idle carrier, a loaded pony, a billman and an archer"></canvas></section>
+
+<section><div class="band" style="padding-bottom:28px"><h2>At Bosworth the companies still carry the names of the dale</h2>
+<p>The field uses the same figures and the same pen. The household’s blue marks your men. Gorse yellow always means the thing you have chosen.</p></div>
+<canvas id="field" role="img" aria-label="A battlefield with named companies: Boot, Ravenglass and Dalegarth in blue, Sir William’s men in red, Tudor and King Richard engaged beyond a marsh"></canvas>
+<div class="over"><div><b>Ravenglass</b>, 28 bows, ready</div><div>Lord Strange is still a hostage</div><div class="seg" id="orders" role="group" aria-label="Orders for Ravenglass"></div></div></section>
+
+<section class="band"><div class="two"><div><h2>The reeve’s account is the one page of paper</h2>
+<p>Every other panel is slate, so the account feels like an event. It arrives at Michaelmas, always in the same order: the money, the stock, what held the dale back, and a question.</p>
+<h3 style="margin-top:36px">Colour</h3><div class="cols" id="cols"></div><div class="nm" id="nm"></div>
+<h3 style="margin-top:36px">Lettering</h3><p style="font:34px/1.1 var(--fell)">St Catherine’s, Michaelmas 1388</p><p>IM Fell English for names, places and the reeve. Alegreya Sans for figures, labels and orders, where speed of reading matters more than period.</p>
+<h3 style="margin-top:36px">Rules the art must keep</h3><ul><li>State is seen on the ground first. The wheel stands still when the mill has no corn.</li><li>Light always falls from the left.</li><li>Far fells pale toward the sky, so the working valley holds the eye.</li><li>Colour never carries a meaning alone. Road load also changes width.</li><li>No crest appears anywhere.</li></ul></div>
+<div class="leaf"><h2 style="font-size:34px">Michaelmas account, 1388</h2>
+<div id="acct"></div><h3>Stock, in loads</h3><div class="scroll"><table id="stock"></table></div>
+<div class="ask">The mill stood idle eighty days while oats lay at the ford. It cost us seventeen loads of meal. What would you have me do?</div></div></div>
+<p style="color:var(--soft);font-size:15px;margin-top:34px">Figures on this page are sample data. The valley is a study, not a survey of Eskdale.</p></section>
+
+<script src="art.js"></script><script src="dale.js"></script><script src="battle.js"></script>
+<script>{
+const $=i=>document.getElementById(i),cv=$('dale'),g=cv.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const S={year:1,season:1,view:0,speed:calm?0:1,z:1,x:0,y:0,t:4,pick:null};let sc,cache=new Map();
+const INFO=[{ag:'£4 12s',fd:'2 seasons'},{ag:'£25 9s',fd:'3 seasons'},{ag:'£88 3s',fd:'4 seasons'},{ag:'£214 0s',fd:'5 seasons'}];
+const JOB={mill:['1 miller','Oats','Meal','Waiting for oats. Nine loads are held at a full flag by the ford.'],cross:['No staff','Any goods','Silver','Trading. Next market in 12 days.',1],church:['1 priest','Ale, silver','Contentment','Serving every household within reach.',1],hall:['Household men','Food, arms','Claim, defence','Garrisoned. It holds the land to the intake wall.',1],farm:['2 hands','None','Oats','Working. The harvest is due in autumn.',1],bakehouse:['1 baker','Meal, peat','Bread','Waiting for meal. The mill has none to send.'],smithy:['1 smith','Iron, charcoal','Tools, arms','Making billheads for the levy.',1],barn:['1 keeper','Any goods','Stores','Two thirds full.',1],saw:['2 sawyers','Timber','Boards','Working at full rate.',1],fulling:['1 fuller','Webs','Cloth','Working at full rate.',1],bloomery:['2 bloomers','Ore, charcoal','Iron','Waiting for charcoal. The clamp burns until next season.'],byre:['3 herds','Hay','Dairy, hides','Hay for one winter is in store.',1],fold:['2 shepherds','Open fell','Wool','Clip is due in summer.',1],peat:['1 cutter','Moss','Fuel','Drying the last cut.',1],beacon:['1 watchman','None','Warning','Clear. No riders seen.',1],cottage:['5 people','Food, fuel','2 or 3 hands','Fed and warm.',1]};
+const seg=(id,names,key,fn)=>{const el=$(id);el.innerHTML=names.map((n,i)=>`<button aria-pressed="${S[key]===i}">${n}</button>`).join('');el.onclick=e=>{const i=[...el.children].indexOf(e.target.closest('button'));if(i<0)return;S[key]=i;[...el.children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));fn&&fn()}};
+function load(){const k=S.year+'/'+S.season;if(!cache.has(k)){if(cache.size>2)cache.delete(cache.keys().next().value);cache.set(k,makeScene(S.year,S.season))}sc=cache.get(k);const I=INFO[S.year];$('sn').textContent=SEASONS[S.season];$('yr').textContent=YEARS[S.year];$('ag').textContent=I.ag;$('fd').textContent=I.fd;$('hd').textContent=[2,9,11,38][S.year]+' of '+Math.round(sc.homes*2.5);$('hh').textContent=sc.homes;
+ if(!sc.items.some(o=>o.p===S.pick))S.pick=sc.items.find(o=>o.p&&o.p.k==='mill').p;panel();draw()}
+function panel(){const p=S.pick,j=JOB[p.k];$('panel').innerHTML='<h3></h3><p></p><div class="flow"><div><span>Takes</span><b></b></div><div><span>Gives</span><b></b></div></div><p class="why"></p>';const q=$('panel');q.querySelector('h3').textContent=p.name;q.querySelector('p').textContent=j[0]+(p.first?', here since 1345':'');const b=q.querySelectorAll('b');b[0].textContent=j[1];b[1].textContent=j[2];const w=q.querySelector('.why');w.textContent=j[3];w.classList.toggle('ok',!!j[4])}
+function clamp(){const w=cv.clientWidth,h=cv.clientHeight;S.z=Math.max(w/W,h/FULL,.5,Math.min(2.4,S.z));S.x=Math.max(0,Math.min(W-w/S.z,S.x));S.y=Math.max(0,Math.min(FULL-h/S.z,S.y))}
+function draw(){if(!sc)return;clamp();drawScene(g,sc,{x:S.x,y:S.y,z:S.z,dpr:cv.width/cv.clientWidth},cv.clientWidth,cv.clientHeight,S.t,['normal','load','ground'][S.view],S.pick)}
+function size(){const d=Math.min(2,devicePixelRatio||1),cx=S.x+cv._w/2/S.z,cy=S.y+cv._h/2/S.z;cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;if(cv._w){S.x=cx-cv.clientWidth/2/S.z;S.y=cy-cv.clientHeight/2/S.z}cv._w=cv.clientWidth;cv._h=cv.clientHeight;draw()}
+const zoom=k=>{const w=cv.clientWidth/2,h=cv.clientHeight/2,x=S.x+w/S.z,y=S.y+h/S.z;S.z*=k;clamp();S.x=x-w/S.z;S.y=y-h/S.z;draw()};
+seg('year',YEARS,'year',load);seg('season',SEASONS,'season',load);seg('view',['Dale','Road load','Building ground'],'view',draw);seg('speed',['Pause','Normal','Fast'],'speed');
+$('zoom').innerHTML='<button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button>';$('zoom').onclick=e=>{const b=e.target.closest('button');if(b)zoom(b.textContent==='+'?1.3:1/1.3)};
+$('orders').innerHTML=['Advance','Hold','Loose','Withdraw'].map((n,i)=>`<button aria-pressed="${i===1}">${n}</button>`).join('');$('orders').onclick=e=>{const b=e.target.closest('button');if(b)[...b.parentNode.children].forEach(c=>c.setAttribute('aria-pressed',c===b))};
+let grab=null;cv.onpointerdown=e=>{grab={x:e.clientX,y:e.clientY,sx:S.x,sy:S.y,m:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y;grab.m=Math.max(grab.m,Math.hypot(dx,dy));if(grab.m>4){S.x=grab.sx-dx/S.z;S.y=grab.sy-dy/S.z;draw()}};
+cv.onpointercancel=()=>grab=null;cv.onpointerup=e=>{if(grab&&grab.m<5){const b=cv.getBoundingClientRect(),x=S.x+(e.clientX-b.left)/S.z,y=S.y+(e.clientY-b.top)/S.z;let best=null,d=1;for(const o of sc.items)if(o.p){const r=o.p.k==='hall'?95:o.p.k==='cottage'?24:44,q=Math.hypot((o.x-x)/r,(o.y-12-y)/(r*.75));if(q<d){d=q;best=o.p}}if(best){S.pick=best;panel();draw()}}grab=null};
+cv.onkeydown=e=>{const m={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]}[e.key];if(m){e.preventDefault();S.x+=m[0];S.y+=m[1];draw()}};
+let last=0,vis=true,odd=false;const io=new IntersectionObserver(e=>vis=e[0].isIntersecting);io.observe(cv);
+const tick=n=>{const dt=Math.min(.05,(n-last)/1000);last=n;if(S.speed&&vis&&!document.hidden){S.t+=dt*[0,1,2.4][S.speed];if(odd=!odd)draw()}requestAnimationFrame(tick)};
+// sheets
+const rows=[['cottage','Cottage'],['mill','Mill'],['church','Church'],['hall','The seat of the house'],['bloomery','Bloomery']];
+const sheet=()=>{$('sheet').innerHTML=YEARS.map(y=>`<b>${y}</b>`).join('')+rows.map((r,i)=>`<h3${i?'':' class="a"'}>${r[1]}</h3>`+YEARS.map(()=>`<canvas data-k="${r[0]}"></canvas>`).join('')).join('');
+ const all=[...$('sheet').querySelectorAll('canvas')];all.forEach((c,i)=>{const e=i%4,k=c.dataset.k,w=c.clientWidth,h=c.clientHeight,d=2,q=c.getContext('2d');c.width=w*d;c.height=h*d;const s=w/({cottage:68,mill:98,church:160,hall:250,bloomery:120}[k]);q.scale(d*s,d*s);q.translate(w/s*(k==='church'?.5:.48),h/s*.7);
+  q.fillStyle='#93a35c';q.globalAlpha=.55;q.beginPath();q.ellipse(0,2,w/s*.47,h/s*.24,0,0,7);q.fill();q.globalAlpha=1;BUILD[k](new Sketch(q,e*3+5,1),e,k==='cottage'?1:0);if(k==='mill')wheel(q,-25-e*1.2,-1,12,.3)})};
+function folk(){const c=$('folk'),w=c.clientWidth,h=c.clientHeight,d=2,q=c.getContext('2d');c.width=w*d;c.height=h*d;q.scale(d,d);const two=w<760,n=two?5:10,L=[['Timber',{load:'log'}],['Oats',{load:'sack'}],['Wool',{load:'fleece'}],['Peat',{load:'peat'}],['Cloth',{load:'cloth'}],['Iron',{load:'iron'}],['No work',{sit:1}],['Pony',0],['Billman',{arm:'bill',coat:'#2f6f9f'}],['Archer',{arm:'bow',coat:'#2f6f9f'}]];
+ const ink=getComputedStyle(document.body).color,k=two?Math.min(4,w/78):Math.min(6.2,w/170);L.forEach(([t,o],i)=>{const x=(i%n+.5)*w/n,y=two?(i<n?120:280):250;q.save();q.translate(x,y);if(o===0){q.scale(k*.72,k*.72);pony(q,-1,0,1,1,['fleece','sack'])}else{q.scale(k,k);person(q,{phase:1,coat:COATS[i%5],hood:COATS[(i+2)%5],...o})}q.restore();q.fillStyle=ink;q.font='700 16px "Alegreya Sans",sans-serif';q.textAlign='center';q.fillText(t,x,y+30)})}
+const C=[['#26332f','Slate'],['#7c9a4c','Inbye'],['#b0713a','Bracken'],['#6f96a4','Beck'],['#f5f4ea','Lime'],['#ffd83a','Gorse']];$('cols').innerHTML=C.map(c=>`<i style="background:${c[0]}"></i>`).join('');$('nm').innerHTML=C.map(c=>`<span>${c[1]}</span>`).join('');
+const A=[['Charge'],['Silver in hand last year','£31 4s 0d'],['Rents','£12 6s 8d'],['Wool sold at Ravenglass','£18 10s 0d'],['Fines of the manor court','£2 3s 4d'],['He answers for','£64 4s 0d',1],['Discharge'],['Wages','£9 5s 0d'],['Masonry of the tower','£22 8s 0d'],['Repairs to mill and ford','£3 1s 6d'],['The king’s tax','£4 0s 0d'],['Properly spent','£38 14s 6d',1],['He owes the lord','£25 9s 6d',1]];
+$('acct').innerHTML=A.map(a=>a.length===1?`</table><h3>${a[0]}</h3><table>`:`<tr${a[2]?' class="t"':''}><td>${a[0]}</td><td>${a[1]}</td></tr>`).join('').replace('</table>','')+'</table>';
+$('stock').innerHTML=[['','Had','Made','Bought','Used','Sold','Lost','Left'],['Oats',14,72,0,61,9,4,12],['Wool',3,84,0,24,58,1,4],['Iron',2,0,6,7,0,0,1]].map((r,i)=>'<tr>'+r.map(c=>i?`<td>${c}</td>`:`<th>${c}</th>`).join('')+'</tr>').join('');
+const sheets=()=>{sheet();folk();drawBattle($('field'))};
+setTimeout(()=>{const w=cv.clientWidth;S.z=w<700?.8:Math.max(.8,w/1700);S.x=(w<700?1215:1330)-w/2/S.z;S.y=w<700?TOP+440-cv.clientHeight/2/S.z:TOP+590-cv.clientHeight*.86/S.z;size();load();$('wait').remove();sheets();requestAnimationFrame(tick);let lw=innerWidth;const ro=new ResizeObserver(()=>{size();if(innerWidth!==lw){lw=innerWidth;sheets()}});ro.observe(cv);document.fonts&&document.fonts.ready.then(()=>{folk();drawBattle($('field'))});new MutationObserver(folk).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})},30);
+}</script></body></html>
