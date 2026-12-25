@@ -1,0 +1,293 @@
+# Fireline: heroes, Generals and the battle screen (design and to-do list)
+
+Started 2026-12-25, after the Spy rework (`fireline-spies-design.md`). The owner asked for the other
+heroes, the field General and the doctrine Generals to be made "much more interesting in the same vein",
+for a Tech tree button in the top right corner that prompts the player, and for a right bar that never
+scrolls. Six design agents audited the code, one strand each; this document merges their work, settles
+where they overlapped, and is the to-do list. Tick it off here as each item lands, with the commit.
+
+The rule for every strand, as for the Spy: hidden information, real counterplay, a moment people talk
+about, a right-click order where there is a target, the computer able to use it and to counter it, the
+campaign and Grand War both covered, and nothing changed in a battle where the strand is not in play.
+
+**Scope switches.** Heroes rules apply only where a hero exists (campaign missions, the Heroes switch in
+free play and Grand War, planet side 0), so they need no new toggle. The field General's rules sit behind
+the existing `setup.generals`. The doctrine Generals' new rules sit behind a new `setup.generalCommand`
+(false in every preset, stated explicitly). Grand War presets keep all of them off; the lobby switches
+turn them on (CLAUDE.md invariant 3).
+
+## 0. Groundwork and bugs found by the audit
+
+- [ ] **G0.1** Fix: a capture is not interrupted when the Engineer is hurt, although his blurb says it is
+  (`tick.ts` capture progress checks movement and distance only). Store `active.hp` at the start.
+- [ ] **G0.2** Fix: `migrateState` never checks `Building.chargeAt` / `chargedBy`, so a junk save keeps
+  them (`state.ts` building migration beside `wary`, `bug`, `forged`).
+- [ ] **G0.3** Fix: `fireline-round6-design.md` §5 still gives the first-draft doctrine numbers (Hale +10%
+  structure health, Kade +10% vehicle speed); the code differs. Correct the document.
+- [ ] **G0.4** Generalise the Spy's errand (`spyErrandStep`, `spies.ts`) into a hero errand that walks any
+  hero to a right-click target in the simulation and uses his ability there. Commando and Engineer then
+  lose the browser's `pendingAbility` walk (`GameScreen.tsx`), which a reload forgets.
+- [ ] **G0.5** One prisoners module (`src/sim/prisoners.ts`) for every capture in this document: a
+  General taken by infantry (§4 round 6), an Ace taken on foot (§3 round 2), a hero snatched by the
+  Commando (§1 round 6). `Player.captives`, held at the captor's nearest Barracks or Command Yard,
+  freed by capturing or destroying that building or by a Commando getting in; the captor gets the
+  debrief path from `takenAlive`. Built once, used three times.
+
+## 1. The Commando (`src/sim/commandos.ts`, `scripts/drive-commando.ts`)
+
+Today: a strong rifle and one Demolition charge with a three-second fuse. Dropped from the ideas: going to
+ground (the Marksman already hides when still).
+
+- [ ] **C1 Remote charges and the right-click order.** Right-click an enemy structure: he walks there and
+  plants (`CHARGE_PLANT_TICKS = 20`, cancelled if hit). No fuse: he carries `COMMANDO_SATCHELS = 3`, one
+  back every `SATCHEL_REFILL_TICKS = 300`. The F button becomes Detonate: every charge of his within
+  `DETONATE_RANGE = 20` goes off on the next tick. Three on a Command Yard destroy it; one takes 60% as
+  today. Counter: a charge is hidden from the owner unless one of his units is within
+  `CHARGE_SPOT_RANGE = 3` or a working Intelligence Centre is in reach; seen, infantry defuse it in
+  `DEFUSE_TICKS = 30`, an Engineer at once. Kill him or drive him past 20 tiles and the charges are dead.
+  Computer: plants two or three, detonates as its wave arrives; sweeps and defuses. Old `chargeAt` saves
+  migrate to a charge that fires at that tick. Demolition's briefing becomes "plant all three, then blow".
+- [ ] **C2 Blowing bridges (vast maps).** Right-click a bridge span; detonating it adds the span to
+  `s.brokenBridges`, read as ravine by `occupancy`/`passable` (the `tiles` string never changes, so caches
+  hold); units on it die. Rebuilt by an Engineer or Pioneers (`BRIDGE_REPAIR_TICKS = 400`). Computer
+  blows a bridge in front of a wave of six or more and reroutes round broken spans (`regions`, `aiFerry`).
+  Packed in `pack.ts`.
+- [ ] **C3 Painting a target.** Paint (key G): a beam on a point within `PAINT_RANGE = 8` for
+  `PAINT_TICKS = 40`, then `PAINT_SHELLS = 5` shells of 110 over two seconds, and his side's artillery in
+  range fires on it without scatter. `PAINT_COOLDOWN = 1200`. Counter: the beam is drawn for every enemy
+  who sees either end; moving, a hit or smoke cancels it.
+- [ ] **C4 Hijacking a vehicle.** Right-click an enemy ground vehicle (cost up to `HIJACK_MAX_COST = 1600`,
+  no hero, aircraft or ship) that has stood still `HIJACK_STILL_TICKS = 20`; after `HIJACK_TICKS = 30`
+  beside it, it changes side with him inside (`Unit.crewOf`), and he ejects at half health if it dies.
+  Counter: any enemy infantry within `HIJACK_GUARD_RANGE = 3`; moving vehicles are safe. This is the one
+  vehicle theft in the design (the Engineer's hot-wire and the Ace's steal were dropped for it).
+- [ ] **C5 Tripwires.** Ctrl + right-click open ground, a site or a wreck: a hidden satchel that fires on the
+  first enemy ground unit within `TRAP_RADIUS = 1.5` (180 damage), lasting `TRAP_TICKS = 3000`, at most
+  `TRAP_MAX = 2`, each using a satchel. Spotted and defused like a charge.
+- [ ] **C6 Snatching a General or hero.** Right-click one below `SNATCH_HP_SHARE = 0.25`; after
+  `SNATCH_TICKS = 20` he carries him at `SNATCH_SPEED = 0.6` to his Command Yard, where the captive goes
+  into the prisoners module (G0.5). Hurt the Commando and he drops him. In a Grand War with diplomacy, a
+  ransom (`RANSOM = 2000`) or a five-minute ceasefire on the Diplomacy panel. He also frees prisoners by
+  getting into the building that holds them.
+- [ ] **C7 Talents.** Short fuse becomes refill x0.8; Extra satchel (four carried) replaces Close quarters.
+
+## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
+
+Today: repairs vehicles beside him and captures a structure in five seconds.
+
+- [ ] **E1 The order.** Right-click an enemy structure: walked and captured in the simulation (G0.4).
+  Right-click your own damaged structure: he mends it at `ENGINEER_STRUCT_REPAIR = 1` hp a tick, free.
+  Damage interrupts a capture (G0.1). Borrowed Steel's fingerprint in `drive-planet-battle.ts` is
+  re-recorded.
+- [ ] **E2 The sweep.** Standing `ENGINEER_SWEEP_TICKS = 30` within a tile of his own structure he finds a
+  listening post in it (`dropBug`), voids forged orders, and finds and defuses Commando charges and
+  tripwires within `CHARGE_SPOT_RANGE`. Computer: an idle Engineer patrols its War Factory, Research Lab and
+  Command Yard. A found bug still exposes a turned commander.
+- [ ] **E3 Booby-trapped structures.** Right-click your own structure with Capture ready: rigged in
+  `RIG_TICKS = 50`, at most `RIG_MAX = 3` a side, unseen except by an enemy Engineer within
+  `RIG_SPOT_RANGE = 4`. An enemy capture or Spy there sets it off: the structure goes, `RIG_BLAST = 250`
+  within `RIG_RADIUS = 2.5`, the Spy dies and plants no bug. Counter: an Engineer who sees it defuses it
+  first (`RIG_DEFUSE_TICKS = 40`). The Combine rigs one structure in the mission Fireline.
+- [ ] **E4 Bridges and field works.** Rebuilds a blown bridge (C2) and raises a sandbag line on his own
+  ground. (Replaces the dropped hot-wire.)
+- [ ] **E5 Reverse engineering.** Right-click a structure you captured (`Building.takenFrom`): he dismantles
+  it over `REVERSE_TICKS = 200`. A War Factory or Barracks of the other army adds its best unit your army
+  lacks to your build list for the battle (`Player.reversed`); a Lab or Tech Centre refunds half its cost
+  and gives one upgrade. In a mission the plans are kept if you win.
+- [ ] **E6 Detonate a rig.** A rigged structure gets a Detonate button (`DETONATE_BLAST = 400` within 3
+  tiles) while the Engineer lives: capture their Refinery, rig it, let their army gather to retake it,
+  blow it. Computer detonates at `DETONATE_VALUE = 2000` of enemy units in reach. Friendly fire on an ally
+  costs trust in a Grand War.
+
+## 3. The Ace (`src/sim/ace.ts`, `scripts/drive-ace.ts`)
+
+Today: a prototype tank with Overdrive; the computer just rides her with the wave.
+
+- [ ] **A1 Kill marks, painted or plain.** Each kill adds a mark (`ACE_MARKS_MAX = 20`). Painted, with
+  `ACE_DREAD_MARKS = 5` or more, enemy ground units within `ACE_DREAD_RADIUS = 6` that see her waver
+  (vehicles reload x1.2, infantry suppressed). Plain (the default), enemies see an ordinary Tank (renderer
+  and `seatView`), and the computer's targeting ignores her, until three hits in ten seconds give her
+  away for 30 seconds. Repainting takes `ACE_REPAINT_TICKS = 50` standing still. Counter: break sight;
+  elite units and a General near by are immune; an enemy Spy or Intelligence Centre sees through plain
+  colours. Marks carry between missions.
+- [ ] **A2 Bailed out, walking home.** Her tank's death leaves her on foot (60 hp, unseen beyond
+  `ACE_AFOOT_SPOT = 3`, marks halved). Within two tiles of her War Factory or Command Yard she remounts
+  after `ACE_REMOUNT_TICKS = 300` (800 credits in free play, free in missions). A second death is the old
+  fallen rule. Enemy infantry beside her for `ACE_CAPTURE_TICKS = 40` take her prisoner (G0.5).
+  keepAlive objectives are met on foot.
+- [ ] **A3 Platoon leader.** With up to three tanks selected, Form platoon: members within six tiles
+  reload x0.9, fire at her target and share Overdrive's speed; leaderless for 15 seconds if she is
+  knocked out.
+- [ ] **A4 The nemesis.** Rival Aces sense each other within `ACE_SENSE_RANGE = 12` (a ping both ways); in
+  sight within seven tiles they duel (x1.3 to each other, three marks to the winner), and one knocked out
+  by the other holds a grudge. Campaign: Major Kessel of the Combine appears in Convoy North and Bastion
+  Line, escapes when beaten and returns stronger, until he is destroyed on foot.
+- [ ] **A5 Ram and last stand.** In Overdrive, ram an enemy vehicle beside her (30% of its health, a
+  two-second stun, 10% of hers), once per Overdrive. The first time she drops below 20% in a life, 15
+  seconds of x1.3 damage, immune to dread, each kill restoring 10%.
+- [ ] **A6 Take the wheel.** On foot, climb into one of your own tanks beside her and fight it as the Ace
+  (her level, talents, marks and Overdrive on its stats). Her prototype comes back only at home.
+
+## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
+
+Today: one per side, a 10% damage and reload aura, and the doctrine halves while he is down. No decisions.
+
+- [ ] **F1 Field orders.** `{type:'generalOrder'}` on units within `GENERAL_ORDER_RANGE = 8`, one shared
+  cooldown `GENERAL_ORDER_CD = 900`: Hold the line (20 s: x0.75 damage taken, not suppressed, half speed),
+  Charge (15 s: x1.3 speed, x1.15 damage dealt and taken), Rally (instant: clears suppression, heals
+  infantry 15%). Each is shown and logged to anyone in sight. Computer charges in a staged attack, holds
+  when outnumbered at home, rallies a battered wave, and answers a seen Charge with Hold.
+- [ ] **F2 Rank and a choice.** Merit from kills inside his aura; ranks at 1500, 4500 and 10000, one of two
+  picks each (Wide command or Iron will; Staff officers or Dig in; Inspiring or Old soldier). Lost when
+  he falls. The computer's Spy goes for a General of rank two first.
+- [ ] **F3 Morale.** Units in his aura shed suppression twice as fast; when he falls his units within eight
+  tiles waver for 30 seconds (reload x1.25, infantry pinned with Infantry Command). A replacement's Rally
+  ends it. The computer pulls a wavering wave back and focuses an enemy General in reach.
+- [ ] **F4 The bodyguard.** Squad members within 1.5 tiles take half of each hit on him; with two or more
+  guards an assassination fails and blows the Spy's cover (change in `spies.ts`). The computer boxes him
+  when it has seen an enemy Spy.
+- [ ] **F5 Command post and radio range** (sub-toggle `setup.commandPost`). Posted in his Command Yard or
+  Uplink, his aura reaches 14 tiles at a lighter strength and his orders reach every unit within 20 tiles
+  of a powered Uplink; he cannot be assassinated there. A blackout shuts the post, a Spy cuts the line for
+  45 seconds, destroying the building throws him out at half health.
+- [ ] **F6 Captured, not killed.** Falling within three tiles of enemy infantry with no friend within four,
+  he is taken prisoner (G0.5). Rescue by taking or destroying the prison or by a Commando; training a
+  replacement forfeits him.
+- [ ] **F7 Grand War switch.** A Generals switch beside Heroes in the Grand War lobby; presets stay off.
+
+## 5. The doctrine Generals (`src/sim/generals.ts`, `aiDoctrine.ts`, `scripts/drive-doctrine.ts`)
+
+Today: passive prices and timings chosen at setup. The computer never reads them; off in Grand War.
+All behind `setup.generalCommand`.
+
+- [x] **D1 Signature powers.** First charged after five minutes; charging at half speed while the field
+  General is down; announced under the General's name. Hale, Last Stand (on your ground, x0.6 damage
+  taken for 30 s); Voss, Iron Column (vehicles x1.25 speed and repairing for 20 s); Kade, Feint (eight
+  phantom tanks march on the enemy and set off its alert; an enemy Spy or Intelligence Centre sees through
+  them; never counted by victory, the review or history); Ilse, Radar Jamming (the target's minimap and
+  recon dark for 30 s, its anti-air near the point reloading at half speed; an Intelligence Centre halves
+  it). Computer fires each at its moment (`aiDoctrine.ts`, beside `useStrikes`).
+- [ ] **D2 Doctrine talents.** Two milestones (first enemy structure or ten minutes; 30 kills or 25
+  minutes), one of two talents each; the first is taken after 90 seconds unchosen.
+- [ ] **D3 The computer fights in its General's style.** With no lobby pick, its character follows its
+  doctrine (Hale Bulwark, Voss Steady, Kade Striker, Ilse Hunter), its army leans to the doctrine's
+  cheaper kinds, and the log says so ("General Kade favours speed: expect early raids").
+- [ ] **D4 Rivalries and intercepted orders.** Hale and Kade, Voss and Ilse are rivals: killing the rival's
+  field General resets your signature power and slows theirs. The computer commits its signature target a
+  minute ahead; a powered Intelligence Centre reads it early, and a Feint is named as one.
+- [ ] **D5 Renown in Grand War.** Structures, cities and Generals earn renown; at 40 weaker powers fear you
+  ("They fear General Voss"), and a Spy's assassination costs renown. Older wars replay unchanged.
+- [ ] **D6 Two more Generals.** Marlow (Meridian, Logistics; Airlift) and Reyes (Ashen, Partisan; Ambush).
+  The seeded draw keeps the original four unless `generalCommand` is on, so old replays hold.
+
+### 5.1 D1 as built (2026-12-25)
+
+`src/sim/doctrine.ts`, the computer's use in `src/sim/aiDoctrine.ts`, tests in `scripts/drive-doctrine.ts`
+(inside `npm run drive`). `setup.generalCommand` is stated false in every preset (DEFAULT, LEGACY, the
+Grand War presets, planet battles) and kept by `normaliseSetup` only with advanced tech and a doctrine
+pick or Generals on; the lobby has an On/Off field beside Generals. Off, no battle changes: every reader
+is gated on the toggle or on `s.doctrineFx` / `s.phantoms`, which only a called power creates.
+
+- The four powers are support powers (`POWERS`, `DOCTRINE_POWER`), first ready after
+  `DOCTRINE_FIRST_CHARGE` (five minutes), on the power bar first, under the General's name. Last Stand and
+  Iron Column need no point: the button calls them at once. A field General down (`generalLostAt`) gives
+  back a tick of the countdown every other tick (`DOCTRINE_DOWN_RATE`). A recon sweep is refused while the
+  side is jammed.
+- Last Stand: `LAST_STAND_TAKEN` (0.6) in `hurt` for units within `DOCTRINE_GROUND_RANGE` (12) of one of the
+  side's structures, and for its structures, for `LAST_STAND_TICKS`.
+- Iron Column: `IRON_COLUMN_SPEED` folded into the tick's vehicle speed (exactly 1 without it), and
+  `IRON_COLUMN_REPAIR` of health a second, for `IRON_COLUMN_TICKS`.
+- Feint: no existing decoy unit could carry it (the Decoy is a disguised structure), so the phantoms are
+  their own list, `s.phantoms`, never units: nothing fires at them, victory, the review, the history,
+  upkeep and the armies never see them. They appear `FEINT_SPAWN_DISTANCE` short of the point, walk a path
+  found once, and fade on contact (`PHANTOM_FADE_RANGE`), at the point or after `PHANTOM_TICKS`. Near an
+  enemy's structures they mark it hurt there (`hurtTick`), which is the screen's base alert and the
+  computer's defence trigger, so a computer is fooled exactly as a person is. What sees through them is the
+  rule that unmasks a Spy (`spottedBy`, now exported from `spies.ts`): an enemy Spy within five tiles or a
+  working Intelligence Centre in reach, the same eyes that see through a Decoy's disguise.
+- Radar Jamming: the enemy with the structure nearest the point; its minimap reads "Radar jammed", recon is
+  refused, and its anti-air within the radius reloads `JAMMING_RELOAD` times slower, for `JAMMING_TICKS`;
+  a working Intelligence Centre at the moment of the call halves both.
+- The computer: Last Stand with three or more armed enemies on its ground and its base hit; Iron Column
+  with a wave of three vehicles near the enemy, or three vehicles near its base under attack; Feint as a
+  wave sets out, at the enemy structure farthest from where the wave will strike; Jamming as a wave closes,
+  on the enemy anti-air nearest it. Its counter is the rule above: a Feint draws its defenders unless its
+  Spy or Intelligence Centre sees through it.
+- Screen: phantoms drawn as Battle Tanks (ghosts with a broken ring to their own side and to an enemy who
+  sees through them) and on the minimap; Jamming a ring of static over the point. `seatView` swaps the
+  phantoms' side and the effects' caller and target.
+- Numbers not given by the design (recharges 3600 / 3000 / 3000 / 3000 ticks, Iron Column's repair, the
+  Feint's march and alert distances, the ground radius) are named in `rules.ts`. Not measured by
+  `ladder:fire`: the toggle is off in every preset.
+
+## 6. The battle screen
+
+Today the aside (`GameScreen.tsx`, `overflowY: auto`, class `fl-scroll`) scrolls at 1366x768 (723 of
+818 px). The largest blocks are the square radar (about 278 px), the Orders panel (up to about 520 px with
+24 units selected) and the Key bindings legend, open by default early in a battle (about 250 px).
+
+- [ ] **U1.1 A Playwright check first** (`scripts/tours/fireline-sidebar.cjs`): `aside.scrollHeight <=
+  clientHeight + 1`, no inner scroll box, no sideways scroll, radar at least 132 px, and `fl-credits`,
+  `fl-power`, `fl-minimap`, `fl-build-open`, `fl-tech-open` fully on screen, at 1280x720, 1366x768,
+  1440x900, 1920x1080, 375x812 and 812x375, across: an empty battle with the legend remembered open; 24
+  mixed units; a lone hero; a Training Centre with Projects; a structure with a level and a garrison;
+  research with five full queues; Grand War, Industry and Intel at once; eras on. It records today's
+  failures before anything changes.
+- [ ] **U1.2 A fixed column**: `height: 100%`, `overflow: hidden`, no `fl-scroll`; stacked phones a fixed
+  44%. Top to bottom: the Tech tree button; Credits and Power in one compact row (48 px; used and made move
+  to the tooltip); a status strip only when a mode gauge is on (one 24 px line per gauge, at most two
+  rows, the rest in a Status tab, Grand War's ids kept); Build and the queue strip (never wraps; cells
+  shrink to icons at six); the radar, flexible from 248 down to 132 px; then the deck.
+- [ ] **U1.3 The deck**: one tabbed panel taking the rest of the height, tabs Selection, Forces and Status
+  (Status only when needed). It follows the selection; a click on a tab holds until the selection changes.
+  Forces chips become icon and count, the name in the label.
+- [ ] **U1.4 Fit levels** (`useDeckFit`, after `useBarFit`), measured before paint: 0 full; 1 compact rows
+  (no portrait, blurb clamped to two lines, notes one line); 2 the radar at its minimum; 3 Selection split
+  into Units (the grid paged "1-12 of 24"), Orders and Info. Nothing in the aside ever scrolls.
+- [ ] **U1.5 Key bindings leave the aside**: the legend is deleted (they stay in the Help dialog); the empty
+  prompt reads "Nothing selected: click a unit or drag a box. Press ? for keys."
+- [ ] **U1.6 Tours**: no step targets the legend or the Forces chips; new ids `fl-tech-open` and
+  `fl-deck-tab-*`; the Grand War step's gauge stays in view.
+
+- [ ] **U2.1 The button** (`#fl-tech-open`, full width at the top of the aside, key V, rebindable as
+  `techtree` in `KEY_COMMANDS`). At rest "Tech tree". Lit (`data-news="1"`): an accent border, a dot and
+  one pulse (none with reduced motion), and it says what is new: "New: Tank", "New: Tank, Medic +2",
+  "Research ready" when a Lab first stands or an upgrade opens, "Lab idle" when research ends with more
+  on offer. The full list in its label and a `LiveRegion`.
+- [ ] **U2.2 When it lights and clears** (a `techNews` store beside `fresh`, fed by the unlock effect in
+  `GameScreen.tsx`, research diffed the same way): nothing at battle load; opening the tree clears all;
+  seeing an item's tab clears that tab; queuing an item clears it; starting research clears "Lab idle".
+  Unit-tested.
+- [ ] **U2.3 Where it opens**: the same build window docked on the right against the aside (`side:
+  'right'`), in tree view without changing the saved preference, one window at a time. It opens on the tab
+  of `advise()`'s suggestion (even with the advisor toggle off; the card rings still follow the toggle),
+  or the newest news item, focused, scrolled into view and ringed, with "Suggested next: War Factory, and
+  why" and news chips in its header. Touch: a 44 px button and the full-screen sheet on the suggested item.
+- [ ] **U2.4 The advisor also suggests research** (today it never does), so "Research ready" has an item to
+  point at.
+- [ ] **U2.5 Checks**: `fireline-build-window.cjs` (a Generator lights "New: Refinery"; V opens the right
+  window with the advised card ringed; opening clears it; Build moves it left), `fireline-touch.cjs`, the
+  guided tour's card placement clear of a right-docked window, `check:ui -- fireline` in both modes (new
+  colours as tokens in both blocks), `npm run tours`, and a look at 1280x720 and 375 wide.
+
+## 7. Every strand, every time
+
+For each round: constants named in `rules.ts`; types; migration of every new field with junk dropped;
+an illegal order returning the same state object; the computer's use and counter; the campaign and Grand
+War effect; renderer badge or effect; the selection panel; How to play; a drive section in the strand's
+own script wired into `drive.ts` (a minute or more goes in `HEAVY_DEEP`); `npm run check`; `check:deep`
+for any battle, AI or balance change; `ladder:fire` and `sweep:fire` where balance or missions move;
+`tours` and `check:ui` for screen changes; a browser check in both colour modes; a build-log line here
+and a CLAUDE.md line per strand.
+
+## 8. Build order
+
+Strands touch the same files (`rules.ts`, `types.ts`, `state.ts`, `tick.ts`, `drive.ts`, How to play),
+so they are built by agents in separate worktrees and merged one at a time, each merge followed by the
+check. Order: groundwork (G0) first, then round one of every strand in parallel (C1, E1 to E2, A1, F1,
+D1, U1 to U2), then the later rounds strand by strand.
+
+## Build log
+
+- 2026-12-25: design and to-do list (this document).
+- 2026-12-25: D1, the doctrine Generals' signature powers behind `setup.generalCommand` (§5.1).

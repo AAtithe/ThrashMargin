@@ -113,6 +113,7 @@ import { sections as grandSections } from './drive-grand';
 import { sections as assassinSections } from './drive-assassin';
 import { sections as doubleSections } from './drive-double';
 import { sections as forgedSections } from './drive-forged';
+import { sections as doctrineSections } from './drive-doctrine';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -238,6 +239,8 @@ const HEAVY: Record<string, number> = {
   Battles: 150,
   'Grand War: construction, whole computer battles': 53,
   'Two armies: whole battles, Ashen against Meridian from each seat': 28,
+  // The doctrine Generals' signature powers (scripts/drive-doctrine.ts): two whole computer battles.
+  'Doctrine Generals: the computer': 28,
   'Variety: a computer battle': 22,
   'Adaptive commander: side 0 fields one category': 21,
   'Sharper commander: whole battles': 20,
@@ -3386,6 +3389,8 @@ if (!CAMPAIGN_ONLY) {
     ...doubleSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Spies: forged orders (fireline-spies-design.md §13), from scripts/drive-forged.ts.
     ...forgedSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The doctrine Generals' signature powers (fireline-heroes-design.md §5, D1), from scripts/drive-doctrine.ts.
+    ...doctrineSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

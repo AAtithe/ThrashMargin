@@ -2679,7 +2679,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard' | /* Doctrine Generals' signatures (fireline-heroes-design.md §5, D1) */ 'laststand' | 'ironcolumn' | 'feint' | 'jamming';
 
 export interface PowerSpec {
   name: string;
@@ -2745,7 +2745,55 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
     cooldown: 2400,
     radius: 3,
   },
+  // Doctrine Generals' signature powers (fireline-heroes-design.md §5, D1; doctrine.ts): granted with
+  // setup.generalCommand to a side fighting under the General (DOCTRINE_POWER), first charged after
+  // DOCTRINE_FIRST_CHARGE. The blurbs are written out from the constants below by doctrineBlurb.
+  laststand: { name: 'Last Stand', blurb: 'General Hale: on your own ground your units and structures take less damage for a while.', cooldown: 3600, radius: 0 },
+  ironcolumn: { name: 'Iron Column', blurb: 'General Voss: your vehicles move faster and repair as they go for a while.', cooldown: 3000, radius: 0 },
+  feint: { name: 'Feint', blurb: 'General Kade: phantom tanks march on the point and set off the enemy\'s alert. An enemy Spy or Intelligence Centre sees through them.', cooldown: 3000, radius: 0 },
+  jamming: { name: 'Radar Jamming', blurb: 'General Ilse: the target\'s radar and recon go dark and its anti-air near the point reloads slowly.', cooldown: 3000, radius: 8 },
 };
+
+// ---- Doctrine Generals' signature powers (fireline-heroes-design.md §5, D1; src/sim/doctrine.ts) --
+/** Each doctrine General's signature power. */
+export const DOCTRINE_POWER: Record<GeneralId, SupportPower> = { hale: 'laststand', voss: 'ironcolumn', kade: 'feint', ilse: 'jamming' };
+/** The signature powers, in General order. */
+export const DOCTRINE_POWERS: SupportPower[] = ['laststand', 'ironcolumn', 'feint', 'jamming'];
+/** A signature power is first ready this many ticks into the battle (five minutes). */
+export const DOCTRINE_FIRST_CHARGE = 3000;
+/** Signature powers that need no point: they fire at once from the power bar. */
+export const DOCTRINE_INSTANT: SupportPower[] = ['laststand', 'ironcolumn'];
+/** Last Stand: how long it holds (30 seconds). */
+export const LAST_STAND_TICKS = 300;
+/** Last Stand: damage taken times this by the side's units and structures on its own ground. */
+export const LAST_STAND_TAKEN = 0.6;
+/** "Your own ground": within this many tiles of one of the side's structures (walls do not count). */
+export const DOCTRINE_GROUND_RANGE = 12;
+/** Iron Column: how long it lasts (20 seconds). */
+export const IRON_COLUMN_TICKS = 200;
+/** Iron Column: the side's vehicles' speed times this. */
+export const IRON_COLUMN_SPEED = 1.25;
+/** Iron Column: every IRON_COLUMN_REPAIR_TICKS each of the side's vehicles mends this share of its health. */
+export const IRON_COLUMN_REPAIR = 0.015;
+export const IRON_COLUMN_REPAIR_TICKS = 10;
+/** Feint: how many phantom tanks march. */
+export const FEINT_PHANTOMS = 8;
+/** Feint: they appear this many tiles short of the point (or at the side's own base, if nearer) and march on it. */
+export const FEINT_SPAWN_DISTANCE = 24;
+/** Feint: a phantom fades after this long (60 seconds), on reaching the point, or on contact. */
+export const PHANTOM_TICKS = 600;
+/** Feint: an enemy unit or structure within this many tiles of a phantom dispels it. */
+export const PHANTOM_FADE_RANGE = 2.5;
+/** Feint: phantoms within this many tiles of an enemy structure set off that side's alert (unless it sees through them). */
+export const PHANTOM_ALERT_RANGE = 14;
+/** Radar Jamming: how long the target's radar and recon stay dark (30 seconds). */
+export const JAMMING_TICKS = 300;
+/** Radar Jamming: the target's anti-air within POWERS.jamming.radius of the point reloads this many times slower. */
+export const JAMMING_RELOAD = 2;
+/** Radar Jamming: a target with a working Intelligence Centre suffers this share of it (time and reload alike). */
+export const JAMMING_INTEL_SHARE = 0.5;
+/** A signature power charges at this rate while its side's field General is down. */
+export const DOCTRINE_DOWN_RATE = 0.5;
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
 export const CRUISE_DAMAGE = 650;
@@ -2921,6 +2969,12 @@ export interface SkirmishSetup {
    * older setups, which normaliseSetup reads as every seat null.
    */
   generalPicks?: (GeneralId | null)[];
+  /**
+   * Doctrine Generals' command (fireline-heroes-design.md §5): each doctrine General's signature power
+   * (D1) and the rounds after it. Advanced tech only, and kept by normaliseSetup only with a doctrine
+   * pick or Generals on. Absent on older setups, which read as false.
+   */
+  generalCommand?: boolean;
   /**
    * Industry (2026-11-21, fireline-design.md): fuel and alloys beside credits. Fuel Wells pump fuel
    * from ore fields, Foundries smelt credits and fuel into alloys, and vehicles, ships and aircraft
@@ -3168,6 +3222,7 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   heroes: false,
   generals: false,
   generalPicks: [null, null],
+  generalCommand: false,
   industry: false,
   supply: false,
   territory: false,
@@ -3229,6 +3284,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   heroes: false,
   generals: false,
   generalPicks: [null, null],
+  generalCommand: false,
   industry: false,
   supply: false,
   territory: false,
@@ -3280,6 +3336,7 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   heroes: false,
   generals: false,
   generalPicks: Array.from({ length: sides }, () => null),
+  generalCommand: false,
   industry: true,
   supply: true,
   territory: true,

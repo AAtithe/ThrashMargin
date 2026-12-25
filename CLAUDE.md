@@ -361,6 +361,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   his side's listening posts in the captor's base are found and his commander's next attack wave is shown until it is
   spent (`GameState.debriefs`, `markDebriefs`; absent until a Spy is taken). At a War Factory he also leaves forged orders
   (`Building.forged`, `forgedFor` read by `spawnFromQueue`): after the stop, its next vehicle comes out on his side.
+- **Fireline's doctrine Generals' command** (`setup.generalCommand`, `fireline-heroes-design.md` §5): each
+  doctrine General's signature power (Hale's Last Stand, Voss's Iron Column, Kade's Feint, Ilse's Radar
+  Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's
+  phantoms are `s.phantoms`, never units, so nothing counts them; what sees through them is the Spy's
+  unmasking rule (`spottedBy`). Off, nothing reads it. Tested in `scripts/drive-doctrine.ts` (inside `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

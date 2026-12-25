@@ -1,3 +1,5 @@
+import { doctrineBlurb } from './Generals';
+import { signatureOf } from '../sim/doctrine';
 import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
@@ -18,6 +20,7 @@ import {
   type BuildingKind,
   type HeroKind,
   type SupportPower,
+  DOCTRINE_INSTANT,
 } from '../sim/rules';
 import type { GameState, ObjectiveRuntime, Unit } from '../sim/types';
 import { HeroPortrait } from './CampaignArt';
@@ -390,6 +393,11 @@ export const POWER_SHORT: Record<SupportPower, string> = {
   rangers: 'Rangers',
   smoke: 'Smoke',
   bombard: 'Bombard',
+  // Doctrine Generals' signature powers (doctrine.ts).
+  laststand: 'Stand',
+  ironcolumn: 'Column',
+  feint: 'Feint',
+  jamming: 'Jam',
 };
 
 /** The support-power buttons' wrapper: the console's Support drawer, or bare in a phone's strip. */
@@ -491,6 +499,9 @@ export function SkirmishPowerBar({
   const list = (Object.entries(SKIRMISH_POWERS) as [SupportPower, BuildingKind][]).filter(
     ([p]) => (p !== 'airstrike' || air) && (p !== 'rangers' || foot) && (p !== 'smoke' || armour) && (p !== 'bombard' || naval) && (!compact || p in MISSION_STRUCTURE_POWERS || mine[p] !== undefined),
   );
+  // Doctrine Generals (doctrine.ts): the side's signature power, first, under its General's name. It needs no structure.
+  const sig = signatureOf(s, 0);
+  if (sig) list.unshift([sig, 'hq']);
   return (
     <PowerGroup compact={compact} testid="skirmish-power-bar" many={list.length > 4}>
       {list.map(([p, from]) => {
@@ -498,8 +509,9 @@ export function SkirmishPowerBar({
         const cd = mine[p] ?? 0;
         const full = Math.max(1, POWERS[p].cooldown);
         const sweep = held && cd > 0 ? Math.min(1, cd / full) : 0;
+        const instant = DOCTRINE_INSTANT.includes(p);
         const title = held
-          ? `${POWERS[p].name}. ${POWERS[p].blurb}${cd > 0 ? ` Ready in ${Math.ceil(cd / TICKS_PER_SECOND)}s.` : ' Click, then click the map.'}`
+          ? `${POWERS[p].name}. ${p === sig ? doctrineBlurb(p) : POWERS[p].blurb}${cd > 0 ? ` Ready in ${Math.ceil(cd / TICKS_PER_SECOND)}s.` : instant ? ' Click to call it.' : ' Click, then click the map.'}`
           : `${POWERS[p].name}. ${POWERS[p].blurb} Build a ${BUILDINGS[from].name} to gain it; it charges once built.`;
         return (
           <button
@@ -507,6 +519,7 @@ export function SkirmishPowerBar({
             type="button"
             className="fl-power"
             data-testid={`power-${p}`}
+            data-signature={p === sig ? '1' : undefined}
             data-held={held ? '1' : '0'}
             data-ready={held && cd <= 0 ? '1' : '0'}
             aria-pressed={targeting?.kind === 'power' && targeting.power === p}

@@ -90,6 +90,8 @@ const strip = (k: string, v: unknown) =>
           (k === 'faction' && v === 'meridian') ||
             (k === 'factions' && Array.isArray(v) && v.every(x => x === 'meridian')) ||
             ((k === 'heroes' || k === 'generals') && v === false) ||
+            // Doctrine Generals' command (fireline-heroes-design.md §5): off is the earlier battle exactly.
+            (k === 'generalCommand' && v === false) ||
             // Industry (2026-11-21): off is the earlier battle exactly.
             // round7:structures: off is the earlier battle exactly.
             ((k === 'structureUpgrades' || k === 'strategicBuildings') && v === false) ||
@@ -213,7 +215,7 @@ function rulesAndPresets(ok: Ok): void {
   const keys = Object.keys(normaliseSetup({}));
   // The armies' round 6 (fireline-round6-design.md, section 10) puts its four fields after the pace,
   // and industry (2026-11-21) follows them.
-  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'chains', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'navalCommand', 'sharpCommander', 'longPlans', 'foe']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
+  ok(JSON.stringify(keys.slice(keys.indexOf('pace'))) === JSON.stringify(['pace', 'factions', 'heroes', 'generals', 'generalPicks', 'generalCommand', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'chains', 'structureUpgrades', 'strategicBuildings', 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'navalCommand', 'sharpCommander', 'longPlans', 'foe']), "pace is the last field of a normalised setup before round 6's four, the economy's six and round 7's");
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
     const pk = Object.keys(preset);
     ok(JSON.stringify(pk) === JSON.stringify(keys), `${name} states every setup field, in order, pace last`);

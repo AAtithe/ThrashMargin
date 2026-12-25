@@ -1,3 +1,4 @@
+import { doDoctrinePower, doctrinePowerProblem, isDoctrinePower } from './doctrine';
 import { buildingCentre, dist, distToBuilding, dockTile, frontRow, laneRow, occupancy, onMap, passable, tileAt } from './grid';
 import { generateMap, isWalkable } from './map';
 import { next, seedFromString } from './rng';
@@ -513,6 +514,11 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (cd === undefined) return `${POWERS[power].name} is not available`;
   if (cd > 0) return `${POWERS[power].name} is not ready`;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
+  // Doctrine Generals' signature powers, and recon under Radar Jamming (doctrine.ts). Only with the command.
+  if (s.setup?.generalCommand) {
+    const why = doctrinePowerProblem(s, owner, power, x, y);
+    if (why !== null) return why;
+  }
   // Ground this side has not scouted: never for a computer side, which sees the whole map (exploredOf null).
   const seenBy = exploredOf(s, owner);
   const unscouted = (k: number): boolean => seenBy !== null && seenBy[k] !== '1';
@@ -836,6 +842,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
   spendSupport(s, owner, power);
   // round7:planet end
   const say = (text: string) => tell(s, owner, text, 'good');
+  // Doctrine Generals' signature powers (doctrine.ts), each announced under its General's name.
+  if (isDoctrinePower(power)) return doDoctrinePower(s, owner, power, x, y);
   if (power === 'recon') {
     // s.recon is what the people see: side 0's sweeps carry no side, an online player's carry theirs.
     // The computer already sees the whole map, so its sweep reveals nothing to anyone and leaves no mark.

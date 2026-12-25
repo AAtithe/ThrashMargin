@@ -85,6 +85,9 @@ export function seatView(s: GameState, seat: number): GameState {
     });
   if (s.domes) v.domes = tuples(s.domes, 4);
   if (s.smokes) v.smokes = tuples(s.smokes, 4);
+  // Doctrine Generals (doctrine.ts): the caller and the side jammed swapped; phantoms like units.
+  if (s.doctrineFx) v.doctrineFx = s.doctrineFx.map(e => ({ ...e, owner: sw(e.owner), ...(e.target !== undefined ? { target: sw(e.target) } : {}) }));
+  if (s.phantoms) v.phantoms = s.phantoms.map(unit);
   if (s.reveals) v.reveals = tuples(s.reveals, 4);
   if (s.mines) v.mines = s.mines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.seaMines) v.seaMines = s.seaMines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
