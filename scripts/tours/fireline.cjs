@@ -28,6 +28,7 @@
  */
 const { chromium } = require('playwright');
 const { checkBuildWindow } = require('./fireline-build-window.cjs');
+const { checkTopBar } = require('./fireline-topbar.cjs');
 const path = require('path');
 
 const BASE = process.env.TOUR_BASE || 'http://localhost:5306';
@@ -364,6 +365,8 @@ async function main() {
     // The build window on its own battle: open and close, hotkeys, placement, every menu item, a
     // kind it has never seen (fireline-build-window.cjs).
     if (!GRAND && !process.env.TOUR_SKIP_BW) await checkBuildWindow(browser, BASE, problems, OUT);
+    // The top bar at every width, and really in and out of fullscreen (fireline-topbar.cjs).
+    if (!GRAND && !process.env.TOUR_SKIP_BW) await checkTopBar(browser, BASE, problems, OUT);
   } finally {
     await browser.close();
   }
