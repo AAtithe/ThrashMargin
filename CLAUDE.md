@@ -8,9 +8,10 @@ calm of The White Company, with the games' screenshots as the only colour. It wa
 Scorpions" (2026-12-20); that name, the title of a Dunnett novel, still belongs to the Niccolò games'
 chapter of that name and nowhere else.
 
-Eight games served from one deployment, one Postgres/Supabase instance, and one account system:
+Nine games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/house-of-niccolo`,
-`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`, and
+`packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`,
+`packages/bird-and-bastard` (Rise of The Bird and The Bastard, opt-in while it is built) and
 `packages/founders-ledger` (a CEO coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
 `packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
@@ -22,7 +23,7 @@ build log; read the relevant one before changing a game's rules.
 
 ### 1. Every game requires a signed-in account. There is no guest path.
 
-All eight lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
+All nine lobbies gate on `if (!user)` and show a sign-in panel. **Do not add a guest, anonymous,
 demo, or "try it without an account" route back in**, and do not relax the gate to make local
 development or testing easier. A guest path existed once and was deliberately removed
 (`7c0e0a0`); it is not an oversight and it is not a TODO.
@@ -38,6 +39,7 @@ The gate lives at:
 | The Tea Race | `packages/tea-race/src/pages/Lobby.tsx` |
 | Fireline | `packages/fireline/src/pages/Lobby.tsx` |
 | Mahjong | `packages/mahjong/src/pages/Lobby.tsx` (and `src/pages/Learn.tsx`) |
+| Rise of The Bird and The Bastard | `packages/bird-and-bastard/src/pages/Lobby.tsx` (and `GameScreen.tsx` sends a signed-out visitor to it) |
 | The Founder's Ledger | `packages/founders-ledger/src/App.tsx` |
 | Wedding planner | `packages/wedding/src/App.tsx` |
 
@@ -91,7 +93,8 @@ on every request, so suspension takes effect at once; suspending also stamps `pa
 so reinstating does not revive an old session. Admin actions on accounts (approve, reject, suspend,
 delete) never target the caller or an admin, and every one is written to the access history.
 
-A game marked `optIn` in `shared/games.ts` (The Founder's Ledger, the wedding planner) is the exception to "NULL means every
+A game marked `optIn` in `shared/games.ts` (The Founder's Ledger, the wedding planner, and
+Rise of The Bird and The Bastard until its release) is the exception to "NULL means every
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
 
@@ -137,7 +140,7 @@ the month's letter with a rotating game of the month, at most once a month, and 
 last 20 days. It shares the manual send's advisory lock and records each batch as it goes, so a failed
 run is finished the next day.
 
-### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/house-of-niccolo/src/sim/` and `packages/fireline/src/sim/` are pure
+### 2. `packages/tea-race/src/sim/`, `packages/niccolo/src/sim/`, `packages/house-of-niccolo/src/sim/`, `packages/fireline/src/sim/` and `packages/bird-and-bastard/src/sim/` are pure
 
 No `Math.random`, no clock. Dice come from `rng.ts` against the persisted `rngSeed`, and
 `createdAt` is passed in by the caller. The real-time games never read a clock either: the
@@ -403,6 +406,17 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   each hand's end only: the computer players are a pure function of the state, so a reload replays them.
   Its lessons check every answer with the engine; its guided first hand is driven by
   `npm run tours -- mahjong`. Design and build log: `mahjong-design.md`.
+- **Rise of The Bird and The Bastard** (`packages/bird-and-bastard`, key `bird_bastard`, at `/bird-and-bastard/`; design and
+  build log in `dalegarth-design.md`, whose working title it replaced): a settlement game of roads and carriers in
+  1345. **`npm run drive:bird`** (in `npm run check`; about 1.2 million assertions in about 20 seconds, `-- --deep`
+  for 200 seeds) holds what the game rests on: no load is made or lost whatever is done to the roads, everything in
+  the state is a whole number, any number of ticks at once equals the same ticks one by one, a save plays on the same
+  with its keys in any order, and a dale that has stopped for a season always gives a reason (`src/sim/why.ts`: a new
+  building or good needs its sentence there). `npm run ladder:bird` plays the chapter by four plans at each difficulty
+  (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **any
+  change to `src/sim/maps.ts` makes every existing save unopenable**, so after release it needs a versioned maker.
+  Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. The picture
+  (`src/game/`) reads the state and never the other way round; its squares are painted in workers.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.

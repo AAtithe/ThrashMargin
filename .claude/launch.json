@@ -20,6 +20,12 @@
       "port": 5175
     },
     {
+      "name": "bird-and-bastard",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--workspace", "bird-and-bastard"],
+      "port": 5183
+    },
+    {
       "name": "mahjong",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--workspace", "mahjong"],

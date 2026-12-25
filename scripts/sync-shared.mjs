@@ -27,6 +27,7 @@ const GAMES = [
   { server: 'packages/founders-ledger/api/_lib', client: 'packages/founders-ledger/src/lib', public: 'packages/founders-ledger/public' },
   { server: 'packages/house-of-niccolo/api/_lib', client: 'packages/house-of-niccolo/src/lib', public: 'packages/house-of-niccolo/public' },
   { server: 'packages/wedding/api/_lib', client: 'packages/wedding/src/lib', public: 'packages/wedding/public' },
+  { server: 'packages/bird-and-bastard/api/_lib', client: 'packages/bird-and-bastard/src/lib', public: 'packages/bird-and-bastard/public' },
   { server: 'packages/mahjong/api/_lib', client: 'packages/mahjong/src/lib', public: 'packages/mahjong/public' },
 ];
 // Served as a plain file (index.html loads it before first paint), so it goes in each game's Vite

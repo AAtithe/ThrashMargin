@@ -1,0 +1,147 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useGameHybrid } from '../hooks/useGameHybrid';
+import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
+import NoGameAccess from '../lib/NoGameAccess';
+import { Button, Field, SelectField } from '../lib/Kit';
+import { BusyLabel, LoadingRows } from '../lib/Loading';
+import PortalNav from '../components/PortalNav';
+import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
+import type { Difficulty, MapSize, Setup } from '../sim/types';
+
+export const TITLE = 'Rise of The Bird and The Bastard';
+
+export default function Lobby() {
+  const navigate = useNavigate();
+  const { saves, savesLoaded, error, createGame, loadGame, deleteGame } = useGameHybrid();
+  const user = getStoredUser();
+  const [preset, setPreset] = useState<PresetId>('story');
+  const [setup, setSetup] = useState<Setup>(PRESETS.story.setup);
+  const [name, setName] = useState('');
+  const [seed, setSeed] = useState('');
+  const [busy, setBusy] = useState(false);
+  // The last start was refused: the reason shows beside the button, not only at the top of the page.
+  const [refused, setRefused] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+  /**
+   * Every game on the portal requires a real account. There is no guest path, and none is to be
+   * added back: one existed and was deliberately removed. See CLAUDE.md at the repo root.
+   *
+   * This check is presentational: it reads `tm_user` from localStorage and decides what to render.
+   * The real boundary is server-side (api/_lib/auth.ts and api/play/[kind].ts), where every request
+   * without a valid session is refused with 401. Do not relax either half to make local work easier.
+   */
+  if (!user) {
+    return (
+      <div className="bb-page">
+        <PortalNav />
+        <main style={{ maxWidth: 520, textAlign: 'center' }}>
+          <h1>{TITLE}</h1>
+          <p className="bb-lede" style={{ marginInline: 'auto' }}>Sign in to keep your dales on your account.</p>
+          <Button tone="primary" onClick={() => { window.location.href = '/thrash-margin/login?next=/bird-and-bastard/'; }}>
+            Sign in / Register
+          </Button>
+        </main>
+        <PortalNav variant="footer" />
+      </div>
+    );
+  }
+
+  // Game access, set per account on the Admin page. Presentational, like the check above: the
+  // server refuses every request to a game the account does not have (api/play/[kind].ts).
+  if (!hasGameAccess(user, 'bird_bastard')) {
+    return <NoGameAccess title={TITLE} header={<PortalNav variant="header" />} footer={<PortalNav variant="footer" />} />;
+  }
+
+  const begin = async () => {
+    if (busy) return;
+    setBusy(true);
+    setRefused(false);
+    try {
+      const id = await createGame(name.trim() || (preset === 'story' ? 'Austhwaite' : 'A new dale'), setup, preset === 'plain' ? seed.trim() || undefined : undefined);
+      if (id) navigate(`/game/${id}`);
+      else setRefused(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const open = async (id: string) => {
+    await loadGame(id);
+    navigate(`/game/${id}`);
+  };
+  const choose = (p: PresetId) => { setPreset(p); setSetup(PRESETS[p].setup); };
+
+  return (
+    <div className="bb-page">
+      <PortalNav />
+      <div className="bb-hero"><img src={`${import.meta.env.BASE_URL}hero.webp`} alt="Austhwaite in 1345: a timber hall, thatched cottages and a river under the fells" width="1600" height="640" /></div>
+      <main>
+        <h1>{TITLE}</h1>
+        <p className="bb-lede">
+          Six households, a ford and a wet valley floor. Lay the paths that every log and sack must be carried along,
+          find what is holding the dale back, and have bread in store before the pestilence comes.
+        </p>
+        {error && !refused && <p role="alert" className="bb-error">{error}</p>}
+        <div className="bb-lobby">
+          <section aria-labelledby="new-dale" className="bb-form" data-testid="new-game">
+            <h2 id="new-dale">Begin</h2>
+            <div className="bb-pick" role="group" aria-label="How to play">
+              {(Object.keys(PRESETS) as PresetId[]).map(p => (
+                <button key={p} type="button" aria-pressed={preset === p} onClick={() => choose(p)}>
+                  <b>{PRESETS[p].label}</b>
+                  <span>{PRESETS[p].blurb}</span>
+                </button>
+              ))}
+            </div>
+            <SelectField label="Difficulty" value={setup.difficulty} hint={DIFFICULTY[setup.difficulty].blurb} onChange={e => setSetup({ ...setup, difficulty: e.target.value as Difficulty })}>
+              {(Object.keys(DIFFICULTY) as Difficulty[]).map(d => <option key={d} value={d}>{DIFFICULTY[d].label}</option>)}
+            </SelectField>
+            {preset === 'plain' && (
+              <>
+                <SelectField label="Land" value={setup.size} onChange={e => setSetup({ ...setup, size: e.target.value as MapSize })}>
+                  {(Object.keys(MAP_DIMS) as MapSize[]).map(z => <option key={z} value={z}>{MAP_DIMS[z].label}</option>)}
+                </SelectField>
+                <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same dale." onChange={e => setSeed(e.target.value)} />
+              </>
+            )}
+            <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={preset === 'story' ? 'Austhwaite' : 'A new dale'} onChange={e => setName(e.target.value)} />
+            {error && refused && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
+            <div>
+              <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
+                {busy ? <BusyLabel>Settling</BusyLabel> : 'Begin the game'}
+              </Button>
+            </div>
+          </section>
+          <section aria-labelledby="your-dales" data-testid="saves">
+            <h2 id="your-dales">Your dales</h2>
+            {!savesLoaded ? <LoadingRows /> : saves.length === 0 ? (
+              <p style={{ color: 'var(--ui-text-soft)' }}>None yet. The first chapter is six years, about twenty-five minutes at Normal speed.</p>
+            ) : (
+              <ul className="bb-saves">
+                {saves.map(s => (
+                  <li key={s.id}>
+                    <div>
+                      <b>{s.name}</b>
+                      <small>{s.status === 'victory' ? 'Chapter finished' : s.status === 'defeated' ? 'Lost' : `In ${s.turn}`} · saved {new Date(s.savedAt).toLocaleString()}</small>
+                    </div>
+                    <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'active' ? 'Continue' : 'Open'}</Button>
+                    {confirmDelete === s.id ? (
+                      <>
+                        <Button tone="danger" size="small" onClick={() => { setRefused(false); deleteGame(s.id); setConfirmDelete(null); }}>Delete it</Button>
+                        <Button tone="quiet" size="small" onClick={() => setConfirmDelete(null)}>Keep</Button>
+                      </>
+                    ) : (
+                      <Button tone="quiet" size="small" onClick={() => setConfirmDelete(s.id)}>Delete</Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </main>
+      <PortalNav variant="footer" />
+    </div>
+  );
+}

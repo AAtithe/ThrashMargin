@@ -1,0 +1,464 @@
+/**
+ * Draws the dale from the state: ground, roads, fields, buildings, trees and people, sorted by depth. It
+ * only reads the state. Where people stand between two steps is worked out from the ticks they set off and
+ * arrive, so movement is smooth at any speed.
+ */
+import { mapFor, slopeAt, type DaleMap } from '../sim/maps';
+import { siteProblem } from '../sim/build';
+import { cropOf } from '../sim/farm';
+import { network, occupied, roadCanEnd } from '../sim/route';
+import { roadLoad } from '../sim/why';
+import { isHome } from '../sim/tick';
+import { FLAG_CAP, GOODS, ROCK_LOADS, RULES, SEASON, seasonOf } from '../sim/rules';
+import type { Building, GameState, Good, Kind } from '../sim/types';
+import { BUILD, Sketch, carrier, drawLoad, person, sheep, stream, tone, tree, wheel, type LoadArt } from './art';
+import { GroundStore } from './groundStore';
+import { Ground, TOP, TY } from './ground';
+
+export type View = 'dale' | 'load' | 'ground';
+export interface Camera { x: number; y: number; z: number }
+export type Picked = { type: 'building' | 'road' | 'flag'; id: number } | null;
+export interface Overlay {
+  view: View;
+  picked: Picked;
+  /** Choosing a place for this building. */
+  placing: Kind | null;
+  /** Leading a road from this node; `way` is the way it would take. */
+  from: number | null;
+  way: number[] | null;
+  hover: number | null;
+}
+
+export const LOAD_ART: Record<Good, LoadArt> = { timber: 'log', boards: 'boards', stone: 'stone', oats: 'sack', meal: 'sack', bread: 'bread', fish: 'fish', peat: 'peat' };
+const ART: Record<Kind, string> = { hall: 'hall', cottage: 'cottage', woodcutter: 'woodcutter', coppice: 'coppice', sawpit: 'saw', quarry: 'quarry', farm: 'farm', mill: 'mill', bakehouse: 'bakehouse', peat: 'peat', fishery: 'fishery', store: 'barn' };
+/** Room each drawing needs round its foot: half width, above, below. And its scale beside the people. */
+const ROOM: Record<string, [number, number, number]> = { hall: [124, 118, 74], quarry: [70, 60, 40], fishery: [64, 60, 36] };
+const SCALE: Partial<Record<Kind, number>> = { hall: 0.92, farm: 0.92, quarry: 0.7, fishery: 0.72, store: 0.92, peat: 0.95 };
+const COATS = ['#75583f', '#7f4336', '#48667a', '#667046', '#8d7443'];
+/** Where a chimney stands on each drawing, and how much it smokes. */
+const SMOKE: Partial<Record<Kind, [number, number, number]>> = { cottage: [5, -24, 0.55], bakehouse: [12, -32, 0.95], hall: [26, -44, 0.8], farm: [-18, -36, 0.6] };
+
+const mark = { good: '#ffd83a', edge: '#1c2522' };
+const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+interface Sprite { c: HTMLCanvasElement; w: number; up: number; h: number }
+
+export class Scene {
+  readonly map: DaleMap;
+  readonly ground: Ground;
+  readonly store: GroundStore;
+  private readonly sprites = new Map<string, Sprite>();
+  private wood: { of: string; at: { x: number; y: number; d: number; kind: 'oak' | 'ash' | 'birch' | 'thorn'; v: number; k: number }[] } = { of: '', at: [] };
+  private sites: { key: string; at: [number, number][] } = { key: '', at: [] };
+  private readonly flock: { x: number; y: number; d: number; f: number }[] = [];
+  private cloud: HTMLCanvasElement | null = null;
+
+  constructor(seed: string, size: GameState['setup']['size']) {
+    this.map = mapFor(seed, size);
+    this.ground = new Ground(this.map);
+    this.store = new GroundStore(this.ground, seed, size);
+    const r = stream(404);
+    const fell = this.map.ground.flatMap((g, n) => (g === 'i' || g === 'f' ? [n] : []));
+    for (let i = 0; i < Math.min(60, fell.length / 12); i++) {
+      const [x, y, d] = this.ground.at(fell[Math.floor(r() * fell.length)]);
+      this.flock.push({ x: x + r() * 12, y, d, f: i % 2 });
+    }
+  }
+
+  private sprite(key: string, w: number, up: number, down: number, draw: (g: CanvasRenderingContext2D) => void, res = 2.4): Sprite {
+    let s = this.sprites.get(key);
+    if (s) return s;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w * 2 * res);
+    c.height = Math.ceil((up + down) * res);
+    const g = c.getContext('2d')!;
+    g.scale(res, res);
+    g.translate(w, up);
+    draw(g);
+    s = { c, w, up, h: up + down };
+    if (this.sprites.size > 700) this.sprites.clear();
+    this.sprites.set(key, s);
+    return s;
+  }
+
+  private house(b: Building, season: number): Sprite {
+    const art = ART[b.kind];
+    const [w, up, down] = ROOM[art] ?? [80, 80, 44];
+    const v = b.id % 24;
+    return this.sprite(`${art}/${v}/${season}`, w, up, down, g => BUILD[art](new Sketch(g, v * 13 + 3, season), 0, v));
+  }
+
+  /** Trees are placed once for each state of the woods. */
+  private trees(s: GameState): Scene['wood']['at'] {
+    if (this.wood.of === s.trees) return this.wood.at;
+    const at: Scene['wood']['at'] = [];
+    const m = this.map;
+    for (let n = 0; n < s.trees.length; n++) {
+      if (s.trees[n] !== '1') continue;
+      const r = stream(n * 17 + 3);
+      const [x, y, d] = this.ground.at(n);
+      const high = m.ground[n] === 'f';
+      const p = r();
+      at.push({ x: x + (r() - 0.5) * 15, y: y + (r() - 0.5) * 8, d: d + (r() - 0.5) * 6, kind: high ? 'thorn' : m.ground[n] === 'i' ? (p < 0.55 ? 'birch' : 'thorn') : p < 0.5 ? 'oak' : p < 0.76 ? 'ash' : p < 0.92 ? 'birch' : 'thorn', v: Math.floor(r() * 8), k: 0.8 + r() * 0.25 });
+    }
+    this.wood = { of: s.trees, at };
+    return at;
+  }
+
+  /** The nearest node to a point on the picture. */
+  nodeAt(x: number, y: number): number {
+    let best = -1;
+    let bd = 1e9;
+    for (let n = 0; n < this.map.w * this.map.h; n++) {
+      const [px, py] = this.ground.at(n);
+      const d = (px - x) ** 2 + ((py - y) * 1.5) ** 2;
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  /** What stands at a point on the picture: a building, a flag or a road. */
+  pick(s: GameState, x: number, y: number): Picked {
+    let best: Picked = null;
+    let bd = 1;
+    for (const b of s.buildings) {
+      const [px, py] = this.ground.at(b.node);
+      const r = b.kind === 'hall' ? 78 : RULES[b.kind].size === 1 ? 20 : 34;
+      const d = Math.hypot((px - x) / r, (py - 9 - y) / (r * 0.72));
+      if (d < bd) { bd = d; best = { type: 'building', id: b.id }; }
+    }
+    if (best) return best;
+    bd = 15;
+    for (const f of s.flags) {
+      const [px, py] = this.ground.at(f.node);
+      const d = Math.hypot(px - x, py - 6 - y);
+      if (d < bd) { bd = d; best = { type: 'flag', id: f.id }; }
+    }
+    if (best) return best;
+    bd = 14;
+    for (const r of s.roads) for (let i = 1; i < r.path.length; i++) for (const t of [0, 0.5, 1]) {
+      const [px, py] = this.ground.between(r.path[i - 1], r.path[i], t);
+      const d = Math.hypot(px - x, py - y);
+      if (d < bd) { bd = d; best = { type: 'road', id: r.id }; }
+    }
+    return best;
+  }
+
+  /** Every node that would take this building, or how big a building each would take. */
+  private marks(s: GameState, kind: Kind | null): [number, number][] {
+    const key = `${kind}/${s.orders}/${s.buildings.length}/${s.trees === this.wood.of ? 1 : s.tick}`;
+    if (this.sites.key === key) return this.sites.at;
+    const o = occupied(s);
+    const at: [number, number][] = [];
+    for (let n = 0; n < this.map.w * this.map.h; n++) {
+      if (kind) { if (siteProblem(this.map, o, s, kind, n) === null) at.push([n, RULES[kind].size]); }
+      else if (slopeAt(this.map, n) <= 3) {
+        const size = siteProblem(this.map, o, s, 'cottage', n) !== null ? 0 : siteProblem(this.map, o, s, 'store', n) !== null ? 1 : siteProblem(this.map, o, s, 'hall', n) !== null ? 2 : 3;
+        if (size) at.push([n, size]);
+      }
+    }
+    this.sites = { key, at };
+    return at;
+  }
+
+  private trace(g: CanvasRenderingContext2D, path: readonly number[]): void {
+    g.beginPath();
+    path.forEach((n, i) => {
+      if (!i) { const [x, y] = this.ground.at(n); g.moveTo(x, y); return; }
+      for (const t of [0.34, 0.67, 1]) { const [x, y] = this.ground.between(path[i - 1], n, t); g.lineTo(x, y); }
+    });
+  }
+
+  /**
+   * One frame. `clock` is the tick with its fraction, `t` the seconds for wind and water, which stand still
+   * when the player has turned motion off.
+   */
+  draw(g: CanvasRenderingContext2D, s: GameState, cam: Camera, width: number, height: number, dpr: number, clock: number, t: number, over: Overlay): void {
+    const season = seasonOf(s.tick);
+    const L = cam.x;
+    const T = cam.y;
+    const R = cam.x + width / cam.z;
+    const B = cam.y + height / cam.z;
+    g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * dpr * cam.z, -cam.y * dpr * cam.z);
+    g.fillStyle = season === 3 ? '#b7bfc0' : '#78854f';
+    g.fillRect(L, T, R - L, B - T);
+    g.imageSmoothingQuality = 'high';
+    this.store.draw(g, season, L, T, R, B);
+    const seen = (x: number, y: number, m = 130) => x > L - m && x < R + m && y > T - m * 0.6 && y < B + m;
+    const net = network(s);
+
+    // Fields: ridge and furrow, in the state each has reached.
+    for (const b of s.buildings) b.fields.forEach((n, i) => {
+      const [x, y] = this.ground.at(n);
+      if (!seen(x, y)) return;
+      const into = (s.tick % SEASON) / SEASON;
+      const crop = cropOf(b, s.harvest);
+      const kind = !b.up ? 'turf' : season === 0 ? (i < b.sown ? (into > 0.75 ? 'shoot' : 'plough') : 'stubble') : i >= b.sown ? 'fallow' : season === 1 ? 'green' : season === 2 ? (crop && i < Math.floor((b.reaped * b.sown) / crop) ? 'stubble' : 'gold') : 'stubble';
+      const f = this.sprite(`field/${kind}/${i % 3}/${season === 3 ? 1 : 0}`, 24, 18, 18, q => field(q, kind, i % 3, season === 3));
+      g.drawImage(f.c, x - f.w, y - f.up, f.w * 2, f.h);
+    });
+
+    // Roads: trodden earth, worn wider where the traffic is.
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    const mud = season === 3 ? ['#8b8676', '#b9b6a8', '#7a7464'] : ['#7f6d4e', '#95805c', '#6d5b3f'];
+    for (const [w, c, a] of [[8.4, mud[0], 0.2], [6, mud[0], 0.5], [4.4, mud[1], 1], [0.9, mud[2], 0.6]] as [number, string, number][]) {
+      g.lineWidth = w;
+      g.strokeStyle = c;
+      g.globalAlpha = a;
+      for (const r of s.roads) { this.trace(g, r.path); g.stroke(); }
+    }
+    g.globalAlpha = 1;
+    if (over.view === 'load') for (const r of s.roads) {
+      // Never by colour alone: the band widens with the load, and a full road is broken by dark bars.
+      const l = roadLoad(s, r, net);
+      this.trace(g, r.path);
+      g.lineWidth = 5 + l.share * 0.08 + (l.level === 'full' ? 4 : 0);
+      g.strokeStyle = l.level === 'full' ? '#c8452f' : l.level === 'busy' ? '#e2b61f' : '#3f8f8a';
+      g.globalAlpha = 0.9;
+      g.stroke();
+      if (l.level === 'full') { g.setLineDash([3, 9]); g.strokeStyle = '#2a0f0a'; g.lineWidth = 5; g.stroke(); g.setLineDash([]); }
+      g.globalAlpha = 1;
+    }
+    if (over.picked?.type === 'road') {
+      const r = net.road(over.picked.id);
+      if (r) { this.trace(g, r.path); g.lineWidth = 3; g.strokeStyle = mark.good; g.stroke(); }
+    }
+
+    // Everything that stands up, back to front.
+    const faded = over.view !== 'dale' || over.placing !== null || over.from !== null;
+    const things: { d: number; draw: () => void }[] = [];
+    const add = (d: number, draw: () => void) => things.push({ d, draw });
+    const trees = this.trees(s);
+    for (const tr of trees) if (seen(tr.x, tr.y, 60)) add(tr.d, () => {
+      const p = this.sprite(`${tr.kind}/${tr.v}/${season}`, 40, 58, 10, q => tree(q, tr.kind, tr.v + 3, season));
+      if (faded) g.globalAlpha = 0.5;
+      g.drawImage(p.c, tr.x - p.w * tr.k, tr.y - p.up * tr.k, p.w * 2 * tr.k, p.h * tr.k);
+      g.globalAlpha = 1;
+    });
+    for (const [n, due] of s.saplings) {
+      const [x, y, d] = this.ground.at(n);
+      if (seen(x, y, 40)) add(d, () => { const k = 0.3 + 0.5 * (1 - Math.max(0, due - s.tick) / 2400); const p = this.sprite(`birch/${n % 8}/${season}`, 40, 58, 10, q => tree(q, 'birch', (n % 8) + 3, season)); g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k); });
+    }
+    for (const [n, left] of s.rocks) {
+      const [x, y, d] = this.ground.at(n);
+      if (seen(x, y, 60)) add(d, () => { const k = Math.ceil((left / ROCK_LOADS) * 3); const p = this.sprite(`rock/${n % 5}/${k}`, 22, 24, 12, q => outcrop(q, n % 5, k)); g.drawImage(p.c, x - p.w, y - p.up, p.w * 2, p.h); });
+    }
+    for (const a of this.flock) if (seen(a.x, a.y, 20)) add(a.d, () => sheep(g, a.x, a.y, a.f));
+
+    for (const b of s.buildings) {
+      const [x, y, d] = this.ground.at(b.node);
+      if (!seen(x, y, 150)) continue;
+      add(d + 1, () => {
+        const p = this.house(b, season);
+        const k = SCALE[b.kind] ?? 1;
+        if (faded) g.globalAlpha = 0.62;
+        if (b.up) g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
+        else site(g, x, y, b, p, k);
+        g.globalAlpha = 1;
+        if (b.kind === 'mill' && b.up) wheel(g, x - 25, y - 3, 12, b.sown === 1 && b.staff > 0 ? t * 1.4 : 0.3);
+        if (b.kind === 'farm' && b.up && b.staff > 0 && (season === 0 || season === 2)) for (let i = 0; i < b.staff; i++) {
+          const n = b.fields[Math.min(b.fields.length - 1, (season === 0 ? b.sown : b.reaped) % b.fields.length)];
+          const [fx, fy] = this.ground.at(n);
+          person(g, { x: fx + i * 9 - 5, y: fy + 4, dir: i ? -1 : 1, phase: 1 + Math.sin(t * 3 + i), tool: season === 2 ? 'scythe' : null, coat: COATS[(b.id + i) % 5], hood: COATS[(b.id + i + 2) % 5] });
+        }
+        if (over.picked?.type === 'building' && over.picked.id === b.id) ring(g, x, y, b.kind === 'hall' ? 104 : RULES[b.kind].size === 1 ? 24 : 40, cam.z);
+      });
+    }
+    for (const f of s.flags) {
+      const [x, y, d] = this.ground.at(f.node);
+      if (seen(x, y, 40)) add(d + 2, () => { stoop(g, x, y, f.goods.map(l => LOAD_ART[l.g]), t + f.id); if (over.picked?.type === 'flag' && over.picked.id === f.id) ring(g, x, y, 13, cam.z); });
+    }
+
+    // People. Carriers are held up in size as the view pulls back, so the network can always be read.
+    const size = Math.max(1, 1.2 / Math.sqrt(cam.z));
+    const along = (path: readonly number[], i: number, j: number, t0: number, t1: number): [number, number, number, number] => {
+      const k = Math.max(0, Math.min(1, (clock - t0) / Math.max(1, t1 - t0)));
+      const p = this.ground.between(path[i], path[j], k);
+      const [ax] = this.ground.flat(path[i]);
+      const [bx] = this.ground.flat(path[j]);
+      return [p[0], p[1], p[2], bx < ax ? -1 : 1];
+    };
+    for (const r of s.roads) {
+      const c = r.c;
+      if (!c) continue;
+      const going = c.i !== c.to;
+      const [x, y, d, dir] = along(r.path, c.i, going ? c.i + Math.sign(c.to - c.i) : c.i, c.t0, c.t1);
+      if (!seen(x, y, 40)) continue;
+      const resting = !going && !c.load;
+      add(d + 3, () => carrier(g, x, y, dir, going ? clock * 0.8 : 0, c.load && LOAD_ART[c.load.g], { k: size, idle: resting ? 1 : 0, hood: COATS[r.id % 5] }));
+    }
+    for (const w of s.walkers) {
+      const last = w.i >= w.path.length - 1;
+      const [x, y, d, dir] = along(w.path, w.i, w.act || last ? w.i : w.i + 1, w.t0, w.t1);
+      if (!seen(x, y, 40)) continue;
+      const b = net.building(w.to);
+      const good = w.role === 'back' && b ? RULES[b.kind].gives : null;
+      const phase = w.act ? Math.sin(t * 5) * 0.8 : clock * 0.8;
+      add(d + 3, () => person(g, { x, y, dir, phase, k: size * 0.95, coat: COATS[w.id % 5], hood: COATS[(w.id + 2) % 5], gown: w.id % 3 === 0 && w.role !== 'out' && w.role !== 'back' ? 1 : 0, load: good ? LOAD_ART[good] : null }));
+    }
+    things.sort((p, q) => p.d - q.d);
+    for (const th of things) th.draw();
+
+    if (over.view === 'dale') this.clouds(g, t, season);
+    for (const b of s.buildings) {
+      const m = SMOKE[b.kind];
+      if (!m || !b.up || (b.kind === 'cottage' && !isHome(b)) || (b.kind === 'bakehouse' && b.sown !== 1)) continue;
+      const [x, y] = this.ground.at(b.node);
+      if (seen(x, y)) smoke(g, x + m[0], y + m[1], t + b.id * 3, m[2]);
+    }
+
+    // What the player is choosing.
+    if (over.placing || over.view === 'ground') for (const [n, sz] of this.marks(s, over.placing)) {
+      const [x, y] = this.ground.at(n);
+      if (!seen(x, y, 10)) continue;
+      const q = sz === 3 ? 7 : sz === 2 ? 5 : 3.2;
+      g.fillStyle = 'rgba(250,250,240,.92)';
+      g.strokeStyle = mark.edge;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.rect(x - q, y - q * 0.62, q * 2, q * 1.24);
+      g.fill();
+      g.stroke();
+    }
+    if (over.placing && over.hover !== null) {
+      const ok = this.marks(s, over.placing).some(k => k[0] === over.hover);
+      const [x, y] = this.ground.at(over.hover);
+      if (ok) {
+        const p = this.sprite(`${ART[over.placing]}/1/${season}`, ...(ROOM[ART[over.placing]] ?? [80, 80, 44]) as [number, number, number], q => BUILD[ART[over.placing!]](new Sketch(q, 16, season), 0, 1));
+        const k = SCALE[over.placing] ?? 1;
+        g.globalAlpha = 0.8;
+        g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
+        g.globalAlpha = 1;
+      } else { g.strokeStyle = '#a3372a'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 6, y - 4); g.lineTo(x + 6, y + 4); g.moveTo(x + 6, y - 4); g.lineTo(x - 6, y + 4); g.stroke(); }
+    }
+    if (over.from !== null) {
+      const o = occupied(s);
+      const [x, y] = this.ground.at(over.from);
+      for (const f of s.flags) if (f.node !== over.from) { const [fx, fy] = this.ground.at(f.node); if (seen(fx, fy, 10)) ring(g, fx, fy, 10, cam.z, 0.7); }
+      if (over.way) {
+        this.trace(g, over.way);
+        g.lineWidth = 6; g.strokeStyle = mark.edge; g.stroke();
+        g.lineWidth = 3.4; g.strokeStyle = mark.good; g.stroke();
+      } else if (over.hover !== null && !roadCanEnd(this.map, o, over.hover)) {
+        const [hx, hy] = this.ground.at(over.hover);
+        g.strokeStyle = '#a3372a'; g.lineWidth = 2; g.beginPath(); g.moveTo(hx - 5, hy - 3); g.lineTo(hx + 5, hy + 3); g.moveTo(hx + 5, hy - 3); g.lineTo(hx - 5, hy + 3); g.stroke();
+      }
+      ring(g, x, y, 13, cam.z);
+    }
+  }
+
+  private clouds(g: CanvasRenderingContext2D, t: number, season: number): void {
+    if (!this.cloud) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 256;
+      const q = c.getContext('2d')!;
+      for (const [x, y, r] of [[128, 128, 120], [80, 120, 76], [178, 140, 74]]) {
+        const a = q.createRadialGradient(x, y, 0, x, y, r);
+        a.addColorStop(0, 'rgba(24,34,44,.5)');
+        a.addColorStop(1, 'rgba(24,34,44,0)');
+        q.fillStyle = a;
+        q.fillRect(0, 0, 256, 256);
+      }
+      this.cloud = c;
+    }
+    g.globalAlpha = season === 3 ? 0.14 : 0.26;
+    const span = this.ground.w + 1200;
+    for (let i = 0; i < 4; i++) g.drawImage(this.cloud, ((t * 8 + i * 790) % span) - 760, TOP + 40 + i * (this.map.h * TY) / 4.4, 740, 250);
+    g.globalAlpha = 1;
+  }
+}
+
+function ring(g: CanvasRenderingContext2D, x: number, y: number, r: number, z: number, a = 1): void {
+  g.globalAlpha = a;
+  for (const [w, c] of [[3.6, mark.edge], [2.2, mark.good]] as [number, string][]) { g.lineWidth = w / Math.sqrt(z); g.strokeStyle = c; g.beginPath(); g.ellipse(x, y, r, r * 0.55, 0, 0, 7); g.stroke(); }
+  g.globalAlpha = 1;
+}
+
+/** A flag stone with its pennant and the loads waiting there. A full one turns yellow and stands taller. */
+function stoop(g: CanvasRenderingContext2D, x: number, y: number, goods: LoadArt[], t: number): void {
+  const full = goods.length >= FLAG_CAP;
+  const up = full ? 1.5 : 1;
+  const top = 9 + 7 * up;
+  g.fillStyle = 'rgba(28,36,36,.25)';
+  g.fillRect(x, y - 0.6, 6, 1.4);
+  g.fillStyle = '#a9aaa0';
+  g.strokeStyle = '#2a2f2e';
+  g.lineWidth = 0.45;
+  g.beginPath(); g.roundRect(x - 1.2, y - 8, 2.4, 8, 0.8); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(x, y - 8); g.lineTo(x, y - top); g.stroke();
+  const w = Math.sin(t * 3);
+  g.fillStyle = full ? mark.good : '#5a7488';
+  g.beginPath(); g.moveTo(x, y - top); g.quadraticCurveTo(x + 3 * up, y - top + w, x + 6.4 * up, y - top + 1.8 * up + w); g.lineTo(x, y - top + 3.8 * up); g.fill();
+  if (full) g.stroke();
+  goods.slice(0, 12).forEach((l, i) => { const r = Math.floor(i / 4); drawLoad(g, l, x + 7 + (i % 4) * 6 + r * 2.4, y + 4 - r * 4.6); });
+}
+
+/** A building going up: a staked plot, the materials brought, and the walls as far as they have got. */
+function site(g: CanvasRenderingContext2D, x: number, y: number, b: Building, p: Sprite, k: number): void {
+  const cost = RULES[b.kind].cost;
+  const total = GOODS.reduce((n, q) => n + (cost[q] ?? 0), 0);
+  const w = RULES[b.kind].size === 1 ? 17 : 27;
+  g.fillStyle = 'rgba(120,98,66,.6)';
+  g.beginPath(); g.ellipse(x, y, w, w * 0.45, 0, 0, 7); g.fill();
+  const done = Math.min(1, (b.done + (b.sown === 1 ? 0.5 : 0)) / Math.max(1, total));
+  if (done > 0) {
+    const h = p.h * (1 - (p.up / p.h) * (1 - smooth(done) * 0.7) * 0.55) ;
+    const cut = (p.h - h) * (1 - done);
+    g.drawImage(p.c, 0, cut * 2.4, p.c.width, p.c.height - cut * 2.4, x - p.w * k, y - (p.up - cut) * k, p.w * 2 * k, (p.h - cut) * k);
+  }
+  g.strokeStyle = '#6a5639';
+  g.lineWidth = 1.2;
+  for (const [a, c] of [[-1, -0.4], [1, -0.4], [-1, 0.4], [1, 0.4]]) { g.beginPath(); g.moveTo(x + a * w, y + c * w); g.lineTo(x + a * w, y + c * w - 15 - done * 9); g.stroke(); }
+  g.lineWidth = 0.7;
+  g.beginPath(); g.moveTo(x - w, y + 0.4 * w - 11); g.lineTo(x + w, y + 0.4 * w - 11); g.stroke();
+  let i = 0;
+  for (const q of GOODS) for (let n = 0; n < Math.max(0, b.stock[q] - b.done); n++, i++) if (i < 6) drawLoad(g, LOAD_ART[q], x - w * 0.5 + (i % 3) * 9, y + w * 0.5 + 3 - Math.floor(i / 3) * 4);
+}
+
+function smoke(g: CanvasRenderingContext2D, x: number, y: number, t: number, k: number): void {
+  g.fillStyle = '#eeeeea';
+  for (let i = 0; i < 7; i++) {
+    const q = (t * 0.16 + i / 7) % 1;
+    g.globalAlpha = 0.32 * (1 - q) * smooth(q * 7);
+    g.beginPath(); g.ellipse(x + q * 28 * k + Math.sin(q * 7 + i) * 2.5, y - q * 40 * k, (1.6 + q * 9) * k, (1.4 + q * 6.5) * k, 0, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+/** One strip of plough land, about a node wide, its ridges in the shallow S an ox team leaves. */
+function field(g: CanvasRenderingContext2D, kind: string, v: number, snow: boolean): void {
+  const r = stream(v * 9 + kind.length);
+  const base: Record<string, string> = { turf: '#7a8450', plough: '#6f5b42', shoot: '#76804a', green: '#7f8d49', gold: '#b0975a', stubble: '#958257', fallow: '#7f8552' };
+  const c = snow ? '#b4afa0' : base[kind];
+  const P = (u: number, w: number): [number, number] => [-19 + u * 38 + (w - 0.5) * 5 + Math.sin(w * 5.6 - 0.4) * 1.8, (w - 0.5) * 22 + Math.sin(u * 3 + v) * 1.2];
+  g.beginPath();
+  for (let i = 0; i <= 8; i++) g.lineTo(...P(i / 8, 0));
+  for (let i = 0; i <= 5; i++) g.lineTo(...P(1, i / 5));
+  for (let i = 8; i >= 0; i--) g.lineTo(...P(i / 8, 1));
+  for (let i = 5; i >= 0; i--) g.lineTo(...P(0, i / 5));
+  g.closePath();
+  g.fillStyle = c; g.globalAlpha = 0.9; g.fill(); g.globalAlpha = 0.45; g.strokeStyle = '#4d4632'; g.lineWidth = 0.8; g.stroke();
+  for (let u = 0.05; u < 0.98; u += 0.095) for (const [d, col, a] of [[0, '#2f2a1e', 0.3], [0.045, '#f0e2b0', 0.17]] as [number, string, number][]) {
+    g.strokeStyle = col; g.globalAlpha = a; g.lineWidth = 1.1; g.beginPath();
+    for (let i = 0; i <= 6; i++) g.lineTo(...P(u + d, 0.05 + i * 0.15));
+    g.stroke();
+  }
+  const tall = kind === 'gold' ? 4.4 : kind === 'green' ? 3 : kind === 'shoot' ? 1.6 : kind === 'stubble' ? 1.2 : 0;
+  if (tall) for (let i = 0; i < 190; i++) { const [x, y] = P(0.02 + r() * 0.96, 0.03 + r() * 0.94); g.strokeStyle = tone(c, 0.62 + r() * 0.75); g.globalAlpha = 0.7; g.lineWidth = 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 0.5, y - tall * (0.7 + r() * 0.5)); g.stroke(); }
+  g.globalAlpha = 1;
+}
+
+/** Workable stone at the foot of the fell, smaller as it is cut away. */
+function outcrop(g: CanvasRenderingContext2D, v: number, left: number): void {
+  const r = stream(v * 31 + 7);
+  g.fillStyle = 'rgba(28,36,36,.28)';
+  g.beginPath(); g.ellipse(4, 2, 17, 5, 0, 0, 7); g.fill();
+  for (let i = 0; i < 3 + left * 4; i++) {
+    const x = -13 + r() * 26;
+    const y = 2 - r() * 11 * (1 - Math.abs(x) / 17);
+    const q = 3.4 + r() * 4;
+    g.fillStyle = tone('#878a88', 0.68 + r() * 0.45);
+    g.beginPath(); g.moveTo(x - q, y + 2); g.lineTo(x - q * 0.7, y - q * 0.7); g.lineTo(x + q * 0.3, y - q); g.lineTo(x + q, y - q * 0.2); g.lineTo(x + q * 0.8, y + 2.4); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(30,34,34,.4)'; g.lineWidth = 0.4; g.stroke();
+  }
+}

@@ -15,6 +15,7 @@
     steady_eddie: { slug: 'steady-eddie', path: '/steady-eddie/', img: 'steady-eddie', direct: true },
     fireline: { slug: 'fireline', path: '/fireline/', img: 'fireline', direct: true },
     mahjong: { slug: 'mahjong', path: '/mahjong/', img: 'mahjong', direct: true },
+    bird_bastard: { slug: 'bird-and-bastard', path: '/bird-and-bastard/', img: 'bird-and-bastard', direct: true },
     founders_ledger: { slug: 'founders-ledger', path: '/founders-ledger/', img: 'founders-ledger', direct: false },
   };
   var RESUME_KEY = 'tm_portal_resume';

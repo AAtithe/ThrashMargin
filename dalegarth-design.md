@@ -1,9 +1,14 @@
-# DALEGARTH
+# RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-25): proposal. Nothing is built. This file is the contract the build is held to. Every
-number in it is a starting value to be measured by the harness, unless marked fixed. Where code and this
-file disagree, this file wins until its build log says otherwise. "Dalegarth" is a working title (§17).
+Status (2026-12-25): D0 to D3 built, behind the admin switch. The owner's decision at D3 is open (§14). This
+file is the contract the build is held to. Every number in it is a starting value to be measured by the
+harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
+otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
+
+The title: the Stanleys' badge is the Eagle and Child, and the family's old legend has an heir found as a baby in
+an eagle's nest, in some tellings a natural son of the lord who "found" him. That reading of the owner's title is
+an assumption, and nothing in the game yet tells the story.
 
 Read first: `CLAUDE.md` (invariants), `house-of-niccolo-design.md` (chapters, modes, real time saves),
 `fireline-grand-war-design.md` (packed saves, tick cost), `multiplayer-scope.md` (lockstep).
@@ -579,7 +584,7 @@ Each has a default. Work proceeds on the default unless overruled.
 | # | Decision | Default | Why it matters |
 |---|---|---|---|
 | 1 | Which Stanleys | The Eskdale house, cousins to the great Stanleys | Changes the map, the story and the start date |
-| 2 | Name | Dalegarth | Goes into URLs and saves at D0; costly to change after |
+| 2 | Name | Decided: Rise of The Bird and The Bastard. Address `/bird-and-bastard/`, save key `bird_bastard` | The wording can still change; the address and key cannot |
 | 3 | Does Richard fall? | Always, unless Open history is on | Decides what the last battle is about |
 | 4 | Three stags' heads in the game | Not shown, following the suite's no crest rule | They are the family's historic arms; showing them reverses a recorded choice |
 | 5 | Audience | Opt-in until D10, then public | Sets when the landing page and emails change |
@@ -600,4 +605,48 @@ Each has a default. Work proceeds on the default unless overruled.
 
 ## Build log
 
-Nothing built yet.
+### 2026-12-25: D0 to D3, the hamlet
+
+Package `packages/bird-and-bastard`. Everything below is on the live saves endpoint, behind sign-in and the opt-in switch.
+
+**D0 Shell.** Lobby with the sign-in gate, two presets (The Heiress, 1345 and Plain), saves in the shared table, the
+portal wiring, card and checks. `test:api` covers the setup being cleaned, the 403 before the switch, the list and the ownership rules.
+
+**D1 Ground.** The triangular lattice, a maker for three sizes (64 by 48, 96 by 60, 128 by 72), slope and site rules with a reason
+for every refusal. 265 seeds are playable. The picture is painted in 256 pixel squares by up to three workers. The Story map is
+the maker's dale for the seed `austhwaite`, not yet the authored Western Lakes of §6: that belongs with the chapters that need it (D8).
+
+**D2 Roads.** Flags, paths, one carrier to a path, routing, stores.
+
+**D3 The hamlet.** Twelve buildings, eight goods, households, seasons, harvests, the pestilence and its choice, idle reasons, the path
+load view, four aims, an ending with the loads accounted for, and a guided start.
+
+Where the build departs from the contract, and why:
+
+- No event queue is stored (§13). Everything with work in hand carries the tick it ends, and each tick looks only for what falls due.
+  A stored queue would be one more thing that could disagree with the state. Cost at 26 buildings and 33 paths: four ticks in 0.14 ms
+  (median), 0.8 ms at the 99th in a hundred. The question returns at D5, with ten times as much.
+- A carrier is kept only while there is something to carry. After 20 seconds without work he goes back to the free hands and another is called
+  when a load waits. With one man standing on every path, fifteen hands were gone before the mill had a miller.
+- Nobody is kept standing. Farms hold their hands at seed-time and harvest only, and take them then from the woods, the saw and the
+  quarry; a mill without oats calls no miller; peat is cut in spring and summer.
+- Meal can be eaten as pottage: it keeps a household for two thirds as long as bread. Without it one late bakehouse emptied the dale.
+- Households fetch their own food and fuel from the stores. Only goods for work travel by carrier.
+- Trees within reach run out. A coppicer is not optional in a long game.
+
+Measured by the scripted player (12 seeds each, so a guide and not a proof; 150 are needed for any balance claim):
+
+| Difficulty | Reached the goal | Held with fewer | Lost |
+|---|---|---|---|
+| Gentle | 10 of 12 | 2 | 0 |
+| Fair | 7 of 12 | 5 | 0 |
+| Hard | 2 of 12 | 8 | 2 |
+
+A dale left alone is lost every time, at every difficulty. Setting flags at every second step did not beat leaving paths
+whole: the shorter walk is paid for in hands. That is the trade the design wanted, and the player has to judge it.
+
+**Not done, and known:** the frame budget has not been measured on a real phone; the first view takes a few seconds to paint on a machine
+without graphics hardware; there is no sound; the 200 seed deadlock hunt runs only with `-- --deep`; meal and oats share a sack, told
+apart by a band.
+
+**The question for D3** (§14): play the first chapter. Is finding and clearing a blockage satisfying in itself? If not, stop here.

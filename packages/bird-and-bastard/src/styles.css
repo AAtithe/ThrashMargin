@@ -1,0 +1,204 @@
+/*
+ * Rise of The Bird and The Bastard. Slate panels with lime lettering in both modes, so the dale holds the
+ * colour; gorse yellow only for what is chosen or needs the player (dalegarth-design.md §15). The lobby
+ * follows light and dark. One block of tokens per mode; theme.ts hands out var(--…) and no component
+ * writes a hex colour of its own.
+ */
+:root {
+  --ui-ground: #f1f3ec;
+  --ui-panel: #fbfcf7;
+  --ui-panel-raised: #e4e9dc;
+  --ui-rule: #c6cfbf;
+  --ui-rule-strong: #84937f;
+  --ui-text: #1c2522;
+  --ui-text-soft: #46534d;
+  --ui-text-faint: #55625b;
+  --ui-accent: #2c5a4b;
+  --ui-on-accent: #f7f8f0;
+  --ui-bad: #9a2f22;
+  --ui-hover: rgba(28, 37, 34, 0.07);
+  --ui-press: rgba(28, 37, 34, 0.14);
+  --ui-scrim: rgba(17, 24, 21, 0.55);
+
+  /* The game's own surfaces, the same slate by day and night. */
+  --slate: #26332f;
+  --slate-2: #32423d;
+  --slate-3: #40524c;
+  --slate-rule: #51655e;
+  --lime: #f5f4ea;
+  --lime-soft: #c3cfc8;
+  --gorse: #ffd83a;
+  --turf: #78854f;
+  --on-gorse: #1c2522;
+  --moss-ink: #a9d3a4;
+  --rust-ink: #ffab92;
+
+  --kit-font: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --kit-radius: 4px;
+  --kit-font-size: 1rem;
+  --kit-font-size-small: 0.95rem;
+  --kit-pad: 0.45rem 0.95rem;
+  --kit-pad-small: 0.25rem 0.65rem;
+  --kit-text: var(--ui-text);
+  --kit-text-soft: var(--ui-text-soft);
+  --kit-text-faint: var(--ui-text-faint);
+  --kit-surface: var(--ui-panel-raised);
+  --kit-field: var(--ui-panel);
+  --kit-rule: var(--ui-rule-strong);
+  --kit-rule-strong: var(--ui-rule-strong);
+  --kit-accent: var(--ui-accent);
+  --kit-on-accent: var(--ui-on-accent);
+  --kit-danger: var(--ui-bad);
+  --kit-hover: var(--ui-hover);
+  --kit-press: var(--ui-press);
+  --fell: "IM Fell English", "Iowan Old Style", Georgia, serif;
+}
+:root[data-theme="dark"] {
+  --ui-ground: #141b19;
+  --ui-panel: #1d2724;
+  --ui-panel-raised: #293632;
+  --ui-rule: #3a4a44;
+  --ui-rule-strong: #64786f;
+  --ui-text: #f1f3e9;
+  --ui-text-soft: #c0ccc4;
+  --ui-text-faint: #a7b5ad;
+  --ui-accent: #ffd83a;
+  --ui-on-accent: #1c2522;
+  --ui-bad: #ff9c86;
+  --ui-hover: rgba(255, 255, 255, 0.07);
+  --ui-press: rgba(255, 255, 255, 0.13);
+  --ui-scrim: rgba(0, 0, 0, 0.62);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { margin: 0; min-height: 100%; }
+body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--kit-font); font-size: 17px; line-height: 1.45; font-variant-numeric: lining-nums; }
+
+/* Everything on slate: the kit's controls take the slate's colours here. */
+.bb-slate {
+  background: var(--slate);
+  color: var(--lime);
+  --kit-text: var(--lime);
+  --kit-text-soft: var(--lime-soft);
+  --kit-text-faint: var(--lime-soft);
+  --kit-surface: var(--slate-3);
+  --kit-rule: var(--slate-rule);
+  --kit-rule-strong: var(--slate-rule);
+  --kit-accent: var(--gorse);
+  --kit-on-accent: var(--on-gorse);
+  --kit-danger: var(--rust-ink);
+  --kit-hover: rgba(255, 255, 255, 0.09);
+  --kit-press: rgba(255, 255, 255, 0.16);
+}
+.bb-slate .kit-btn[aria-pressed="true"] { --kit-btn-face: var(--gorse); --kit-btn-ink: var(--on-gorse); --kit-btn-edge: var(--gorse); }
+
+.bb-game { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.bb-bar { display: flex; align-items: center; gap: 6px 18px; padding: 6px 14px; flex: none; z-index: 5; flex-wrap: wrap; border-bottom: 1px solid var(--slate-rule); }
+.bb-when { font-family: var(--fell); font-size: 1.45rem; line-height: 1.1; white-space: nowrap; }
+.bb-stock { display: flex; gap: 2px 14px; margin: 0; padding: 0; list-style: none; flex: 1 1 auto; flex-wrap: wrap; }
+.bb-stock li { display: flex; align-items: center; gap: 4px; min-height: 30px; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.bb-stock small { font-weight: 500; font-size: 0.86rem; color: var(--lime-soft); }
+
+.bb-people, .bb-people li { flex: none; }
+.bb-speed { display: flex; gap: 3px; }
+.bb-speed .kit-btn, .bb-views .kit-btn { min-height: 40px; }
+.bb-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
+.bb-map { flex: 1 1 auto; min-width: 0; position: relative; overflow: hidden; background: var(--turf); }
+.bb-map canvas.bb-dale { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
+.bb-map canvas.bb-dale[data-aim] { cursor: crosshair; }
+.bb-map canvas:focus-visible { outline: 3px solid var(--gorse); outline-offset: -3px; }
+.bb-side { width: 330px; flex: none; overflow-y: auto; padding: 14px 16px 20px; border-left: 1px solid var(--slate-rule); }
+.bb-side h2, .bb-side h3, .bb-build h2, .bb-card h2 { font-family: var(--fell); font-weight: 400; line-height: 1.1; margin: 0; }
+.bb-side h2 { font-size: 1.6rem; }
+.bb-side h3 { font-size: 1.2rem; margin: 20px 0 6px; }
+.bb-side p { margin: 6px 0; }
+.bb-soft { color: var(--lime-soft); }
+.bb-why { margin: 12px -16px !important; padding: 9px 16px; font-weight: 700; line-height: 1.3; background: var(--slate-2); }
+.bb-why[data-tone="stuck"] { background: var(--gorse); color: var(--on-gorse); }
+.bb-acts { display: grid; gap: 7px; margin-top: 12px; }
+.bb-acts .kit-btn { width: 100%; min-height: 40px; }
+.bb-lines { list-style: none; margin: 0; padding: 0; }
+.bb-lines li { padding: 6px 0; border-top: 1px solid var(--slate-3); line-height: 1.3; }
+.bb-lines li:first-child { border-top: 0; }
+.bb-lines button { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; min-height: 40px; padding: 4px 0; }
+.bb-lines button:hover { text-decoration: underline; }
+.bb-lines button:focus-visible { outline: 2px solid var(--gorse); outline-offset: 2px; }
+.bb-lines [data-tone="bad"] { color: var(--rust-ink); }
+.bb-lines [data-tone="good"] { color: var(--moss-ink); }
+.bb-aim { display: flex; justify-content: space-between; gap: 10px; }
+.bb-aim b { white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+.bb-goods { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; padding: 0; list-style: none; }
+.bb-goods li { display: flex; align-items: center; gap: 5px; }
+.bb-dock { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; }
+.bb-dock > * { pointer-events: auto; }
+.bb-group { display: flex; gap: 3px; padding: 4px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.bb-zoom { margin-left: auto; }
+.bb-zoom .kit-btn { min-width: 40px; }
+.bb-build { position: absolute; left: 12px; bottom: 70px; width: 410px; max-width: calc(100% - 24px); max-height: calc(100% - 84px); overflow-y: auto; border-radius: 6px; padding: 14px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4); }
+.bb-build h2 { font-size: 1.5rem; margin-bottom: 8px; }
+.bb-build ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.bb-item { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 62px 1fr auto; gap: 2px 10px; align-items: center; width: 100%; padding: 5px 8px; border-radius: 4px; background: var(--slate-2); min-height: 52px; }
+.bb-item:hover { background: var(--slate-3); }
+.bb-item:focus-visible { outline: 2px solid var(--gorse); outline-offset: 1px; }
+.bb-item b { display: block; line-height: 1.15; }
+.bb-item span { display: block; color: var(--lime-soft); font-size: 0.92rem; line-height: 1.2; }
+.bb-cost { display: flex; flex-direction: column; gap: 0; align-items: flex-end; font-weight: 700; }
+.bb-cost i { font-style: normal; display: flex; align-items: center; gap: 3px; }
+.bb-cost i[data-short] { color: var(--rust-ink); }
+.bb-hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); width: max-content; border-radius: 6px; padding: 8px 12px; display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; justify-content: center; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.bb-hint p { margin: 0; font-weight: 700; }
+.bb-say { position: absolute; left: 50%; transform: translateX(-50%); top: 74px; max-width: calc(100% - 24px); width: max-content; background: var(--gorse); color: var(--on-gorse); font-weight: 700; padding: 8px 14px; border-radius: 6px; margin: 0; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.bb-mark { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: none; left: 0; top: 0; }
+.bb-over { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 14px; background: var(--ui-scrim); overflow-y: auto; }
+.bb-card { width: 560px; max-width: 100%; border-radius: 8px; padding: clamp(16px, 3vw, 28px); }
+.bb-card h2 { font-size: 1.9rem; }
+.bb-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
+.bb-two > div { background: var(--slate-2); padding: 12px; border-radius: 6px; display: flex; flex-direction: column; gap: 8px; }
+.bb-two p { margin: 0; flex: 1; }
+.bb-table { width: 100%; border-collapse: collapse; margin: 14px 0; font-variant-numeric: lining-nums tabular-nums; }
+.bb-table th, .bb-table td { text-align: right; padding: 4px 0; border-bottom: 1px solid var(--slate-3); }
+.bb-table th:first-child, .bb-table td:first-child { text-align: left; }
+
+/* The lobby. */
+.bb-page { background: var(--ui-ground); min-height: 100vh; display: flex; flex-direction: column; }
+.bb-page main { flex: 1; width: 100%; max-width: 1060px; margin: 0 auto; padding: 0 clamp(14px, 3vw, 28px) 32px; }
+.bb-hero { position: relative; height: clamp(200px, 32vw, 340px); overflow: hidden; background: var(--slate); }
+.bb-hero img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; display: block; }
+.bb-page h1 { font-family: var(--fell); font-weight: 400; font-size: clamp(2.2rem, 5.6vw, 3.4rem); line-height: 1.04; margin: 26px 0 8px; text-wrap: balance; }
+.bb-page h2 { font-family: var(--fell); font-weight: 400; font-size: 1.6rem; margin: 0 0 10px; line-height: 1.1; }
+.bb-lede { max-width: 62ch; color: var(--ui-text-soft); margin: 0 0 24px; }
+.bb-lobby { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 44px); align-items: start; }
+.bb-form { display: grid; gap: 14px; }
+.bb-pick { display: grid; gap: 8px; }
+.bb-pick button { all: unset; box-sizing: border-box; cursor: pointer; padding: 11px 14px; border: 1px solid var(--ui-rule-strong); border-radius: 5px; background: var(--ui-panel); }
+.bb-pick button b { display: block; font-size: 1.1rem; }
+.bb-pick button span { color: var(--ui-text-soft); line-height: 1.3; display: block; }
+.bb-pick button[aria-pressed="true"] { background: var(--ui-panel-raised); border-color: var(--ui-accent); box-shadow: inset 0 0 0 1px var(--ui-accent); }
+.bb-pick button:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
+.bb-saves { list-style: none; margin: 0; padding: 0; }
+.bb-saves li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 11px 0; border-top: 1px solid var(--ui-rule); }
+.bb-saves li > div { flex: 1 1 150px; }
+.bb-saves small { display: block; color: var(--ui-text-faint); font-size: 0.92rem; }
+.bb-error { color: var(--ui-bad); border: 1px solid var(--ui-bad); border-radius: 5px; padding: 9px 12px; margin: 0 0 16px; }
+
+@media (max-width: 900px) {
+  .bb-lobby { grid-template-columns: minmax(0, 1fr); }
+  .bb-body { flex-direction: column; }
+  .bb-side { width: 100%; max-height: 38%; border-left: 0; border-top: 1px solid var(--slate-rule); padding: 10px 14px 14px; }
+  .bb-why { margin: 8px -14px !important; padding: 8px 14px; }
+  .bb-acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bb-bar { padding: 5px 10px; gap: 4px 10px; }
+  .bb-stock { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 12px; }
+  .bb-stock small { display: none; }
+  .bb-people { flex: 1 0 100%; order: 4; }
+  .bb-people small { display: inline; }
+  .bb-people li { min-height: 24px; }
+  .bb-when { font-size: 1.2rem; flex: 1; }
+  .bb-dock { left: 8px; right: 8px; bottom: 8px; gap: 5px; }
+  .bb-group { padding: 3px; }
+  .bb-build { left: 8px; right: 8px; width: auto; max-width: none; bottom: 60px; max-height: calc(100% - 68px); }
+}
+@media (max-width: 520px) {
+  .bb-dock .kit-btn { padding-inline: 9px; }
+  .bb-zoom { position: absolute; right: 0; bottom: calc(100% + 6px); flex-direction: column; }
+  .bb-hint { top: 6px; }
+}

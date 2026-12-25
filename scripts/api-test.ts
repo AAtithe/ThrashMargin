@@ -404,6 +404,10 @@ async function suite(mode: 'fresh' | 'legacy') {
   // between accounts and edited by operations rather than saved whole.
   ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: the planner turned on for ann');
   ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: and for tom');
+  // Rise of The Bird and The Bastard is opt-in while it is built; an account without it is refused first.
+  ok((await play('GET', 'bird-and-bastard', A2)).status === 403, 'bird and bastard: refused until an admin turns it on (403)');
+  ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'bird_bastard', enabled: true })).status === 200, 'access: the bird and the bastard for ann');
+  ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'bird_bastard', enabled: true })).status === 200, 'access: and for tom');
   // The games that keep a list of whole saves, which the checks below assume.
   const SAVE_GAMES = (GAMES as { key: string; slug: string; label: string }[]).filter(g => g.slug !== 'wedding');
   for (const g of SAVE_GAMES) {
@@ -547,6 +551,23 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('PUT', 'mahjong', A2, made.body.gameId, {})).status === 400, 'mahjong: a save without state is refused');
     for (const g of [made, junk]) await play('DELETE', 'mahjong', A2, g.body.gameId);
     ok((await play('GET', 'mahjong', A2, made.body.gameId)).status === 404, 'mahjong: a deleted game is gone');
+  }
+  // Rise of The Bird and The Bastard: its setup is read key by key, the ground is never stored, and a
+  // finished chapter lists as finished with the year it reached.
+  {
+    const bird = 'bird-and-bastard';
+    const made = await play('POST', bird, A2, undefined, { name: 'api dale', setup: { mode: 'plain', size: 'dale', difficulty: 'hard', pestilence: true, weather: false }, seed: 'api' });
+    const st = made.body.state;
+    ok(made.status === 201 && st.setup.size === 'dale' && st.setup.difficulty === 'hard' && st.seed === 'api' && st.setup.pestilence === false, 'bird: the setup reaches the game, and plain play has no pestilence whatever is asked');
+    ok(st.buildings.length === 8 && !('height' in st) && JSON.stringify(st).length < 40000, 'bird: a hamlet is raised, and its ground is not in the save');
+    const junk = await play('POST', bird, A2, undefined, { name: 7, setup: { mode: '__proto__', size: 'vast', difficulty: 1, extra: 1 }, seed: { a: 1 } });
+    ok(junk.status === 201 && junk.body.state.setup.mode === 'story' && junk.body.state.setup.size === 'hamlet' && !('extra' in junk.body.state.setup) && junk.body.state.seed === 'austhwaite', 'bird: a junk setup falls back to the story');
+    ok((await play('PUT', bird, A2, made.body.gameId, { state: { ...st, tick: 14400, status: 'ended', result: 'held' }, version: 0 })).status === 200, 'bird: a save is stored');
+    const row = (await play('GET', bird, A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId);
+    ok(row?.status === 'victory' && row.turn === 1351 && row.name === 'api dale', `bird: a finished chapter lists as finished in its year (got ${JSON.stringify(row)})`);
+    ok((await play('PUT', bird, A2, made.body.gameId, {})).status === 400, 'bird: a save without state is refused');
+    for (const g of [made, junk]) await play('DELETE', bird, A2, g.body.gameId);
+    ok((await play('GET', bird, A2, made.body.gameId)).status === 404, 'bird: a deleted dale is gone');
   }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and
   // the saves list reads it from each save (a save from before modes, with none, lists as classic).

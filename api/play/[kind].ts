@@ -14,6 +14,7 @@ import firelineMatch from '../../packages/fireline/api/game/match';
 import houseMatch from '../../packages/house-of-niccolo/api/game/match';
 import wedding from '../../packages/wedding/api/game/index';
 import mahjong from '../../packages/mahjong/api/game/index';
+import birdAndBastard from '../../packages/bird-and-bastard/api/game/index';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
@@ -40,6 +41,7 @@ const HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) => unkn
   'house-of-niccolo': houseOfNiccolo,
   wedding,
   mahjong,
+  'bird-and-bastard': birdAndBastard,
 };
 
 // Online play (multiplayer-scope.md): /api/play/<game>?op=..., for the games that offer it. Each is

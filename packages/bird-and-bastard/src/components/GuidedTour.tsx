@@ -1,0 +1,140 @@
+/**
+ * The guided start: the first building and the first path, on the live dale.
+ *
+ * Conventions shared with every game's tour (CLAUDE.md): the card carries data-tour-step and data-tour-target
+ * (the element really ringed), and data-tour-manual on a step that is read rather than acted on; steps go in
+ * order and nothing guesses where to resume; an action step compares with what was true when it began, so it
+ * cannot be done on arrival; the ring is measured again as things move. The clock stands still while a card
+ * is being read.
+ */
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Button } from '../lib/Kit';
+import { network } from '../sim/route';
+import type { GameState, Kind } from '../sim/types';
+import type { View } from '../game/scene';
+
+export const TOUR_DONE_KEY = 'bird_tour_done';
+
+/** What the screen is doing, for the steps that ask for a button rather than an order. */
+export interface TourScreen {
+  s: GameState;
+  building: boolean;
+  placing: Kind | null;
+  view: View;
+}
+interface Step {
+  id: string;
+  title: string;
+  body: string;
+  target: string | null;
+  manual: boolean;
+  done?: (now: TourScreen, start: TourScreen) => boolean;
+}
+const cutters = (s: GameState) => s.buildings.filter(b => b.kind === 'woodcutter');
+const joined = (s: GameState) => { const d = network(s).to(s.buildings[0].flag); return cutters(s).filter(b => d.has(b.flag)).length; };
+
+export const STEPS: Step[] = [
+  { id: 'welcome', title: 'Austhwaite, Lady Day 1345', body: 'You have married its heiress. The dale is a hall, a farm and six households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.', target: null, manual: true },
+  { id: 'stock', title: 'What is in store', body: 'Everything the dale owns, in loads. Bread for the year, and boards for a few buildings. The oats need a mill and an oven before the bread runs out.', target: '.bb-stock', manual: true },
+  { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. Open the list of buildings.', target: '[data-testid="build-open"]', manual: false, done: n => n.building || n.placing !== null },
+  { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: '[data-build="woodcutter"]', manual: false, done: n => n.placing === 'woodcutter' },
+  { id: 'place', title: 'Where he can reach the trees', body: 'White marks show where he may live. This spot stands by a good wood. Tap it.', target: '[data-testid="map-target"]', manual: false, done: (n, a) => cutters(n.s).length > cutters(a.s).length },
+  { id: 'path', title: 'Give him a path', body: 'A building without a path gets nothing and sends nothing. You could tap any flag or path to lead one there. This button takes the quickest way.', target: '[data-testid="join"]', manual: false, done: (n, a) => joined(n.s) > joined(a.s) },
+  { id: 'watch', title: 'Watch it come', body: 'A carrier brings the timber from the hall, flag to flag. A builder walks out after it. Press Fast if you like.', target: '[data-testid="speed"]', manual: false, done: n => cutters(n.s).some(b => b.up) },
+  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. When a sentence turns yellow, that is where to look first.', target: '[data-testid="side"]', manual: true },
+  { id: 'load', title: 'Find the bottleneck', body: 'This view paints every path by how hard its carrier works. Wide and red cannot keep up. Turn it on.', target: '[data-testid="view-load"]', manual: false, done: (n, a) => n.view === 'load' && a.view !== 'load' },
+  { id: 'finish', title: 'The dale is yours', body: 'Next: a sawpit, then a mill by the beck and a bakehouse, all before the harvest. Peat too, for the winter. Each new cottage brings more hands, and every hand is needed.', target: null, manual: true },
+];
+
+export function tourDone(id: string): boolean {
+  try {
+    const v = JSON.parse(localStorage.getItem(TOUR_DONE_KEY) || '[]');
+    return Array.isArray(v) && v.includes(id);
+  } catch {
+    return false;
+  }
+}
+function markDone(id: string): void {
+  try {
+    const v = JSON.parse(localStorage.getItem(TOUR_DONE_KEY) || '[]');
+    localStorage.setItem(TOUR_DONE_KEY, JSON.stringify([...new Set([...(Array.isArray(v) ? v : []), id])].slice(-100)));
+  } catch {
+    /* private mode */
+  }
+}
+
+interface Rect { top: number; left: number; width: number; height: number }
+
+export default function GuidedTour({ screen, index, setIndex, hidden }: { screen: TourScreen; index: number | null; setIndex: (i: number | null) => void; hidden?: boolean }) {
+  const [rect, setRect] = useState<Rect | null>(null);
+  const [tall, setTall] = useState(210);
+  const card = useRef<HTMLDivElement>(null);
+  const now = useRef(screen);
+  now.current = screen;
+  const start = useRef<{ index: number | null; screen: TourScreen }>({ index: null, screen });
+  if (start.current.index !== index) start.current = { index, screen };
+  const step = index === null ? null : STEPS[index];
+
+  // The target may move (the dale scrolls under it, a panel opens), so it is measured on every frame.
+  useEffect(() => {
+    if (!step || hidden) return;
+    let raf = 0;
+    let scrolled = false;
+    const look = () => {
+      raf = requestAnimationFrame(look);
+      const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
+      if (el && !scrolled) { scrolled = true; const r = el.getBoundingClientRect(); if (r.bottom > window.innerHeight || r.top < 0) el.scrollIntoView({ block: 'nearest' }); }
+      const r = el?.getBoundingClientRect();
+      setRect(old => (!r ? null : old && Math.abs(old.top - r.top) < 0.5 && Math.abs(old.left - r.left) < 0.5 && Math.abs(old.width - r.width) < 0.5 && Math.abs(old.height - r.height) < 0.5 ? old : { top: r.top, left: r.left, width: r.width, height: r.height }));
+      if (card.current) setTall(card.current.offsetHeight);
+    };
+    look();
+    return () => cancelAnimationFrame(raf);
+  }, [step, hidden]);
+
+  const finished = !!step?.done?.(screen, start.current.screen);
+  useEffect(() => {
+    if (!finished || index === null) return;
+    const t = window.setTimeout(() => setIndex(index + 1), 450);
+    return () => window.clearTimeout(t);
+  }, [finished, index, setIndex]);
+
+  if (!step || hidden || index === null) return null;
+  const last = index === STEPS.length - 1;
+  const end = () => { markDone(screen.s.id); setIndex(null); };
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(340, vw - 24);
+  const place = (): CSSProperties => {
+    if (!step.target || !rect) return { left: (vw - width) / 2, top: Math.max(12, (vh - tall) / 2) };
+    const left = Math.max(12, Math.min(vw - width - 12, rect.left + rect.width / 2 - width / 2));
+    if (rect.top + rect.height + 14 + tall < vh - 8) return { left, top: rect.top + rect.height + 14 };
+    if (rect.top - 14 - tall > 8) return { left, top: rect.top - 14 - tall };
+    // No room above or below: beside it.
+    return { left: rect.left > width + 24 ? rect.left - width - 14 : Math.min(vw - width - 12, rect.left + rect.width + 14), top: Math.max(12, Math.min(vh - tall - 12, rect.top)) };
+  };
+  return (
+    <>
+      {step.target === null && <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 58, background: 'var(--ui-scrim)' }} />}
+      {rect && <div aria-hidden="true" data-tour-ring style={{ position: 'fixed', zIndex: 59, pointerEvents: 'none', top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, border: '3px solid var(--gorse)', borderRadius: 8, boxShadow: '0 0 0 2px var(--on-gorse)' }} />}
+      <div
+        ref={card}
+        role="dialog"
+        aria-label={step.title}
+        className="bb-slate"
+        data-tour-step={step.id}
+        data-tour-target={step.target ?? undefined}
+        data-tour-manual={step.manual ? '' : undefined}
+        style={{ position: 'fixed', zIndex: 60, width, padding: 16, borderRadius: 8, boxShadow: '0 6px 26px rgba(0, 0, 0, 0.5)', ...place() }}
+      >
+        <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{step.title}</h2>
+        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{step.body}</p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {step.manual && <Button tone="primary" data-testid="tour-next" onClick={() => (last ? end() : setIndex(index + 1))}>{last ? 'Begin' : index === 0 ? 'Show me' : 'Next'}</Button>}
+          {!last && <Button tone="quiet" data-testid="tour-skip" onClick={end}>Skip the tour</Button>}
+          <span className="bb-soft" style={{ marginLeft: 'auto' }}>{index + 1} of {STEPS.length}</span>
+        </div>
+      </div>
+    </>
+  );
+}

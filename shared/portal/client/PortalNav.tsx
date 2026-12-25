@@ -35,6 +35,7 @@ const GAMES: Game[] = [
   { key: 'niccolo', label: 'Banco di Niccolò', path: '/niccolo/' },
   { key: 'house_niccolo', label: 'House of Niccolò', path: '/house/' },
   { key: 'fireline', label: 'Fireline', path: '/fireline/' },
+  { key: 'bird_bastard', label: 'Bird and Bastard', path: '/bird-and-bastard/', optIn: true },
   { key: 'founders_ledger', label: "Founder's Ledger", path: '/founders-ledger/', optIn: true },
   { key: 'wedding', label: 'Wedding planner', path: '/wedding/', optIn: true },
 ];

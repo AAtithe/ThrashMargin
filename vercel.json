@@ -44,6 +44,10 @@
     {
       "source": "/mahjong/(.*)",
       "destination": "/mahjong/index.html"
+    },
+    {
+      "source": "/bird-and-bastard/(.*)",
+      "destination": "/bird-and-bastard/index.html"
     }
   ],
   "env": {
