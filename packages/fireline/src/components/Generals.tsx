@@ -58,6 +58,7 @@ import {
   type SupportPower,
 } from '../sim/rules';
 import { Label, ManualSection, bodySmall } from './ui';
+import { DoctrineTalentsManual } from './DoctrineTalents';
 
 const pct = (mul: number) => `${Math.round(Math.abs(1 - mul) * 100)}%`;
 const seconds = (ticks: number) => Math.ceil(ticks / 10);
@@ -328,6 +329,8 @@ export function GeneralsPanel() {
           fire {pct(GENERAL_AURA_RELOAD)} faster; two Generals&apos; auras do not add up. Press <kbd>0</kbd> to select yours, twice to jump to it.
         </li>
         <DoctrineSignatures />
+        {/* heroes:D2 and D3. Doctrine talents and the computer's style. */}
+        <DoctrineTalentsManual />
         <li>
           If your General falls, its aura goes with it and your doctrine counts at half strength until a replacement arrives. A replacement
           may be trained {seconds(GENERAL_REPLACE_TICKS)} seconds after the fall. The computer keeps its General behind its attack and pulls it

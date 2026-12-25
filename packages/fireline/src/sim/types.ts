@@ -443,6 +443,12 @@ export interface PlayerState {
    */
   fieldOrder?: { kind: import('./rules').GeneralOrderKind; tick: number; x: number; y: number; seen: number };
   // heroes:F1 end.
+  // heroes:D2 begin. Doctrine talents (doctrineTalents.ts, setup.generalCommand).
+  /** The doctrine talents taken, in milestone order (at most two). Replaced whole, never edited. Absent: none. */
+  doctrineTalents?: import('./doctrineTalents').DoctrineTalentId[];
+  /** The tick the next milestone's offer opened; its first talent is taken TALENT_CHOOSE_TICKS later. Absent: no offer open. */
+  doctrineOffer?: number;
+  // heroes:D2 end.
   /** Lines battles: the branch each line is committed to. Absent: none chosen. Permanent. */
   doctrines?: Partial<Record</* round7:fortification */ BattleLineId, UpgradeId>>;
   /** Lines battles: the loadout per vehicle kind. Absent or missing kind: no modules. */
@@ -1303,6 +1309,8 @@ export type GameAction =
   // round7:structures end.
   /** heroes:F1. The field General's order to his units within GENERAL_ORDER_RANGE (generalOrders.ts). */
   | { type: 'generalOrder'; order: import('./rules').GeneralOrderKind }
+  /** heroes:D2. Takes one of the two doctrine talents on offer (doctrineTalents.ts). */
+  | { type: 'doctrineTalent'; talent: import('./doctrineTalents').DoctrineTalentId }
   ;
 
 /** Armour Command (round 11, armour.ts): an anti-tank mine. */

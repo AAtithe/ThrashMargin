@@ -10220,3 +10220,21 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-editor-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .fl-custom-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: flex-start; }
 .fl-custom-map .fl-map-thumb { width: 192px; height: 192px; max-width: 100%; }
+
+/* heroes:D2. The doctrine talent on offer, in the bar row beside the General's button. */
+.fl-cbar > .fl-talents {
+  align-items: flex-start;
+  padding: 5px 8px 6px;
+  background: linear-gradient(180deg, var(--d-console-hi), var(--d-console));
+  border: 1px solid var(--d-btn-rule);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 1px 0 var(--d-bevel), 0 6px 20px var(--ui-shadow);
+}
+.fl-dock[data-lifted] .fl-cbar > .fl-talents {
+  border-bottom: 1px solid var(--d-btn-rule);
+  border-radius: 8px;
+}
+.fl-talents-compact {
+  margin-left: 4px;
+}

@@ -240,9 +240,9 @@ All behind `setup.generalCommand`.
   them; never counted by victory, the review or history); Ilse, Radar Jamming (the target's minimap and
   recon dark for 30 s, its anti-air near the point reloading at half speed; an Intelligence Centre halves
   it). Computer fires each at its moment (`aiDoctrine.ts`, beside `useStrikes`).
-- [ ] **D2 Doctrine talents.** Two milestones (first enemy structure or ten minutes; 30 kills or 25
+- [x] **D2 Doctrine talents.** Two milestones (first enemy structure or ten minutes; 30 kills or 25
   minutes), one of two talents each; the first is taken after 90 seconds unchosen.
-- [ ] **D3 The computer fights in its General's style.** With no lobby pick, its character follows its
+- [x] **D3 The computer fights in its General's style.** With no lobby pick, its character follows its
   doctrine (Hale Bulwark, Voss Steady, Kade Striker, Ilse Hunter), its army leans to the doctrine's
   cheaper kinds, and the log says so ("General Kade favours speed: expect early raids").
 - [ ] **D4 Rivalries and intercepted orders.** Hale and Kade, Voss and Ilse are rivals: killing the rival's
@@ -292,6 +292,48 @@ is gated on the toggle or on `s.doctrineFx` / `s.phantoms`, which only a called 
 - Numbers not given by the design (recharges 3600 / 3000 / 3000 / 3000 ticks, Iron Column's repair, the
   Feint's march and alert distances, the ground radius) are named in `rules.ts`. Not measured by
   `ladder:fire`: the toggle is off in every preset.
+
+### 5.2 D2 and D3 as built (2026-12-25)
+
+`src/sim/doctrineTalents.ts`, the picker and How to play's list in `src/components/DoctrineTalents.tsx`,
+tests in `scripts/drive-doctrine.ts` (five new sections inside `npm run drive`). All behind
+`setup.generalCommand`: off, no talent field is written, `characterOf` and `characterMix` return exactly
+what they did, and two whole computer battles with doctrines (one with characters on) match fingerprints
+recorded before the change.
+
+- **Milestones.** The first offer opens at the side's first enemy structure destroyed (`credit` in
+  `tick.ts`, walls excluded) or `TALENT_FIRST_TICKS` (ten minutes); the second, once the first is taken, at
+  `TALENT_SECOND_KILLS` (30) kills or `TALENT_SECOND_TICKS` (25 minutes). An offer is
+  `PlayerState.doctrineOffer` (the tick it opened); talents taken are `doctrineTalents`, in order. Left
+  unchosen for `TALENT_CHOOSE_TICKS` (90 seconds) the pair's first is taken; the order is
+  `{type:'doctrineTalent', talent}`, refused (the same state back) with no offer open or a talent not on it.
+- **The talents.** The first pair shapes the signature power, the second the doctrine; every number is a
+  named constant in `rules.ts`. Hale: Mortar and stone (structures mend 1% a second while Last Stand holds)
+  or Unbroken (Last Stand 45 s); then Masons (defences 35% off, not 20%) or Staff college (powers 20%
+  sooner, not 10%). Voss: Field workshops (Iron Column mends twice as fast) or Long column (30 s); then
+  Heavy foundries (armour 25% off, not 15%) or Supply lines (the slower harvest lifted). Kade: Grand
+  deception (12 phantoms) or Long shadows (phantoms 90 s, alert from 20 tiles); then Lightning (queues 20%
+  faster, not 10%) or Tempo (powers 25% sooner, not 15%). Ilse: Deep jamming (45 s) or Wide jamming
+  (anti-air slowed within 12 tiles, not 8); then Air wing (aircraft 20% off, not 10%) or Quick turnaround
+  (rearm 35% faster, not 20%).
+- **Readers.** The doctrine's own numbers go through `talentSpec`, which `doctrineOf` (`generals.ts`) now
+  applies, so perks, prices, rearming and the half strength of a fallen General all follow; perks are
+  re-set when a talent is taken (`refreshDoctrinePerks`). The signature-power numbers are read in
+  `doctrine.ts` through `lastStandTicks`, `ironColumnTicks`, `ironColumnRepair`, `feintPhantoms`,
+  `phantomTicks`, `phantomAlertRange`, `jammingTicks` and `jammingRadius`, each the old constant without
+  the talent. The aiming ring for Radar Jamming reads `jammingRadius`.
+- **The computer** takes its talent the moment an offer opens: the one whose `lean` holds its character,
+  else the first (no character leans to both of a pair).
+- **D3.** With the command on, a computer side under a General with no lobby pick for its seat takes the
+  doctrine's character (`DOCTRINE_LEAN` in `characters.ts`: Hale Bulwark, Voss Steady, Kade Striker, Ilse
+  Hunter), with or without the Characters setting; a lobby pick still wins. `characterMix` weights the
+  kinds the doctrine makes cheaper by `DOCTRINE_MIX_LEAN` (1.5): Voss's tanks, Hale's none (it prices
+  structures), Kade's none (no cheaper kinds), Ilse's aircraft. Each computer General speaks three fixed
+  lines (`GENERAL_LINES`) to the sides it fights: at the start, when its first wave forms (once, an alarm
+  key), and when its field General falls. Nothing drawn.
+- **Screen.** The picker sits in the bar row beside the General's button (and in the phone strip):
+  two buttons and the time left. How to play lists every talent from the constants.
+- **Not measured** by `ladder:fire`: the toggle is off in every preset.
 
 ## 6. The battle screen
 
@@ -367,3 +409,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: G0.1 to G0.4, E1 and E2 built: the hero errand in the simulation for the Spy, Engineer and Commando, captures broken by any wound, charges and captures checked in saves, round 6's doctrine numbers corrected, the Engineer's mending and sweep, the computer's mending and patrol (`scripts/drive-engineer.ts`).
 - 2026-12-25: D1, the doctrine Generals' signature powers behind `setup.generalCommand` (§5.1).
 - 2026-12-25: A1 (the Ace's kill marks, painted or plain) built: `ace.ts`, `drive-ace.ts`; hero talents now survive a reload.
+- 2026-12-25: D2 doctrine talents and D3 the computer in its General's style, behind `setup.generalCommand` (§5.2): `doctrineTalents.ts`, `DoctrineTalents.tsx`, five sections in `drive-doctrine.ts`.

@@ -30,22 +30,17 @@ import {
   DOCTRINE_GROUND_RANGE,
   DOCTRINE_POWER,
   DOCTRINE_POWERS,
-  FEINT_PHANTOMS,
   FEINT_SPAWN_DISTANCE,
   GENERAL_IDS,
   GENERALS,
-  IRON_COLUMN_REPAIR,
   IRON_COLUMN_REPAIR_TICKS,
   IRON_COLUMN_SPEED,
-  IRON_COLUMN_TICKS,
   JAMMING_INTEL_SHARE,
   JAMMING_RELOAD,
-  JAMMING_TICKS,
   LAST_STAND_TAKEN,
-  LAST_STAND_TICKS,
-  PHANTOM_ALERT_RANGE,
+  MORTAR_MEND,
+  MORTAR_MEND_TICKS,
   PHANTOM_FADE_RANGE,
-  PHANTOM_TICKS,
   POWERS,
   UNITS,
   hitsAir,
@@ -58,6 +53,9 @@ import { spottedBy } from './spies';
 import { buildingSpecOf, unitSpecOf } from './specs';
 import { alarmTo, isStructure, maxHpOf, tell } from './state';
 import { workingIntel } from './structures';
+import { structureMaxHp } from './fortify';
+import { feintPhantoms, generalOpenings, ironColumnRepair, ironColumnTicks, jammingRadius, jammingTicks, lastStandTicks, migrateTalents, mortarMends, phantomAlertRange, phantomTicks, talentStep } from './doctrineTalents';
+import { refreshDoctrinePerks } from './generals';
 import type { Building, GameState, Unit } from './types';
 
 /** A signature power's effect in force. */
@@ -108,7 +106,10 @@ export const generalOfPower = (p: SupportPower): GeneralId | null => GENERAL_IDS
 
 /** At createInitialState, after the doctrines: each side's signature power, first ready after DOCTRINE_FIRST_CHARGE. */
 export function grantDoctrinePowers(s: GameState): void {
-  if (!doctrineOn(s) || !s.powers) return;
+  if (!doctrineOn(s)) return;
+  // heroes:D3. Each computer General's opening line (doctrineTalents.ts).
+  generalOpenings(s);
+  if (!s.powers) return;
   for (const o of sidesOf(s)) {
     const p = signatureOf(s, o);
     if (p) s.powers[o] = { ...s.powers[o], [p]: DOCTRINE_FIRST_CHARGE };
@@ -208,22 +209,24 @@ export function doDoctrinePower(s: GameState, owner: Owner, power: SupportPower,
   if (!g) return;
   const name = GENERALS[g].name;
   if (power === 'laststand') {
-    s.doctrineFx = [...live(s), { kind: 'laststand', owner, until: s.tick + LAST_STAND_TICKS }];
+    const ticks = lastStandTicks(s, owner);
+    s.doctrineFx = [...live(s), { kind: 'laststand', owner, until: s.tick + ticks }];
     announce(
       s,
       owner,
-      `${name}: Last Stand! Our units and structures on our own ground take ${Math.round((1 - LAST_STAND_TAKEN) * 100)}% less damage for ${secs(LAST_STAND_TICKS)} seconds.`,
-      `${name} has called a Last Stand: the enemy is much harder to kill on its own ground for ${secs(LAST_STAND_TICKS)} seconds.`,
+      `${name}: Last Stand! Our units and structures on our own ground take ${Math.round((1 - LAST_STAND_TAKEN) * 100)}% less damage for ${secs(ticks)} seconds.`,
+      `${name} has called a Last Stand: the enemy is much harder to kill on its own ground for ${secs(ticks)} seconds.`,
       `${name} has called a Last Stand.`,
     );
     return;
   }
   if (power === 'ironcolumn') {
-    s.doctrineFx = [...live(s), { kind: 'ironcolumn', owner, until: s.tick + IRON_COLUMN_TICKS }];
+    const ticks = ironColumnTicks(s, owner);
+    s.doctrineFx = [...live(s), { kind: 'ironcolumn', owner, until: s.tick + ticks }];
     announce(
       s,
       owner,
-      `${name}: Iron Column! Our vehicles move ${Math.round((IRON_COLUMN_SPEED - 1) * 100)}% faster and repair as they go for ${secs(IRON_COLUMN_TICKS)} seconds.`,
+      `${name}: Iron Column! Our vehicles move ${Math.round((IRON_COLUMN_SPEED - 1) * 100)}% faster and repair as they go for ${secs(ticks)} seconds.`,
       `${name} has sent the Iron Column forward: enemy armour is faster and mending itself.`,
       `${name} has sent the Iron Column forward.`,
     );
@@ -232,16 +235,16 @@ export function doDoctrinePower(s: GameState, owner: Owner, power: SupportPower,
   if (power === 'feint') {
     launchFeint(s, owner, x, y);
     // The enemy hears nothing: the phantoms' approach is the whole point.
-    announce(s, owner, `${name}: the Feint is on. ${FEINT_PHANTOMS} phantom tanks march on the point; an enemy Spy or Intelligence Centre will see through them.`, null, `${name} has sent a Feint.`);
+    announce(s, owner, `${name}: the Feint is on. ${feintPhantoms(s, owner)} phantom tanks march on the point; an enemy Spy or Intelligence Centre will see through them.`, null, `${name} has sent a Feint.`);
     return;
   }
   if (power === 'jamming') {
     const target = jammingTarget(s, owner, x, y);
     if (target === null) return;
     const share = workingIntel(s, target).length > 0 ? JAMMING_INTEL_SHARE : 1;
-    const ticks = Math.max(1, Math.round(JAMMING_TICKS * share));
+    const ticks = Math.max(1, Math.round(jammingTicks(s, owner) * share));
     const reload = 1 + (JAMMING_RELOAD - 1) * share;
-    s.doctrineFx = [...live(s), { kind: 'jamming', owner, target, until: s.tick + ticks, x, y, r: POWERS.jamming.radius, reload }];
+    s.doctrineFx = [...live(s), { kind: 'jamming', owner, target, until: s.tick + ticks, x, y, r: jammingRadius(s, owner), reload }];
     tell(s, owner, `${name}: Radar Jamming on ${s.players[target]?.name ?? 'the enemy'}. Their radar and recon are dark for ${secs(ticks)} seconds${share < 1 ? ' (their Intelligence Centre halves it)' : ''}.`, 'good');
     tell(s, target, `${name} is jamming our radar: radar and recon dark for ${secs(ticks)} seconds, and our anti-air near the jamming reloads slowly${share < 1 ? '. Our Intelligence Centre halves it' : ''}.`, 'bad');
     for (const o of sidesOf(s)) if (o !== owner && o !== target && isAlly(s, owner, o)) tell(s, o, `${name} is jamming the enemy's radar.`, 'info');
@@ -263,7 +266,9 @@ function launchFeint(s: GameState, owner: Owner, x: number, y: number): void {
   const py = ax;
   const out: Phantom[] = [];
   const taken = new Set<number>();
-  for (let i = 0; i < FEINT_PHANTOMS; i++) {
+  const count = feintPhantoms(s, owner);
+  const life = phantomTicks(s, owner);
+  for (let i = 0; i < count; i++) {
     const across = (i % 4) - 1.5;
     const back = Math.floor(i / 4);
     const ox = px * across * 1.4 - ax * back * 1.6;
@@ -288,7 +293,7 @@ function launchFeint(s: GameState, owner: Owner, x: number, y: number): void {
       fy: ay,
       path,
       at: 0,
-      until: s.tick + PHANTOM_TICKS,
+      until: s.tick + life,
     });
   }
   if (out.length) s.phantoms = [...(s.phantoms ?? []), ...out];
@@ -303,6 +308,8 @@ const slowPeriod = (mul: number): number => Math.max(1, Math.round(1 / (1 - 1 / 
  * phantoms' march. Called only with the command on.
  */
 export function doctrineStep(s: GameState): void {
+  // heroes:D2 and D3. Milestones, talents taken, and the computer's General's lines (doctrineTalents.ts).
+  talentStep(s, refreshDoctrinePerks);
   // Charging at DOCTRINE_DOWN_RATE while the field General is down: one tick of the countdown given back every so often.
   if (s.powers) {
     const period = slowPeriod(1 / DOCTRINE_DOWN_RATE);
@@ -324,7 +331,15 @@ export function doctrineStep(s: GameState): void {
         for (const u of s.units) {
           if (u.owner !== e.owner || u.hp <= 0 || UNITS[u.kind].category !== 'vehicle') continue;
           const max = maxHpOf(u);
-          if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * IRON_COLUMN_REPAIR)));
+          if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * ironColumnRepair(s, e.owner))));
+        }
+      }
+      // heroes:D2. Hale's Mortar and stone: the side's structures mend while its Last Stand holds.
+      if (e.kind === 'laststand' && s.tick % MORTAR_MEND_TICKS === 0 && mortarMends(s, e.owner)) {
+        for (const b of s.buildings) {
+          if (b.owner !== e.owner || b.hp <= 0 || !isStructure(b)) continue;
+          const max = structureMaxHp(s, b);
+          if (b.hp < max) b.hp = Math.min(max, b.hp + Math.max(1, Math.round(max * MORTAR_MEND)));
         }
       }
       if (e.kind === 'jamming' && e.target !== undefined && e.reload !== undefined && e.reload > 1) jamAntiAir(s, e);
@@ -390,7 +405,7 @@ function marchPhantoms(s: GameState): void {
   if (!kept.length || s.tick % 10 !== 0) return;
   // The alert: each enemy side that does not see through a phantom near its structures is marked hurt there.
   for (const o of sidesOf(s)) {
-    const p = kept.find(ph => isEnemy(s, ph.owner, o) && !phantomSeenThrough(s, ph, o) && s.buildings.some(b => b.owner === o && b.hp > 0 && isStructure(b) && distToBuilding(ph.x, ph.y, b) <= PHANTOM_ALERT_RANGE));
+    const p = kept.find(ph => isEnemy(s, ph.owner, o) && !phantomSeenThrough(s, ph, o) && s.buildings.some(b => b.owner === o && b.hp > 0 && isStructure(b) && distToBuilding(ph.x, ph.y, b) <= phantomAlertRange(s, ph.owner)));
     if (!p) continue;
     const mem = s.ai[o];
     if (mem) {
@@ -422,6 +437,8 @@ export const phantomTile = (s: GameState, p: Phantom): number => tileAt(s, Math.
  * and each effect and phantom is kept only when well formed.
  */
 export function migrateDoctrine(out: GameState): void {
+  // heroes:D2. The doctrine talents and the open offer (doctrineTalents.ts).
+  migrateTalents(out);
   const n = out.players.length;
   const on = doctrineOn(out);
   if (out.powers) {

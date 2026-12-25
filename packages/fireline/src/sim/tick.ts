@@ -1,4 +1,5 @@
 import { columnSpeedMul, doctrineStep, doctrineTakenMul } from './doctrine';
+import { talentStructureKill } from './doctrineTalents';
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
@@ -577,6 +578,8 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   // round7:review end.
   s.players[by].stats.killed++;
   s.players[victimOwner].stats.lost++;
+  // heroes:D2. A side's first enemy structure opens its first doctrine talent (doctrineTalents.ts). Only with the command.
+  if (t.building && s.setup?.generalCommand && isStructure(t.building)) talentStructureKill(s, by);
   // Salvage crews (development lines): paid for every enemy vehicle or aircraft destroyed.
   if (t.unit && salvageOf(s, by)) {
     const cat = UNITS[t.unit.kind].category;

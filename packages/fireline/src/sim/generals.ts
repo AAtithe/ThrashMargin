@@ -35,6 +35,7 @@ import {
   type UnitKind,
   type Weapon,
 } from './rules';
+import { talentSpec } from './doctrineTalents';
 import { next } from './rng';
 import { sidesOf } from './sides';
 import { factionOf } from './specs';
@@ -55,7 +56,8 @@ export function fieldGenerals(s: GameState): boolean {
 export function doctrineOf(s: GameState, owner: Owner): { spec: GeneralSpec; scale: number } | null {
   const id = s.players[owner]?.general;
   if (!id || !isGeneralId(id)) return null;
-  return { spec: GENERALS[id], scale: s.players[owner].generalLostAt !== undefined ? 0.5 : 1 };
+  // heroes:D2. The side's doctrine talents (doctrineTalents.ts); GENERALS[id] itself without any.
+  return { spec: talentSpec(s, owner, GENERALS[id]), scale: s.players[owner].generalLostAt !== undefined ? 0.5 : 1 };
 }
 
 /** A multiplier at a share of its strength: 0.8 at half is 0.9. */
@@ -77,6 +79,12 @@ export function doctrinePerks(spec: GeneralSpec, scale = 1): Perks {
 function setPerks(s: GameState, owner: Owner, perks: Perks): void {
   if (owner === 0) s.perks = perks;
   else s.sidePerks = { ...(s.sidePerks ?? {}), [owner]: perks };
+}
+
+/** heroes:D2. After a doctrine talent is taken: the side's perks re-set from its doctrine as it now stands (at half while its General is down). */
+export function refreshDoctrinePerks(s: GameState, owner: Owner): void {
+  const d = doctrineOf(s, owner);
+  if (d) setPerks(s, owner, doctrinePerks(d.spec, d.scale));
 }
 
 /**

@@ -2834,6 +2834,51 @@ export const JAMMING_INTEL_SHARE = 0.5;
 /** A signature power charges at this rate while its side's field General is down. */
 export const DOCTRINE_DOWN_RATE = 0.5;
 
+// ---- Doctrine talents (fireline-heroes-design.md §5, D2; src/sim/doctrineTalents.ts) -------------
+/** The first talent is offered at the side's first enemy structure destroyed, or at this tick (ten minutes), whichever comes first. */
+export const TALENT_FIRST_TICKS = 6000;
+/** The second is offered at TALENT_SECOND_KILLS kills, or at this tick (25 minutes), once the first is taken. */
+export const TALENT_SECOND_TICKS = 15000;
+export const TALENT_SECOND_KILLS = 30;
+/** An offer left unchosen this long (90 seconds) takes its first talent. */
+export const TALENT_CHOOSE_TICKS = 900;
+/** Hale, Unbroken: Last Stand holds this long (45 seconds) instead of LAST_STAND_TICKS. */
+export const HALE_UNBROKEN_TICKS = 450;
+/** Hale, Mortar and stone: while Last Stand holds, every MORTAR_MEND_TICKS each of the side's structures mends this share of its health. */
+export const MORTAR_MEND = 0.01;
+export const MORTAR_MEND_TICKS = 10;
+/** Hale, Masons: defences cost this times their price (instead of the doctrine's 0.8). */
+export const HALE_MASONS_COST = 0.65;
+/** Hale, Staff college: support powers recharge in this times the time (instead of the doctrine's 0.9). */
+export const HALE_STAFF_COOLDOWN = 0.8;
+/** Voss, Field workshops: Iron Column mends this many times IRON_COLUMN_REPAIR. */
+export const VOSS_WORKSHOP_REPAIR_MUL = 2;
+/** Voss, Long column: Iron Column lasts this long (30 seconds) instead of IRON_COLUMN_TICKS. */
+export const VOSS_LONG_COLUMN_TICKS = 300;
+/** Voss, Heavy foundries: the doctrine's armour costs this times its price (instead of 0.85). */
+export const VOSS_FOUNDRIES_COST = 0.75;
+/** Voss, Supply lines: harvesting at this rate (the doctrine's 0.9 lifted). */
+export const VOSS_SUPPLY_HARVEST = 1;
+/** Kade, Grand deception: this many phantom tanks march instead of FEINT_PHANTOMS. */
+export const KADE_DECEPTION_PHANTOMS = 12;
+/** Kade, Long shadows: phantoms last this long (90 seconds) and set off the alert from KADE_SHADOWS_ALERT_RANGE tiles. */
+export const KADE_SHADOWS_TICKS = 900;
+export const KADE_SHADOWS_ALERT_RANGE = 20;
+/** Kade, Lightning: every queue works this much faster (instead of the doctrine's 1.1). */
+export const KADE_LIGHTNING_BUILD = 1.2;
+/** Kade, Tempo: support powers recharge in this times the time (instead of the doctrine's 0.85). */
+export const KADE_TEMPO_COOLDOWN = 0.75;
+/** Ilse, Deep jamming: the radar stays dark this long (45 seconds) instead of JAMMING_TICKS. */
+export const ILSE_DEEP_JAM_TICKS = 450;
+/** Ilse, Wide jamming: the anti-air within this many tiles of the point is slowed, instead of POWERS.jamming.radius. */
+export const ILSE_WIDE_JAM_RADIUS = 12;
+/** Ilse, Air wing: aircraft cost this times their price (instead of the doctrine's 0.9). */
+export const ILSE_AIRWING_COST = 0.8;
+/** Ilse, Quick turnaround: aircraft rearm in this times the time (instead of the doctrine's 0.8). */
+export const ILSE_TURNAROUND_REARM = 0.65;
+/** The computer fights in its General's style (D3, characters.ts): its army weights the doctrine's cheaper kinds by this. */
+export const DOCTRINE_MIX_LEAN = 1.5;
+
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
 export const CRUISE_DAMAGE = 650;
 /** Iron Dome: how long the shield stands, and how many projectiles it brings down before it is spent. */

@@ -33,6 +33,48 @@ import {
   type SupportPower,
 } from '../src/sim/rules';
 import { seatView } from '../src/sim/seatView';
+import { CHARACTER_IDS, characterForSeed, characterMix, characterOf, DOCTRINE_LEAN } from '../src/sim/characters';
+import {
+  GENERAL_LINES,
+  GENERAL_TALENTS,
+  TALENTS,
+  computerTalent,
+  feintPhantoms,
+  hasTalent,
+  jammingRadius,
+  lastStandTicks,
+  talentOffer,
+  talentOfferLeft,
+  type DoctrineTalentId,
+} from '../src/sim/doctrineTalents';
+import { doctrineCostMul, doctrineOf } from '../src/sim/generals';
+import { perksFor } from '../src/sim/specs';
+import {
+  DOCTRINE_MIX_LEAN,
+  GENERALS,
+  HALE_MASONS_COST,
+  HALE_STAFF_COOLDOWN,
+  HALE_UNBROKEN_TICKS,
+  ILSE_AIRWING_COST,
+  ILSE_DEEP_JAM_TICKS,
+  ILSE_TURNAROUND_REARM,
+  ILSE_WIDE_JAM_RADIUS,
+  IRON_COLUMN_TICKS,
+  KADE_DECEPTION_PHANTOMS,
+  KADE_LIGHTNING_BUILD,
+  KADE_SHADOWS_TICKS,
+  KADE_TEMPO_COOLDOWN,
+  TALENT_CHOOSE_TICKS,
+  TALENT_FIRST_TICKS,
+  TALENT_SECOND_KILLS,
+  TALENT_SECOND_TICKS,
+  UNITS,
+  VOSS_FOUNDRIES_COST,
+  VOSS_LONG_COLUMN_TICKS,
+  VOSS_SUPPLY_HARVEST,
+  type GeneralId,
+  type UnitKind,
+} from '../src/sim/rules';
 import { addBuilding, addUnit, createInitialState, migrateState, normaliseSetup } from '../src/sim/state';
 import type { GameState } from '../src/sim/types';
 
@@ -387,8 +429,316 @@ function computer(ok: Ok): void {
         }
       }
       if (b === 'kade') ok(phantomsSeen || used.has('feint'), 'in a computer battle Kade\'s Feint takes the field');
+      // heroes:D2. Each computer General has taken its first talent by ten minutes, and never leaves an offer open.
+      if (s.tick >= TALENT_FIRST_TICKS) ok(s.players.every(p => (p.doctrineTalents?.length ?? 0) >= 1 && p.doctrineOffer === undefined), `in the ${a} battle both computer Generals took talents (${s.players.map(p => (p.doctrineTalents ?? []).join('+')).join(', ')})`);
     }
     ok(used.size >= 3, `whole computer battles call the signature powers (${[...used].join(', ')})`);
+  }
+}
+
+
+// ---- heroes:D2. Doctrine talents (doctrineTalents.ts) ------------------------------------------------
+
+/** Jump the clock to just before `at` and play one tick (the AI is quiet in these sections). */
+function at(s: GameState, n: number): GameState {
+  const c = copy(s);
+  c.tick = n - 1;
+  return processAction(c, { type: 'tick', n: 1 });
+}
+
+/** A battle where side 0 holds these talents already (as the reducer would leave it). */
+function holding(g: GeneralId, list: DoctrineTalentId[], foe: GeneralId | null = null, seed = `dt-${g}-${list.join('-')}`): GameState {
+  const s = battle(g, foe, seed);
+  let x: GameState = s;
+  for (const tal of list) {
+    x = copy(x);
+    x.players[0].doctrineOffer = x.tick;
+    x = processAction(x, { type: 'doctrineTalent', talent: tal });
+  }
+  return x;
+}
+
+function talentMilestones(ok: Ok): void {
+  const s = battle('hale', 'voss', 'dt-miles');
+  ok(talentOffer(s, 0) === null && s.players[0].doctrineOffer === undefined, 'no talent is on offer at the start');
+  ok(processAction(s, { type: 'doctrineTalent', talent: 'unbroken' }) === s, 'a talent with no offer open is refused (the same state back)');
+  const before = at(s, TALENT_FIRST_TICKS - 1);
+  ok(talentOffer(before, 0) === null, 'nothing a tick before ten minutes');
+  const o = at(s, TALENT_FIRST_TICKS);
+  ok(json(talentOffer(o, 0)) === json(GENERAL_TALENTS.hale[0]), `at ten minutes Hale is offered ${GENERAL_TALENTS.hale[0].join(' or ')}`);
+  ok(o.log.some(e => e.text.includes('may take a talent')), 'and told so');
+  ok(processAction(o, { type: 'doctrineTalent', talent: 'masons' }) === o, 'a talent from the later pair is refused');
+  ok(processAction(o, { type: 'doctrineTalent', talent: 'deception' }) === o, 'another General\'s talent is refused');
+  ok(processAction(o, { type: 'doctrineTalent', talent: 'nonsense' as DoctrineTalentId }) === o, 'a junk talent is refused');
+  ok(talentOfferLeft(o, 0) === TALENT_CHOOSE_TICKS, `the offer waits ${TALENT_CHOOSE_TICKS} ticks`);
+  const u = processAction(o, { type: 'doctrineTalent', talent: 'unbroken' });
+  ok(json(u.players[0].doctrineTalents) === json(['unbroken']) && u.players[0].doctrineOffer === undefined, 'choosing takes it and closes the offer');
+  ok(processAction(u, { type: 'doctrineTalent', talent: 'mortar' }) === u, 'the pair\'s other is then refused');
+  ok(json(o.players[0].doctrineTalents) === undefined || o.players[0].doctrineTalents === undefined, 'the state before is untouched');
+  // Unchosen: the first is taken after TALENT_CHOOSE_TICKS.
+  const late = tick(copy(o), TALENT_CHOOSE_TICKS - 1);
+  ok(late.players[0].doctrineTalents === undefined && talentOffer(late, 0) !== null, 'a tick before the time runs out it still waits');
+  const auto = tick(late, 1);
+  ok(json(auto.players[0].doctrineTalents) === json([GENERAL_TALENTS.hale[0][0]]) && auto.log.some(e => e.text.includes('taken unchosen')), 'left unchosen, the first is taken for you');
+  // The first enemy structure opens it sooner.
+  {
+    const k = battle('kade', 'hale', 'dt-struct');
+    const hq1 = hqOf(k, 1);
+    const plant = addBuilding(k, 1, 'power', hq1.x, hq1.y + 6, -100);
+    plant.hp = 5;
+    addUnit(k, 0, 'tank', plant.x + 1, plant.y + 3);
+    let x = k;
+    for (let i = 0; i < 40 && x.buildings.some(b => b.id === plant.id && b.hp > 0); i++) x = tick(x, 5);
+    ok(!x.buildings.some(b => b.id === plant.id && b.hp > 0), 'the tank destroys the enemy Power Plant');
+    ok(x.tick < TALENT_FIRST_TICKS && json(talentOffer(x, 0)) === json(GENERAL_TALENTS.kade[0]), `the first enemy structure opens the first talent at tick ${x.tick}`);
+    ok(talentOffer(x, 1) === null, 'not for the side that lost it');
+  }
+  // The second milestone: thirty kills, or 25 minutes; never a third.
+  {
+    const h = holding('hale', ['unbroken'], 'voss');
+    ok(talentOffer(at(h, TALENT_FIRST_TICKS + 10), 0) === null, 'with the first taken, ten minutes opens nothing more');
+    const kills = copy(h);
+    kills.players[0].stats.killed = TALENT_SECOND_KILLS;
+    const k2 = tick(kills, 1);
+    ok(json(talentOffer(k2, 0)) === json(GENERAL_TALENTS.hale[1]), `${TALENT_SECOND_KILLS} kills open the second (${GENERAL_TALENTS.hale[1].join(' or ')})`);
+    const kfew = copy(h);
+    kfew.players[0].stats.killed = TALENT_SECOND_KILLS - 1;
+    ok(talentOffer(tick(kfew, 1), 0) === null, `${TALENT_SECOND_KILLS - 1} do not`);
+    ok(json(talentOffer(at(h, TALENT_SECOND_TICKS), 0)) === json(GENERAL_TALENTS.hale[1]), 'nor 25 minutes, which do');
+    const both = processAction(k2, { type: 'doctrineTalent', talent: 'staff' });
+    ok(json(both.players[0].doctrineTalents) === json(['unbroken', 'staff']), 'both talents held, in order');
+    const more = copy(both);
+    more.players[0].stats.killed = 999;
+    ok(talentOffer(at(more, TALENT_SECOND_TICKS * 2), 0) === null && at(more, TALENT_SECOND_TICKS * 2).players[0].doctrineOffer === undefined, 'never a third');
+  }
+  // The second seat's view: its own offer as side 0.
+  {
+    const v = at(battle('voss', 'kade', 'dt-seat'), TALENT_FIRST_TICKS);
+    // Side 1 is a computer here and has taken its talent already; side 0's offer is open.
+    const view = seatView(v, 1);
+    ok(json(view.players[0].doctrineTalents) === json(v.players[1].doctrineTalents) && talentOffer(view, 1) !== null, 'the other seat sees its own talents as side 0, and ours as side 1');
+  }
+}
+
+function talentEffects(ok: Ok): void {
+  // Hale: Unbroken and Mortar and stone on Last Stand; Masons and Staff college on the doctrine.
+  {
+    const s = holding('hale', ['unbroken']);
+    ok(lastStandTicks(s, 0) === HALE_UNBROKEN_TICKS && lastStandTicks(battle('hale'), 0) === LAST_STAND_TICKS, `Unbroken: Last Stand holds ${HALE_UNBROKEN_TICKS} ticks (else ${LAST_STAND_TICKS})`);
+    ready(s, 0, 'laststand');
+    const r = processAction(s, { type: 'power', power: 'laststand', x: 0, y: 0 });
+    ok(r.doctrineFx!.some(e => e.kind === 'laststand' && e.until === r.tick + HALE_UNBROKEN_TICKS), 'and the called Last Stand runs that long');
+  }
+  {
+    const s = holding('hale', ['mortar']);
+    const hq = hqOf(s, 0);
+    hq.hp = Math.round(hq.hp / 2);
+    const half = hq.hp;
+    ready(s, 0, 'laststand');
+    const r = tick(processAction(s, { type: 'power', power: 'laststand', x: 0, y: 0 }), 50);
+    ok(hqOf(r, 0).hp > half, `Mortar and stone: the Command Yard mends while Last Stand holds (${half} to ${hqOf(r, 0).hp})`);
+    const plain = battle('hale', null, 'dt-hale-plain');
+    hqOf(plain, 0).hp = half;
+    ready(plain, 0, 'laststand');
+    ok(hqOf(tick(processAction(plain, { type: 'power', power: 'laststand', x: 0, y: 0 }), 50), 0).hp === half, 'and without it nothing mends');
+    const after = tick(r, HALE_UNBROKEN_TICKS);
+    const was = hqOf(after, 0).hp;
+    ok(hqOf(tick(after, 50), 0).hp === was, 'nor once Last Stand ends');
+  }
+  {
+    const m = holding('hale', ['unbroken', 'masons']);
+    ok(Math.abs(doctrineCostMul(m, 0, 'turret') - HALE_MASONS_COST) < 1e-9 && Math.abs(doctrineCostMul(battle('hale'), 0, 'turret') - 0.8) < 1e-9, `Masons: a Gun Turret at ${HALE_MASONS_COST} of its price (else 0.8)`);
+    const st = holding('hale', ['unbroken', 'staff']);
+    ok(Math.abs(perksFor(st, 0)!.powerCooldownMul - HALE_STAFF_COOLDOWN) < 1e-9, `Staff college: support powers at ${HALE_STAFF_COOLDOWN} of their recharge`);
+    // A fallen field General halves the doctrine, talents and all.
+    const down = copy(st);
+    down.players[0].generalLostAt = down.tick;
+    ok(Math.abs(doctrineOf(down, 0)!.scale - 0.5) < 1e-9 && doctrineOf(down, 0)!.spec.powerCooldownMul === HALE_STAFF_COOLDOWN, 'a fallen General halves the doctrine as the talents leave it');
+  }
+  // Voss.
+  {
+    const w = holding('voss', ['workshops']);
+    const pl = battle('voss', null, 'dt-voss-plain');
+    for (const x of [w, pl]) {
+      const hq = buildingCentre(hqOf(x, 0));
+      const t0 = addUnit(x, 0, 'tank', hq.x + 4, hq.y + 4);
+      t0.hp = 100;
+      ready(x, 0, 'ironcolumn');
+    }
+    const wr = tick(processAction(w, { type: 'power', power: 'ironcolumn', x: 0, y: 0 }), 30);
+    const pr = tick(processAction(pl, { type: 'power', power: 'ironcolumn', x: 0, y: 0 }), 30);
+    const wg = wr.units.find(u => u.kind === 'tank')!.hp - 100;
+    const pg = pr.units.find(u => u.kind === 'tank')!.hp - 100;
+    ok(wg > pg && pg > 0, `Field workshops: Iron Column mends faster (${wg} against ${pg} in three seconds)`);
+    const lc = holding('voss', ['longcolumn']);
+    ready(lc, 0, 'ironcolumn');
+    const lr = processAction(lc, { type: 'power', power: 'ironcolumn', x: 0, y: 0 });
+    ok(lr.doctrineFx!.some(e => e.kind === 'ironcolumn' && e.until === lr.tick + VOSS_LONG_COLUMN_TICKS), `Long column: Iron Column lasts ${VOSS_LONG_COLUMN_TICKS} ticks (else ${IRON_COLUMN_TICKS})`);
+    const f = holding('voss', ['workshops', 'foundries']);
+    ok(Math.abs(doctrineCostMul(f, 0, 'tank') - VOSS_FOUNDRIES_COST) < 1e-9 && doctrineCostMul(f, 0, 'rifleman') === 1, `Heavy foundries: a Battle Tank at ${VOSS_FOUNDRIES_COST}, a Rifleman unchanged`);
+    const sp = holding('voss', ['workshops', 'supply']);
+    ok(perksFor(sp, 0)!.harvestMul === VOSS_SUPPLY_HARVEST && Math.abs(perksFor(battle('voss'), 0)!.harvestMul - 0.9) < 1e-9, 'Supply lines: harvesting at full speed (else 0.9)');
+  }
+  // Kade.
+  {
+    const d = holding('kade', ['deception'], 'hale');
+    const c = buildingCentre(hqOf(d, 1));
+    ready(d, 0, 'feint');
+    const r = processAction(d, { type: 'power', power: 'feint', x: c.x, y: c.y });
+    ok(feintPhantoms(d, 0) === KADE_DECEPTION_PHANTOMS && r.phantoms!.length === KADE_DECEPTION_PHANTOMS, `Grand deception: ${r.phantoms!.length} phantoms march`);
+    const sh = holding('kade', ['shadows'], 'hale');
+    ready(sh, 0, 'feint');
+    const r2 = processAction(sh, { type: 'power', power: 'feint', x: c.x, y: c.y });
+    ok(r2.phantoms!.every(p => p.until === r2.tick + KADE_SHADOWS_TICKS) && r2.phantoms!.length === FEINT_PHANTOMS, `Long shadows: phantoms last ${KADE_SHADOWS_TICKS} ticks`);
+    const li = holding('kade', ['deception', 'lightning']);
+    ok(Math.abs(perksFor(li, 0)!.buildSpeedMul - KADE_LIGHTNING_BUILD) < 1e-9, `Lightning: queues at ${KADE_LIGHTNING_BUILD}`);
+    const te = holding('kade', ['deception', 'tempo']);
+    ok(Math.abs(perksFor(te, 0)!.powerCooldownMul - KADE_TEMPO_COOLDOWN) < 1e-9, `Tempo: powers at ${KADE_TEMPO_COOLDOWN} of their recharge`);
+  }
+  // Ilse.
+  {
+    const dj = holding('ilse', ['deepjam'], 'hale');
+    const c = buildingCentre(hqOf(dj, 1));
+    ready(dj, 0, 'jamming');
+    ok(radarJammed(processAction(dj, { type: 'power', power: 'jamming', x: c.x, y: c.y }), 1) === ILSE_DEEP_JAM_TICKS, `Deep jamming: the radar dark ${ILSE_DEEP_JAM_TICKS} ticks`);
+    const wj = holding('ilse', ['widejam'], 'hale');
+    ready(wj, 0, 'jamming');
+    const wr = processAction(wj, { type: 'power', power: 'jamming', x: c.x, y: c.y });
+    ok(jammingRadius(wj, 0) === ILSE_WIDE_JAM_RADIUS && wr.doctrineFx!.some(e => e.kind === 'jamming' && e.r === ILSE_WIDE_JAM_RADIUS), `Wide jamming: the anti-air within ${ILSE_WIDE_JAM_RADIUS} tiles is slowed`);
+    const air = (Object.keys(UNITS) as UnitKind[]).find(k => UNITS[k].airRole)!;
+    const aw = holding('ilse', ['deepjam', 'airwing']);
+    ok(Math.abs(doctrineCostMul(aw, 0, air) - ILSE_AIRWING_COST) < 1e-9, `Air wing: aircraft at ${ILSE_AIRWING_COST} of their price`);
+    const ta = holding('ilse', ['deepjam', 'turnaround']);
+    ok(doctrineOf(ta, 0)!.spec.rearmMul === ILSE_TURNAROUND_REARM, `Quick turnaround: rearming at ${ILSE_TURNAROUND_REARM} of the time`);
+  }
+  // Every talent named, blurbed and offered exactly once.
+  {
+    const offered = GENERAL_IDS.flatMap(g => GENERAL_TALENTS[g].flat());
+    ok(new Set(offered).size === offered.length && offered.length === Object.keys(TALENTS).length, `each of the ${offered.length} talents is offered once, by one General`);
+    ok(offered.every(x => TALENTS[x].name && TALENTS[x].blurb.endsWith('.') && !/NaN|undefined/.test(TALENTS[x].blurb)), 'each has a name and a sentence');
+    const leans = GENERAL_IDS.flatMap(g => GENERAL_TALENTS[g]).every(pair => CHARACTER_IDS.every(c => pair.filter(x => TALENTS[x].lean.includes(c)).length <= 1));
+    ok(leans, 'no character leans to both talents of a pair');
+  }
+}
+
+function talentSaves(ok: Ok): void {
+  const h = holding('hale', ['unbroken'], 'voss', 'dt-save');
+  const o = copy(h);
+  o.players[0].doctrineOffer = o.tick;
+  const back = migrateState(copy(o))!;
+  ok(json(back.players[0].doctrineTalents) === json(['unbroken']) && back.players[0].doctrineOffer === o.tick, 'talents and an open offer survive a save');
+  ok(json(tick(migrateState(copy(o))!, 300)) === json(tick(copy(o), 300)), 'and play on the same');
+  ok(json(processAction(copy(o), { type: 'doctrineTalent', talent: 'masons' })) === json(processAction(copy(o), { type: 'doctrineTalent', talent: 'masons' })), 'a pick replays byte-identically');
+  const junk = (p: unknown, offer?: unknown) => {
+    const j = copy(h) as unknown as GameState;
+    (j.players[0] as unknown as Record<string, unknown>).doctrineTalents = p;
+    if (offer !== undefined) (j.players[0] as unknown as Record<string, unknown>).doctrineOffer = offer;
+    return migrateState(j)!.players[0];
+  };
+  ok(junk(['deception']).doctrineTalents === undefined, 'another General\'s talent is dropped');
+  ok(json(junk(['unbroken', 'mortar']).doctrineTalents) === json(['unbroken']), 'two from one pair keep the first');
+  ok(json(junk(['unbroken', 'masons', 'staff']).doctrineTalents) === json(['unbroken', 'masons']), 'a third is dropped');
+  ok(junk(['masons']).doctrineTalents === undefined, 'a later pair\'s talent first is dropped');
+  ok(junk('x').doctrineTalents === undefined && junk([1, null]).doctrineTalents === undefined, 'junk lists are dropped');
+  ok(junk(['unbroken'], 1.5).doctrineOffer === undefined && junk(['unbroken'], -2).doctrineOffer === undefined && junk(['unbroken'], 'x').doctrineOffer === undefined, 'a junk offer tick is dropped');
+  ok(junk(['unbroken', 'masons'], 10).doctrineOffer === undefined, 'no offer is kept with both talents taken');
+  {
+    const j = copy(o);
+    j.setup = { ...j.setup!, generalCommand: false };
+    const m = migrateState(j)!;
+    ok(m.players.every(p => p.doctrineTalents === undefined && p.doctrineOffer === undefined), 'without the command a save keeps no talent or offer');
+  }
+}
+
+// ---- heroes:D3. The computer fights in its General's style -------------------------------------------
+
+function generalStyle(ok: Ok): void {
+  for (const g of GENERAL_IDS) {
+    const foe: GeneralId = g === 'hale' || g === 'voss' ? 'kade' : 'hale';
+    const s = battle(foe, g, `ds-${g}`);
+    ok(characterOf(s, 1) === DOCTRINE_LEAN[g], `with the command on, a computer under ${GENERALS[g].name} fights as a ${DOCTRINE_LEAN[g]}`);
+    ok(characterOf(s, 0) === null, 'side 0, played by a person, has no character');
+  }
+  ok(json(DOCTRINE_LEAN) === json({ hale: 'bulwark', voss: 'steady', kade: 'striker', ilse: 'hunter' }), 'Hale Bulwark, Voss Steady, Kade Striker, Ilse Hunter');
+  {
+    const picked = battle('voss', 'kade', 'ds-pick', { characters: true, commanders: [null, 'builder'] } as Partial<SkirmishSetup>);
+    ok(characterOf(picked, 1) === 'builder', 'a lobby pick for the seat still wins');
+    const offC = battle('voss', 'kade', 'ds-off', { generalCommand: false });
+    ok(characterOf(offC, 1) === null, 'without the command and without characters: no character');
+    const offChar = battle('voss', 'kade', 'ds-offc', { generalCommand: false, characters: true });
+    ok(characterOf(offChar, 1) === characterForSeed(offChar.seedText, 1), 'without the command, characters draw from the seed as before');
+  }
+  // The army leans to the doctrine's cheaper kinds.
+  {
+    const choices: [UnitKind, number][] = [['rifleman', 10], ['tank', 10], ['flametank', 10], ['buggy', 10]];
+    const v = battle('kade', 'voss', 'ds-mix-voss', { factions: ['ashen', 'meridian'] } as Partial<SkirmishSetup>);
+    const m = characterMix(v, 1, choices);
+    ok(m[1][1] === 10 * DOCTRINE_MIX_LEAN && m[2][1] === 10 * DOCTRINE_MIX_LEAN && m[0][1] === 10 && m[3][1] === 10, `Voss (Steady) weights Battle and Flame Tanks by ${DOCTRINE_MIX_LEAN}, nothing else`);
+    const air = (Object.keys(UNITS) as UnitKind[]).find(k => UNITS[k].airRole)!;
+    const i = battle('hale', 'ilse', 'ds-mix-ilse');
+    const mi = characterMix(i, 1, [[air, 10], ['rifleman', 10]]);
+    ok(mi[0][1] === 10 * DOCTRINE_MIX_LEAN && mi[1][1] === 10, 'Ilse weights aircraft by it too');
+    const off = battle('kade', 'voss', 'ds-mix-off', { generalCommand: false });
+    ok(characterMix(off, 1, choices) === choices, 'without the command the mix is the same array');
+  }
+  // The computer picks its talents by its character.
+  {
+    const k = at(battle('hale', 'kade', 'ds-pick-kade'), TALENT_FIRST_TICKS);
+    ok(json(k.players[1].doctrineTalents) === json([computerTalent(k, 1, GENERAL_TALENTS.kade[0])]) && k.players[1].doctrineTalents![0] === 'deception', 'Kade, a Striker, takes Grand deception at once');
+    ok(k.players[1].doctrineOffer === undefined, 'and leaves no offer open');
+    const h = at(battle('kade', 'hale', 'ds-pick-hale'), TALENT_FIRST_TICKS);
+    ok(hasTalent(h, 1, 'mortar'), 'Hale, a Bulwark, takes Mortar and stone');
+    const hs = at(battle('kade', 'hale', 'ds-pick-hs', { characters: true, commanders: [null, 'striker'] } as Partial<SkirmishSetup>), TALENT_FIRST_TICKS);
+    ok(hasTalent(hs, 1, 'unbroken'), 'a Hale picked as a Striker takes Unbroken');
+  }
+  // Fixed lines: the start, the first wave, the General's fall.
+  {
+    const s = battle('voss', 'kade', 'ds-lines');
+    ok(s.log.some(e => e.text === GENERAL_LINES.kade.start), `the start: "${GENERAL_LINES.kade.start}"`);
+    ok(!s.log.some(e => e.text === GENERAL_LINES.voss.start), 'a person\'s own General says nothing');
+    ok(battle('voss', 'kade', 'ds-lines').log.filter(e => e.text === GENERAL_LINES.kade.start).length === 1, 'once, the same every time');
+    ok(!battle('voss', 'kade', 'ds-lines-off', { generalCommand: false }).log.some(e => e.text === GENERAL_LINES.kade.start), 'and never without the command');
+    const w = copy(s);
+    w.ai[1] = { ...w.ai[1], wave: 1 };
+    const w1 = tick(w, 1);
+    ok(w1.log.filter(e => e.text === GENERAL_LINES.kade.wave).length === 1, 'its first wave: the General\'s line');
+    ok(tick(w1, 20).log.filter(e => e.text === GENERAL_LINES.kade.wave).length === 1, 'once only');
+    const f = battle('voss', 'kade', 'ds-fall', { generals: true });
+    const hq = buildingCentre(hqOf(f, 1));
+    const gen = addUnit(f, 1, 'general', hq.x + 4, hq.y + 4);
+    const up = tick(f, 2);
+    ok(up.players[1].generalUnit === gen.id, 'the computer\'s field General takes command');
+    const down = copy(up);
+    down.units = down.units.filter(u => u.id !== gen.id);
+    const fell = tick(down, 1);
+    ok(fell.players[1].generalLostAt !== undefined && fell.log.some(e => e.text === GENERAL_LINES.kade.fallen), `its fall: "${GENERAL_LINES.kade.fallen}"`);
+  }
+}
+
+/** Fingerprints of whole computer battles with doctrines (characters on in one) but the command off, recorded before D2 and D3. */
+const OFF_PRINTS: Record<string, string> = { hale: '68529db0', voss: 'aa8fc057' };
+const fnv = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16);
+};
+
+function offUnchanged(ok: Ok): void {
+  for (const [a, b, ch] of [['hale', 'kade', true], ['voss', 'ilse', false]] as const) {
+    const army = (x: string) => (x === 'kade' || x === 'ilse' ? 'ashen' : 'meridian');
+    let s = createInitialState(`dt-off-${a}`, `dt-off-${a}`, {
+      seed: `dt-off-${a}`,
+      createdAt: 0,
+      difficulty: 'hard',
+      autopilot: true,
+      setup: { ...DEFAULT_SETUP, factions: [army(a), army(b)], generalPicks: [a, b], generals: true, characters: ch, generalCommand: false },
+    } as never);
+    for (let t = 0; t < 6000 && s.winner === null; t += 50) s = processAction(s, { type: 'tick', n: 50 });
+    ok(fnv(json(s)) === OFF_PRINTS[a], `without the command a ${GENERALS[a].name} battle${ch ? ' with characters' : ''} plays exactly as before D2 and D3 (${fnv(json(s))})`);
+    ok(s.players.every(p => p.doctrineTalents === undefined && p.doctrineOffer === undefined), 'and no side holds a talent');
   }
 }
 
@@ -401,5 +751,10 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Doctrine Generals: Radar Jamming', quiet(jamming)],
   ['Doctrine Generals: saves and replay', quiet(savesAndReplay)],
   ['Doctrine Generals: the computer', computer],
+  ['Doctrine talents: milestones and the pick', quiet(talentMilestones)],
+  ['Doctrine talents: every talent\'s effect', quiet(talentEffects)],
+  ['Doctrine talents: saves and replay', quiet(talentSaves)],
+  ["Doctrine Generals: the computer in its General's style", quiet(generalStyle)],
+  ['Doctrine Generals: battles without the command unchanged', offUnchanged],
 ];
 
