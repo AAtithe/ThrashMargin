@@ -6561,6 +6561,37 @@ div:has(> .fl-alert-chip) > .fl-banners {
   border-color: transparent;
   text-decoration: underline;
 }
+/* Under the map on a short upright phone (GuidedTour's `tight`): the text scrolls, the rest stays. */
+.fl-d-tour[data-tight] {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  padding-bottom: 8px;
+}
+.fl-d-tour[data-tight] > * {
+  flex-shrink: 0;
+}
+.fl-d-tour[data-tight] .fl-d-tour-head {
+  margin-bottom: 6px;
+}
+.fl-d-tour[data-tight] .fl-d-tour-title {
+  margin-bottom: 3px;
+  font-size: 1rem;
+}
+.fl-d-tour[data-tight] .fl-d-tour-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-bottom: 8px;
+  overflow-y: auto;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.fl-d-tour[data-tight] .fl-d-tour-foot {
+  padding-top: 6px;
+}
+.fl-d-tour[data-tight] .fl-d-tour-btn {
+  white-space: nowrap;
+}
 
 /* ---- How to play: the field manual -------------------------------------------------------- */
 

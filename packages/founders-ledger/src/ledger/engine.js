@@ -130,7 +130,7 @@ const WILD=[
  {id:'wletter',title:'Write the 2030 letter',what:'A letter dated 2030 describing the firm, your role, your week and your income.',todo:'Write the 2030 letter in the Future section and read it on the first Monday of each month.',type:'Start',h:'month',hours:0},
  {id:'wteach',title:'Bottle your judgement',what:'Record how you read a client’s numbers. Turn it into training so managers think like you.',todo:'Record three walkthroughs of how I read a client pack and turn them into a training module.',type:'Start',h:'quarter',hours:3},
  {id:'wboard',title:'An advisory board of two',what:'Two people who have built bigger firms than yours. Paid, quarterly.',todo:'Shortlist two advisers who have built larger firms and book the first session.',type:'Start',h:'quarter',hours:0},
- {id:'wcfo',title:'A date to stop being CFO',what:'Pick a date after which you do no CFO execution. Tell the team the date.',todo:'Set and announce the date I stop doing CFO execution.',type:'Stop',h:'month',hours:6},
+ {id:'wcfo',gone:'cfo',title:'A date to stop being CFO',what:'Pick a date after which you do no CFO execution. Tell the team the date.',todo:'Set and announce the date I stop doing CFO execution.',type:'Stop',h:'month',hours:6},
  {id:'wone',title:'One number a day',what:'Pick the one firm metric that best predicts profit and read it daily.',todo:'Choose the one firm metric that best predicts profit and put it on my screen daily.',type:'Keep',h:'week',hours:0}
 ];
 /* ---------- The Reset: three minutes, played as often as a hard day needs, always ending in a move ----------
@@ -521,7 +521,7 @@ const hoursChip=h=>{const n=Number(h)||0;const opts=PICK.hours.map(x=>parseInt(x
 const wc=s=>(String(s||'').trim().match(/\S+/g)||[]).length;
 
 const blankFuture=()=>({game:'',gameWords:'',targetHours:45,daysOff:30,income:0,hourly:200,letter:'',pillars:Object.fromEntries(PILLARS.map(([k])=>[k,{now:5,ten:''}]))});
-const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
+const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),team:[],facts:[],adaptLog:[],handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
 
 function seedHabits(s,seen){
   const hs=Array.isArray(s.habits)?s.habits.slice():[];
@@ -600,7 +600,7 @@ function levels(){
   const target=Number(S.future.targetHours)||45;
   const l4=lastN(4);const w4=workedReviews().slice(-4);
   const hrsOk=w4.length===4&&w4.every(r=>Number(r.hours)<=target);
-  const cfo=doneBy(t=>t.source==='cfo'||t.source==='wcfo')>0;
+  const cfo=doneBy(t=>t.source==='cfo'||t.source==='wcfo'||/^lead-m\w+-cfo-first$/.test(t.source||''))>0;
   const off=doneBy(t=>t.source==='woff')>0;
   const focus=l4.length===4&&l4.every(r=>Number(r.focus)>=8);
   const st12=st>=12;
@@ -625,6 +625,8 @@ function receipts(){
   if(real.length)out.push(`You have finished ${plural(real.length,'action')} on this ledger. Each one is a decision you made and carried through.`);
   const stops=real.filter(t=>t.type==='Stop').length;
   if(stops)out.push(`${stops} of them ${stops===1?'was a Stop':'were Stops'}: things you took off your own plate for good. That is the hardest kind of action, and you have done it.`);
+  teamSummary().forEach(m=>{out.push(`You brought ${m.name} in as ${m.role} on ${fmtDate(m.since)}.${m.kind==='cfo'?' The CFO hat is no longer yours to wear.':' The firm now runs through more people than you.'}`);
+    if(m.handed)out.push(`${m.handed} of the procedures you used to run ${m.handed===1?'now sits':'now sit'} with ${m.name}.`);});
   const bb=boughtBack();
   if(bb.perWeek>0)out.push(`You have bought back ${bb.perWeek.toFixed(1)} hours a week, and banked ${bb.total.toFixed(1)} hours so far. Those hours exist because you decided they would.`);
   if(S.reviews.length){const st=streak();out.push(`You have closed ${plural(S.reviews.length,'week')} on this ledger.${st>1?` The streak is at ${st} weeks.`:''} Founders who close their own week are running the firm, not being run by it.`);}
@@ -796,6 +798,8 @@ function sessionBrief(now=Date.now()){
   const start=Math.max(since,S.baselineTs||0);
   habits().forEach(h=>{const by=habitWeeks(h.id);const weeks=new Set();for(let w=weekNo(start);w<=weekNo(now);w++)weeks.add(w);if((by[weekNo(now)]||0)<h.target)weeks.delete(weekNo(now));if(!weeks.size)return;const met=[...weeks].filter(w=>(by[w]||0)>=h.target).length;
     lines.push(`${h.name}: target met in ${met} of ${plural(weeks.size,'week')}`);if(met<weeks.size)topics.push(`${h.name}: what gets in the way`);});
+  const tsm=teamSummary(now);if(tsm.length){lines.push('Leadership team: '+tsm.map(m=>`${m.name} (${m.role}, ${m.early?`day ${m.day}`:`since ${fmtDate(m.since)}`})`).join(', '));
+    tsm.filter(m=>m.early).forEach(m=>topics.push(`${m.name}, day ${m.day}: what to hand over next, and what I still check that I should not`));}
   const doneT=S.todos.filter(t=>t.done&&t.doneAt>since);if(doneT.length)lines.push(`${plural(doneT.length,'action')} done`);
   const stuck=S.todos.filter(t=>!t.done&&!isResetMove(t)&&t.createdAt&&now-t.createdAt>21*DAY).sort((a,b)=>a.createdAt-b.createdAt).slice(0,2);
   stuck.forEach(t=>topics.push(`Stuck for ${Math.floor((now-t.createdAt)/WEEK)} weeks: ${t.text}`));
@@ -988,6 +992,196 @@ function handoverMap(){
   return Object.values(by).sort((a,b)=>b.items.length-a.items.length);
 }
 
+/* ---------- The leadership team: the ledger grows with the firm ----------
+   Each senior hire or promotion he records changes the game around it. Its procedures go onto Work the
+   System with that person as owner, a first-90-days plan goes on his list, calls about leading that person
+   are dealt one a week, they lead the "who could have decided it" list, the coach is told who they are, and
+   coaching written for a founder doing that job himself stands down. A CFO above all: once there is one, the
+   CFO hat is no longer his, so the ledger stops coaching him to take it off and starts coaching him to lead
+   the person wearing it. */
+const LEAD_DAYS=90;
+const ROLE_KINDS=[
+  {k:'cfo',name:'CFO',re:/\b(cfo|chief financial|finance director|fd)\b/i,
+   hands:['The firm\u2019s own month end and management accounts','13-week cash forecast, refreshed weekly','Credit control and debtor chasing','Payroll sign-off','Supplier payment runs','Budget and reforecast','Bank, HMRC and insurer relationships','Pricing models for proposals'],
+   keep:['Pricing decisions','Capital and investment decisions','The final call on cash'],
+   first:{text:n=>`Hand ${n} the firm\u2019s own month end. I read the KPI board on day four and nothing else`,type:'Stop',h:'month',hours:4},
+   send:'finance questions'},
+  {k:'md',name:'Managing director',re:/\b(md|managing director|coo|chief operating)\b/i,
+   hands:['Weekly leadership meeting','Delivery reviews across the client teams','Hiring for the client teams','Capacity and resourcing plan'],
+   keep:['Strategy and the 2030 plan','Senior hires','The firm\u2019s top relationships'],
+   first:{text:n=>`Hand ${n} the chair of the weekly leadership meeting. I attend and do not run it`,type:'Stop',h:'month',hours:2},
+   send:'day-to-day decisions'},
+  {k:'ops',name:'Head of operations',re:/\b(operations|ops)\b/i,
+   hands:['Late jobs list and its causes','Systems and software','Month-end delivery tracker','Process documentation'],
+   keep:['Which systems the firm runs on'],
+   first:{text:n=>`Hand ${n} the late jobs list. I see the causes once a week, not the jobs`,type:'Stop',h:'month',hours:2},
+   send:'operational questions'},
+  {k:'client',name:'Head of client service',re:/\b(client service|client director|account|relationship)\b/i,
+   hands:['Client onboarding','Client reviews and renewals','Complaints and service recovery','Review of client packs'],
+   keep:['The ten biggest relationships, until handed over one by one'],
+   first:{text:n=>`Hand ${n} the review of client packs. I read a sample of three a month`,type:'Stop',h:'month',hours:4},
+   send:'client queries'},
+  {k:'sales',name:'Head of sales',re:/\b(sales|growth|business development|bd)\b/i,
+   hands:['Pipeline and follow-ups','Proposals and quotes','Referral partners'],
+   keep:['Pricing decisions above the rate card'],
+   first:{text:n=>`Hand ${n} the pipeline meeting. I see the numbers and the two biggest deals`,type:'Stop',h:'month',hours:2},
+   send:'new enquiries'},
+  {k:'ea',name:'Executive assistant',re:/\b(assistant|\bpa\b|ea\b)\b/i,
+   hands:['My diary and meeting requests','My inbox triage','Travel and expenses'],
+   keep:['The thinking blocks in my diary'],
+   first:{text:n=>`Hand ${n} my inbox triage. I read only what they flag`,type:'Stop',h:'week',hours:5},
+   send:'meeting requests'},
+  {k:'deli',name:'Deli manager',re:/\bdeli\b/i,
+   hands:['Weekly deli numbers','Rota and ordering','Bagel standard and daily check'],
+   keep:['The deli\u2019s marketing and bagel decisions'],
+   first:{text:n=>`Hand ${n} the weekly deli numbers. I read them on Monday and do not collect them`,type:'Stop',h:'week',hours:1},
+   send:'deli questions'}
+];
+const roleKind=role=>ROLE_KINDS.find(k=>k.name.toLowerCase()===String(role||'').toLowerCase())||ROLE_KINDS.find(k=>k.re.test(String(role||'')))||null;
+const team=()=>(Array.isArray(S.team)?S.team:[]);
+const hasRole=k=>team().some(m=>m.kind===k);
+const leadDay=(m,now=Date.now())=>Math.max(1,Math.floor((dayStart(now)-dayStart(m.since))/DAY)+1);
+const leadTodos=m=>S.todos.filter(t=>t.source&&t.source.startsWith('lead-'+m.id+'-'));
+function leadPlan(m){
+  const K=ROLE_KINDS.find(k=>k.k===m.kind);const n=m.name;
+  const out=[{k:'agree',text:`Agree in writing what ${n} owns, what stays with me, and how we decide together`,type:'Start',h:'week',hours:0},
+    {k:'one',text:`Book a weekly one-to-one with ${n}: same slot, 30 minutes, their agenda first`,type:'Keep',h:'week',hours:0}];
+  if(K)out.push({k:K.k+'-first',...K.first,text:K.first.text(n)});
+  out.push({k:'send',text:`Tell the team who now owns ${K?K.send:'this area'}, and send every question there, not to me`,type:'Stop',h:'week',hours:1},
+    {k:'checks',text:`Put 30, 60 and 90 day check-ins with ${n} in the diary`,type:'Start',h:'week',hours:0});
+  return out;
+}
+/* Calls about leading the person, dealt one a week from the day they are added. */
+const LEAD_CALLS={
+  cfo:[
+    {k:'check',title:'Checking their work',scene:n=>`${n} sends the firm\u2019s first month end. You notice you have opened the ledger to check it line by line.`,
+     opts:n=>[{t:'Check it all, just this once.',v:'trap',n:`Once becomes every month, and ${n} learns you will catch everything.`},{t:`Read the KPI board only, then ask ${n} two questions about what it means.`,v:'best',n:'You keep the judgement and leave the execution where you put it.'},{t:`Check it, and tell ${n} you did.`,v:'ok',n:'Honest, and it still tells them you do not trust the numbers yet.'}],
+     coach:n=>['You hired a CFO to stop being one. Checking every line is the old game, being needed, wearing a new coat.','Decide what good looks like, a KPI board on day four with a short commentary, and judge that. Ask questions about the business, not about the bookkeeping.'],
+     todo:n=>({text:`Agree with ${n} what the day-four pack contains, so I stop opening the ledger`,type:'Stop',h:'week',hours:2})},
+    {k:'cash',title:'A number you do not like',scene:n=>`${n}\u2019s forecast shows cash tighter than you expected in March.`,
+     opts:n=>[{t:'Take the forecast over and rebuild it yourself tonight.',v:'trap',n:'You get your own number and lose your CFO\u2019s.'},{t:`Ask ${n} for the three levers and a recommendation by Friday. You decide.`,v:'best',n:'They do the analysis, you make the call. That is the split you hired for.'},{t:'Ask for a second version with kinder assumptions.',v:'ok',n:'Sometimes fair. Often it is asking for the answer you wanted.'}],
+     coach:n=>['A CFO who brings you bad news early is doing the job. How you react decides whether they bring it next time.','Thank them for it, ask for options with a recommendation, and keep the final call on cash, which is the judgement you said you would keep.'],
+     todo:n=>({text:`Ask ${n} for a recommendation, not just a forecast, whenever cash moves`,type:'Keep',h:'week',hours:0})},
+    {k:'route',title:'The team still comes to you',scene:n=>`A manager asks you to approve a supplier payment, as they always have.`,
+     opts:n=>[{t:'Approve it. It is quicker.',v:'trap',n:`Quicker today, and ${n} stays invisible for another month.`},{t:`Send them to ${n}, and tell ${n} you did. Every time, until it sticks.`,v:'best',n:'Each redirect teaches the firm where finance now lives.'},{t:`Approve it, then tell ${n} afterwards.`,v:'ok',n:'Kind, and it keeps you as the real approver.'}],
+     coach:n=>['People bring questions to whoever answers them. While you keep answering, the handover is on paper only.','Redirect with warmth and without exception. The first fortnight is uncomfortable; after that it is how the firm works.'],
+     todo:n=>({text:`Send every finance question to ${n} for a month, without exception`,type:'Stop',h:'month',hours:2})}
+  ],
+  any:[
+    {k:'way',title:'Their way, not yours',scene:n=>`${n} does a task differently from how you would. The result is fine.`,
+     opts:n=>[{t:'Correct it so it is done your way.',v:'trap',n:'They learn to wait for your way, and you are back in the work.'},{t:`Agree the standard and the result, then leave the method to ${n}.`,v:'best',n:'You manage outcomes; they own how.'},{t:'Let it go this time and mention it next time.',v:'ok',n:'Fine once. A pattern of mentions is still control.'}],
+     coach:n=>['If the result meets the standard, the method is theirs. Your way is not the standard; the result is.','Write the standard down once. Then the conversation is about whether it was met, never about how you would have done it.'],
+     todo:n=>({text:`Write down the standard for one thing ${n} owns, so I judge the result and not the method`,type:'Start',h:'week',hours:1})},
+    {k:'crisis',title:'Their problem at 5pm',scene:n=>`Something goes wrong in ${n}\u2019s area at 5pm.`,
+     opts:n=>[{t:'Take over and fix it yourself.',v:'trap',n:'Fixed tonight, and they learn the founder takes over when it matters.'},{t:`Ask ${n} what they need from you, back their call, and review the cause together next week.`,v:'best',n:'They lead the fix; you build the system that stops it happening again.'},{t:'Fix it together tonight, side by side.',v:'ok',n:'Supportive, and you are still in the work.'}],
+     coach:n=>['A leader earns authority in the moments when you could have taken it back.','Back them in public, review it in private, and fix the system, not the person.'],
+     todo:n=>({text:`Review last week\u2019s problem with ${n}: the cause, and the system that stops it`,type:'Start',h:'week',hours:1})}
+  ]
+};
+function leadCalls(m){const K=LEAD_CALLS[m.kind]||[];return K.concat(LEAD_CALLS.any).map(c=>({id:`lead-${m.id}-${c.k}`,gen:'team',lead:m.id,title:c.title,scene:c.scene(m.name),opts:c.opts(m.name),coach:c.coach(m.name),todo:{...c.todo(m.name),source:null}}));}
+function addLeader(role,name,since=Date.now(),now=Date.now()){
+  const r=String(role||'').trim().slice(0,60),n=String(name||'').trim().slice(0,60);if(!r||!n)return null;
+  if(team().some(m=>m.name.toLowerCase()===n.toLowerCase()&&m.role.toLowerCase()===r.toLowerCase()))return null;
+  const K=roleKind(r);const m={id:'m'+uid(),role:r,name:n,kind:K?K.k:'',since:dayStart(Number(since)||now),ts:now};
+  S.team=team().concat(m);
+  if(!(S.people||[]).includes(n))S.people=[n].concat(S.people||DEFAULT_PEOPLE.slice());
+  if(K)K.hands.forEach(h=>{const ex=wtsProcs().find(p=>p.name.toLowerCase()===h.toLowerCase());if(ex){if(!ex.owner)ex.owner=n;}else{const pr=wtsAdd(h,K.name,now);if(pr)pr.owner=n;}});
+  leadPlan(m).forEach(t=>addTodo({text:t.text,type:t.type,h:t.h,hours:t.hours,source:`lead-${m.id}-${t.k}`}));
+  teamDeal(now);
+  return m;
+}
+function removeLeader(id){const m=team().find(x=>x.id===id);if(!m)return null;S.team=team().filter(x=>x.id!==id);
+  S.todos=S.todos.filter(t=>!(t.source&&t.source.startsWith('lead-'+id+'-')&&!t.done));
+  S.calls=S.calls.filter(c=>!(c.lead===id&&S.answers[c.id]==null));return m;}
+/* One team call a week: a new one only when the last is answered and a week old. */
+function teamDeal(now=Date.now()){
+  const dealt=S.calls.filter(c=>c.gen==='team');
+  if(dealt.some(c=>S.answers[c.id]==null))return null;
+  const last=dealt.reduce((a,c)=>Math.max(a,c.ts||0),0);if(dealt.length&&now-last<7*DAY)return null;
+  for(const m of team()){const next=leadCalls(m).find(c=>!S.calls.some(x=>x.id===c.id));if(next){const c={...next,ts:now};S.calls=S.calls.concat(c);return c;}}
+  return null;
+}
+/* Coaching that only makes sense while he does a job himself stands down once someone holds it. */
+const coveredBy=c=>c&&c.gone&&hasRole(c.gone)&&S.answers[c.id]==null;
+function roleLine(){
+  const base='Founder and CEO'+(hasRole('cfo')?'':' and CFO')+' of Williams, Stanley & Co, a London accountancy firm serving only hospitality businesses. Chartered accountant and tax adviser. The firm sells a 3-day close, weekly KPI dashboards and numbers that drive action.';
+  return base;
+}
+const teamFacts=()=>team().map(m=>({role:m.role,name:m.name,since:fmtDate(m.since)}));
+function teamSummary(now=Date.now()){
+  return team().map(m=>{const ps=wtsProcs().filter(p=>p.owner===m.name);const plan=leadTodos(m);
+    return {...m,day:leadDay(m,now),early:leadDay(m,now)<=LEAD_DAYS,procs:ps.length,handed:ps.filter(p=>p.stage==='handed'||p.stage==='runs').length,runs:ps.filter(p=>p.stage==='runs').length,
+      planOpen:plan.filter(t=>!t.done),planDone:plan.filter(t=>t.done).length,planTotal:plan.length,pulls:(S.handovers||[]).filter(h=>h.who===m.name).length};});
+}
+
+/* ---------- What has changed: he says it, the coach proposes, he applies ----------
+   The ledger adapts by data, not by code. He writes what has changed in plain words; the coach reads it
+   against a snapshot of his ledger and proposes a short list of changes from a fixed set of operations,
+   each mapped to a function the ledger already has. Nothing changes until he taps Apply, and every change
+   is checked again here. What should stay true becomes a standing fact, sent with every coach request, so
+   the coach keeps adapting long after the conversation. With the coach off he can still keep facts. */
+const ADAPT_OPS=['add_leader','add_habit','set_habit_target','remove_habit','add_rule','remove_rule','add_person','add_action','add_procedure','add_fact'];
+const ADAPT_NEEDS={add_leader:['name','role'],add_habit:['name'],set_habit_target:['name'],remove_habit:['name'],add_rule:['text'],remove_rule:['text'],add_person:['name'],add_action:['text'],add_procedure:['name'],add_fact:['text']};
+const facts=()=>(Array.isArray(S.facts)?S.facts:[]);
+const oneLine=(v,n)=>String(v==null?'':v).replace(/\s+/g,' ').replace(/\s*[\u2014\u2013]\s*/g,', ').trim().slice(0,n);
+function addFact(text,now=Date.now()){const v=oneLine(text,200);if(!v)return null;if(facts().some(f=>f.text.toLowerCase()===v.toLowerCase()))return null;const f={id:'f'+uid(),text:v,ts:now};S.facts=facts().concat(f).slice(-30);return f;}
+const habitByName=n=>habits().find(h=>h.name.toLowerCase()===oneLine(n,80).toLowerCase());
+const ruleByText=t=>rules().find(r=>r.toLowerCase().replace(/[.?]$/,'')===oneLine(t,200).toLowerCase().replace(/[.?]$/,''));
+const targetOf=v=>Math.max(1,Math.min(7,Math.round(Number(v))||1));
+function describeChange(c){
+  const n=oneLine(c.name,60),t=oneLine(c.text,200);
+  switch(c.op){
+    case 'add_leader':return `Add ${n} to your leadership team as ${oneLine(c.role,60)}`;
+    case 'add_habit':return `New non-negotiable: ${n}, ${targetOf(c.target)} a week`;
+    case 'set_habit_target':return `${n}: ${targetOf(c.target)} a week`;
+    case 'remove_habit':return `Stop tracking ${n}`;
+    case 'add_rule':return `New rule: ${t}`;
+    case 'remove_rule':return `Retire the rule: ${t}`;
+    case 'add_person':return `Add ${n} to the people you hand work to`;
+    case 'add_action':return `On your list, this ${HORIZONS[c.h]?c.h:'week'}: ${t}`;
+    case 'add_procedure':return `New procedure in Systems: ${n}${oneLine(c.owner,60)?`, owned by ${oneLine(c.owner,60)}`:''}`;
+    case 'add_fact':return `Remember: ${t}`;
+  }
+  return '';
+}
+/* Applies one proposed change. Returns what it did, or null when it does not apply (already there, missing, empty). */
+function applyChange(c,now=Date.now()){
+  if(!c||!ADAPT_OPS.includes(c.op))return null;
+  const n=oneLine(c.name,80),t=oneLine(c.text,200);
+  switch(c.op){
+    case 'add_leader':{const m=addLeader(c.role,c.name,now,now);return m?describeChange(c):null;}
+    case 'add_habit':{if(!n||habitByName(n))return null;S.habits=habits().concat({id:'h'+uid(),name:n,target:targetOf(c.target)});return describeChange(c);}
+    case 'set_habit_target':{const h=habitByName(n);if(!h||h.target===targetOf(c.target))return null;S.habits=habits().map(x=>x.id===h.id?{...x,target:targetOf(c.target)}:x);return describeChange(c);}
+    case 'remove_habit':{const h=habitByName(n);if(!h)return null;S.habits=habits().filter(x=>x.id!==h.id);return describeChange(c);}
+    case 'add_rule':{if(!t||ruleByText(t))return null;S.rules=rules().slice().concat(/[.?]$/.test(t)?t:t+'.');return describeChange(c);}
+    case 'remove_rule':{const r=ruleByText(t);if(!r)return null;S.rules=rules().filter(x=>x!==r);return describeChange(c);}
+    case 'add_person':{if(!n||(S.people||[]).includes(n))return null;S.people=(S.people||DEFAULT_PEOPLE.slice()).concat(n);return describeChange(c);}
+    case 'add_action':{if(!t||S.todos.some(x=>!x.done&&x.text.toLowerCase()===t.toLowerCase()))return null;addTodo({text:t,type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week',hours:0,source:'adapt-'+uid()});return describeChange(c);}
+    case 'add_procedure':{if(!n)return null;const pr=wtsAdd(n,'Firm',now);if(!pr)return null;const o=oneLine(c.owner,60);if(o)pr.owner=o;return describeChange(c);}
+    case 'add_fact':{return addFact(t,now)?describeChange(c):null;}
+  }
+  return null;
+}
+function logAdapt(said,summary,now=Date.now()){S.adaptLog=(Array.isArray(S.adaptLog)?S.adaptLog:[]).concat({ts:now,said:oneLine(said,300),summary:oneLine(summary,240)}).slice(-100);}
+/* What the coach sees of his ledger when he tells it something has changed. */
+function adaptSnapshot(){
+  return {habits:habits().map(h=>`${h.name}: ${h.target} a week`),rules:rules().slice(0,12),team:teamFacts().map(m=>`${m.name}, ${m.role}, since ${m.since}`),
+    people:(S.people||[]).slice(0,12),facts:facts().map(f=>f.text),openActions:S.todos.filter(t=>!t.done&&!isResetMove(t)).slice(0,10).map(t=>t.text),
+    procedures:wtsProcs().slice(0,30).map(p=>p.name+(p.owner?` (owner ${p.owner})`:'')),targetHours:Number(S.future.targetHours)||0,
+    chosenGame:(GAMES.find(g=>g.id===S.future.game)||{}).name||''};
+}
+/* The coach's answer, checked again here: unknown operations, empty fields and duplicates are dropped. */
+function readAdapt(r){
+  if(!r||typeof r!=='object')return null;if(r.concern===true)return {concern:true};
+  if(!Array.isArray(r.changes))return null;
+  const seen=new Set();
+  const changes=r.changes.filter(c=>c&&ADAPT_OPS.includes(c.op)).map(c=>({op:c.op,why:oneLine(c.why,240),text:oneLine(c.text,200),name:oneLine(c.name,80),role:oneLine(c.role,60),owner:oneLine(c.owner,60),target:targetOf(c.target),type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week'}))
+    .filter(c=>ADAPT_NEEDS[c.op].every(k=>c[k])).filter(c=>{const k=describeChange(c).toLowerCase();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
+  const call=r.call&&validCall({...r.call,todo:r.call.todo||{text:'x'}})&&r.call.todo?{title:clean(r.call.title),scene:clean(r.call.scene),opts:r.call.opts.slice(0,3).map(o=>({t:clean(o.t),v:o.v,n:clean(o.n)})),coach:r.call.coach.slice(0,3).map(clean),
+    todo:{text:clean(r.call.todo.text),type:['Start','Stop','Keep'].includes(r.call.todo.type)?r.call.todo.type:'Start',h:HORIZONS[r.call.todo.h]?r.call.todo.h:'week',hours:Math.max(0,Math.min(20,Number(r.call.todo.hours)||0))}}:null;
+  return {read:oneLine(r.read,700),changes,call};
+}
+
 /* ---------- Monthly close: his own month end ---------- */
 const MONTH_PTS=20;
 const MONTH_FOCUS=['Profit','Space','The deli turnaround','Handing over','My health'];
@@ -1167,6 +1361,7 @@ function dailyReminder(now=Date.now()){
   const ds=deliStatus();if(ds&&weekNo(deliWeeks().slice(-1)[0].ts)!==weekNo(now)&&new Date(now).getDay()===1)nudges.push('Monday: log last week\u2019s deli numbers.');
   if(reviewDue()&&new Date(now).getDay()===5)nudges.push('Friday review is due.');
   const run=habits().find(h=>h.id==='run');if(run){const p=habitPace(run,now);if(!p.met&&!p.today)nudges.push(`Run: ${p.n} of ${p.target} this week, ${plural(p.left,'day')} left. ${runPrompt(now)}`);}
+  const lm=teamSummary(now).find(m=>m.early&&m.planOpen.length);if(lm)nudges.push(`${lm.name}, day ${lm.day} of ${LEAD_DAYS}: ${lm.planOpen[0].text}.`);
   return {line,pinned:pinned.length>0,fact,nudges};
 }
 const reminderDue=(now=Date.now())=>S.reminderDay!==dayKey(now);
@@ -1241,7 +1436,7 @@ const GROUPS=[
   {k:'numbers',label:'Numbers',ico:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',pages:[['deli','Deli'],['stats','Stats'],['month','Month']]},
   {k:'ideas',label:'Ideas',ico:'<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>',pages:[['ideas','Ideas']]},
   {k:'coach',label:'Coach',ico:'<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',pages:[['journal','Notes'],['line','The line'],['coach','Session'],['calls','Play']]},
-  {k:'future',label:'Future',ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',pages:[['future','2030']]}
+  {k:'future',label:'Future',ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',pages:[['future','2030'],['adapt','What has changed']]}
 ];
 const groupOf=view=>GROUPS.find(G=>G.pages.some(([k])=>k===view))||GROUPS[0];
 function openGroup(k){const G=GROUPS.find(x=>x.k===k);if(!G)return null;const last=(S.lastPage||{})[k];return G.pages.some(([p])=>p===last)&&last!=='reset'?last:G.pages[0][0];}
@@ -1268,6 +1463,7 @@ function vToday(){
   ${vProgressCard(bookendDue?'':bookend)}
   ${rest.length?`<div class="card up-next"><div class="eyebrow">Also today</div>${rest.slice(0,5).map(vNowRow).join('')}${rest.length>5?`<p class="small muted">and ${rest.length-5} more in Week and Numbers.</p>`:''}</div>`:''}
   ${stars.length?`<div class="card big3-mini"><div class="spread"><div class="eyebrow">This week’s big three</div><button class="btn small ghost" data-tab="actions">Actions</button></div><ol>${stars.map(t=>`<li>${esc(t.text)}</li>`).join('')}</ol></div>`:''}
+  <div class="card"><div class="spread"><div><div class="eyebrow">Something changed?</div><p class="small muted">A hire, a new goal, a decision. Tell the ledger and it adapts.</p></div><button class="btn small ghost" data-tab="adapt">Tell it</button></div></div>
   </section>`;
 }
 /* ---------- Work the System: the business as a set of systems, written down and handed over ---------- */
@@ -1557,6 +1753,7 @@ function nowItems(now=Date.now()){
     const title=p.out?`${h.name}: ${p.n} of ${p.target}, the target is out of reach this week`:`${h.name}: ${p.n} of ${p.target} this week, ${p.need} more to go`;
     const body=p.out?'Do one today anyway. The streak is gone, the habit is not.':p.tight?`${plural(p.left,'day')} left and ${p.need} to do. Every day counts from here. ${h.id==='run'?runPrompt(now):''}`.trim():(h.id==='run'?runPrompt(now):'Do it today and log it.');
     push('habit-'+h.id,'Non-negotiable',title,body,{label:'Did it today',attr:`data-act="habitLog" data-id="${h.id}"`});});
+  teamSummary(now).filter(m=>m.early&&m.planOpen.length).forEach(m=>push('lead-'+m.id,'Your team',`${m.name}, day ${m.day} of ${LEAD_DAYS}`,`Next: ${m.planOpen[0].text}.`,{label:'Open Actions',attr:'data-tab="actions"'}));
   if(!wtsMovedThisWeek(now))push('wts','Work the System',wtsProcs().length?'Move one procedure forward this week':'Start working the system','One system a week, written down and handed over. That is the whole method.',{label:'Open Systems',attr:'data-tab="systems"'});
   const dl=deliWeeks().slice(-1)[0];if(!dl||weekNo(dl.ts)!==wk)push('deli','Deli turnaround','Log this week\u2019s deli numbers','Five numbers: sales, cost of sales, labour, other costs, cash.',{label:'Log them',attr:'data-tab="deli"'});
   const pl=pulseLatest();if(!pl||weekNo(pl.ts)!==wk)push('pulse','Firm pulse','Three numbers for the firm','Cash, fees billed, pipeline. Facts beat the 3am story.',{label:'Log them',attr:'data-tab="stats"'});
@@ -1607,7 +1804,7 @@ function vBookendCard(){
 function vPullPanel(){
   if(!PULL&&QUICK!=='pull')return `<div class="row"><button class="btn small ghost" data-act="pullStart">I got pulled in</button></div>`;
   return `<div class="pull-panel"><div class="lbl small">What pulled you in?</div>${chipRow('pull-what',PULL_WHAT,{other:true})}
-   <div class="lbl small">Who could have decided it?</div>${chipRow('pull-who',(S.people||DEFAULT_PEOPLE).concat('Nobody yet'))}
+   <div class="lbl small">Who could have decided it?</div>${chipRow('pull-who',[...new Set(team().map(m=>m.name).concat(S.people||DEFAULT_PEOPLE))].concat('Nobody yet'))}
    <div class="row"><button class="btn small" data-act="pullSave">Log it</button><button class="btn small ghost" data-act="pullCancel">Cancel</button></div></div>`;
 }
 function vPulseCard(full){
@@ -1679,6 +1876,47 @@ function vRemindersCard(){
    <p class="small muted">Reminders go into your phone’s own calendar, so they arrive even when the ledger is closed. Pick the ones you want.</p>
    ${chipRow('rem',REMINDERS.map(r=>r.name),{multi:true,max:REMINDERS.length,selected:REMINDERS.filter(r=>r.on).map(r=>r.name)})}
    <div class="row"><button class="btn small" data-act="remindersIcs">Add to my calendar</button></div></div>`;
+}
+let AD={text:'',asking:false,res:null,done:{},err:''};
+function vAdapt(){
+  const r=AD.res;const log=(Array.isArray(S.adaptLog)?S.adaptLog:[]).slice(-6).reverse();
+  return `<section>
+  <div class="card" id="adapt"><div class="eyebrow">What has changed</div><h2>Tell the ledger. It adapts to you.</h2>
+   <p class="muted">A hire, a new goal, a decision, something you have stopped. Write it the way you would say it. ${AI?'The coach reads it against your ledger and suggests exactly what to change. Nothing changes until you apply it.':'The coach is not switched on, so the ledger cannot read this for you yet. Keep it as a standing fact now: every coach request uses your facts once the coach is on.'}</p>
+   <textarea id="adapt-text" rows="4" maxlength="1500" aria-label="What has changed" placeholder="I have hired Charlie Parker as CFO. I want to run five times a week, even short ones.">${esc(AD.text)}</textarea>
+   <div class="row">${AI?`<button class="btn" data-act="adaptAsk"${AD.asking?' disabled':''}>${AD.asking?'Reading your ledger...':'Adapt my ledger'}</button>`:''}<button class="btn small${AI?' ghost':''}" data-act="adaptFact">Keep it as a fact</button></div>
+   ${AD.err?`<p class="small delta-down">${esc(AD.err)}</p>`:''}</div>
+  ${r&&r.concern?SUPPORT:''}
+  ${r&&!r.concern?`<div class="card" id="adapt-result"><div class="eyebrow">The coach&rsquo;s read</div>${r.read?`<p>${esc(r.read)}</p>`:''}
+   ${r.changes.length?`<div class="lbl small">Suggested changes</div>${r.changes.map((c,i)=>`<div class="habit"><div><div class="lbl">${esc(describeChange(c))}</div>${c.why?`<div class="small muted">${esc(c.why)}</div>`:''}</div>${AD.done[i]?`<span class="small ${AD.done[i]==='applied'?'delta-up':'muted'}">${AD.done[i]==='applied'?'Applied':AD.done[i]==='dropped'?'Not this':'Already there'}</span>`:`<div class="row"><button class="btn small" data-act="adaptApply" data-i="${i}">Apply</button><button class="btn small ghost" data-act="adaptDrop" data-i="${i}">Not this</button></div>`}</div>`).join('')}
+    ${r.changes.some((_,i)=>!AD.done[i])?`<div class="row"><button class="btn" data-act="adaptApplyAll">Apply all</button></div>`:''}`:'<p class="small muted">Nothing in the ledger needs to change for this.</p>'}
+   ${r.call?`<div class="row"><button class="btn small ghost" data-act="adaptCall">Practise the hard part: ${esc(r.call.title)}</button></div>`:''}</div>`:''}
+  <div class="card" id="facts"><div class="eyebrow">What the ledger knows about you now</div><h3>${facts().length?'Standing facts the coach always reads':'No standing facts yet'}</h3>
+   <p class="small muted">Things that stay true until you remove them: a decision, a goal, how the firm works now. Every coach request carries them.</p>
+   ${facts().map(f=>`<div class="note"><span class="kd">${esc(fmtDate(f.ts))}</span><span>${esc(f.text)} <button class="icon-btn" data-act="factDel" data-id="${f.id}">Remove</button></span></div>`).join('')}</div>
+  ${log.length?`<div class="card"><div class="eyebrow">How it has adapted</div>${log.map(x=>`<div class="note"><span class="kd">${esc(fmtDate(x.ts))}</span><span>${esc(x.summary)}</span></div>`).join('')}</div>`:''}
+  </section>`;
+}
+async function adaptAsk(){
+  const el=byId('adapt-text');const v=el?el.value.trim().slice(0,1500):AD.text;AD.text=v;
+  if(!v){setStatus('Write what has changed first.');return;}
+  AD.asking=true;AD.err='';AD.res=null;AD.done={};render();
+  const r=readAdapt(await askCoach('adapt',{text:v,ledger:adaptSnapshot()}));
+  AD.asking=false;
+  if(r)AD.res=r;else AD.err='The coach could not answer just now. Keep what you wrote as a fact, or try again in a minute.';
+  render();
+}
+function adaptApply(i){
+  const c=AD.res&&AD.res.changes[i];if(!c||AD.done[i])return null;
+  const did=applyChange(c);AD.done[i]=did?'applied':'there';if(did)logAdapt(AD.text,did);return did;
+}
+function vTeamCard(){
+  const ts=teamSummary();const d=new Date();const iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  return `<div class="card" id="team"><div class="eyebrow">Your leadership team</div><h3>${ts.length?'The people the firm now runs through':'Who have you hired or promoted to lead?'}</h3>
+   <p class="small muted">Add each senior hire or promotion and the ledger changes around them: their procedures go to Systems with them as owner, a first 90 days plan goes on your list, a call a week on leading them, they lead your handover list, and the coach knows who they are.${hasRole('cfo')?' With a CFO in post, the ledger coaches you to lead your CFO, not to be one.':''}</p>
+   ${ts.map(m=>{const K=ROLE_KINDS.find(k=>k.k===m.kind);return `<div class="habit"><div><div class="lbl">${esc(m.name)}, ${esc(m.role)}</div><div class="small muted">Since ${fmtDate(m.since)} &middot; ${m.early?`day ${m.day} of ${LEAD_DAYS}`:'past the first 90 days'} &middot; first 90 days plan ${m.planDone} of ${m.planTotal} &middot; ${m.procs?`${m.handed} of ${m.procs} procedures handed over`:'no procedures yet'}</div>${K&&K.keep.length?`<div class="small">Stays with you: ${esc(K.keep.join(', ').toLowerCase())}.</div>`:''}</div><button class="icon-btn" data-act="leadDel" data-id="${m.id}">Remove</button></div>`;}).join('')}
+   <div class="lbl small">Add someone</div>${chipRow('lead-role',ROLE_KINDS.map(k=>k.name),{other:true})}
+   <div class="row"><input type="text" id="lead-name" placeholder="Their name" aria-label="Their name" maxlength="60"><input type="date" id="lead-since" value="${iso}" aria-label="The day they started"><button class="btn small" data-act="leadAdd">Add to my team</button></div></div>`;
 }
 function vHabitCard(){
   if(!habits().length)return '';
@@ -2132,7 +2370,7 @@ function vCalls(){
   let body='';
   if(cur){
     const a=S.answers[cur.id];
-    body=`<div class="card"><div class="eyebrow">${isFounding?`Call ${FOUNDING.indexOf(cur)+1} of 10`:'Weekly call &middot; '+fmtDate(cur.ts||Date.now())+(cur.gen==='claude'?' &middot; written for your week':'')} &middot; ${esc(cur.title)}</div><div class="scene">${esc(cur.scene)}</div>
+    body=`<div class="card"><div class="eyebrow">${isFounding?`Call ${FOUNDING.indexOf(cur)+1} of 10`:'Weekly call &middot; '+fmtDate(cur.ts||Date.now())+(cur.gen==='claude'?' &middot; written for your week':cur.gen==='team'?' &middot; leading your team':cur.gen==='adapt'?' &middot; for what has changed':'')} &middot; ${esc(cur.title)}</div><div class="scene">${esc(cur.scene)}</div>
      <div class="opts">${cur.opts.map((o,i)=>`<button class="opt ${a===i?'picked':a!=null?'dim':''}" data-pick="${i}" data-call="${cur.id}"><span class="k">${'ABC'[i]}</span><span>${esc(o.t)}</span></button>`).join('')}</div>`;
     if(a!=null){
       const o=cur.opts[a];const vl={best:'World-class call',ok:'Workable',trap:'The trap'}[o.v]||'Workable';const best=cur.opts.find(x=>x.v==='best');const dl=deltaFor(cur,a);
@@ -2160,6 +2398,8 @@ function vFuture(){
    ${habits().map((h,i)=>`<div class="note"><span class="kd">${h.target} a week</span><span>${esc(h.name)} ${h.target<7?`<button class="icon-btn" data-act="habitTarget" data-i="${i}" data-dir="1">Once more a week</button>`:''} ${h.target>1?`<button class="icon-btn" data-act="habitTarget" data-i="${i}" data-dir="-1">Once less</button>`:''} <button class="icon-btn" data-act="habitDel" data-i="${i}">Remove</button></span></div>`).join('')||'<p class="empty">None yet.</p>'}
    ${HABIT_IDEAS.filter(x=>!habits().some(h=>h.name===x.name)).length?`<div class="lbl small">Add one</div>${chipRow('habit-idea',HABIT_IDEAS.filter(x=>!habits().some(h=>h.name===x.name)).map(x=>x.name),{act:'habit-add'})}`:''}
    <details class="own"><summary>In my own words</summary><div class="row" style="flex-wrap:nowrap"><input type="text" id="habit-own" placeholder="Something you do every week" aria-label="Your own non-negotiable"><button class="btn small" data-act="habitOwn">Add</button></div></details></div>
+
+  ${vTeamCard()}
 
   <div class="card" id="rules"><div class="eyebrow">Your rules</div><h3>The directions you have written for yourself</h3>
    <p class="small muted">One shows on every reset, and you tap the one you are choosing. Keep them short and true. A rule points somewhere you can act.</p>
@@ -2206,7 +2446,7 @@ function announceHonours(){
 function render(){
   renderBoard();renderTabs();
   const rt=byId('resetTop');if(rt)rt.hidden=S.view==='reset';
-  const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,ideas:vIdeas,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
+  const v={today:vToday,stats:()=>vStats()+`<section>${vMomentum()}${vGameLevel()}</section>`,deli:vDeli,month:vMonth,journal:()=>vJournal()+`<section>${vNoticeCard()}</section>`,systems:vSystems,ideas:vIdeas,line:vLine,coach:vCoach,reset:vReset,off:()=>(awayNow()?'':`<section>${vAwayCard()}</section>`)+vOff(),review:vReview,actions:()=>`<section>${vBig3()}${vHabitCard()}</section>`+vActions(),calls:()=>`<section>${vSysCard()}</section>`+vCalls(),adapt:vAdapt,future:()=>`<section>${vLetterNudge()}${vWildMonth()}</section>`+vFuture()}[S.view]||vToday;
   $('#view').innerHTML=v();
   prunePicks();
   announceHonours();
@@ -2217,7 +2457,7 @@ function render(){
    and gets back a checked object or null. Every caller has a built-in fallback for null. */
 async function askCoach(task,payload){
   if(!AI||typeof opts.coach!=='function')return null;
-  try{const r=await opts.coach(task,payload);return r&&typeof r==='object'?r:null;}catch(e){return null;}
+  try{const r=await opts.coach(task,Object.assign({},payload,{team:teamFacts(),facts:facts().map(f=>f.text)}));return r&&typeof r==='object'?r:null;}catch(e){return null;}
 }
 
 /* ---------- Persistence: the host saves; this only reports every change ---------- */
@@ -2234,7 +2474,7 @@ function context(){
   const r=S.reviews[S.reviews.length-1]||{};
   const low=METERS.slice().sort((a,b)=>Number(r[a.k]||5)-Number(r[b.k]||5))[0];
   return {
-    role:'Founder, CEO and CFO of Williams, Stanley & Co, a London accountancy firm serving only hospitality businesses. Chartered accountant and tax adviser. The firm sells a 3-day close, weekly KPI dashboards and numbers that drive action.',
+    role:roleLine(),team:teamFacts(),
     latestScores:METERS.map(m=>m.name+' '+(r[m.k]||'?')+'/10').join(', '),
     lowestLine:low.name,hoursWorked:r.hours,targetHours:S.future.targetHours,
     gamePlayedThisWeek:(GAMES.find(g=>g.id===r.game)||{}).name||'not given',
@@ -2446,6 +2686,13 @@ on('click',async e=>{
       $('#view').insertAdjacentHTML('afterbegin',`<div class="toast"><strong>Week closed. +${gained} points, streak ${streak()} week${streak()===1?'':'s'}.</strong><span class="small">${S.pendingCall?'Your next call is ready to deal below.':'Review updated.'}</span></div>`);
       break;}
     case 'dealCall':dealCall(b);break;
+    case 'adaptAsk':adaptAsk();break;
+    case 'adaptApply':{const did=adaptApply(Number(d.i));save();render();setStatus(did?`Done. ${did}.`:'Already in your ledger, so nothing changed.');break;}
+    case 'adaptApplyAll':{const n=(AD.res?AD.res.changes:[]).map((_,i)=>adaptApply(i)).filter(Boolean).length;save();render();setStatus(n?`${plural(n,'change')} applied.`:'Nothing new to apply.');break;}
+    case 'adaptDrop':{AD.done[Number(d.i)]='dropped';render();break;}
+    case 'adaptCall':{const c=AD.res&&AD.res.call;if(!c)break;const call={...JSON.parse(JSON.stringify(c)),id:'a'+uid(),gen:'adapt',ts:Date.now()};S.calls=S.calls.concat(call);AD.res.call=null;logAdapt(AD.text,'A practice call: '+call.title);save();render();setStatus('Your practice call is ready in Coach, Play.');break;}
+    case 'adaptFact':{const el=byId('adapt-text');const v=el?el.value.trim():'';AD.text=v;if(!v){setStatus('Write what has changed first.');break;}const f=addFact(v);if(f){logAdapt(v,'Remember: '+f.text);AD.text='';}save();render();setStatus(f?'Kept. The coach reads it with every request.':'That is already a standing fact.');break;}
+    case 'factDel':{S.facts=facts().filter(f=>f.id!==d.id);save();render();break;}
     case 'sysPick':{const c=SYSTEM.find(x=>x.id===d.id);if(!c)return;if(playSys(c.id,Number(d.i))){save();render();const o=c.opts[Number(d.i)];setStatus(o.v==='best'?'World-class. That one is yours.':'Noted. It comes back round.');}break;}
     case 'sysAdd':{const c=SYSTEM.find(x=>x.id===d.id);if(!c)return;addTodo({text:c.todo.text,type:c.todo.type,h:c.todo.h,hours:c.todo.hours||0,source:'sys-'+c.id});save();render();setStatus('On your list. It scores when it is done.');break;}
     case 'offPlan':{
@@ -2529,6 +2776,10 @@ on('click',async e=>{
     case 'pullSave':{const what=picked('pull-what')[0],who=picked('pull-who')[0];if(!what||!who){setStatus('Pick what pulled you in and who could have decided it.');break;}
       PULL=false;QUICK=null;logPull(what.slice(0,120),who.slice(0,80));save();render();
       setStatus(who==='Nobody yet'?'Logged. Nobody owns that yet: that is the gap to fill.':`Logged. Handing it to ${who} is now a Stop on your list.`);break;}
+    case 'leadAdd':{const r=(picked('lead-role')[0]||'').trim();const ni=byId('lead-name');const n=ni?ni.value.trim():'';const sv=byId('lead-since');const since=sv&&sv.value?new Date(sv.value+'T12:00').getTime():Date.now();
+      if(!r||!n){setStatus('Pick their role and write their name.');break;}const m=addLeader(r,n,since);if(!m){setStatus(`${n} is already on your team.`);break;}
+      delete PICKS['lead-role'];delete OTHERS['lead-role'];save();render();setStatus(`${m.name} added. Their first 90 days plan is on your list${m.kind?' and their procedures are in Systems':''}.`);break;}
+    case 'leadDel':{const m=removeLeader(d.id);if(m){save();render();setStatus(`${m.name} taken off your team. Done items stay on your record.`);}break;}
     case 'personAdd':{const i=byId('person-own');const v=i?i.value.trim().slice(0,80):'';if(!v)break;if(!(S.people||[]).includes(v))S.people=(S.people||[]).concat(v);save();render();break;}
     case 'personDel':{const i=Number(d.i);S.people=(S.people||[]).filter((_,k)=>k!==i);save();render();break;}
     case 'amSave':{const one=picked('am-one')[0],rule=picked('am-rule')[0]||'';if(!one){setStatus('Pick today\u2019s one thing.');break;}
@@ -2605,7 +2856,7 @@ on('click',async e=>{
     case 'replay':{const pr=practice();S.practiceRuns=(S.practiceRuns||[]).concat({ts:Date.now(),judgement:pr.judgement,best:pr.best.length,traps:pr.traps.length,index:pr.index});FOUNDING.forEach(c=>delete S.answers[c.id]);S.callId=FOUNDING[0].id;S.deck={drawn:[],redraws:2};save();render();toTop();break;}
     case 'draw':{const dk=S.deck=S.deck||{drawn:[],redraws:2};if(dk.drawn.length){if(!dk.redraws)return;dk.redraws--;}
       const kept=new Set(S.todos.filter(t=>t.source&&t.source.startsWith('w')).map(t=>t.source));
-      let pool=WILD.filter(w=>!kept.has(w.id)&&!dk.drawn.includes(w.id));if(pool.length<3)pool=WILD.filter(w=>!kept.has(w.id));if(pool.length<3)pool=WILD.slice();
+      const live=WILD.filter(w=>!coveredBy(w));let pool=live.filter(w=>!kept.has(w.id)&&!dk.drawn.includes(w.id));if(pool.length<3)pool=live.filter(w=>!kept.has(w.id));if(pool.length<3)pool=live.slice();
       dk.drawn=pool.slice().sort(()=>Math.random()-.5).slice(0,3).map(w=>w.id);save();render();break;}
     case 'lqPrev':S.letterQ.step=Math.max(0,(S.letterQ.step||0)-1);save();renderLetter();break;
     case 'lqNext':{
@@ -2646,6 +2897,8 @@ return {
   JOURNAL_KINDS, THEMES, themesOf, journalAdd, journalPatterns, decideIdea, dailyReminder, reminderDue,
   IDEA_DONE_PTS, IDEA_MIN_LIVE, IDEA_QUARTER, IDEA_REVIEW_EVERY, IDEA_EFFECT, IDEA_EFFORT, ideaAdd, ideaScore, ideaGoLive, ideaRetire, ideaFinish, ideaKeepParked, ideaStep, ideaSteps, ideaLive, ideasParked, ideasReviewDue, ideasSummary, ideaPoints,
   BOOKEND_PTS, bookendDays, PULSE, PULSE_PTS, pulseChange, pulseLine, PULL_WHAT, DEFAULT_PEOPLE, logPull, handoverMap, handoverDone,
+  ADAPT_OPS, addFact, applyChange, describeChange, readAdapt, adaptSnapshot, logAdapt,
+  ROLE_KINDS, LEAD_DAYS, LEAD_CALLS, coveredBy, addLeader, removeLeader, teamDeal, teamSummary, roleKind, roleLine, teamFacts, leadPlan, hasRole,
   MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_PILLARS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,
   AWAY_PLANS, WEEK_TYPES, awayOn, awayDaysThisWeek, pullsThisWeek, planAway, workedReviews,
   RINGS, FULL_DAY_PTS, REST_MAX, dayRings, dayStreak, weeklyRings, honours, habitBest,
@@ -2657,9 +2910,11 @@ return {
   mount() {
     // The first open of the day lands on Today, where the daily reminder waits.
     if (reminderDue()) S.view = 'today';
+    const dealtTeam = teamDeal();
     ROOT.innerHTML = MARKUP;
     attach();
     render();
+    if (dealtTeam) save();
     return () => { offs.splice(0).forEach(f => f()); ROOT.innerHTML = ''; };
   },
 };

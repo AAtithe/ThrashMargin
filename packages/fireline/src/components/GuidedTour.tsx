@@ -511,6 +511,11 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
   const CARD_W = sideways ? Math.min(300, window.innerWidth - rect!.right + 120) : 336;
   const CARD_H = cardH;
   const narrow = window.innerWidth < 700;
+  // A short upright phone (the 320 by 568 iPhone SE): the full card does not fit under the map, and
+  // over it there was no open ground left to tap. A tighter one goes there, its text scrolling if it
+  // must. Decided by the room, never by the card's own height, which it changes.
+  const under = narrow && big && rect ? window.innerHeight - rect.bottom - 14 : 0;
+  const tight = under >= 170 && under < 290;
   // A target inside the build window (desktop): the card goes clear of the whole window if it can,
   // so it never hides the window's other buttons, which the step may send the player to next.
   const win = targetId && rect ? document.getElementById('fl-build-window') : null;
@@ -541,7 +546,8 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
     const above = rect.top - CARD_H - 12;
     const below = rect.bottom + 12;
     let top: number;
-    if (big) top = below + CARD_H <= window.innerHeight - 8 ? below : Math.max(8, rect.bottom - CARD_H - 70);
+    if (tight) top = rect.bottom + 6;
+    else if (big) top = below + CARD_H <= window.innerHeight - 8 ? below : Math.max(8, rect.bottom - CARD_H - 70);
     else top = above >= 8 ? above : below + CARD_H <= window.innerHeight - 8 ? below : 8;
     pos = { left: 16, top };
   } else if (!rect) pos = { left: window.innerWidth / 2 - CARD_W / 2, top: Math.max(16, window.innerHeight / 2 - CARD_H / 2) };
@@ -566,7 +572,8 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
     const left = [dock.left - CARD_W - 16, dock.right + 16].find(clear);
     if (left !== undefined) pos.left = left;
   }
-  if (!sideways) pos.left = Math.max(16, Math.min(pos.left, window.innerWidth - CARD_W - 16));
+  if (tight) pos.left = 8;
+  else if (!sideways) pos.left = Math.max(16, Math.min(pos.left, window.innerWidth - CARD_W - 16));
   pos.top = Math.max(narrow || short ? 8 : 16, pos.top);
 
   const finish = () => {
@@ -583,7 +590,8 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
         role="dialog"
         aria-label="Guided first battle"
         className="fl-d-tour"
-        style={{ left: pos.left, top: pos.top, width: CARD_W }}
+        data-tight={tight ? '1' : undefined}
+        style={{ left: pos.left, top: pos.top, ...(tight ? { width: window.innerWidth - 16, maxHeight: under } : { width: CARD_W }) }}
         data-tour-step={String(stepIndex)}
         data-tour-target={targetId ?? ''}
         data-tour-manual={manual ? '1' : '0'}

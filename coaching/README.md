@@ -57,3 +57,22 @@ A CEO coaching game for Tom Stanley.
   (`?cohorts`). Server rules in `packages/founders-ledger/api/game/cohort.ts`, the sets' ids in
   `src/ledger/cohortDecks.ts` (checked against the engine by `scripts/drive.ts`), the screen in
   `src/pages/CohortScreen.tsx`. Covered by `npm run test:api`.
+- The leadership team (portal): Future, Your leadership team. Each senior hire or promotion he records
+  (role, name, start date; `addLeader`) reshapes the ledger: the role's procedures go to Systems with
+  that person as owner (an existing one gets the owner, not a copy), a first-90-days plan goes on his
+  list, one call a week on leading them is dealt (`teamDeal`, `LEAD_CALLS`), they lead the handover
+  list, Today, the morning reminder and the coach agenda count their first 90 days, and receipts record
+  the hire. Roles are read from what he types (`roleKind`). With a CFO in post the coach is told he is
+  founder and CEO, not CFO (`roleBlock` in coach.ts, from the team sent with every coach request), the
+  weekly call theme becomes leading the people he hired, the stop-being-CFO challenge stands down
+  (`gone`), and handing the CFO the month end counts as CFO execution handed over. The ten opening
+  calls are a fixed diagnostic and stay as they are. Rules in `scripts/drive.ts`.
+- What has changed (portal): Future, What has changed (also linked from the foot of Today). He writes a
+  change in plain words; the coach task `adapt` (coach.ts) reads it against a snapshot of the ledger
+  (`adaptSnapshot`) and proposes up to six changes from a fixed set of operations (`ADAPT_OPS`: add a
+  leader, add, retarget or remove a habit, add or retire a rule, add a person, an action, a procedure, or
+  a standing fact), plus an optional practice call. Each change maps to an existing engine function
+  (`applyChange`), is checked on the server and again in the browser (`readAdapt`), and applies only
+  when he taps Apply. Standing facts (`S.facts`, at most 30) are sent with every coach request and
+  placed in every prompt by `roleBlock`, so the coach keeps adapting afterwards. With the coach off he can
+  still keep facts. Applied changes are logged in `S.adaptLog`. Rules in `scripts/drive.ts`.
