@@ -18,7 +18,7 @@ import MotionToggle from '../components/MotionToggle';
 import SidesToggle from '../components/SidesToggle';
 import ThemeToggle from '../components/ThemeToggle';
 import { AIR_LIFT, TILE } from '../game/art';
-import { useLayout } from '../game/layout';
+import { useBarFit, useLayout } from '../game/layout';
 import Minimap, { ALERT_MS, type Alert } from '../game/Minimap';
 import { Renderer, type Camera, type Overlay } from '../game/renderer';
 import { BUILD_KEYS, BuildPanel, ForcesPanel, SelectionPanel, menuFor, pressBuild, tabsFor, type Tab } from '../game/Sidebar';
@@ -337,7 +337,10 @@ export function Battle({
     /** When a finger last touched the map. Browsers follow a tap with a made-up mouse move. */
     lastTouch: -Infinity,
   });
-  const layout = useLayout();
+  const windowLayout = useLayout();
+  // The top bar is measured: a window wide enough on paper still folds it when its contents do not fit.
+  const { barRef, fit: barFit } = useBarFit(windowLayout.compact ? 2 : 0);
+  const layout = { ...windowLayout, compact: barFit >= 2 };
   const opened = useRef(false);
   const [menu, setMenu] = useState(false);
   const [boxMode, setBoxMode] = useState(false);
@@ -1851,6 +1854,8 @@ export function Battle({
   // the only place they are.
   const sheetViewBtn: CSSProperties = layout.touch ? { padding: '6px 10px', minHeight: 40 } : { padding: '6px 10px' };
   const viewBtn: CSSProperties = { height: 26, padding: '0 7px', border: '1px solid transparent', background: 'transparent', color: UI.textSoft, fontSize: '0.72rem', borderRadius: 3 };
+  // With a mouse, Fullscreen stays in the row at any width it fits (barFit 3 is where it does not).
+  const fullscreenInBar = !layout.touch && !layout.stacked && barFit < 3;
   const ownSelected = s.units.some(u => u.owner === 0 && overlay.current.selected.has(u.id));
   const modal = !!(placing || targeting);
   // Phones and touch screens get the build window as a full-screen sheet; everywhere else it slides
@@ -1947,7 +1952,7 @@ export function Battle({
   return (
     <ConfirmContext.Provider value={setAsk}>
     <div style={shell} className="fl-shell">
-      <header className="fl-d-top" data-compact={layout.compact ? '1' : '0'} data-touch={layout.touch ? '1' : '0'}>
+      <header ref={barRef} className="fl-d-top" data-fit={barFit} data-compact={layout.compact ? '1' : '0'} data-touch={layout.touch ? '1' : '0'}>
         <button type="button" className="fl-d-btn fl-d-back" onClick={leave} data-testid="leave">
           <span aria-hidden="true">←</span> <span className="fl-d-btn-label">{campaign ? campaign.leaveLabel : 'Lobby'}</span>
         </button>
@@ -1973,6 +1978,11 @@ export function Battle({
           <>
             {online ? online.status : saveError && <span className="fl-d-save" data-state="error">Not saving</span>}
             {!online && pauseButton}
+            {fullscreenInBar && (
+              <div className="fl-d-group fl-d-view" role="group" aria-label="Display">
+                <FullscreenToggle style={viewBtn} />
+              </div>
+            )}
             {menuButton}
           </>
         ) : (
@@ -2005,21 +2015,24 @@ export function Battle({
             </div>
             {/* On a touch screen the display settings, set once and rarely touched, go in the Menu, so the
                 rest of the row can be a finger's size and still fit at 1100px. */}
-            {layout.touch ? (
-              menuButton
-            ) : (
+            {!layout.touch && (
               <div className="fl-d-group fl-d-view" role="group" aria-label="Display">
-                <MotionToggle style={viewBtn} />
-                <SidesToggle style={viewBtn} />
-                <ThemeToggle style={viewBtn} />
+                {barFit === 0 && (
+                  <>
+                    <MotionToggle style={viewBtn} />
+                    <SidesToggle style={viewBtn} />
+                    <ThemeToggle style={viewBtn} />
+                  </>
+                )}
                 <FullscreenToggle style={viewBtn} />
               </div>
             )}
+            {(layout.touch || barFit > 0) && menuButton}
           </>
         )}
       </header>
 
-      {menu && (layout.compact || layout.touch) && (
+      {menu && (barFit > 0 || layout.touch) && (
         <div style={menuScrim} onClick={() => setMenu(false)}>
           <div
             role="dialog"
@@ -2034,7 +2047,7 @@ export function Battle({
               {s.name} · {online ? "One on one" : difficultyLabel(s)}
             </div>
             <SideNames state={s} />
-            {/* The full row (a touch screen 1100px wide or more) already holds these. */}
+            {/* The full row already holds these. */}
             {layout.compact && (
               <>
                 {!online && saveStatus}
@@ -2055,7 +2068,7 @@ export function Battle({
               <ThemeToggle style={sheetViewBtn} />
               <MotionToggle style={sheetViewBtn} />
               <SidesToggle style={sheetViewBtn} />
-              <FullscreenToggle style={sheetViewBtn} />
+              {!fullscreenInBar && <FullscreenToggle style={sheetViewBtn} />}
             </div>
             <div style={menuRow}>
               <span style={menuLabel}>Saves</span>
@@ -2680,7 +2693,7 @@ const standingSide = (state: GameState, o: number) => state.buildings.some(b => 
 function SideNames({ state }: { state: GameState }) {
   if (state.players.length <= 2) return null;
   return (
-    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, fontSize: '0.78rem' }} data-testid="side-names">
+    <span className="fl-d-sides" style={{ minWidth: (state.players.length - 1) * 64 - 8 }} data-testid="side-names">
       {sidesOf(state)
         .filter(o => o !== 0)
         .map(o => {
@@ -2988,6 +3001,11 @@ const menuSheet: CSSProperties = {
   borderRadius: 8,
   padding: 14,
   width: 'min(360px, 100%)',
+  // Taller than a phone on its side: it scrolls, or Close and the last rows would be out of reach.
+  boxSizing: 'border-box',
+  maxHeight: '100%',
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
   display: 'flex',
   flexDirection: 'column',
   gap: 12,
