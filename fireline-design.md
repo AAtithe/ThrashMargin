@@ -4451,3 +4451,8 @@ could scroll to it. A breakpoint cannot be right for a row whose width depends o
 labels: the bar now measures itself (`useBarFit`). Side names keep to one line and shorten, where four
 sides once made the bar 72px tall. `scripts/tours/fireline-topbar.cjs`, run by `npm run tours -- fireline`,
 checks every width and really enters and leaves fullscreen.
+
+The full touch matrix (CI plays only the upright iPhone) then found three older faults on small phones,
+fixed with it: the Menu did not scroll, so on a phone on its side Close was out of reach; a skirmish's
+strip ran 38px past a 320px map; and on a screen under 600px tall the battle feed squeezed the open
+objectives to their header (the feed now keeps to its newest line there).

@@ -7362,6 +7362,25 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-barstrip .fl-power[data-ready="1"] small {
   letter-spacing: 0.03em;
 }
+/* The narrowest phones (the 320px iPhone SE): a skirmish's strip, with the General at its end, ran
+   38px past the map. */
+@media (max-width: 359px) {
+  .fl-barstrip:has(.fl-genbtn-compact) .fl-power {
+    width: 45px;
+    font-size: 0.6rem;
+  }
+  .fl-barstrip:has(.fl-genbtn-compact) .fl-heroes-btn {
+    width: 48px;
+  }
+}
+/* A phone this short, either way up, has about 160px of map above the strip. With the objectives open the
+   feed keeps to its newest line, or they are squeezed to their header and no row can be tapped. */
+@media (max-height: 600px) {
+  .fl-dock[data-phone] > .fl-objectives ~ .fl-d-feed {
+    flex: 0 0 auto;
+    max-height: 38px;
+  }
+}
 
 /* The Heroes button: the count of heroes standing, and a dot when one is down (red) or an ability is
    ready (green). */

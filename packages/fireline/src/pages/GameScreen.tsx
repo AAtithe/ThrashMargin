@@ -3001,6 +3001,11 @@ const menuSheet: CSSProperties = {
   borderRadius: 8,
   padding: 14,
   width: 'min(360px, 100%)',
+  // Taller than a phone on its side: it scrolls, or Close and the last rows would be out of reach.
+  boxSizing: 'border-box',
+  maxHeight: '100%',
+  overflowY: 'auto',
+  overscrollBehavior: 'contain',
   display: 'flex',
   flexDirection: 'column',
   gap: 12,
