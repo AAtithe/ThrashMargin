@@ -380,6 +380,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's
   phantoms are `s.phantoms`, never units, so nothing counts them; what sees through them is the Spy's
   unmasking rule (`spottedBy`). Off, nothing reads it. Tested in `scripts/drive-doctrine.ts` (inside `npm run drive`).
+  Its talents (`src/sim/doctrineTalents.ts`, §5.2): two milestones, one of two talents each, read through
+  `talentSpec` (applied by `doctrineOf`) and the power readers in `doctrine.ts`, each the old constant without
+  the talent; with the command a computer General with no lobby pick fights as its doctrine's character
+  (`DOCTRINE_LEAN`, `characters.ts`). `drive-doctrine.ts` holds fingerprints of battles with the command off.
 - **Fireline's Ace keeps kill marks** (`fireline-heroes-design.md` §3 A1, `src/sim/ace.ts`): one per enemy unit,
   carried between missions in her hero record. Plain (the default), the enemy sees an ordinary Tank (`asSeen`, used
   by the renderer, the selection panel and `seatView`; never by the rules) and the computer's Spy leaves her alone

@@ -55,6 +55,7 @@ import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
 import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/mission';
 import { radarJammed } from '../sim/doctrine';
+import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
 import { engineerErrandFits } from '../sim/engineers';
 import { unitSpecOf } from '../sim/specs';
@@ -82,6 +83,7 @@ import { canDisband } from '../sim/commands';
 import { heroesInPlay, reviveWait } from '../sim/heroes';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { GeneralButton, generalPress } from '../components/Generals';
+import { DoctrineTalentPicker } from '../components/DoctrineTalents';
 // heroes:F1. The field General's orders.
 import { generalOrderProblem } from '../sim/generalOrders';
 import { fieldGenerals } from '../sim/generals';
@@ -1330,7 +1332,8 @@ export function Battle({
     const el = ringRef.current;
     const t = targetingRef.current;
     if (!el) return;
-    const r = t?.kind === 'power' ? POWERS[t.power].radius : 0;
+    // heroes:D2. Ilse's Wide jamming widens her ring (doctrineTalents.ts).
+    const r = t?.kind === 'power' ? (t.power === 'jamming' ? jammingRadius(cur.current, 0) : POWERS[t.power].radius) : 0;
     if (!r || !mouse.current.inside) {
       el.style.display = 'none';
       return;
@@ -2513,6 +2516,7 @@ export function Battle({
                   <PowerBar s={s} targeting={targeting} onPower={choosePower} compact />
                 )}
                 {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} onOrder={orderGeneral} />}
+                {skirmishPowers && <DoctrineTalentPicker s={s} dispatch={dispatch} compact />}
               </div>
             </div>
           )}
@@ -2539,6 +2543,8 @@ export function Battle({
               <SkirmishPowerBar s={s} targeting={targeting} onPower={choosePower} />
               {/* round6:integration. C's General button, in the same row as B's hero bar. */}
               <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} onOrder={orderGeneral} />
+              {/* heroes:D2. The doctrine talent on offer (doctrineTalents.ts). */}
+              <DoctrineTalentPicker s={s} dispatch={dispatch} />
             </div>
           )}
           {/* round6:B end. */}
