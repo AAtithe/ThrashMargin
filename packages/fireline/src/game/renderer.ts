@@ -1,4 +1,6 @@
 import { chargesSeenBy } from '../sim/commandos';
+// heroes:E3.
+import { rigsSeenBy } from '../sim/engineers';
 import { chainsOn, chainWorking } from '../sim/chains';
 import { fuelMaxOf } from '../sim/air';
 import { distToBuilding, dockTile } from '../sim/grid';
@@ -633,6 +635,8 @@ export class Renderer {
     const supplyHubs = supplyOn(cur) ? linkedHubs(cur, 0) : null;
     const cutIds = new Set(supplyHubs ? cutOff(cur, 0).map(b => b.id) : []);
     const idleIds = new Set(territoryOn(cur) ? unstaffed(cur, 0).map(b => b.id) : []);
+    // heroes:E3. Rigged structures side 0 knows of (engineers.ts). Empty without any rig.
+    const riggedIds = new Set(cur.rigs?.length ? rigsSeenBy(cur, 0).map(r => r.b) : []);
     if (supplyHubs) drawSupplyLines(ctx, supplyHubs, t);
     // Grand War construction (construction.ts): building sites, yours always, a rival's where you see it.
     for (const site of cur.grand?.builds ?? []) {
@@ -731,6 +735,8 @@ export class Renderer {
       else if (b.owner === 0 && b.hungry) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'HUNGRY', t);
       // Prisoners (prisoners.ts): a Barracks or Command Yard holding a General or a hero, ours or theirs.
       else if (cur.prisoners && cur.prisoners.some(p => p.prison === b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'PRISONER', t);
+      // heroes:E3. A rigged structure: ours always, theirs only once our Engineer has seen the rig (engineers.ts).
+      else if (riggedIds.has(b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'RIGGED', t);
       // Spies: our listening post in an enemy structure.
       // Forged orders of ours waiting in an enemy War Factory come first: they are about to pay out.
       else if (b.owner !== 0 && forgedHeld(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'FORGED', t);

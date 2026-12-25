@@ -86,7 +86,7 @@ import {
   type Rank,
 } from './rules';
 import { frontDir, inwardDiagonal, isAlly, normaliseTeams, playedByPerson, sidesOf, startOf, teamsFor } from './sides';
-import type { AiMemory, AiMode, Building, Charge, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
+import type { AiMemory, AiMode, Building, Charge, Rig, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionAllows, factionOf, isFaction, kindSpec, perksFor, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
 import { migrateSites, placeArsenal, placeSites, relaysOf } from './sites';
@@ -798,6 +798,8 @@ export function cloneState(s: GameState): GameState {
     ...(s.prisoners ? { prisoners: s.prisoners.slice() } : {}),
     // The Commando's charges (commandos.ts): each replaced, never changed in place.
     ...(s.charges ? { charges: s.charges.slice() } : {}),
+    // heroes:E3. The Engineer's rigs (engineers.ts): each replaced, never changed in place.
+    ...(s.rigs ? { rigs: s.rigs.slice() } : {}),
     // Doctrine Generals (doctrine.ts): effects replaced whole; phantoms one object deep (their paths never edited in place).
     ...(s.doctrineFx ? { doctrineFx: s.doctrineFx.slice() } : {}),
     ...(s.phantoms ? { phantoms: s.phantoms.map(p => ({ ...p })) } : {}),
@@ -1203,7 +1205,8 @@ export function migrateState(raw: unknown): GameState | null {
         const abilityCd = Number.isFinite(h.abilityCd) && h.abilityCd! > 0 ? Math.round(h.abilityCd!) : 0;
         const act = migrateActive(h.active);
         // A charge being planted only on the Commando (commandos.ts, C1).
-        const active = act?.kind === 'plant' && u.kind !== 'commando' ? undefined : act;
+        // heroes:E3. Rigging and defusing a rig only on the Engineer (engineers.ts).
+        const active = (act?.kind === 'plant' && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig') && u.kind !== 'engineer') ? undefined : act;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
         // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
         if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
@@ -1338,6 +1341,8 @@ export function migrateState(raw: unknown): GameState | null {
   // round7:fortification end.
   // The Commando's remote charges (commandos.ts, C1), and an older save's fuse turned into one.
   migrateCharges(out);
+  // heroes:E3. The Engineer's rigs (engineers.ts), kept only when well formed.
+  migrateRigs(out);
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
   // A campaign battle: its mission must at least have its objective lists, or it is not trusted.
@@ -1401,6 +1406,11 @@ function migrateActive(a: unknown): HeroState['active'] {
   if (v.kind === 'plant')
     return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
       ? { kind: 'plant', target: v.target as number, progress: v.progress as number, hp: v.hp as number }
+      : undefined;
+  // heroes:E3. The Engineer rigging or defusing a rig (engineers.ts): the same shape as a plant.
+  if (v.kind === 'rig' || v.kind === 'unrig')
+    return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
+      ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number }
       : undefined;
   if (v.kind !== 'capture' || !Number.isInteger(v.target) || !Number.isFinite(v.progress) || (v.progress as number) < 0 || (v.progress as number) > 1) return undefined;
   const hp = Number.isFinite(v.hp) && (v.hp as number) > 0 ? { hp: v.hp as number } : {};
@@ -1561,6 +1571,34 @@ function migrateCharges(out: GameState): void {
   if (kept.length || Array.isArray(raw)) out.charges = kept;
   else delete out.charges;
 }
+
+// heroes:E3 begin.
+/**
+ * The Engineer's rigs (engineers.ts, fireline-heroes-design.md E3) from a save: each kept only on a
+ * standing structure of the side that rigged it, one per structure, with whole ids and ticks; junk is
+ * dropped. The list stays once it was there, empty or not.
+ */
+function migrateRigs(out: GameState): void {
+  const raw = (out as { rigs?: unknown }).rigs;
+  if (raw === undefined) return;
+  const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+  const n = out.players.length;
+  const stands = new Map(out.buildings.filter(b => b && typeof b === 'object').map(b => [b.id, b]));
+  const kept: Rig[] = [];
+  const seen = new Set<number>();
+  if (Array.isArray(raw)) {
+    for (const r of raw as Partial<Rig>[]) {
+      if (!r || typeof r !== 'object' || !whole(r.b, 1) || seen.has(r.b) || !whole(r.side) || r.side >= n || !whole(r.by) || !whole(r.at)) continue;
+      const b = stands.get(r.b);
+      if (!b || b.hp <= 0 || b.owner !== r.side || b.kind === 'hq' || BUILDINGS[b.kind]?.wall) continue;
+      if (r.fire !== undefined && !whole(r.fire)) continue;
+      seen.add(r.b);
+      kept.push({ b: r.b, side: r.side as Owner, by: r.by, at: r.at, ...(r.fire !== undefined ? { fire: r.fire } : {}), ...(r.fire !== undefined && r.big === true ? { big: true as const } : {}) });
+    }
+  }
+  out.rigs = kept;
+}
+// heroes:E3 end.
 
 // round7:fortification begin.
 /**

@@ -251,6 +251,27 @@ export interface Charge {
   fire?: number;
 }
 
+// heroes:E3 begin.
+/**
+ * A structure booby-trapped by its own side's Engineer (engineers.ts, fireline-heroes-design.md E3). One
+ * per structure, so it is keyed by the structure and takes no id. Replaced whole, never edited in place.
+ */
+export interface Rig {
+  /** The structure rigged (its side's own). */
+  b: number;
+  /** The side that rigged it. */
+  side: Owner;
+  /** The Engineer who rigged it; 0 for one laid by a mission (no Engineer to set it off by hand). */
+  by: number;
+  /** The tick it was rigged. */
+  at: number;
+  /** Set off: it goes at this tick. Absent: waiting. */
+  fire?: number;
+  /** Set off by hand (E6), the bigger blast. Absent: tripped by a capture or a Spy. */
+  big?: true;
+}
+// heroes:E3 end.
+
 /** A hero's progress and ability state. Level and xp carry between campaign missions. */
 export interface HeroState {
   level: number;
@@ -282,7 +303,10 @@ export interface HeroState {
         progress: number;
         /** His health when he began, raised if he is healed: any loss below it stops him. */
         hp: number;
-      };
+      }
+    // heroes:E3. The Engineer rigging his own structure, or defusing an enemy's rig before a capture
+    // (engineers.ts): progress 0 to 1, done at 1; any loss below `hp` stops him.
+    | { kind: 'rig' | 'unrig'; target: number; progress: number; hp: number };
   /**
    * The Commando only (commandos.ts, C1): satchels carried, 0 to his most. Absent: full. While he
    * carries fewer than his most, `abilityCd` counts down to the next one.
@@ -979,6 +1003,11 @@ export interface GameState {
    */
   charges?: Charge[];
   /**
+   * heroes:E3. Structures booby-trapped by their own side's Engineer (engineers.ts). Absent until one is
+   * rigged; each replaced, never changed in place.
+   */
+  rigs?: Rig[];
+  /**
    * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
    * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.
    */
@@ -1237,6 +1266,8 @@ export interface MissionSpec {
    * (SKIRMISH_POWERS), for both sides; the computer side calls its barrage and missile when charged.
    */
   structurePowers?: boolean;
+  /** heroes:E3. The enemy has rigged its first structure of this kind to blow (engineers.ts). */
+  rigged?: BuildingKind;
 }
 
 export interface MissionRuntime {

@@ -4,6 +4,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
+// heroes:E3.
+import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
@@ -500,6 +502,18 @@ export default function HowToPlay() {
               within {CHARGE_SPOT_RANGE} tiles of him, seen or not. Park him by your War Factory or Command Yard when he has
               nothing else to do; the computer's Engineer patrols its own that way.
             </li>
+            {/* heroes:E3 begin. The Engineer's booby traps (engineers.ts). */}
+            <li data-testid="howto-engineer-rigs">
+              The <strong>Engineer</strong> booby-traps your structures. Right-click one of your own whole structures (not a
+              Command Yard) with Capture ready: he rigs it in {seconds(RIG_TICKS)} beside it (a hit or a step stops him), and
+              Capture recharges. You may keep {RIG_MAX} rigged at once; they are marked RIGGED. The enemy cannot see a rig
+              unless their Engineer comes within {RIG_SPOT_RANGE} tiles of it. An enemy Engineer who finishes a capture there,
+              or an enemy Spy who goes in, sets it off: the structure is lost, every enemy unit within {RIG_RADIUS} tiles takes
+              up to {RIG_BLAST} damage, and the Spy dies without learning anything. Their rigs work the same on you: an Engineer
+              of yours who sees one on the structure he was sent to defuses it first, in {seconds(RIG_DEFUSE_TICKS)}, then takes
+              it. The computer rigs the structures nearest its front, and its Spy keeps out of any its Engineer has found rigged.
+            </li>
+            {/* heroes:E3 end. */}
             <li>
               The <strong>Commando</strong> plants remote charges. Select him and right-click an enemy structure: he walks there
               and plants one, {seconds(CHARGE_PLANT_TICKS)} standing beside it (a hit or a step stops him). Shift-click more

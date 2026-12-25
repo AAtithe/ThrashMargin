@@ -156,6 +156,8 @@ import { erasOn } from '../sim/eras';
 import { EraPanel } from './EraPanel';
 // round7:structures begin.
 import { IntelPanel, PrisonNote, StructureNotes } from './StructurePanel';
+// heroes:E3.
+import { EngineerNotes } from './EngineerNotes';
 import { structureStatRows } from './structureStats';
 import { apparentHp, apparentKind, apparentSpecOf, intelActive, upgradesOn } from '../sim/structures';
 // round7:structures end.
@@ -1792,6 +1794,8 @@ export function SelectionPanel({
         )}
         {/* Prisoners (prisoners.ts): an enemy structure holding one of ours, or one of theirs. */}
         {!mine && <PrisonNote state={state} building={building} />}
+        {/* heroes:E3. The Engineer's rig on it, ours or theirs once seen (EngineerNotes.tsx). */}
+        <EngineerNotes state={state} building={building} dispatch={dispatch} touch={touch} />
       </div>
     );
   }

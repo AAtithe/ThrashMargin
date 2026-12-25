@@ -197,7 +197,7 @@ Steel's fingerprint did not move; three other `heroes:600` hashes (Fireline, Bas
 only by the new `sweep` field, and were re-recorded (each equals its old hash with that field left out).
 Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
 
-- [ ] **E3 Booby-trapped structures.** Right-click your own structure with Capture ready: rigged in
+- [x] **E3 Booby-trapped structures.** Right-click your own structure with Capture ready: rigged in
   `RIG_TICKS = 50`, at most `RIG_MAX = 3` a side, unseen except by an enemy Engineer within
   `RIG_SPOT_RANGE = 4`. An enemy capture or Spy there sets it off: the structure goes, `RIG_BLAST = 250`
   within `RIG_RADIUS = 2.5`, the Spy dies and plants no bug. Counter: an Engineer who sees it defuses it
@@ -212,6 +212,46 @@ Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
   tiles) while the Engineer lives: capture their Refinery, rig it, let their army gather to retake it,
   blow it. Computer detonates at `DETONATE_VALUE = 2000` of enemy units in reach. Friendly fire on an ally
   costs trust in a Grand War.
+
+### 2.1 E3 as built (2026-12-25)
+
+The rules are the block marked `heroes:E3` in `src/sim/engineers.ts`; the constants (`RIG_TICKS`, `RIG_MAX`,
+`RIG_SPOT_RANGE`, `RIG_BLAST`, `RIG_RADIUS`, `RIG_DEFUSE_TICKS`) sit after the Commando's in `rules.ts`.
+
+- **The record.** `GameState.rigs`, absent until the first rig: `{ b, side, by, at, fire?, big? }`, one per
+  structure, so keyed by the structure and taking no id (a mission's rig consumes no `nextId`, which keeps
+  every other id of the battle where it was). `migrateRigs` keeps one only on a standing structure of the
+  side that rigged it (never a Command Yard or a wall), with whole ids and ticks; `seatView` swaps `side`.
+- **Rigging.** The right-click on his own structure (`ownJob`): damaged, he mends it (E1); whole, with no rig
+  on it and fewer than `RIG_MAX` of his side's standing, he rigs it. The order is taken while Capture
+  recharges and he waits beside it, as for a capture. `hero.active` kind `rig` keeps his health as the plant
+  does: any wound, a step or another order stops it. Done, Capture's recharge starts.
+- **Seen.** `rigSeen`: its own team always; another team only by an Engineer hero of its team within
+  `RIG_SPOT_RANGE` of the footprint. Nothing else sees one, the Intelligence Centre included.
+- **Set off.** `rigTrip`, called at the top of `completeCapture` and in the Spy's branch of `doAbility`: the
+  capture or infiltration does not happen (no side change, no listening post, nothing stolen), the Spy's
+  health goes to 0, and the rig gets `fire`. `rigsStep` (tick.ts, after the charges) brings the structure down
+  and hurts every ground unit not of the rigging side within `RIG_RADIUS` of the footprint by `RIG_BLAST`,
+  half at the edge, as a shell of that side (the kill booked to its Engineer while he stands).
+- **Defused.** An Engineer who reaches a structure carrying a rig his side sees starts `hero.active` kind
+  `unrig` (`startUnrig`, from his errand and from `doAbility`, so the computer's direct Capture defuses first
+  too); `RIG_DEFUSE_TICKS` later it is gone, both sides told, and the errand goes on to the capture.
+- **A reading of the design.** An Engineer always comes within `RIG_SPOT_RANGE` of what he captures, so he
+  always sees the rig and defuses it first: a capture sets one off only when the rig was laid while he was
+  already at work (the harness holds that case). The trap's prey is the Spy, and its cost to an Engineer is
+  the four seconds beside it. E6 adds the bait.
+- **The computer.** Its idle Engineer, with Capture ready and nothing to capture or mend, rigs the structure
+  of its own (Refinery, Generator, War Factory, Barracks, Research Lab, Tech Centre) nearest an enemy
+  structure, near home and unguarded (`rigTarget`, `aiHeroes.ts`). Its counter: its Engineer's capture
+  defuses a seen rig, and its Spy keeps out of any structure its Engineer has found rigged (`spySkip`).
+- **The campaign.** `MissionSpec.rigged`: in Fireline the Combine's first Refinery is rigged from the start
+  (`by: 0`, no Engineer), and the briefing warns that only the Engineer will see the wiring, close up.
+  campaign-check plays every mission to a win as before; Fireline's four story hashes in
+  `drive-planet-battle.ts` were re-recorded, each equal to its old value with `rigs` left out.
+- **Screen.** A RIGGED badge (ours always, theirs once our Engineer sees it); a line in the structure's
+  selection panel (`src/game/EngineerNotes.tsx`); the hero bar says Rigging, Defusing or To rig; the toast on
+  the right-click says rig or mend; How to play has its own paragraph with the numbers from `rules.ts`.
+- **Tests.** `scripts/drive-engineer.ts`, six sections marked (E3), 110 assertions.
 
 ## 3. The Ace (`src/sim/ace.ts`, `scripts/drive-ace.ts`)
 
@@ -581,3 +621,4 @@ D1, U1 to U2), then the later rounds strand by strand.
   commander beats the frozen one 59.0% at Normal and 73.0% at Hard (it uses the new abilities and the
   frozen one does not); one battle of 1650 unfinished (frozen against frozen). The difficulty order holds
   and nothing stalls.
+- 2026-12-25: E3 built (§2.1): the Engineer rigs his own structures, set off by an enemy capture or Spy, seen and defused only by an enemy Engineer; the computer rigs its front and its Spy avoids a found rig; the Combine's rigged Refinery in Fireline (`engineers.ts`, six sections in `drive-engineer.ts`).

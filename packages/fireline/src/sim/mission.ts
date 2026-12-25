@@ -87,6 +87,8 @@ import { intelActive } from './structures';
 import { turnCommander, turnProblem } from './grandDiplomacy';
 import { INTEL_SPY_BOOST, SPY_RESEARCH_SETBACK, SPY_WARY_TICKS, UPGRADES } from './rules';
 import { commandoProblem, doCommando } from './commandos';
+// heroes:E3.
+import { rigTrip, startUnrig } from './engineers';
 // round7:review end.
 
 /**
@@ -363,6 +365,9 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
   );
   placeUnits(s, 1, spec.enemy.units, muster1.x, muster1.y);
   if (spec.convoy) placeConvoy(s, spec.convoy);
+  // heroes:E3. The enemy's rigged structure, laid before the battle by no Engineer (engineers.ts).
+  const rigged = spec.rigged ? s.buildings.find(b => b.owner === 1 && b.kind === spec.rigged) : undefined;
+  if (rigged) s.rigs = [{ b: rigged.id, side: 1, by: 0, at: 0 }];
   if (spec.structurePowers) syncStructurePowers(s);
   updateExplored(s);
   // round7:review begin. The after-action review: a mission records its history too (src/sim/history.ts).
@@ -477,6 +482,9 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   // The Commando (commandos.ts, C1): Detonate with no target, a charge planted with one.
   if (kind === 'commando') return commandoProblem(s, u, target);
   if (u.hero.active?.kind === 'capture') return 'Already capturing';
+  // heroes:E3. Rigging or defusing a rig (engineers.ts).
+  if (u.hero.active?.kind === 'rig') return 'Busy rigging';
+  if (u.hero.active?.kind === 'unrig') return 'Busy defusing';
   if (u.hero.abilityCd > 0) return `${spec.name} is not ready`;
   if (spec.target === 'none') return null;
   const b = Number.isInteger(target) ? s.buildings.find(v => v.id === target && v.hp > 0) : undefined;
@@ -630,6 +638,8 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const c = buildingCentre(b);
   const name = buildingSpecOf(s, b).name;
   if (kind === 'engineer') {
+    // heroes:E3. A rig his side can see on it is defused first (engineers.ts); then Capture again.
+    if (startUnrig(s, u, b)) return;
     // The cooldown starts when the capture succeeds; an interrupted one can be tried again at once.
     // Its health now: any loss below it interrupts the capture (tick.ts, fireline-heroes-design.md G0.1).
     h.active = { kind: 'capture', target: b.id, progress: 0, hp: u.hp };
@@ -642,6 +652,11 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     return;
   }
   h.abilityCd = abilityCooldown(kind, h.level, h.talents);
+  // heroes:E3. A rigged structure (engineers.ts): it goes up with the Spy inside, and nothing is learned.
+  if (rigTrip(s, b, u)) {
+    u.hp = 0;
+    return;
+  }
   // round6:B. Heroes in free play: the player hears of an enemy hero at work on their base.
   if (!s.mission && owner !== 0 && b.owner === 0) log(s, `An enemy Spy got into our ${name}.`, 'bad');
   // The Spy. A working Intelligence Centre of his own side makes each of these half as strong again.
@@ -760,6 +775,11 @@ export function stealableBlueprint(s: GameState, enemy: Owner): UnitKind | null 
 
 /** Finishes an Engineer's capture: the structure changes sides. */
 export function completeCapture(s: GameState, u: Unit, b: Building): void {
+  // heroes:E3. A rig of theirs he did not see: it goes up instead (engineers.ts).
+  if (rigTrip(s, b, u)) {
+    delete u.hero!.active;
+    return;
+  }
   const from = b.owner;
   b.owner = u.owner;
   b.engage = 0;

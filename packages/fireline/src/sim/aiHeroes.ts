@@ -36,6 +36,9 @@ import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
 import { mendable } from './engineers';
+// heroes:E3.
+import { rigProblem, rigsOf, rigsSeenBy } from './engineers';
+import { RIG_MAX } from './rules';
 import { AI_CHARGES, aiCommandoDetonate, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
 import { structureMaxHp } from './fortify';
@@ -101,6 +104,8 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
   let escort: number[] = Array.isArray(mem.heroEscort) ? mem.heroEscort.filter(id => alive.has(id)) : [];
   let retry: [number, number][] = Array.isArray(mem.heroRetry) ? mem.heroRetry.filter(([, until]) => until > s.tick) : [];
   const skip = new Set(retry.map(([id]) => id));
+  // heroes:E3. The Spy keeps out of an enemy structure its side's Engineer has found rigged (engineers.ts).
+  const spySkip = s.rigs?.length ? new Set([...skip, ...rigsSeenBy(s, owner).filter(r => isEnemy(s, owner, r.side)).map(r => r.b)]) : skip;
   const armedFoes = foes.filter(f => f.hp > 0 && unitSpecOf(s, f).weapon);
   const guarded = (p: Pt, r = GUARD_RANGE) =>
     armedFoes.some(f => dist(f.x, f.y, p.x, p.y) < r) ||
@@ -136,7 +141,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
 
     if (kind === 'engineer') {
-      if (u.hero.active?.kind === 'capture') continue;
+      if (u.hero.active?.kind === 'capture' || u.hero.active?.kind === 'rig' || u.hero.active?.kind === 'unrig') continue;
       if (e && s.tick - e.since > ERRAND_TICKS) {
         drop(e, true);
         goHome(u);
@@ -279,7 +284,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     // The Spy.
     if (e) {
       const b = s.buildings.find(x => x.id === e.target);
-      if (!b || b.hp <= 0 || !isEnemy(s, owner, b.owner) || s.tick - e.since > ERRAND_TICKS) {
+      if (!b || b.hp <= 0 || !isEnemy(s, owner, b.owner) || s.tick - e.since > ERRAND_TICKS || spySkip.has(b.id)) {
         drop(e, !!b && b.hp > 0);
         goHome(u);
         continue;
@@ -305,7 +310,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
     // Grand War: fighting on two fronts or more, the Spy turns the commander of a power it is not about
     // to attack (fireline-spies-design.md §10), for a ceasefire there.
-    const turn = u.hero.abilityCd === 0 ? turnTarget(s, owner, enemy, u, skip) : null;
+    const turn = u.hero.abilityCd === 0 ? turnTarget(s, owner, enemy, u, spySkip) : null;
     if (turn) {
       errands = errands.concat([{ hero: u.id, target: turn.id, site: false, since: s.tick }]);
       goBeside(s, owner, u, turn);
@@ -313,7 +318,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
     const attackSoon = mem.wavePhase === 1 || s.tick >= mem.nextAttack - SPY_LEAD;
     if (u.hero.abilityCd === 0 && attackSoon && enemy.length) {
-      const b = spyTarget(s, enemy, u, skip);
+      const b = spyTarget(s, enemy, u, spySkip);
       if (b) {
         errands = errands.concat([{ hero: u.id, target: b.id, site: false, since: s.tick }]);
         goBeside(s, owner, u, b);
@@ -322,7 +327,7 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
     if (front) {
       // With the wave: its guns are busy with the wave, so a structure it has reached will do.
-      const b = u.hero.abilityCd > 0 ? null : spyTarget(s, enemy.filter(x => nearFront(buildingCentre(x))), u, skip, false);
+      const b = u.hero.abilityCd > 0 ? null : spyTarget(s, enemy.filter(x => nearFront(buildingCentre(x))), u, spySkip, false);
       if (b) {
         errands = errands.concat([{ hero: u.id, target: b.id, site: false, since: s.tick }]);
         goBeside(s, owner, u, b);
@@ -412,6 +417,12 @@ function engineerIdle(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p
     doAttack(s, owner, [u.id], worst.id, false);
     return;
   }
+  // heroes:E3. Capture ready and room for another rig: it rigs the structure of its own nearest the enemy.
+  const rig = u.hero!.abilityCd === 0 ? rigTarget(s, owner, u, home, guarded) : null;
+  if (rig) {
+    doAttack(s, owner, [u.id], rig.id, false);
+    return;
+  }
   const posts = s.buildings.filter(b => b.owner === owner && b.hp > 0 && PATROL_KINDS.includes(b.kind));
   if (!posts.length) {
     if (dist(u.x, u.y, home.x, home.y) > 6) doMove(s, owner, [u.id], home.x, home.y, false);
@@ -420,6 +431,35 @@ function engineerIdle(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p
   const post = posts[Math.floor(s.tick / PATROL_TICKS) % posts.length];
   if (distToBuilding(u.x, u.y, post) > ENGINEER_SWEEP_REACH) goBeside(s, owner, u, post);
 }
+
+// heroes:E3 begin.
+/** The kinds the computer rigs: what an enemy Engineer or Spy most wants to walk into. */
+const RIG_KINDS: Building['kind'][] = ['refinery', 'power', 'factory', 'barracks', 'researchlab', 'techcentre'];
+
+/**
+ * The computer's structure to rig (fireline-heroes-design.md E3): one of RIG_KINDS near home that it may
+ * rig now and nothing armed is near, the one nearest an enemy structure (its front), ties by id.
+ */
+function rigTarget(s: GameState, owner: Owner, u: Unit, home: Pt, guarded: (p: Pt, r?: number) => boolean): Building | null {
+  if (rigsOf(s, owner).length >= RIG_MAX) return null;
+  const theirs = s.buildings.filter(b => b.hp > 0 && isEnemy(s, owner, b.owner) && isStructure(b));
+  if (!theirs.length) return null;
+  let best: Building | null = null;
+  let bestD = Infinity;
+  for (const b of s.buildings) {
+    if (b.owner !== owner || !RIG_KINDS.includes(b.kind) || rigProblem(s, u, b) !== null) continue;
+    const c = buildingCentre(b);
+    if (dist(c.x, c.y, home.x, home.y) > MEND_REACH || guarded(c, 6)) continue;
+    let d = Infinity;
+    for (const t of theirs) d = Math.min(d, distToBuilding(c.x, c.y, t));
+    if (d < bestD || (d === bestD && best && b.id < best.id)) {
+      bestD = d;
+      best = b;
+    }
+  }
+  return best;
+}
+// heroes:E3 end.
 
 /** A site as a footprint, for goBeside. */
 function siteBox(site: Site): { x: number; y: number; w: number; h: number } {

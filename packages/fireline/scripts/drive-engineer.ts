@@ -17,7 +17,12 @@ import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
 import { buildingCentre, distToBuilding } from '../src/sim/grid';
-import { abilityProblem, doAbility } from '../src/sim/mission';
+import { abilityProblem, createMissionState, doAbility } from '../src/sim/mission';
+// heroes:E3.
+import { engineerErrandFits, engineerStatus, ownJob, rigProblem, rigSeen } from '../src/sim/engineers';
+import { missionById, MISSIONS } from '../src/campaign/missions';
+import { NO_PERKS } from '../src/campaign/progression';
+import { RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS, UNITS } from '../src/sim/rules';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
@@ -31,8 +36,10 @@ import {
   type SkirmishSetup,
 } from '../src/sim/rules';
 import { structureMaxHp } from '../src/sim/fortify';
-import { addBuilding, addUnit, createInitialState, migrateState } from '../src/sim/state';
-import type { Building, GameState, Unit } from '../src/sim/types';
+import { addBuilding, addUnit, createInitialState, isStructure, migrateState } from '../src/sim/state';
+import type { Building, GameState, MissionContext, Unit } from '../src/sim/types';
+
+const unitHp = (k: 'rifleman') => UNITS[k].hp;
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -190,7 +197,8 @@ function mendTests(ok: Ok): void {
   e.x = ec.x;
   e.y = ec.y + 7;
   const full = structureMaxHp(s, fac0);
-  ok(processAction(s, { type: 'attack', ids: [eng.id], target: fac0.id }) === s, 'an order to mend a whole structure is refused (the same state)');
+  // heroes:E3: a whole structure is not mended; with Capture ready he would rig it instead (rigTests).
+  ok(ownJob(s, uOf(s, eng.id), bOf(s, fac0.id)) === 'rig', 'a whole structure of ours is not mended: he would rig it (E3)');
   bOf(s, fac0.id).hp = full - 60;
   const credits = s.players[0].credits;
   const a = processAction(s, { type: 'attack', ids: [eng.id], target: fac0.id });
@@ -368,6 +376,224 @@ function computerTests(ok: Ok): void {
   ok(hq0 && fac0, 'scene');
 }
 
+// heroes:E3 begin. Booby-trapped structures.
+
+/** Side 0's Engineer seven tiles off its War Factory, side 1's Engineer hero, Spy and a rifleman far away. */
+function rigScene(seed: string) {
+  const sc = scene(seed);
+  const { s, fac0, eng } = sc;
+  const fc = buildingCentre(fac0);
+  const e = uOf(s, eng.id);
+  e.x = fc.x;
+  e.y = fac0.y - 7;
+  return { ...sc, fc };
+}
+
+function rigTests(ok: Ok): void {
+  const { s, fac0, eng, hq0, fc, gen } = rigScene('rig');
+  ok(engineerErrandFits(s, uOf(s, eng.id), fac0.id) && ownJob(s, uOf(s, eng.id), bOf(s, fac0.id)) === 'rig', 'his own whole War Factory, Capture ready: a rig job');
+  ok(processAction(s, { type: 'attack', ids: [eng.id], target: hq0.id }) === s, 'a Command Yard of ours: refused (the same state)');
+  const a = processAction(s, { type: 'attack', ids: [eng.id], target: fac0.id });
+  ok(a !== s && uOf(a, eng.id).order.type === 'attack', 'he takes the order');
+  const rigging = tickUntil(a, x => uOf(x, eng.id).hero!.active?.kind === 'rig', 400);
+  ok(uOf(rigging, eng.id).hero!.active?.kind === 'rig', `he walks there and begins to rig (tick ${rigging.tick})`);
+  ok(engineerStatus(rigging, uOf(rigging, eng.id))!.startsWith('Rigging'), 'the hero bar says Rigging');
+  ok(!(rigging.rigs ?? []).length && !tick(rigging, RIG_TICKS - 3).rigs?.length, `nothing set before ${RIG_TICKS} ticks`);
+  const rigged = tickUntil(rigging, x => (x.rigs ?? []).length > 0, RIG_TICKS + 3);
+  const r = (rigged.rigs ?? [])[0];
+  ok(!!r && r.b === fac0.id && r.side === 0 && r.by === eng.id && r.fire === undefined, `the War Factory is rigged by him (tick ${rigged.tick})`);
+  ok(uOf(rigged, eng.id).hero!.abilityCd > 0, 'and Capture recharges');
+  ok(uOf(tick(rigged, 2), eng.id).order.type === 'idle', 'then the order ends');
+  ok(rigged.log.some(l => /The Engineer has rigged our War Factory/.test(l.text)), 'and we hear of it');
+  ok(json(tick(processAction(copy(s), { type: 'attack', ids: [eng.id], target: fac0.id }), 120)) === json(tick(a, 120)), 'replays byte-identically');
+  ok(json(tick(migrateState(copy(rigging))!, 60)) === json(tick(rigging, 60)), 'a save mid-rig plays on the same');
+  // Once rigged, the order on it again is refused; a wound stops a rig in progress.
+  ok(processAction(tick(rigged, 2), { type: 'attack', ids: [eng.id], target: fac0.id }) === tick(rigged, 2) || ownJob(rigged, uOf(rigged, eng.id), bOf(rigged, fac0.id)) === null, 'a rigged structure takes no second rig');
+  {
+    const hurt = copy(rigging);
+    uOf(hurt, eng.id).hp -= 2;
+    const x = processAction(hurt, { type: 'tick', n: 1 });
+    ok(!uOf(x, eng.id).hero!.active && !(x.rigs ?? []).length && x.log.some(l => /The Engineer was hit: the rig is not set/.test(l.text)), 'a wound stops the rig');
+  }
+  // Capture recharging: he waits beside it.
+  {
+    const w = copy(s);
+    uOf(w, eng.id).hero!.abilityCd = 150;
+    const go = processAction(w, { type: 'attack', ids: [eng.id], target: fac0.id });
+    ok(go !== w, 'with Capture recharging the order is taken');
+    const t1 = tick(go, 120);
+    ok(!uOf(t1, eng.id).hero!.active && uOf(t1, eng.id).order.type === 'attack', 'and he waits beside it');
+    ok(uOf(tickUntil(t1, x => uOf(x, eng.id).hero!.active?.kind === 'rig', 100), eng.id).hero!.active?.kind === 'rig', 'then rigs it once Capture is ready');
+  }
+  // RIG_MAX a side.
+  {
+    const m = copy(s);
+    const extra = m.buildings.filter(b => b.owner === 0 && b.kind !== 'hq' && b.id !== fac0.id && isStructure(b));
+    const more = [...extra];
+    while (more.length < RIG_MAX) more.push(addBuilding(m, 0, 'power', hq0.x - 6 - more.length * 3, hq0.y, -100));
+    m.rigs = more.slice(0, RIG_MAX).map(b => ({ b: b.id, side: 0 as Owner, by: eng.id, at: 0 }));
+    ok(rigProblem(m, uOf(m, eng.id), bOf(m, fac0.id)) === `At most ${RIG_MAX} rigged structures`, `at most ${RIG_MAX} a side`);
+    ok(processAction(m, { type: 'attack', ids: [eng.id], target: fac0.id }) === m, 'a fourth is refused (the same state)');
+  }
+  // Hidden: only an enemy Engineer within RIG_SPOT_RANGE sees it.
+  {
+    const v = copy(rigged);
+    const rr = v.rigs![0];
+    ok(rigSeen(v, rr, 0) && !rigSeen(v, rr, 1), 'ours to us, hidden from them');
+    const rif = addUnit(v, 1, 'rifleman', fc.x, fac0.y - 1);
+    ok(!rigSeen(v, rr, 1), 'an enemy soldier beside it does not see it');
+    v.units = v.units.filter(u => u.id !== rif.id);
+    const e1 = hero(addUnit(v, 1, 'engineer', fc.x, fac0.y - RIG_SPOT_RANGE + 0.5));
+    ok(rigSeen(v, rr, 1), `an enemy Engineer within ${RIG_SPOT_RANGE} tiles does`);
+    uOf(v, e1.id).y = fac0.y - RIG_SPOT_RANGE - 1.5;
+    ok(!rigSeen(v, rr, 1), 'and not from further');
+  }
+  ok(gen.id > 0, 'scene');
+}
+
+function rigTripTests(ok: Ok): void {
+  const { s, fac0, eng, fc } = rigScene('rig-trip');
+  s.rigs = [{ b: fac0.id, side: 0, by: eng.id, at: 0 }];
+  // A Spy of theirs goes in: the War Factory goes up with him, and he plants nothing.
+  {
+    const t = copy(s);
+    const spy = hero(addUnit(t, 1, 'spy', fc.x, fac0.y - 0.5));
+    const near = addUnit(t, 1, 'rifleman', fc.x + 1, fac0.y - 1);
+    const ours = addUnit(t, 0, 'rifleman', fc.x - 1, fac0.y - 1);
+    const far = addUnit(t, 1, 'rifleman', fc.x, fac0.y - RIG_RADIUS - 3);
+    ok(abilityProblem(t, 1, spy.id, fac0.id) === null, 'their Spy may go in');
+    doAbility(t, 1, spy.id, fac0.id);
+    ok(uOf(t, spy.id).hp === 0 && bOf(t, fac0.id).bug === undefined && bOf(t, fac0.id).sabotagedUntil === undefined, 'the Spy dies, and plants no listening post and sabotages nothing');
+    ok(t.rigs![0].fire === t.tick, 'the rig is set off');
+    const x = tick(t, 1);
+    ok(!x.buildings.some(b => b.id === fac0.id), 'the War Factory goes up');
+    ok(!x.units.some(u => u.id === spy.id), 'the Spy is gone');
+    ok(!x.units.some(u => u.id === near.id) || uOf(x, near.id).hp < unitHp('rifleman'), 'an enemy soldier beside it is hurt');
+    ok(uOf(x, ours.id).hp === unitHp('rifleman'), 'our own soldier beside it is not');
+    ok(uOf(x, far.id).hp === unitHp('rifleman'), `an enemy beyond ${RIG_RADIUS} tiles is not`);
+    ok(!(x.rigs ?? []).length, 'and the rig is spent');
+    ok(x.log.some(l => /An enemy Spy set off our rigged War Factory/.test(l.text)), 'we hear of it');
+  }
+  // A capture of theirs finished there (the rig laid while he worked, so his side never saw it): it goes up instead.
+  {
+    const t = copy(s);
+    t.rigs = [];
+    const e1 = hero(addUnit(t, 1, 'engineer', fc.x, fac0.y - 0.5));
+    doAbility(t, 1, e1.id, fac0.id);
+    ok(uOf(t, e1.id).hero!.active?.kind === 'capture', 'their Engineer starts to capture our unrigged War Factory');
+    const mid = tick(t, CAPTURE_TICKS - 5);
+    const laid = copy(mid);
+    laid.rigs = [{ b: fac0.id, side: 0, by: eng.id, at: laid.tick }];
+    const x = tick(laid, 8);
+    ok(!x.buildings.some(b => b.id === fac0.id), 'the capture finishes on a rig: the War Factory goes up');
+    ok(!x.units.some(u => u.id === e1.id && u.hp > 0), 'and takes their Engineer with it');
+    ok(x.players[1].stats.killed === mid.players[1].stats.killed, 'not a capture: they took nothing');
+    ok(x.log.some(l => /An enemy Engineer set off our rigged War Factory/.test(l.text)), 'we hear of it');
+  }
+  // Their Engineer beside it sees the rig and defuses it first, then captures.
+  {
+    const t = copy(s);
+    const e1 = hero(addUnit(t, 1, 'engineer', fc.x, fac0.y - 0.5));
+    doAbility(t, 1, e1.id, fac0.id);
+    ok(uOf(t, e1.id).hero!.active?.kind === 'unrig', 'their Engineer, seeing it, starts to defuse instead of capturing');
+    ok(abilityProblem(t, 1, e1.id, fac0.id) === 'Busy defusing', 'and is busy');
+    const x = tick(t, RIG_DEFUSE_TICKS + 1);
+    ok(!(x.rigs ?? []).length && x.log.some(l => /Our rigged War Factory has been defused/.test(l.text)), `defused in ${RIG_DEFUSE_TICKS} ticks, and we hear of it`);
+    const y = copy(x);
+    ok(abilityProblem(y, 1, e1.id, fac0.id) === null, 'then Capture is free');
+    doAbility(y, 1, e1.id, fac0.id);
+    ok(bOf(tick(y, CAPTURE_TICKS + 2), fac0.id).owner === 1, 'and the capture takes it');
+    const hurt = copy(t);
+    uOf(hurt, e1.id).hp -= 2;
+    ok(tick(hurt, 1).rigs!.length === 1, 'a wound stops the defusing');
+  }
+  ok(eng.id > 0, 'scene');
+}
+
+function rigErrandTests(ok: Ok): void {
+  // Our Engineer told to take their Generator, rigged by side 1: he walks there, defuses, then captures.
+  const { s, gen } = scene('rig-errand');
+  const eng = s.units.find(u => u.kind === 'engineer' && u.owner === 0)!;
+  s.rigs = [{ b: gen.id, side: 1, by: 0, at: 0 }];
+  const a = processAction(s, { type: 'attack', ids: [eng.id], target: gen.id });
+  ok(!rigSeen(a, a.rigs![0], 0), 'from afar we do not see the rig');
+  const at = tickUntil(a, x => uOf(x, eng.id).hero!.active !== undefined, 400);
+  ok(uOf(at, eng.id).hero!.active?.kind === 'unrig' && uOf(at, eng.id).order.type === 'attack', `close up he sees it and defuses it first, the order standing (tick ${at.tick})`);
+  ok(engineerStatus(at, uOf(at, eng.id))!.startsWith('Defusing'), 'the hero bar says Defusing');
+  const taken = tickUntil(at, x => bOf(x, gen.id).owner === 0, RIG_DEFUSE_TICKS + CAPTURE_TICKS + 20);
+  ok(bOf(taken, gen.id).owner === 0 && !(taken.rigs ?? []).length, `then takes it (tick ${taken.tick})`);
+}
+
+function rigSaveTests(ok: Ok): void {
+  const { s, fac0, eng, hq0, gen } = rigScene('rig-save');
+  s.rigs = [{ b: fac0.id, side: 0, by: eng.id, at: 5 }];
+  const back = migrateState(copy(s))!;
+  ok(json(back.rigs) === json(s.rigs), 'a sound rig survives a save whole');
+  const fired = copy(s);
+  fired.rigs = [{ b: fac0.id, side: 0, by: eng.id, at: 5, fire: 9, big: true }];
+  ok(json(migrateState(copy(fired))!.rigs) === json(fired.rigs), 'and one set off');
+  for (const bad of [
+    { b: fac0.id + 9999, side: 0, by: eng.id, at: 5 },
+    { b: fac0.id, side: 1, by: eng.id, at: 5 },
+    { b: gen.id, side: 0, by: eng.id, at: 5 },
+    { b: hq0.id, side: 0, by: eng.id, at: 5 },
+    { b: fac0.id, side: 0, by: 'x', at: 5 },
+    { b: fac0.id, side: 0, by: eng.id, at: -1 },
+    { b: fac0.id, side: 0, by: eng.id, at: 5, fire: 2.5 },
+    { b: fac0.id, side: 7, by: eng.id, at: 5 },
+    7,
+  ]) {
+    const j = copy(s) as unknown as { rigs: unknown[] };
+    j.rigs = [bad];
+    ok(json(migrateState(j)!.rigs) === '[]', `an unsound rig is dropped (${json(bad)})`);
+  }
+  const dup = copy(s) as unknown as { rigs: unknown[] };
+  dup.rigs = [s.rigs[0], s.rigs[0]];
+  ok(migrateState(dup)!.rigs!.length === 1, 'one rig a structure');
+  const none = copy(s);
+  delete none.rigs;
+  ok(!('rigs' in migrateState(none)!), 'a save without rigs gets none');
+  // Rigging in progress: kept on the Engineer, dropped on anyone else.
+  const act = copy(s);
+  uOf(act, eng.id).hero!.active = { kind: 'rig', target: fac0.id, progress: 0.5, hp: 90 };
+  ok(json(uOf(migrateState(copy(act))!, eng.id).hero!.active) === json({ kind: 'rig', target: fac0.id, progress: 0.5, hp: 90 }), 'a rig in progress survives a save');
+  const k = hero(addUnit(act, 0, 'commando', 4, 4));
+  k.hero!.active = { kind: 'unrig', target: fac0.id, progress: 0.5, hp: 90 };
+  ok(migrateState(copy(act))!.units.find(u => u.id === k.id)!.hero!.active === undefined, 'a defusing on anyone but the Engineer is dropped');
+}
+
+function rigComputerTests(ok: Ok): void {
+  // Side 1's Engineer, nothing of ours to capture, nothing to mend: it rigs its structure nearest us.
+  const { s, hq1, hq0 } = scene('rig-ai');
+  s.units = [];
+  const e = hero(addUnit(s, 1, 'engineer', buildingCentre(hq1).x, hq1.y + 6));
+  for (const b of s.buildings.filter(b => b.owner === 0)) addUnit(s, 0, 'tank', buildingCentre(b).x, b.y - 1);
+  const plan = (x: GameState) => heroPlan(x, 1, buildingCentre(hq1), x.buildings.filter(b => b.owner === 0), x.units.filter(u => u.owner === 1), x.units.filter(u => u.owner === 0));
+  const a = copy(s);
+  plan(a);
+  const ea = uOf(a, e.id);
+  const tgt = ea.order.type === 'attack' ? bOf(a, ea.order.target) : undefined;
+  ok(!!tgt && tgt.owner === 1 && tgt.kind !== 'hq', `the computer's idle Engineer goes to rig one of its own structures (${tgt?.kind})`);
+  let w = a;
+  for (let i = 0; i < 12 && !(w.rigs ?? []).length; i++) w = tick(w, 50);
+  ok((w.rigs ?? []).length === 1 && w.rigs![0].side === 1 && w.rigs![0].by === e.id, 'and rigs it');
+  ok(hq0.id > 0, 'scene');
+}
+
+function rigMissionTests(ok: Ok): void {
+  const m = missionById('fireline')!;
+  ok(m.rigged === 'refinery' && m.briefing.some(p => /wired one of their Refineries/.test(p)), 'Fireline: the Combine rigs a Refinery, and the briefing warns of it');
+  const ctx: MissionContext = { id: 'm8', name: 'Fireline', createdAt: 0, perks: { ...NO_PERKS }, heroes: { engineer: { xp: 0, wounded: false } }, extraTech: [], extraPowers: [] };
+  const st = createMissionState(m, ctx);
+  const r = (st.rigs ?? [])[0];
+  const b = r ? bOf(st, r.b) : undefined;
+  ok((st.rigs ?? []).length === 1 && !!b && b.owner === 1 && b.kind === 'refinery' && r.by === 0, 'the battle starts with one rigged Refinery of theirs, laid by no Engineer');
+  ok(!rigSeen(st, r, 0), 'hidden from us');
+  const other = missionById('demolition') ?? MISSIONS[0];
+  ok(!('rigs' in createMissionState(other, ctx)), 'other missions have none');
+}
+// heroes:E3 end.
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: the errand, the capture and G0.1', quiet(errandTests)],
   ['Engineer: the Commando\'s errand', quiet(commandoErrandTests)],
@@ -375,4 +601,11 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: the sweep', quiet(sweepTests)],
   ['Engineer: charges and captures in saves', quiet(saveTests)],
   ['Engineer: the computer mends and patrols', quiet(computerTests)],
+  // heroes:E3.
+  ['Engineer: rigging a structure (E3)', quiet(rigTests)],
+  ['Engineer: a rig set off by a Spy or a capture, and defused (E3)', quiet(rigTripTests)],
+  ['Engineer: the errand defuses a rig before the capture (E3)', quiet(rigErrandTests)],
+  ['Engineer: rigs in saves (E3)', quiet(rigSaveTests)],
+  ['Engineer: the computer rigs (E3)', quiet(rigComputerTests)],
+  ['Engineer: the Combine rigs a Refinery in Fireline (E3)', quiet(rigMissionTests)],
 ];

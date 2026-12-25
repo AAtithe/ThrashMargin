@@ -58,7 +58,7 @@ import { radarJammed } from '../sim/doctrine';
 import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
 import { defuseFits, satchelsOf } from '../sim/commandos';
-import { engineerErrandFits } from '../sim/engineers';
+import { engineerErrandFits, ownJob } from '../sim/engineers';
 import { unitSpecOf } from '../sim/specs';
 import {
   BUILDINGS,
@@ -963,7 +963,9 @@ export function Battle({
       if (targetBuilding && targetBuilding.owner === 0) {
         const menders = mine.filter(onErrand).map(u => u.id);
         if (menders.length && dispatch({ type: 'attack', ids: menders, target: targetBuilding.id, queue })) {
-          if (mine.length === 1) showToast(`The Engineer is going to mend the ${BUILDINGS[targetBuilding.kind].name}`);
+          // heroes:E3. Or rig it, when it is whole (engineers.ts).
+          const job = ownJob(s, mine[0], targetBuilding);
+          if (mine.length === 1) showToast(job === 'rig' ? (mine[0].hero!.abilityCd > 0 ? `The Engineer will rig the ${BUILDINGS[targetBuilding.kind].name} once Capture is ready` : `The Engineer is going to rig the ${BUILDINGS[targetBuilding.kind].name}`) : `The Engineer is going to mend the ${BUILDINGS[targetBuilding.kind].name}`);
           const rest = mine.filter(u => !menders.includes(u.id)).map(u => u.id);
           if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
           ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });

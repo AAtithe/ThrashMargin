@@ -2534,7 +2534,7 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   },
   engineer: {
     name: 'Capture',
-    blurb: 'Right-click an enemy structure: the Engineer walks there and takes it over (not a Command Yard) after 5 seconds beside it, interrupted if he moves or is hurt. Right-click one of your own damaged structures: he walks there and mends it, free. Standing still beside your own structures for 3 seconds he sweeps them: he finds a listening post, voids forged orders and defuses any enemy charge within 3 tiles of him, seen or not. Right-click your own structure where a charge has been spotted: he walks to it and defuses it at once.',
+    blurb: 'Right-click an enemy structure: the Engineer walks there and takes it over (not a Command Yard) after 5 seconds beside it, interrupted if he moves or is hurt. Right-click one of your own damaged structures: he walks there and mends it, free. Standing still beside your own structures for 3 seconds he sweeps them: he finds a listening post, voids forged orders and defuses any enemy charge within 3 tiles of him, seen or not. Right-click your own structure where a charge has been spotted: he walks to it and defuses it at once. Right-click one of your own whole structures with Capture ready: he rigs it to blow (at most 3), set off by an enemy capture or Spy, hidden from all but an enemy Engineer within 4 tiles, who defuses it before he captures.',
     cooldown: 200,
     target: 'building',
     range: 1,
@@ -2588,6 +2588,23 @@ export const DETONATE_RANGE = 20;
 export const CHARGE_HQ_CHARGES = 3;
 export const DEFUSE_TICKS = 30;
 export const DEFUSE_REACH = 1.5;
+// heroes:E3 begin. The Engineer's booby-trapped structures (engineers.ts, fireline-heroes-design.md §2 E3).
+/**
+ * Told to one of his own side's whole structures (not a Command Yard) with Capture ready, the Engineer
+ * rigs it in RIG_TICKS standing beside it (any wound stops him; Capture's recharge starts when it is
+ * done). A side keeps at most RIG_MAX. A rig is hidden from every other team except by an enemy
+ * Engineer within RIG_SPOT_RANGE tiles of the structure. An enemy capture completed there, or an enemy
+ * Spy going in, sets it off: the structure is destroyed and every unit not of the rigging side within
+ * RIG_RADIUS tiles of it takes RIG_BLAST (less toward the edge); the Spy dies and plants no listening
+ * post. An enemy Engineer who sees it defuses it in RIG_DEFUSE_TICKS beside it before he captures.
+ */
+export const RIG_TICKS = 50;
+export const RIG_MAX = 3;
+export const RIG_SPOT_RANGE = 4;
+export const RIG_BLAST = 250;
+export const RIG_RADIUS = 2.5;
+export const RIG_DEFUSE_TICKS = 40;
+// heroes:E3 end.
 /**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.

@@ -423,6 +423,7 @@ export const MISSIONS: MissionSpec[] = [
     briefing: [
       'Everything comes down to this. The Combine has dug its last stronghold into the Ashen Reach and filled it with all it has left. Its commander is good, fast and well supplied.',
       'You have every hero, every support power and every factory we own. Destroy everything they have.',
+      'One more thing. Their engineers have wired one of their Refineries to blow under anyone who takes it or slips a Spy inside. Only our Engineer will see the wiring, close up; let him look before anyone goes in.',
       'Bring your people home, Commander. All of them.',
     ],
     summary: 'The finale: every hero, every power, destroy everything.',
@@ -463,6 +464,8 @@ export const MISSIONS: MissionSpec[] = [
     // round7:fortification: missions never play the Fortification line.
     fortification: false,
     powers: ['recon', 'barrage', 'reinforce'],
+    // heroes:E3. The Combine's booby trap: its first Refinery is rigged (engineers.ts).
+    rigged: 'refinery',
     objectives: [{ kind: 'destroyAll' }],
     bonus: [
       { kind: 'keepAlive', hero: 'spy' },

@@ -8,6 +8,8 @@ import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
 import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep } from './commandos';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
+// heroes:E3.
+import { engineerTick, rigsStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
 import { aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
@@ -444,6 +446,8 @@ export function step(s: GameState): void {
   planetReinforce(s);
   // round7:planet end
   if (s.charges?.length) chargesStep(s, chargeHooks(s));
+  // heroes:E3. The Engineer's rigs (engineers.ts): those set off go up. A no-op without any.
+  if (s.rigs?.length) rigsStep(s, rigHooks(s));
   // round7:fortification begin. Counter-battery and Point Defence, after every shot of the tick and
   // before any lands. A no-op in a battle without the Fortification line.
   fortificationStep(s);
@@ -548,6 +552,8 @@ function heroes(s: GameState, ctx: Ctx): void {
     }
     // The Engineer patches up friendly vehicles beside him, and sweeps his side's structures (engineers.ts, E2).
     if (u.kind === 'engineer') {
+      // heroes:E3. Rigging his own structure or defusing an enemy's rig.
+      if (h.active?.kind === 'rig' || h.active?.kind === 'unrig') engineerTick(s, u);
       engineerSweepStep(s, u);
       for (const v of s.units) {
         if (v.owner !== u.owner || v.hp <= 0 || UNITS[v.kind].category !== 'vehicle') continue;
@@ -565,6 +571,16 @@ const chargeHooks = (s: GameState) => ({
   credit: (side: Owner, b: Building, commando: Unit | undefined) => credit(s, side, b.owner, commando && commando.hp > 0 && commando.owner === side ? commando : undefined, { building: b }),
   alarm: (owner: Owner) => alarmTo(s, owner, 'base', 'Our base is under attack.', 300),
 });
+
+// heroes:E3 begin.
+/** The Engineer's rigs (engineers.ts): an enemy hurt as by a shell of the rigging side, the kill booked as any other. */
+const rigHooks = (s: GameState) => ({
+  hurt: (side: Owner, killer: Unit | undefined, v: Unit, damage: number) => {
+    const p: Projectile = { id: 0, owner: side, weapon: 'artillery', fromX: v.x, fromY: v.y, toX: v.x, toY: v.y, firedAt: s.tick, hitAt: s.tick, target: 0, damage, splash: 0, shooter: killer?.id ?? 0 };
+    hurt(s, { unit: v }, damage, p, killer?.id ?? 0);
+  },
+});
+// heroes:E3 end.
 
 /** A kill: the sides' tallies, and the killer's rank and (for a hero) experience. */
 function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | undefined, t: Target): void {
