@@ -404,7 +404,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   their caches by `brokenSig`, so anything new that reads walkability from `tiles` alone must check `isBroken` too.
   Jobs at a map point (blow, rebuild, trap, defuse) are `Unit.task` riding a move order to the point (the `task`
   action), dropped by any other order. Packed as gaps in vast saves (`packBroken`). The Commando's Paint is the
-  `mark` action (the Ace owns `paint`), `HeroState.paint`, read for the enemy only through `paintSeenBy`.
+  `mark` action (the Ace owns `paint`), `HeroState.paint`, read for the enemy only through `paintSeenBy`. A
+  hijacked vehicle carries him as `Unit.crewOf`, off `s.units`: anything that counts a side's heroes must count
+  crews too (`heroCount` does).
 - **Fireline's doctrine Generals' command** (`setup.generalCommand`, `fireline-heroes-design.md` §5): each
   doctrine General's signature power (Hale's Last Stand, Voss's Iron Column, Kade's Feint, Ilse's Radar
   Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's

@@ -53,7 +53,8 @@ export function seatView(s: GameState, seat: number): GameState {
     ...(exploredBy ? { exploredBy } : {}),
     humans: people,
     teams: pair(s.teams)!,
-    units: s.units.map(unit),
+    // heroes:C4. A hijacked vehicle's Commando swapped with it.
+    units: s.units.map(u => (u.crewOf ? { ...unit(u), crewOf: unit(u.crewOf) } : unit(u))),
     buildings: s.buildings.map(b => ({
       ...unit(b),
       ...(b.capture ? { capture: { ...b.capture, by: sw(b.capture.by) } } : {}),

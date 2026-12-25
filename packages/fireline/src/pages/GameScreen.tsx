@@ -57,7 +57,7 @@ import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/missi
 import { radarJammed } from '../sim/doctrine';
 import { jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
-import { defuseFits, markProblem, satchelsOf } from '../sim/commandos';
+import { defuseFits, hijackable, hijackGuarded, markProblem, satchelsOf } from '../sim/commandos';
 import { engineerErrandFits, fieldworksProblem, ownJob } from '../sim/engineers';
 import { taskFor } from '../sim/bridges';
 import { unitSpecOf } from '../sim/specs';
@@ -971,6 +971,10 @@ export function Battle({
           if (eng) showToast(eng.hero!.abilityCd > 0 ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it');
           else if (mine[0].kind === 'engineer' && mine[0].hero && targetBuilding.kind === 'hq') showToast('The Engineer: a Command Yard cannot be captured');
           else if (com) showToast(satchelsOf(com) > 0 ? 'The Commando is going to plant a charge' : 'The Commando has no satchel left: he will shoot at it');
+        }
+        // heroes:C4. The Commando given an enemy vehicle he may take: he walks to it and gets in.
+        if (targetUnit && mine.length === 1 && mine[0].kind === 'commando' && mine[0].hero && hijackable(s, mine[0], targetUnit)) {
+          showToast(hijackGuarded(s, 0, targetUnit) ? 'Their infantry guard it: the Commando will shoot at it' : 'The Commando is going to take it: it must stand still while he gets in');
         }
         dispatch({ type: 'attack', ids, target, queue });
         const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u) && !errand.includes(u)).map(u => u.id);

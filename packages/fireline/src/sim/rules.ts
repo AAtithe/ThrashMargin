@@ -2668,6 +2668,19 @@ export const PAINT_SPLASH = 1.5;
 export const PAINT_SALVO_TICKS = 20;
 export const PAINT_COOLDOWN = 1200;
 /**
+ * heroes:C4. Hijacking a vehicle (commandos.ts, §1 C4; the design's one vehicle theft). Told to attack an
+ * enemy ground vehicle costing up to HIJACK_MAX_COST (no hero, General, aircraft or ship, nobody aboard), the
+ * Commando walks within HIJACK_REACH and, once it has stood still HIJACK_STILL_TICKS (Armour Command's own count
+ * of stillness where it keeps one, else his watch beside it), takes HIJACK_TICKS to get in: it changes side
+ * with him inside (`Unit.crewOf`). He ejects at half health if it is destroyed, or on Unload. Enemy infantry
+ * within HIJACK_GUARD_RANGE of it, a wound, or the vehicle moving stops him.
+ */
+export const HIJACK_MAX_COST = 1600;
+export const HIJACK_STILL_TICKS = 20;
+export const HIJACK_TICKS = 30;
+export const HIJACK_GUARD_RANGE = 3;
+export const HIJACK_REACH = 1.2;
+/**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
  *

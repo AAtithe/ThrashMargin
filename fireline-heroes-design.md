@@ -109,7 +109,7 @@ ground (the Marksman already hides when still).
   `PAINT_TICKS = 40`, then `PAINT_SHELLS = 5` shells of 110 over two seconds, and his side's artillery in
   range fires on it without scatter. `PAINT_COOLDOWN = 1200`. Counter: the beam is drawn for every enemy
   who sees either end; moving, a hit or smoke cancels it.
-- [ ] **C4 Hijacking a vehicle.** Right-click an enemy ground vehicle (cost up to `HIJACK_MAX_COST = 1600`,
+- [x] **C4 Hijacking a vehicle.** Right-click an enemy ground vehicle (cost up to `HIJACK_MAX_COST = 1600`,
   no hero, aircraft or ship) that has stood still `HIJACK_STILL_TICKS = 20`; after `HIJACK_TICKS = 30`
   beside it, it changes side with him inside (`Unit.crewOf`), and he ejects at half health if it dies.
   Counter: any enemy infantry within `HIJACK_GUARD_RANGE = 3`; moving vehicles are safe. This is the one
@@ -217,6 +217,34 @@ In `commandos.ts`; constants `PAINT_RANGE`, `PAINT_TICKS`, `PAINT_SHELLS`, `PAIN
   out from under a beam it sees and sets its idle armed units in range on the Commando.
 - **Screen.** The selection panel says when Paint is ready and how long the beam has to run; the hint bar
   names the click; the keys list and How to play give it with the numbers.
+
+### 1.4 C4 as built (2026-12-25)
+
+In `commandos.ts`; constants `HIJACK_*` in `rules.ts` (`HIJACK_REACH`, 1.2 tiles, added); two sections in
+`drive-commando.ts`.
+
+- **The order** is his ordinary attack on an enemy ground vehicle he may take (`hijackable`: cost up to
+  `HIJACK_MAX_COST`, no hero, General, aircraft or ship, nobody aboard, not already crewed). `hijackErrandStep`,
+  called in `tick.ts` beside his plant errand, walks him within `HIJACK_REACH`, waits while it moves, and starts
+  `hero.active` kind `hijack`. With enemy infantry within `HIJACK_GUARD_RANGE` of it the errand gives way and he
+  shoots, as before.
+- **Still for `HIJACK_STILL_TICKS`.** Nothing kept a vehicle's stillness outside Armour Command, and adding a
+  count to every vehicle would have changed every battle's saves. So: where Armour Command's `settled` already
+  says it has stood still that long he is straight in (`HIJACK_TICKS`); otherwise he watches it stand still
+  beside him first, `HIJACK_STILL_TICKS + HIJACK_TICKS` in all. The vehicle moving, a wound, his stepping away or
+  a guard arriving stops him.
+- **In.** The vehicle changes side; the Commando leaves `s.units` and rides as `Unit.crewOf` (the design's name,
+  on the vehicle), his record frozen. Destroyed, he gets out of the wreck at half his health (`ejectCrew` from
+  `removeDead`); Unload on it ("Get him out" in its panel) lets him out whenever. Inside he still counts as in the
+  field (`heroCount`, heroes.ts), a crewed vehicle is never disbanded, he comes home from a mission inside one
+  (`missionOutcome`), and `seatView` swaps him with it.
+- **Saves.** A crew kept only as a sound Commando hero of the vehicle's side (at rest, no ability under way); a
+  hijack under way only with whole ticks below its need.
+- **The computer.** Its Commando, above half health and on no other errand, takes an unguarded, standing enemy
+  vehicle within 12 tiles (`aiHijack`); its counter is to drive off from a Commando it sees at one of its own
+  (`aiHijackDodge`), since a moving vehicle is safe.
+- **Screen.** A ring fills round the vehicle; the selection panel shows the count and, on a crewed vehicle, the
+  Commando inside and the button; a toast on the right-click says whether he will take it or shoot.
 
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
@@ -756,3 +784,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: E6 built (§2.4): Detonate on a rigged structure while its Engineer lives, the computer's threshold, friendly fire on an ally costing trust in a Grand War.
 - 2026-12-25: C2 and E4's bridge half built (§1.2): the Commando blows a bridge on a vast map, the span read as ravine by occupancy and the route maps, packed in saves; Engineers and Pioneers rebuild it; the computer blows one in front of a wave and rebuilds near home (`bridges.ts`, three sections in `drive-commando.ts`).
 - 2026-12-25: C3 built (§1.3): the Commando paints a target (key G, the `mark` action), shells and his side's guns on it, the beam seen from either end and lost to a step, a wound or smoke; the computer paints and dodges.
+- 2026-12-25: C4 built (§1.4): the Commando hijacks a standing, unguarded enemy vehicle and rides in it (`Unit.crewOf`), out at half health if it dies or on Unload; the computer takes one and drives off from him.

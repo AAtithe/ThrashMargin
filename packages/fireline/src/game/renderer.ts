@@ -812,6 +812,23 @@ export class Renderer {
       ctx.fillRect(px - 2, py - 2, 4, 4);
       ctx.restore();
     }
+    // heroes:C4. A Commando getting into a vehicle: a ring filling round it, where we see it.
+    for (const u of cur.units) {
+      const a = u.hero?.active;
+      if (a?.kind !== 'hijack' || u.hp <= 0) continue;
+      const v = cur.units.find(x => x.id === a.target);
+      if (!v || (u.owner !== 0 && v.owner !== 0 && !vis[Math.floor(v.y) * MAP_W + Math.floor(v.x)])) continue;
+      const vx = v.x * TILE;
+      const vy = v.y * TILE;
+      if (!inView(vx, vy, 40)) continue;
+      ctx.save();
+      ctx.strokeStyle = v.owner === 0 ? ART.hpBad : ART.select;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(vx, vy, TILE * 0.7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (a.progress / a.need));
+      ctx.stroke();
+      ctx.restore();
+    }
     // The Commando's remote charges (commandos.ts, C1): ours always, an enemy's on our structures only
     // once spotted. Waiting, the ring is full; set off (or an old save's fuse), it empties to the blast.
     if (cur.charges?.length) {

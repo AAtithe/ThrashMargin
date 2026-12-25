@@ -686,7 +686,8 @@ export function doHome(s: GameState, owner: Owner, ids: number[]): void {
  * Units Disband can dismiss: not a hero or a General (a mission or the battle may hang on them), and
  * not a carrier with anyone aboard (they would go with it).
  */
-const disbandable = (u: Unit) => u.hp > 0 && !u.hero && u.kind !== 'general' && !u.carried?.length;
+// heroes:C4: a hijacked vehicle carries the Commando, so it is never disbanded with him.
+const disbandable = (u: Unit) => u.hp > 0 && !u.hero && u.kind !== 'general' && !u.carried?.length && !u.crewOf;
 
 /** Legal when at least one of the units named can be dismissed. */
 export function canDisband(s: GameState, owner: Owner, ids: number[]): boolean {

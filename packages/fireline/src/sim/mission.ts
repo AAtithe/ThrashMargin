@@ -567,6 +567,8 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
   for (const [kind, xp] of Object.entries(m.fallen ?? {})) heroes[kind as HeroKind] = { xp: xp ?? 0, alive: false };
   // The Ace standing at the end brings her kill marks home (ace.ts).
   for (const u of s.units) if (u.owner === 0 && u.hero && u.hp > 0) heroes[u.kind as HeroKind] = { xp: u.hero.xp, alive: true, ...(u.hero.marks ? { marks: u.hero.marks } : {}) };
+  // heroes:C4. The Commando inside a hijacked vehicle at the end comes home too.
+  for (const v of s.units) if (v.owner === 0 && v.crewOf?.hero && v.hp > 0) heroes[v.crewOf.kind as HeroKind] = { xp: v.crewOf.hero.xp, alive: true };
   return {
     missionId: m.id,
     won,

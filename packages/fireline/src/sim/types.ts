@@ -218,6 +218,11 @@ export interface Unit {
    * he began at (any loss stops a plant). Replaced whole, never changed in place.
    */
   task?: { act: 'blow' | 'rebuild' | 'trap' | 'defuse'; x: number; y: number; n?: number; hp?: number };
+  /**
+   * heroes:C4. A hijacked vehicle (commandos.ts): the Commando inside it, as he was when he got in, off the
+   * map until he ejects. Replaced whole, never changed in place.
+   */
+  crewOf?: Unit;
 }
 
 /**
@@ -305,6 +310,19 @@ export interface HeroState {
          * interrupts the capture (fireline-heroes-design.md G0.1). Absent in older saves: not checked.
          */
         hp?: number;
+      }
+    | {
+        /**
+         * heroes:C4. The Commando getting into an enemy vehicle (commandos.ts): `progress` ticks of `need`,
+         * the vehicle's place when he began (it moving stops him), his health then (a wound stops him).
+         */
+        kind: 'hijack';
+        target: number;
+        progress: number;
+        need: number;
+        hp: number;
+        x: number;
+        y: number;
       }
     | {
         /** The Commando planting a remote charge (commandos.ts, C1): progress 0 to 1, set at 1. */

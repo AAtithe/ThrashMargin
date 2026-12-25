@@ -2,6 +2,7 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
+import { HIJACK_GUARD_RANGE, HIJACK_MAX_COST, HIJACK_STILL_TICKS, HIJACK_TICKS } from '../sim/rules';
 import { AI_BRIDGE_WAVE, BRIDGE_REPAIR_TICKS, PAINT_COOLDOWN, PAINT_RANGE, PAINT_SALVO_TICKS, PAINT_SHELL_DAMAGE, PAINT_SHELLS, PAINT_TICKS } from '../sim/rules';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
@@ -573,6 +574,16 @@ export default function HowToPlay() {
               paints again. The beam is plain to any enemy who sees him or the point: a step, any wound, or smoke at either end
               loses it. The computer paints your structures and your clusters of three or more, and walks out from under a beam
               it sees while its troops fire on him.
+            </li>
+            <li>
+              <strong>Hijacking.</strong> Right-click an enemy ground vehicle costing up to {HIJACK_MAX_COST} (never a hero,
+              a General, an aircraft or a ship, nor one with men aboard) with the Commando: he walks up to it and, once it
+              has stood still {seconds(HIJACK_STILL_TICKS)}, gets in over {seconds(HIJACK_TICKS)}. It is then yours, with him
+              inside; if it is destroyed he climbs out at half health, and Get him out (in its selection panel) lets him
+              out whenever you like. A vehicle on the move is safe, and so is one with enemy infantry within{' '}
+              {HIJACK_GUARD_RANGE} tiles of it: he shoots at it instead. A wound or a step stops him. The computer takes
+              an unguarded vehicle of yours left standing near its Commando, and drives off from him when it sees him at
+              one of its own.
             </li>
             <li>
               <strong>Bridges</strong> (vast maps). Select the Commando on his own and right-click a bridge: he walks onto it and

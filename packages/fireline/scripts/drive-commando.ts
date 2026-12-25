@@ -20,7 +20,10 @@
 import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { heroPlan } from '../src/sim/aiHeroes';
-import { aiDefuse, aiDodgePaint, aiPaint, chargeSeen, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
+import { aiDefuse, aiDodgePaint, aiHijack, aiHijackDodge, aiPaint, chargeSeen, hijackable, markProblem, paintSeenBy, satchelsMax } from '../src/sim/commandos';
+import { canDisband } from '../src/sim/commands';
+import { heroRecruitProblem } from '../src/sim/heroes';
+import { seatView } from '../src/sim/seatView';
 import { aiBridgeTarget, aiRebuild, doTask, spanOf } from '../src/sim/bridges';
 import { findPath, occupancy, passable } from '../src/sim/grid';
 import { packBroken, packState, unpackBroken } from '../src/sim/pack';
@@ -35,6 +38,11 @@ import {
   COMMANDO_SATCHELS,
   DEFUSE_TICKS,
   DETONATE_RANGE,
+  HIJACK_GUARD_RANGE,
+  HIJACK_MAX_COST,
+  HIJACK_REACH,
+  HIJACK_STILL_TICKS,
+  HIJACK_TICKS,
   INTEL_SWEEP_RADIUS,
   PAINT_COOLDOWN,
   PAINT_RANGE,
@@ -45,12 +53,13 @@ import {
   PAINT_TICKS,
   SATCHEL_REFILL_TICKS,
   TALENT_COOLDOWN_MUL,
+  UNITS,
   type BuildingKind,
   type Owner,
   type SkirmishSetup,
 } from '../src/sim/rules';
 import { workingIntel } from '../src/sim/structures';
-import { addBuilding, addUnit, createInitialState, migrateState } from '../src/sim/state';
+import { addBuilding, addUnit, createInitialState, maxHpOf, migrateState } from '../src/sim/state';
 import type { Building, GameState, Unit } from '../src/sim/types';
 
 type Ok = (cond: unknown, what: string) => void;
@@ -781,6 +790,130 @@ function paintAiTests(ok: Ok): void {
   ok(!!hq1, 'scene');
 }
 
+// ---- C4: hijacking a vehicle ------------------------------------------------------------------------
+
+/** Side 1's Tank standing alone between the bases, side 0's Commando six tiles from it. */
+function hijackScene(seed = 'hijack') {
+  const { s, com, hq0, hq1 } = scene(seed);
+  const mid = { x: Math.round((hq0.x + hq1.x) / 2) + 0.5, y: Math.round((hq0.y + hq1.y) / 2) + 0.5 };
+  const tank = addUnit(s, 1, 'tank', mid.x, mid.y);
+  tank.stance = 'hold';
+  const k = uOf(s, com.id);
+  k.x = mid.x + 6;
+  k.y = mid.y;
+  return { s, com, tank, mid };
+}
+
+function hijackTests(ok: Ok): void {
+  const { s, com, tank, mid } = hijackScene();
+  ok(hijackable(s, uOf(s, com.id), tank), `a Tank (${UNITS.tank.cost}) may be taken`);
+  const a = processAction(s, { type: 'attack', ids: [com.id], target: tank.id });
+  const begun = tickUntil(a, x => uOf(x, com.id).hero!.active?.kind === 'hijack', 300);
+  const act = uOf(begun, com.id).hero!.active;
+  ok(act?.kind === 'hijack' && act.need === HIJACK_TICKS + HIJACK_STILL_TICKS && dist(uOf(begun, com.id).x, uOf(begun, com.id).y, mid.x, mid.y) <= HIJACK_REACH, `he walks up and starts to get in (${act?.kind === 'hijack' ? act.need : '-'} ticks: watching it, then in)`);
+  ok(uOf(begun, com.id).engage === 0 && begun.units.find(u => u.id === tank.id)!.hp === UNITS.tank.hp, 'and never fires on it');
+  const nearly = tick(begun, HIJACK_TICKS + HIJACK_STILL_TICKS - 2);
+  ok(nearly.units.find(u => u.id === tank.id)!.owner === 1, 'still theirs just before');
+  const taken = tick(nearly, 3);
+  const v = taken.units.find(u => u.id === tank.id)!;
+  ok(v.owner === 0 && v.crewOf?.id === com.id && v.crewOf.kind === 'commando', 'then ours, with him inside');
+  ok(!taken.units.some(u => u.id === com.id), 'he is off the map while inside');
+  ok(taken.log.some(l => /has taken an enemy/.test(l.text)), 'and we hear of it');
+  ok(heroRecruitProblem(taken, 0, 'commando') !== null, 'inside, he is still in the field (no second Commando)');
+  ok(!canDisband(taken, 0, [tank.id]), 'a vehicle carrying him is never disbanded');
+  // Destroyed: he gets out at half health.
+  {
+    const x = copy(taken);
+    x.units.find(u => u.id === tank.id)!.hp = 0;
+    const y = tick(x, 1);
+    const c = y.units.find(u => u.id === com.id);
+    ok(!!c && c.hp === Math.round(maxHpOf(c) / 2) && c.owner === 0 && !!c.hero, `the vehicle destroyed, he gets out at half health (${c?.hp})`);
+  }
+  // Unload: out, the vehicle stays ours.
+  {
+    const y = processAction(taken, { type: 'unload', id: tank.id });
+    ok(y !== taken && y.units.some(u => u.id === com.id && u.hp === uOf(begun, com.id).hp) && y.units.find(u => u.id === tank.id)!.owner === 0 && !y.units.find(u => u.id === tank.id)!.crewOf, 'Unload: he gets out, the vehicle stays ours');
+  }
+  // Stopped: a wound, the vehicle moving, a guard.
+  {
+    const w = copy(begun);
+    uOf(w, com.id).hp -= 5;
+    ok(!uOf(tick(w, 1), com.id).hero!.active && tick(w, 1).log.some(l => /could not take the vehicle: he was hit/.test(l.text)), 'a wound stops him');
+    const m = processAction(begun, { type: 'move', ids: [tank.id], x: mid.x - 6, y: mid.y }, 1);
+    // Side 1 is the computer, so its order is given directly.
+    const mm = copy(begun);
+    mm.units.find(u => u.id === tank.id)!.order = { type: 'move', x: mid.x - 6, y: mid.y };
+    const moved = tick(mm, 4);
+    ok(m === begun && !uOf(moved, com.id).hero!.active && moved.units.find(u => u.id === tank.id)!.owner === 1, 'the vehicle driving off stops him');
+    const g = copy(begun);
+    addUnit(g, 1, 'rifleman', mid.x - 2, mid.y);
+    const gx = tick(g, 2);
+    ok(!uOf(gx, com.id).hero!.active && gx.log.some(l => /it is guarded/.test(l.text)), `infantry of theirs within ${HIJACK_GUARD_RANGE} tiles stops him`);
+    const gy = tick(gx, 60);
+    ok(gy.units.find(u => u.id === tank.id)!.hp < UNITS.tank.hp || gy.units.find(u => u.id === tank.id)!.owner === 1, 'guarded, he shoots at it instead');
+  }
+  // Not for the taking: too costly, a moving one waits.
+  {
+    const x = copy(s);
+    const big = addUnit(x, 1, 'railtank', mid.x, mid.y + 3);
+    ok(!hijackable(x, uOf(x, com.id), big) && UNITS.railtank.cost > HIJACK_MAX_COST, `a vehicle over ${HIJACK_MAX_COST} cannot be taken`);
+    const y = tick(processAction(x, { type: 'attack', ids: [com.id], target: big.id }), 80);
+    ok(!uOf(y, com.id).hero!.active, 'he shoots at it');
+  }
+  // Armour Command's own count of stillness lets him straight in.
+  {
+    const x = copy(s);
+    x.units.find(u => u.id === tank.id)!.settled = HIJACK_STILL_TICKS + 5;
+    const y = tickUntil(processAction(x, { type: 'attack', ids: [com.id], target: tank.id }), z => uOf(z, com.id).hero!.active?.kind === 'hijack', 300);
+    const ya = uOf(y, com.id).hero!.active;
+    ok(ya?.kind === 'hijack' && ya.need === HIJACK_TICKS, 'a vehicle already still long enough: straight in');
+  }
+  // Saves and the seat's view.
+  {
+    const mid0 = tick(begun, 10);
+    const back = migrateState(copy(mid0))!;
+    ok(json(uOf(back, com.id).hero!.active) === json(uOf(mid0, com.id).hero!.active), 'a hijack under way survives a save');
+    ok(json(tick(back, 60)) === json(tick(mid0, 60)), 'and plays on the same');
+    const tb = migrateState(copy(taken))!;
+    ok(json(tb.units.find(u => u.id === tank.id)!.crewOf) === json(taken.units.find(u => u.id === tank.id)!.crewOf), 'the Commando inside survives a save');
+    for (const bad of [5, { ...v.crewOf!, kind: 'rifleman' }, { ...v.crewOf!, owner: 1 }, { ...v.crewOf!, hp: 0 }, { ...v.crewOf!, hero: null }, { ...v.crewOf!, id: tank.id }]) {
+      const j = copy(taken) as unknown as { units: { id: number; crewOf?: unknown }[] };
+      j.units.find(u => u.id === tank.id)!.crewOf = bad;
+      ok(migrateState(j)!.units.find(u => u.id === tank.id)!.crewOf === undefined, `an unsound crew is dropped (${json(bad).slice(0, 40)})`);
+    }
+    for (const bad of [{ kind: 'hijack', target: tank.id, progress: 40, need: 30, hp: 5, x: 1, y: 1 }, { kind: 'hijack', target: tank.id, progress: 1, need: 30, hp: 5, x: 'a', y: 1 }]) {
+      const j = copy(mid0) as unknown as { units: { id: number; hero?: { active?: unknown } }[] };
+      j.units.find(u => u.id === com.id)!.hero!.active = bad;
+      ok(migrateState(j)!.units.find(u => u.id === com.id)!.hero!.active === undefined, `an unsound hijack is dropped (${json(bad).slice(0, 50)})`);
+    }
+    const view = seatView(taken, 1);
+    ok(view.units.find(u => u.id === tank.id)!.crewOf!.owner === 1, 'the other seat sees him inside as theirs swapped');
+    ok(json(tick(processAction(copy(s), { type: 'attack', ids: [com.id], target: tank.id }), 120)) === json(tick(a, 120)), 'replays byte-identically');
+  }
+}
+
+function hijackAiTests(ok: Ok): void {
+  const { s, tank, mid, com } = hijackScene('hijack-ai');
+  // Turn it round: side 1's Commando, our Tank.
+  const x = copy(s);
+  x.units = x.units.filter(u => u.id !== com.id);
+  x.units.find(u => u.id === tank.id)!.owner = 0;
+  const k = hero(addUnit(x, 1, 'commando', mid.x + 6, mid.y));
+  ok(aiHijack(x, 1, uOf(x, k.id)) && uOf(x, k.id).order.type === 'attack', 'the computer\'s Commando goes for an unguarded vehicle of ours standing near');
+  const guarded = copy(x);
+  uOf(guarded, k.id).order = { type: 'idle' };
+  addUnit(guarded, 0, 'rifleman', mid.x - 1, mid.y);
+  ok(!aiHijack(guarded, 1, uOf(guarded, k.id)), 'not one we guard with infantry');
+  const y = tickUntil(x, z => uOf(z, k.id).hero!.active?.kind === 'hijack', 300);
+  const d = copy(y);
+  aiHijackDodge(d, 0);
+  ok(d.units.find(u => u.id === tank.id)!.order.type === 'move', 'our answer, played by the computer: the vehicle drives off');
+  const after = tick(d, 6);
+  ok(!uOf(after, k.id).hero!.active && after.units.find(u => u.id === tank.id)!.owner === 0, 'and keeps it');
+  const z = tick(y, HIJACK_TICKS + HIJACK_STILL_TICKS + 2);
+  ok(z.units.find(u => u.id === tank.id)!.owner === 1, 'left standing, it is theirs');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: planting and satchels', quiet(plantTests)],
   ['Commando: Detonate', quiet(detonateTests)],
@@ -793,4 +926,6 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Commando: the computer blows a bridge and rebuilds one', quiet(bridgeAiTests)],
   ['Commando: painting a target', quiet(paintTests)],
   ['Commando: the computer paints and dodges a beam', quiet(paintAiTests)],
+  ['Commando: hijacking a vehicle', quiet(hijackTests)],
+  ['Commando: the computer hijacks and drives off', quiet(hijackAiTests)],
 ];

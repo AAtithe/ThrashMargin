@@ -73,7 +73,7 @@ import { refreshDoctrinePerks } from './generals';
 import { doRankPick, rankPickProblem } from './generalRank';
 import { step } from './tick';
 import { doTask, taskProblem } from './bridges';
-import { doMark, markProblem } from './commandos';
+import { doMark, ejectCrew, markProblem } from './commandos';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
 import type { Owner } from './rules';
@@ -393,6 +393,12 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       return c;
     }
     case 'unload': {
+      // heroes:C4. Unload on a hijacked vehicle: the Commando gets out, the vehicle stays ours (commandos.ts).
+      if (Number.isInteger(a.id) && s.units.some(u => u.id === a.id && u.owner === side && u.hp > 0 && u.crewOf)) {
+        const c = cloneState(s);
+        ejectCrew(c, c.units.find(u => u.id === a.id)!, false);
+        return c;
+      }
       if (!Number.isInteger(a.id) || unloadProblem(s, side, a.id) !== null) return s;
       const c = cloneState(s);
       doUnload(c, side, a.id);

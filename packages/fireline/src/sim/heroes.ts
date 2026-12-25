@@ -32,6 +32,8 @@ export const isHeroKind = (kind: string): kind is HeroKind => kind in UNITS && !
 export function heroCount(s: GameState, owner: Owner, kind: HeroKind): number {
   let n = 0;
   for (const u of s.units) if (u.owner === owner && u.kind === kind && u.hp > 0) n++;
+  // heroes:C4 (Commando strand). The Commando inside a hijacked vehicle is still in the field.
+  for (const u of s.units) if (u.crewOf && u.owner === owner && u.crewOf.kind === kind && u.hp > 0) n++;
   for (const q of s.players[owner].queues[UNITS[kind].category] ?? []) if (q.kind === kind) n++;
   return n;
 }

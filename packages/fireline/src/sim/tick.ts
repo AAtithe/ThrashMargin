@@ -6,7 +6,7 @@ import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
-import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep } from './commandos';
+import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep } from './commandos';
 import { taskStep } from './bridges';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // heroes:E3.
@@ -1346,6 +1346,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
     if (u.hero && u.kind === 'engineer' && engineerErrandStep(s, u, hooks)) return;
     // heroes:G0.5. A Commando sent at a prison holding his side's men gets in and frees them (prisoners.ts).
     if (u.kind === 'commando' && rescueErrandStep(s, u, hooks)) return;
+    // heroes:C4. A Commando told to attack an enemy vehicle he may take gets in instead (commandos.ts).
+    if (u.hero && u.kind === 'commando' && hijackErrandStep(s, u, hooks)) return;
     if (u.hero && u.kind === 'commando' && commandoErrandStep(s, u, hooks)) return;
   }
 
@@ -2060,6 +2062,8 @@ function removeDead(s: GameState): void {
       // Naval Command (round 12): a sunk Landing Craft's riders swim for a beach close by.
       if (s.setup?.navalCommand && u.carried && isShip(u) && navalCommandOn(s)) survivors(s, u);
       if (u.carried) lostAboard(s, u);
+      // heroes:C4. A hijacked vehicle's Commando gets out of the wreck at half his health (commandos.ts).
+      if (u.crewOf) ejectCrew(s, u, true);
       const size = UNITS[u.kind].category === 'infantry' ? 0 : 1;
       // Army upkeep: a deserter walks away and an abandoned machine stands empty; neither explodes.
       if (!u.deserted) s.effects.push({ id: s.nextId++, kind: 'boom', x: u.x, y: u.y, at: s.tick, size: size === 0 ? 0.5 : 1 });

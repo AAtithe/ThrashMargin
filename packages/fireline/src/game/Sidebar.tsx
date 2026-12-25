@@ -1663,12 +1663,16 @@ function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispa
   const n = satchelsOf(u);
   const set = liveCharges(state, u);
   const why = abilityProblem(state, 0, u.id);
-  const plant = u.hero!.active?.kind === 'plant' ? u.hero!.active.progress : null;
+  const act = u.hero!.active;
+  const plant = act?.kind === 'plant' ? act.progress : null;
+  // heroes:C4. Getting into a vehicle.
+  const hijack = act?.kind === 'hijack' ? `Getting into the vehicle: ${Math.floor((act.progress / act.need) * 100)}%. ` : '';
   const refill = n < satchelsMax(u) && u.hero!.abilityCd > 0 ? ` Next in ${Math.ceil(u.hero!.abilityCd / TICKS_PER_SECOND)}s.` : '';
   return (
     <span style={{ fontSize: '0.72rem', color: UI.textSoft, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="commando-note">
       <span>
         {n} of {satchelsMax(u)} satchels.{refill} {plant !== null ? `Planting: ${Math.round(plant * 100)}%. ` : ''}
+        {hijack}
         {set.length ? `${set.length} charge${set.length === 1 ? '' : 's'} set; they die if he goes more than ${DETONATE_RANGE} tiles away.` : 'Right-click an enemy structure to plant a charge.'}
       </span>
       <Button size="small" data-testid="commando-detonate" disabled={why !== null} disabledReason={why ?? undefined} onClick={() => dispatch({ type: 'ability', id: u.id })}>
@@ -1898,6 +1902,15 @@ export function SelectionPanel({
           {units.some(u => u.auto === 'hunt') &&
             (units.some(u => u.auto === 'hunt' && u.autoGoal !== undefined) ? 'Hunting enemy structures. ' : 'Hunting: no enemy structures found yet, waiting. ')}
           Any other order, or Stop, ends it.
+        </span>
+      )}
+      {/* heroes:C4. A hijacked vehicle carries the Commando: Unload gets him out (commandos.ts). */}
+      {one && mine && one.crewOf && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="vehicle-crew">
+          <span>Taken by the Commando, who is inside. If it is destroyed he gets out at half health.</span>
+          <Button size="small" data-testid="crew-eject" onClick={() => dispatch({ type: 'unload', id: one.id })}>
+            Get him out
+          </Button>
         </span>
       )}
       {/* heroes:C2/E4/C5. A job at a point: a bridge blown or rebuilt, a tripwire laid, a defusal (bridges.ts). */}

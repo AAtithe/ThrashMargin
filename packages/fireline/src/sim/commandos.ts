@@ -39,6 +39,11 @@ import {
   DEFUSE_TICKS,
   DETONATE_RANGE,
   HERO_ABILITY,
+  HIJACK_GUARD_RANGE,
+  HIJACK_MAX_COST,
+  HIJACK_REACH,
+  HIJACK_STILL_TICKS,
+  HIJACK_TICKS,
   INTEL_SWEEP_RADIUS,
   PAINT_COOLDOWN,
   PAINT_RANGE,
@@ -161,6 +166,8 @@ export function commandoTick(s: GameState, u: Unit): void {
       h.abilityCd = abilityCooldown('commando', h.level, h.talents);
     }
   }
+  // heroes:C4. Getting into a vehicle.
+  if (h.active?.kind === 'hijack') return hijackTick(s, u);
   const a = h.active;
   if (a?.kind !== 'plant') return;
   const b = s.buildings.find(x => x.id === a.target);
@@ -557,5 +564,147 @@ export function aiDodgePaint(s: GameState, owner: Owner): void {
     }
     const shooters = s.units.filter(v => v.owner === owner && v.hp > 0 && !v.hero && unitSpecOf(s, v).weapon && v.order.type === 'idle' && dist(v.x, v.y, k.x, k.y) <= unitSpecOf(s, v).weapon!.range + 1);
     if (shooters.length) doAttack(s, owner, shooters.map(v => v.id), k.id);
+  }
+}
+
+// ---- C4: hijacking a vehicle -----------------------------------------------------------------------
+
+/** True for a vehicle the Commando `u` may take: an enemy ground vehicle within HIJACK_MAX_COST, no hero or General, nobody aboard. */
+export function hijackable(s: GameState, u: Unit, v: Unit): boolean {
+  if (v.hp <= 0 || !isEnemy(s, u.owner, v.owner) || UNITS[v.kind].category !== 'vehicle' || v.hero || v.kind === 'general') return false;
+  if (v.carried?.length || v.crewOf || v.deserted) return false;
+  return unitSpecOf(s, v).cost <= HIJACK_MAX_COST;
+}
+
+/** True when enemy infantry (to the Commando) stand within HIJACK_GUARD_RANGE of vehicle `v`. */
+export function hijackGuarded(s: GameState, by: Owner, v: Unit): boolean {
+  for (const g of s.units) {
+    if (g.hp <= 0 || g.id === v.id || UNITS[g.kind].category !== 'infantry' || !isEnemy(s, by, g.owner)) continue;
+    if (Math.abs(g.x - v.x) <= HIJACK_GUARD_RANGE && Math.abs(g.y - v.y) <= HIJACK_GUARD_RANGE && dist(g.x, g.y, v.x, v.y) <= HIJACK_GUARD_RANGE) return true;
+  }
+  return false;
+}
+
+/** True while vehicle `v` is on the move: a path, or a move order. */
+const moving = (v: Unit): boolean => v.path.length > 0 || v.order.type === 'move' || v.order.type === 'attackMove';
+
+/**
+ * The Commando told to attack an enemy vehicle he may take, this tick (tick.ts, with the hero errand): he
+ * walks beside it, waits while it moves, and starts to get in (`hero.active` kind 'hijack', run by
+ * commandoTick). Returns false for anything else, or once enemy infantry guard it: then he shoots, as before.
+ */
+export function hijackErrandStep(s: GameState, u: Unit, h: ErrandHooks): boolean {
+  if (u.order.type !== 'attack' || !u.hero || u.hero.paint) return false;
+  const target = u.order.target;
+  // Getting in already: he stands at it and holds his fire (hijackTick runs the count).
+  const act = u.hero.active;
+  if (act?.kind === 'hijack' && act.target === target) {
+    u.engage = 0;
+    h.stop();
+    return true;
+  }
+  if (act) return false;
+  const v = s.units.find(x => x.id === target);
+  if (!v || !hijackable(s, u, v)) return false;
+  if (hijackGuarded(s, u.owner, v)) return false;
+  u.engage = 0;
+  if (dist(u.x, u.y, v.x, v.y) > HIJACK_REACH) {
+    h.go(v.x, v.y);
+    return true;
+  }
+  h.stop();
+  if (moving(v)) return true;
+  // Still long enough already by Armour Command's count: straight in; otherwise he watches it first.
+  const need = HIJACK_TICKS + ((v.settled ?? 0) >= HIJACK_STILL_TICKS ? 0 : HIJACK_STILL_TICKS);
+  u.hero.active = { kind: 'hijack', target: v.id, progress: 0, need, hp: u.hp, x: v.x, y: v.y };
+  tell(s, u.owner, `The Commando is getting into the enemy ${unitSpecOf(s, v).name}.`, 'info');
+  return true;
+}
+
+/** One tick of a hijack under way (commandoTick): stopped by a wound, a step, the vehicle moving or a guard; else in. */
+function hijackTick(s: GameState, u: Unit): void {
+  const h = u.hero!;
+  const a = h.active;
+  if (a?.kind !== 'hijack') return;
+  const v = s.units.find(x => x.id === a.target);
+  const hurt = u.hp < a.hp;
+  if (u.hp > a.hp) a.hp = u.hp;
+  const why = !v || v.hp <= 0 || !hijackable(s, u, v) ? 'it is gone' : hurt ? 'he was hit' : u.path.length > 0 || (u.order.type !== 'attack' && u.order.type !== 'idle') ? 'he moved' : Math.abs(v.x - a.x) > 0.01 || Math.abs(v.y - a.y) > 0.01 ? 'it drove off' : hijackGuarded(s, u.owner, v) ? 'it is guarded' : dist(u.x, u.y, v.x, v.y) > HIJACK_REACH + 0.6 ? 'he is too far' : null;
+  if (why) {
+    delete h.active;
+    tell(s, u.owner, `The Commando could not take the vehicle: ${why}.`, 'bad');
+    return;
+  }
+  a.progress++;
+  if (a.progress < a.need) return;
+  delete h.active;
+  takeVehicle(s, u, v!);
+}
+
+/** The vehicle changes side with the Commando inside, in place: he leaves the map until he ejects. */
+function takeVehicle(s: GameState, u: Unit, v: Unit): void {
+  const from = v.owner;
+  const name = unitSpecOf(s, v).name;
+  v.owner = u.owner;
+  v.crewOf = { ...u, hero: { ...u.hero! }, order: { type: 'idle' }, path: [], pathGoal: -1, queue: [], engage: 0 };
+  v.order = { type: 'idle' };
+  v.queue = [];
+  v.engage = 0;
+  v.path = [];
+  v.pathGoal = -1;
+  for (const k of ['squad', 'auto', 'autoGoal', 'slotX', 'slotY', 'truck', 'convoy', 'threat', 'holdUntil', 'chargeUntil', 'aura', 'waver'] as const) if (v[k] !== undefined) delete v[k];
+  s.units = s.units.filter(x => x.id !== u.id);
+  tell(s, u.owner, `The Commando has taken an enemy ${name}. Unload him to get him out.`, 'good');
+  tell(s, from, `The enemy Commando has stolen one of our ${name}s!`, 'bad');
+}
+
+/** The Commando out of a hijacked vehicle, in place, beside it: at half his health when it was destroyed. */
+export function ejectCrew(s: GameState, v: Unit, destroyed: boolean): void {
+  const c = v.crewOf;
+  if (!c) return;
+  delete v.crewOf;
+  const hp = destroyed ? Math.max(1, Math.round(maxHpOf(c) / 2)) : c.hp;
+  s.units = [...s.units, { ...c, owner: v.owner, x: v.x, y: v.y, hp, order: { type: 'idle' }, path: [], pathGoal: -1, queue: [], engage: 0 }];
+  tell(s, v.owner, destroyed ? 'The Commando got out of the wreck.' : 'The Commando is out.', destroyed ? 'bad' : 'info');
+}
+
+/** The Commando inside a vehicle, wherever he is: for counting heroes and for the end of a mission. */
+export const crewOf = (s: GameState): Unit[] => s.units.flatMap(v => (v.crewOf && v.hp > 0 ? [v.crewOf] : []));
+
+/**
+ * The computer's Commando takes a vehicle when one is there for the taking (aiHeroes.ts): an enemy vehicle
+ * within AI_HIJACK_RANGE standing still with no infantry by it. True when he went for one.
+ */
+export function aiHijack(s: GameState, owner: Owner, u: Unit): boolean {
+  if (u.hero!.active || u.task || u.hero!.paint || u.hp < maxHpOf(u) * 0.5) return false;
+  let best: Unit | undefined;
+  let bestD = AI_HIJACK_RANGE;
+  for (const v of s.units) {
+    if (!hijackable(s, u, v) || moving(v) || hijackGuarded(s, owner, v)) continue;
+    const d = dist(u.x, u.y, v.x, v.y);
+    if (d < bestD || (d === bestD && best && v.id < best.id)) {
+      best = v;
+      bestD = d;
+    }
+  }
+  if (!best) return false;
+  if (!(u.order.type === 'attack' && u.order.target === best.id)) doAttack(s, owner, [u.id], best.id);
+  return true;
+}
+
+/** How far the computer's Commando looks for a vehicle to take. */
+const AI_HIJACK_RANGE = 12;
+
+/** The computer's answer to its vehicle being taken (ai.ts): the vehicle drives off from the Commando, and moving, it is safe. */
+export function aiHijackDodge(s: GameState, owner: Owner): void {
+  for (const k of s.units) {
+    const a = k.hero?.active;
+    if (a?.kind !== 'hijack' || k.hp <= 0 || !isEnemy(s, owner, k.owner)) continue;
+    const v = s.units.find(x => x.id === a.target && x.owner === owner && x.hp > 0);
+    if (!v) continue;
+    const ex = v.x - k.x;
+    const ey = v.y - k.y;
+    const d = Math.hypot(ex, ey) || 1;
+    doMove(s, owner, [v.id], Math.max(0, Math.min(s.mapW - 1, v.x + (ex / d) * 4)), Math.max(0, Math.min(s.mapH - 1, v.y + (ey / d) * 4)), false, false);
   }
 }

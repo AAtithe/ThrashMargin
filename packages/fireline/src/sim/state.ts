@@ -1209,9 +1209,9 @@ export function migrateState(raw: unknown): GameState | null {
         const xp = Number.isFinite(h.xp) && h.xp! > 0 ? h.xp! : 0;
         const abilityCd = Number.isFinite(h.abilityCd) && h.abilityCd! > 0 ? Math.round(h.abilityCd!) : 0;
         const act = migrateActive(h.active);
-        // A charge being planted only on the Commando (commandos.ts, C1).
+        // A charge being planted, or a vehicle being taken (C4), only on the Commando (commandos.ts, C1).
         // heroes:E3. Rigging and defusing a rig only on the Engineer (engineers.ts).
-        const active = (act?.kind === 'plant' && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig' || act?.kind === 'reverse') && u.kind !== 'engineer') ? undefined : act;
+        const active = ((act?.kind === 'plant' || act?.kind === 'hijack') && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig' || act?.kind === 'reverse') && u.kind !== 'engineer') ? undefined : act;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
         // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
         if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
@@ -1241,6 +1241,18 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
     // The Engineer's sweep (fireline-heroes-design.md E2): only on the Engineer hero, as a whole tick.
     if (u.sweep !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.sweep) && u.sweep >= 0)) delete out.sweep;
+    // heroes:C4. The Commando inside a hijacked vehicle: a sound Commando hero of the vehicle's side, at rest.
+    if (u.crewOf !== undefined) {
+      const c = u.crewOf as Partial<Unit> | null;
+      const sound =
+        !!c && typeof c === 'object' && c.kind === 'commando' && c.owner === u.owner && Number.isInteger(c.id) && c.id !== u.id && Number.isFinite(c.hp) && c.hp! > 0 &&
+        !!c.hero && typeof c.hero === 'object' && Number.isFinite(c.hero.xp) && Number.isInteger(c.hero.level) && UNITS[u.kind]?.category === 'vehicle';
+      if (!sound) delete out.crewOf;
+      else {
+        const { active: _a, ...hero } = c.hero as HeroState;
+        out.crewOf = { ...(c as Unit), hero: { ...hero, abilityCd: Number.isFinite(hero.abilityCd) && hero.abilityCd > 0 ? Math.round(hero.abilityCd) : 0 }, order: { type: 'idle' }, path: [], pathGoal: -1, queue: [], engage: 0 };
+      }
+    }
     // heroes:C2/E4/C5. A job at a point (bridges.ts): kept only whole and sound, with the move order it rides on.
     if (u.task !== undefined && !soundTask(out)) delete out.task;
     // Prisoners (prisoners.ts): `taken` lives only within the tick that takes him; never kept.
@@ -1436,6 +1448,13 @@ function migrateActive(a: unknown): HeroState['active'] {
     return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
       ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number }
       : undefined;
+  // heroes:C4. The Commando getting into a vehicle: whole ticks below the need, a place and his health.
+  if (v.kind === 'hijack') {
+    const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+    return whole(v.target) && whole(v.progress) && whole(v.need) && (v.progress as number) < (v.need as number) && Number.isFinite(v.hp) && (v.hp as number) > 0 && Number.isFinite(v.x) && Number.isFinite(v.y)
+      ? { kind: 'hijack', target: v.target as number, progress: v.progress as number, need: v.need as number, hp: v.hp as number, x: v.x as number, y: v.y as number }
+      : undefined;
+  }
   if (v.kind !== 'capture' || !Number.isInteger(v.target) || !Number.isFinite(v.progress) || (v.progress as number) < 0 || (v.progress as number) > 1) return undefined;
   const hp = Number.isFinite(v.hp) && (v.hp as number) > 0 ? { hp: v.hp as number } : {};
   return { kind: 'capture', target: v.target as number, progress: v.progress as number, ...hp };
