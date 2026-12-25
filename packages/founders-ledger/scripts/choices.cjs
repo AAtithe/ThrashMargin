@@ -66,7 +66,7 @@ const server = http.createServer((req, res) => {
 
 const PAGES = [
   ['today', 'today'], ['today', 'reset'], ['week', 'actions'], ['week', 'systems'], ['week', 'review'], ['week', 'off'],
-  ['numbers', 'deli'], ['numbers', 'stats'], ['numbers', 'month'], ['ideas', 'ideas'], ['coach', 'journal'], ['coach', 'line'], ['coach', 'coach'], ['coach', 'calls'], ['future', 'future'],
+  ['numbers', 'deli'], ['numbers', 'stats'], ['numbers', 'month'], ['ideas', 'ideas'], ['coach', 'journal'], ['coach', 'line'], ['coach', 'coach'], ['coach', 'calls'], ['future', 'future'], ['future', 'adapt'],
 ];
 // Steps that are complaints, not confirmations.
 const COMPLAINT = /^(Pick|Fill|Write|Say|Choose|Add at least|Give)/;
