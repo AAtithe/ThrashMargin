@@ -123,7 +123,8 @@ function setups(ok: Ok): void {
   // 2026-11-27: the setup's victory follows sites (victory.ts), so the line now follows victory.
   ok(keys.indexOf('victory') === keys.indexOf('sites') + 1 && keys.indexOf('fortification') === keys.indexOf('victory') + 1 && keys.indexOf('research') === keys.indexOf('fortification') + 1, 'a normalised setup states it, between sites and victory, and research');
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const)
-    ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(keys), `${name} states every field, the Fortification line included, in order`);
+    // swiftAir (2026-12-25) is written only when on: each preset against its own normal form.
+    ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(Object.keys(normaliseSetup(preset))), `${name} states every field, the Fortification line included, in order`);
   for (const pace of ['quick', 'standard', 'long', 'epic'] as const) ok(applyPace(DEFAULT_SETUP, pace).fortification === true, `the ${pace} card keeps the line on`);
   // Every campaign mission states it off, and plays without it.
   const all = [...MISSIONS, ...ACT_TWO.filter(m => !MISSIONS.includes(m))];

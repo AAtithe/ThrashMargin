@@ -1291,6 +1291,7 @@ const minutes = (ticks: number) => {
 
 /** What changed lately, in a line each. */
 const WHATS_NEW: { title: string; text: string }[] = [
+  { title: 'Faster aircraft', text: 'Every aircraft flies half as fast again in new skirmishes, Grand Wars and online battles. Battles already under way, and the campaign, fly as before.' },
   { title: 'Grand War', text: 'One real-time war of three or four powers: cities that grow, towns to take, treaties to make and break, and trade convoys to raid.' },
   { title: 'Seven battlefields', text: 'River, Highlands, Lakes, Plains, Canyon, Coast or Classic, or let the seed choose. See each map before you deploy.' },
   { title: 'Advanced tech', text: 'Grenadiers, Medics, Flame Tanks, Missile Carriers, the Bastion, walls, a Repair Bay, and powers: recon, barrage, missile.' },

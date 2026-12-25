@@ -4,8 +4,10 @@ import {
   AIRFRAMES_REARM,
   ASSEMBLY_RATE,
   AUTOLOADER_RELOAD,
+  AIR_STRIKE_KIND,
   AVIONICS_SPEED,
   EXPANSE_AIR_SPEED,
+  SWIFT_AIR,
   CALIBRATION_DAMAGE,
   COMPOSITE_KINDS,
   COMPOSITE_TAKEN,
@@ -38,6 +40,7 @@ import {
   type LineId,
   type Owner,
   type ResearchMode,
+  type UnitKind,
   type UpgradeId,
   type WeaponKind,
 } from './rules';
@@ -302,12 +305,16 @@ export const kindDamageMulOf = (s: GameState, owner: Owner, kind: WeaponKind): n
 export const splashMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'highexplosive') ? HE_SPLASH : 1);
 /**
  * Multiplier on this side's aircraft's speed: Avionics, and the Expanse map's EXPANSE_AIR_SPEED
- * (fireline-maps-island-expanse.md), which is exactly 1 on every other map.
+ * (fireline-maps-island-expanse.md), which is exactly 1 on every other map; and there, with
+ * `setup.swiftAir`, SWIFT_AIR for every kind but the Air strike's Sonic Jet. Exactly the old figure without it.
  */
-export const airSpeedOf = (s: GameState, owner: Owner): number => {
+export const airSpeedOf = (s: GameState, owner: Owner, kind?: UnitKind): number => {
   const m = hasUpgrade(s, owner, 'avionics') ? AVIONICS_SPEED : 1;
-  return s.mapType === 'expanse' && !s.mission ? m * EXPANSE_AIR_SPEED : m;
+  if (s.mapType === 'expanse' && !s.mission) return m * EXPANSE_AIR_SPEED;
+  return swiftAirOn(s) && kind !== AIR_STRIKE_KIND ? m * SWIFT_AIR : m;
 };
+/** Swift aircraft are in force: the setup's switch, on every map but the Expanse, never in a mission or a planet battle. */
+export const swiftAirOn = (s: GameState): boolean => s.setup?.swiftAir === true && !s.mission && !s.planet && s.mapType !== 'expanse';
 /** Multiplier on this side's aircraft weapons (Heavy munitions). */
 export const airDamageMulOf = (s: GameState, owner: Owner): number => (hasUpgrade(s, owner, 'munitions') ? MUNITIONS_DAMAGE : 1);
 /** True when every vehicle of this side repairs out of combat as an elite unit does (Field workshops). */
