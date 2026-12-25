@@ -728,6 +728,8 @@ export class Renderer {
       if (cutIds.has(b.id)) drawCutBadge(ctx, px + (spec.w * TILE) / 2, py - 4, b.held ?? 0, b.kind, t);
       else if (idleIds.has(b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'NO CREW', t);
       else if (b.owner === 0 && b.hungry) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'HUNGRY', t);
+      // Prisoners (prisoners.ts): a Barracks or Command Yard holding a General or a hero, ours or theirs.
+      else if (cur.prisoners && cur.prisoners.some(p => p.prison === b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'PRISONER', t);
       // Spies: our listening post in an enemy structure.
       // Forged orders of ours waiting in an enemy War Factory come first: they are about to pay out.
       else if (b.owner !== 0 && forgedHeld(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'FORGED', t);

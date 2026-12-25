@@ -26,6 +26,7 @@
  */
 // heroes:F2. Its Spy goes for a ranked General first.
 import { generalRankOf } from './generalRank';
+import { commandoRescue } from './aiPrisoners';
 import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { assassinTarget } from './spies';
 import { aceKnown } from './ace';
@@ -179,6 +180,8 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
 
     if (kind === 'commando') {
+      // heroes:F6. His side's General held: he goes to get him out first (aiPrisoners.ts).
+      if (commandoRescue(s, owner, u)) continue;
       if (e) {
         const b = s.buildings.find(x => x.id === e.target);
         const over = !b || b.hp <= 0 || !isEnemy(s, owner, b.owner) || b.chargeAt !== undefined;

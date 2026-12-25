@@ -4968,6 +4968,22 @@ export const GENERAL_WAVER_TICKS = 300;
 export const GENERAL_WAVER_RELOAD = 1.25;
 // heroes:F3 end.
 
+// heroes:G0.5 begin. Prisoners (fireline-heroes-design.md G0.5 and F6, prisoners.ts).
+/** F6: a field General falling within this many tiles of enemy infantry is taken prisoner instead... */
+export const PRISON_TAKE_RANGE = 3;
+/** ...provided no unit of his own team (on the ground) stands within this many tiles of him. */
+export const PRISON_ALONE_RANGE = 4;
+/** A prisoner freed walks out at this share of his full health. */
+export const PRISON_FREED_HP = 0.5;
+/** The computer's raid on a prison holding its General: at most this many units, never fewer than PRISON_RAID_MIN. */
+export const PRISON_RAID_SIZE = 6;
+export const PRISON_RAID_MIN = 3;
+/** The computer tries a raid again this often while its General is held (three minutes). */
+export const PRISON_RAID_EVERY = 1800;
+/** The computer waits this long after its General is taken before it trains a replacement and gives him up (six minutes). */
+export const PRISON_AI_WAIT = 3600;
+// heroes:G0.5 end.
+
 /** Round 6, workstream D: the shapes a group can move in. */
 export type FormationShape = 'line' | 'column' | 'wedge' | 'box';
 export const FORMATION_SHAPES: FormationShape[] = ['line', 'column', 'wedge', 'box'];

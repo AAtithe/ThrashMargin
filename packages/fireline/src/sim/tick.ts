@@ -5,6 +5,7 @@ import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { commandoErrandStep, type ErrandHooks } from './heroErrand';
+import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
 import { aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
@@ -454,6 +455,8 @@ export function step(s: GameState): void {
   // High tiers: Atomic Tanks and Reactor Complexes destroyed this tick blow up before they go.
   if (s.setup?.highTiers) breaches(s);
   removeDead(s);
+  // heroes:G0.5. Prisoners freed by a prison taken or destroyed, or given up for a replacement. A no-op without any.
+  prisonersStep(s);
   // Skirmish powers go with the last of their structures, at once.
   syncSkirmishPowers(s);
 
@@ -1323,6 +1326,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
         return why;
       },
     };
+    // heroes:G0.5. A Commando sent at a prison holding his side's men gets in and frees them (prisoners.ts).
+    if (u.kind === 'commando' && rescueErrandStep(s, u, hooks)) return;
     if (u.kind === 'engineer' ? engineerErrandStep(s, u, hooks) : commandoErrandStep(s, u, hooks)) return;
   }
 
@@ -2011,6 +2016,13 @@ function removeDead(s: GameState): void {
   if (s.units.some(u => u.hp <= 0)) {
     for (const u of s.units) {
       if (u.hp > 0) continue;
+      // heroes:F6. A field General falling alone among enemy infantry is taken prisoner (prisoners.ts).
+      if (u.kind === 'general') takenOnFall(s, u);
+      // Taken prisoner (takePrisoner): off the field without a boom or a fallen hero's record, a loss in the history.
+      if (u.taken) {
+        if (s.history) noteUnitDeath(s, u);
+        continue;
+      }
       if (u.hero) noteFallen(s, u);
       // The Ace: in free play her kill marks wait on the fallen record for her return (ace.ts).
       if (u.kind === 'ace' && u.hero) aceFallen(s, u);

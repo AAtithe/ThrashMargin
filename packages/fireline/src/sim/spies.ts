@@ -274,20 +274,33 @@ export function takenAlive(s: GameState, u: Unit): void {
   if (u.kind !== 'spy' || u.deserted) return;
   const by = captorOf(s, u);
   if (by === null) return;
+  talks(s, u.owner, by, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', posts =>
+    `An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`,
+  );
+}
+
+/**
+ * A man of side `of` taken by side `by` talks (the debrief path, shared by the Spy taken alive above and
+ * every prisoner of prisoners.ts), in place: every listening post his team has in the captor's team's
+ * structures is found, his side hears `ours`, the captor's team `theirs(posts found)`, and, his side
+ * being a commander, its next attack wave is shown to the captor (markDebriefs) until it is spent or
+ * DEBRIEF_TICKS pass.
+ */
+export function talks(s: GameState, of: Owner, by: Owner, ours: string, theirs: (posts: number) => string): void {
   let posts = 0;
   for (const b of s.buildings) {
-    if (b.bug === undefined || b.hp <= 0 || !isAlly(s, b.bug, u.owner) || !isAlly(s, b.owner, by)) continue;
+    if (b.bug === undefined || b.hp <= 0 || !isAlly(s, b.bug, of) || !isAlly(s, b.owner, by)) continue;
     dropBug(s, b);
     posts++;
   }
   // Only a computer commander has attack waves to give up: never a side a person plays (online).
-  const m = u.owner !== 0 && !s.humans?.includes(u.owner) ? s.ai[u.owner] : undefined;
+  const m = of !== 0 && !s.humans?.includes(of) ? s.ai[of] : undefined;
   // The captor's team hears what he says, each person their own (tell); against the computer, side 0 alone.
-  const captors = sidesOf(s).filter(o => o !== u.owner && isAlly(s, by, o));
+  const captors = sidesOf(s).filter(o => o !== of && isAlly(s, by, o));
   const told = captors.some(o => o === 0 || !!s.humans?.includes(o));
   const say = (text: string, tone: 'info' | 'good' | 'bad') => { for (const o of captors) tell(s, o, text, tone); };
-  tell(s, u.owner, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', 'bad');
-  say(`An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`, 'good');
+  tell(s, of, ours, 'bad');
+  say(theirs(posts), 'good');
   if (!m) return;
   const out = m.wavePhase >= 1;
   const wave = out ? m.wave : m.wave + 1;
@@ -296,10 +309,10 @@ export function takenAlive(s: GameState, u: Unit): void {
     say('He says they plan no attack for now.', 'info');
     return;
   }
-  const entry: [number, number, number, number] = [by, u.owner, wave, s.tick + DEBRIEF_TICKS];
-  s.debriefs = [...(s.debriefs ?? []).filter(d => !(d[0] === by && d[1] === u.owner)), entry];
+  const entry: [number, number, number, number] = [by, of, wave, s.tick + DEBRIEF_TICKS];
+  s.debriefs = [...(s.debriefs ?? []).filter(d => !(d[0] === by && d[1] === of)), entry];
   if (!told) return;
-  const g = gatherPoint(s, u.owner);
+  const g = gatherPoint(s, of);
   if (out) say(`He gave up their attack wave of ${m.waveIds.length}: it is marked on the map.`, 'good');
   else say(`He gave up their next attack wave: it gathers at the marked point, due ${due <= 0 ? 'now' : `in about ${due} min`}.`, 'good');
   if (g) s.effects.push({ id: s.nextId++, kind: 'recon', x: g.x, y: g.y, at: s.tick, size: DEBRIEF_GATHER });

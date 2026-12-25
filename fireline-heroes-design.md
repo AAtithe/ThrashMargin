@@ -27,11 +27,64 @@ turn them on (CLAUDE.md invariant 3).
 - [x] **G0.4** Generalise the Spy's errand (`spyErrandStep`, `spies.ts`) into a hero errand that walks any
   hero to a right-click target in the simulation and uses his ability there. Commando and Engineer then
   lose the browser's `pendingAbility` walk (`GameScreen.tsx`), which a reload forgets.
-- [ ] **G0.5** One prisoners module (`src/sim/prisoners.ts`) for every capture in this document: a
+- [x] **G0.5** One prisoners module (`src/sim/prisoners.ts`) for every capture in this document: a
   General taken by infantry (§4 round 6), an Ace taken on foot (§3 round 2), a hero snatched by the
   Commando (§1 round 6). `Player.captives`, held at the captor's nearest Barracks or Command Yard,
   freed by capturing or destroying that building or by a Commando getting in; the captor gets the
-  debrief path from `takenAlive`. Built once, used three times.
+  debrief path from `takenAlive`. Built once, used three times. Built 2026-12-25 (§0.1 below).
+
+### 0.1 G0.5 and F6 as built (2026-12-25)
+
+`src/sim/prisoners.ts`, the computer's side in `src/sim/aiPrisoners.ts`, constants `PRISON_*` in `rules.ts`,
+tests in `scripts/drive-prisoners.ts` (seven sections in `npm run drive`).
+
+- **The record.** Not `Player.captives` but one list, `GameState.prisoners` (absent until someone is taken;
+  each entry replaced whole, so `cloneState` copies the list): `{ id, kind, of, by, prison, x, y, at, hero? }`.
+  `x, y` is the prison's middle, where he walks out if it is destroyed; `hero` is a hero's level, xp, talents
+  and the Ace's marks. `migratePrisoners` keeps an entry only when sound (sides that exist and differ, whole
+  ids and ticks, a point on the map, a hero with a sound record, a General only where field Generals are);
+  `seatView` swaps `of` and `by`.
+- **The API, for A2 and C6: one call each.** `takePrisoner(s, unit, by, prison?)` takes a field General or a
+  hero (never a plain soldier, never by his own team) into side `by`'s nearest Barracks or Command Yard
+  (`prisonFor`), or the `prison` given (the snatch's Command Yard); false, nothing changed, if there is none.
+  It sets the unit's hp to 0 and `Unit.taken`, which `removeDead` reads in the same tick: no boom, no fallen
+  hero's record (a captive is not dead, so no revive timer runs), a loss in the history. A2 calls it when her
+  `ACE_CAPTURE_TICKS` run out; C6 when the Commando reaches his Command Yard, passing it. The rest is shared:
+  he talks, both sides are told, and a General's command goes the one way a side loses its General
+  (`generalFalls(s, owner, {x, y}, 'taken')`, generals.ts: the doctrine at half, the replacement wait begun,
+  merit and rank talents lost, his units near him waver, every side told he "has been taken prisoner"). Readers: `prisonersIn(s, building)`, `prisonersOf(s, side)`,
+  `generalHeld(s, side)`, `holdsOurs(s, building, side)`, `prisonNote` (the screen's line).
+- **He talks.** `takenAlive`'s debrief is now `talks(s, of, by, ours, theirs)` in `spies.ts`, the Spy's
+  messages unchanged: his team's listening posts in the captor's team's structures found, and a computer
+  side's next attack wave shown to the captor (`s.debriefs`).
+- **Freed.** `prisonersStep`, right after `removeDead`: a prison destroyed, or out of the captor's team's
+  hands, and he walks out on the clear ground nearest it at `PRISON_FREED_HP` of his health, a General taking
+  command again (`generalUp`) with the doctrine whole but his rank and merit starting again from nothing
+  (F2: `generalFalls` dropped them when he was taken, and nothing keeps them for him); a hero with his record and Overdrive or his ability
+  ready. If his side has no structure left he is gone.
+- **The Commando getting in.** `rescue(s, building, by)` is the hook (frees every prisoner of `by`'s team held
+  there). The Commando's existing attack order is the way in: `rescueErrandStep`, called in `tick.ts` just
+  before `commandoErrandStep`, walks a Commando told to attack an enemy structure holding his team's men to it
+  (`approach`, his ability's range), frees them whatever his charge, and ends the order. It returns false for
+  anything else, so the Commando strand's rewrite of his charges is untouched by it.
+- **Forfeit.** A General queued or standing for his side, or the same hero on the field or in training, and
+  the prisoner is given up at once (both told). The General's button says so before you queue.
+- **F6.** In `removeDead`, before anything else: a field General at hp 0 (`takenOnFall`), with enemy infantry
+  within `PRISON_TAKE_RANGE` (3) and no ground unit of his own team within `PRISON_ALONE_RANGE` (4), is taken
+  by the side of the nearest such soldier that has a Barracks or Command Yard. Only with field Generals.
+- **The computer.** Its General held: its Commando, with heroes in play and above half health, is sent at the
+  prison first (`commandoRescue`, one line at the top of the hero plan's Commando branch); otherwise a raid of
+  up to `PRISON_RAID_SIZE` (6, at least `PRISON_RAID_MIN`, 3) armed ground units not in its wave, every
+  `PRISON_RAID_EVERY` (three minutes, `AiMemory.rescueAt`). It trains a replacement only `PRISON_AI_WAIT` (six
+  minutes) after he was taken (the design's "after the cooldown" would have given him up at two minutes,
+  before a second raid could start). Its counter as captor is the rule itself: its infantry take a lone
+  General where they find him.
+- **Screen.** A PRISONER badge on the prison (either side's); a line in the selection panel of the prison,
+  yours or theirs (`PrisonNote`, now also shown for an enemy structure); the General's button reads "Prisoner in
+  their Barracks: take or destroy it, or train a replacement and give him up" and, pressed, centres on the
+  prison. How to play (the Generals panel) gives the rule with the numbers from `rules.ts`.
+- **Seen in whole battles.** Rare but real: in one of six computer battles a General was taken (seed `pc-5`,
+  about minute nine), which the harness replays through a save.
 
 ## 1. The Commando (`src/sim/commandos.ts`, `scripts/drive-commando.ts`)
 
@@ -208,9 +261,9 @@ Today: one per side, a 10% damage and reload aura, and the doctrine halves while
   Uplink, his aura reaches 14 tiles at a lighter strength and his orders reach every unit within 20 tiles
   of a powered Uplink; he cannot be assassinated there. A blackout shuts the post, a Spy cuts the line for
   45 seconds, destroying the building throws him out at half health.
-- [ ] **F6 Captured, not killed.** Falling within three tiles of enemy infantry with no friend within four,
+- [x] **F6 Captured, not killed.** Falling within three tiles of enemy infantry with no friend within four,
   he is taken prisoner (G0.5). Rescue by taking or destroying the prison or by a Commando; training a
-  replacement forfeits him.
+  replacement forfeits him. Built 2026-12-25 (§0.1 below).
 - [x] **F7 Grand War switch.** A Generals switch beside Heroes in the Grand War lobby; presets stay off.
 
 **As built (F1 and F7, 2026-12-25).** The orders live in `src/sim/generalOrders.ts` (kept apart from the
@@ -483,3 +536,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: U1.1 to U1.6 and U2.1 to U2.5, the right bar that never scrolls and the Tech tree button; `RightBar.tsx`, `techNews.ts`, `scripts/tours/fireline-sidebar.cjs`, `scripts/drive-technews.ts`.
 - 2026-12-25: D2 doctrine talents and D3 the computer in its General's style, behind `setup.generalCommand` (§5.2): `doctrineTalents.ts`, `DoctrineTalents.tsx`, five sections in `drive-doctrine.ts`.
 - 2026-12-25: F2 rank and a choice, F3 morale (`generalRank.ts`, `aiGeneralRank.ts`, the fall through `generalFalls`); six new sections in `scripts/drive-general.ts`.
+- 2026-12-25: G0.5 and F6 built: one prisoners module (`prisoners.ts`, `aiPrisoners.ts`), the field General taken, not killed, freed by his prison taken or destroyed or by a Commando, given up for a replacement; the Spy's debrief shared as `talks` (`scripts/drive-prisoners.ts`).

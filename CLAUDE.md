@@ -405,6 +405,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `node scripts/tours/fireline-sidebar.cjs` (inside `npm run tours -- fireline`) after touching the bar
   or the selection panel. The Tech tree button's news rules are pure (`src/game/techNews.ts`, tested in
   `scripts/drive-technews.ts`); V opens the tree docked on the right on the advisor's suggestion.
+- **Fireline's prisoners** (`src/sim/prisoners.ts`, `fireline-heroes-design.md` §0.1): one module for every
+  capture. `takePrisoner(s, unit, by, prison?)` holds a field General or a hero in the captor's nearest Barracks
+  or Command Yard (`s.prisoners`), sets `Unit.taken` so `removeDead` lets him go without a boom or a fallen
+  record, and he talks through the Spy's debrief path (`talks`, `spies.ts`). The prison destroyed or taken, or
+  a Commando's attack order on it (`rescueErrandStep`, the hook `rescue`), frees him; another of him trained
+  gives him up. The field General falling alone among enemy infantry is its first user (`takenOnFall`);
+  tested in `scripts/drive-prisoners.ts` (inside `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

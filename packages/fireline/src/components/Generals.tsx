@@ -3,6 +3,9 @@
  * fields, the General's button in a battle, its note in the selection panel, and How to play's panel.
  * Each is placed by one line between workstream C's markers in the file that shows it.
  */
+import { generalHeld } from '../sim/prisoners';
+import { buildingSpecOf } from '../sim/specs';
+import { PRISON_AI_WAIT, PRISON_ALONE_RANGE, PRISON_FREED_HP, PRISON_TAKE_RANGE } from '../sim/rules';
 import { fieldGenerals, generalCooldown, generalOf } from '../sim/generals';
 import {
   GENERAL_AURA_DAMAGE,
@@ -159,6 +162,9 @@ export function GeneralsSetup({ value, set }: { value: SkirmishSetup; set: (patc
 /** What the General's button should do when pressed (or 0 is pressed): select it, or with it already the whole selection, centre on it. */
 export function generalPress(s: GameState, selected: Set<number>): { select: Set<number> } | { centre: { x: number; y: number } } | null {
   const g = generalOf(s, 0);
+  // heroes:F6. Held prisoner: the button shows where (prisoners.ts).
+  const held = g ? undefined : generalHeld(s, 0);
+  if (held) return { centre: { x: held.x, y: held.y } };
   if (!g) return null;
   if (selected.size === 1 && selected.has(g.id)) return { centre: { x: g.x, y: g.y } };
   return { select: new Set([g.id]) };
@@ -194,8 +200,12 @@ export function GeneralButton({
   const doctrine = p.general ? GENERALS[p.general] : null;
   const queued = p.queues.infantry.some(q => q.kind === 'general');
   const wait = generalCooldown(s, 0);
+  // heroes:F6. Taken prisoner: where he is held, and what a replacement costs (prisoners.ts).
+  const held = g ? undefined : generalHeld(s, 0);
+  const prison = held ? s.buildings.find(b => b.id === held.prison) : undefined;
   let status: string;
-  if (g) status = doctrine ? `${doctrine.doctrine} doctrine at full strength` : 'Command aura';
+  if (held && !queued) status = `Prisoner in their ${prison ? buildingSpecOf(s, prison).name : 'base'}: take or destroy it${wait > 0 ? '' : ', or train a replacement and give him up'}`;
+  else if (g) status = doctrine ? `${doctrine.doctrine} doctrine at full strength` : 'Command aura';
   else if (queued) status = 'In training at the Barracks';
   else if (wait > 0) status = `Fallen: a replacement in ${seconds(wait)}s`;
   else if (p.generalLostAt !== undefined) status = 'Fallen: train a replacement';
@@ -205,7 +215,7 @@ export function GeneralButton({
   if (rank > 0) status = `Rank ${rank}: ${status}`;
   const hp = g ? Math.max(0, Math.min(1, g.hp / maxHpOf(g))) : 0;
   if (compact) {
-    const short = g ? null : queued ? 'Training' : wait > 0 ? `${seconds(wait)}s` : 'None';
+    const short = g ? null : held && !queued ? 'Held' : queued ? 'Training' : wait > 0 ? `${seconds(wait)}s` : 'None';
     return (
       <button
         type="button"
@@ -213,10 +223,11 @@ export function GeneralButton({
         data-testid="general-button"
         data-selected={g && selected.has(g.id) ? '1' : '0'}
         data-fallen={!g && p.generalLostAt !== undefined ? '1' : '0'}
+        data-prisoner={held ? '1' : '0'}
         data-ready={g ? '1' : '0'}
-        disabled={!g}
+        disabled={!g && !held}
         aria-label={`${doctrine ? doctrine.name : 'General'}: ${g ? `${status}, health ${Math.round(hp * 100)}%` : status}`}
-        title={g ? 'Select your General (0); press again to jump to it' : status}
+        title={g ? 'Select your General (0); press again to jump to it' : held ? `${status}. Press to see the prison.` : status}
         onClick={onPress}
       >
         <span className="fl-genbtn-star" aria-hidden="true">
@@ -250,9 +261,10 @@ export function GeneralButton({
         data-testid="general-button"
         data-selected={g && selected.has(g.id) ? '1' : '0'}
         data-fallen={!g && p.generalLostAt !== undefined ? '1' : '0'}
+        data-prisoner={held ? '1' : '0'}
         data-ready={g ? '1' : '0'}
-        disabled={!g}
-        title={g ? 'Select your General (0); press again to jump to it' : status}
+        disabled={!g && !held}
+        title={g ? 'Select your General (0); press again to jump to it' : held ? `${status}. Press to see the prison.` : status}
         onClick={onPress}
       >
         <span className="fl-genbtn-star" aria-hidden="true">
@@ -465,6 +477,15 @@ export function GeneralsPanel() {
           ground units within {GENERAL_WAVER_RANGE} tiles <strong>waver</strong> for {seconds(GENERAL_WAVER_TICKS)} seconds: they fire{' '}
           {pct(GENERAL_WAVER_RELOAD)} slower, and with Infantry Command his infantry are pinned down. A replacement&apos;s Rally ends it. The
           computer pulls back a wavering wave, and turns its fire on an enemy General in reach.
+        </li>
+        {/* heroes:F6. Captured, not killed (prisoners.ts). */}
+        <li>
+          A General who falls within {PRISON_TAKE_RANGE} tiles of enemy infantry with none of your units within {PRISON_ALONE_RANGE} tiles is{' '}
+          <strong>taken prisoner</strong>, not killed. He is held in the captor&apos;s nearest Barracks or Command Yard (marked PRISONER) and
+          talks: their Spies&apos; listening posts in your base are found, and the computer&apos;s next attack is shown. Take or destroy that
+          structure, or send a Commando to attack it (he gets in and brings him out), and he walks free at{' '}
+          {Math.round(PRISON_FREED_HP * 100)}% health and takes command again. Training a replacement gives him up. The computer raids the
+          prison, or sends its Commando, and trains a replacement only {seconds(PRISON_AI_WAIT) / 60} minutes after he was taken.
         </li>
       </ul>
     </ManualSection>

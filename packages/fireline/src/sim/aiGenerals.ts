@@ -18,6 +18,7 @@ import { squadById } from './formations';
 import { fieldGenerals, generalOf, generalQueueable } from './generals';
 import { fieldOrderPlan } from './aiGeneralOrders';
 import { generalRankPlan } from './aiGeneralRank';
+import { holdReplacement, prisonRaid } from './aiPrisoners';
 import { dist, nearestPassable, occupancy } from './grid';
 import { GENERAL_RETREAT_BELOW, GENERAL_RETURN_AT, UNITS, type Owner } from './rules';
 import { costFor, hasBuilding, maxHpOf, unlocked } from './state';
@@ -70,6 +71,8 @@ export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt,
   const g = units.find(u => u.kind === 'general' && u.hp > 0);
   if (!g) {
     if (mem.generalBack !== undefined) delete mem.generalBack;
+    // heroes:F6. Held prisoner: a raid on the prison, unless its Commando is on it (aiPrisoners.ts).
+    prisonRaid(s, owner, units, mem.waveIds ?? []);
     const p = s.players[owner];
     const due = mem.wave >= 1 || s.tick >= GENERAL_AI_AFTER;
     const queued = p.queues.infantry.some(q => q.kind === 'general');
@@ -79,7 +82,8 @@ export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt,
     // 100-minute battle with every option on).
     const broke =
       !hasBuilding(s, owner, 'refinery') || (!units.some(u => u.kind === 'hauler') && !p.queues.vehicle.some(q => q.kind === 'hauler'));
-    if (!due || queued || broke || !generalQueueable(s, owner) || !unlocked(s, owner, 'general')) {
+    // heroes:F6: and not while it still hopes to get its held General back (a replacement gives him up).
+    if (!due || queued || broke || holdReplacement(s, owner) || !generalQueueable(s, owner) || !unlocked(s, owner, 'general')) {
       // Not wanted now (or already queued): any savings go back.
       if (mem.generalFund) {
         p.credits += mem.generalFund;

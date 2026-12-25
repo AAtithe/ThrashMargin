@@ -200,6 +200,32 @@ export interface Unit {
    * still beside one of his side's structures. Absent: walking, or nowhere near one.
    */
   sweep?: number;
+  /**
+   * Prisoners (prisoners.ts): taken prisoner this tick. Set only by takePrisoner, with hp 0, and read by
+   * removeDead in the same tick (no boom, no fallen hero): it never reaches a save.
+   */
+  taken?: true;
+}
+
+/**
+ * A prisoner (prisoners.ts, fireline-heroes-design.md G0.5): a field General or a hero of side `of`,
+ * held by side `by` in its structure `prison` (a Barracks or Command Yard), whose middle is (x, y):
+ * where he walks out if it is destroyed. Replaced whole, never edited in place.
+ */
+export interface Prisoner {
+  /** A fresh id (s.nextId) of its own. */
+  id: number;
+  /** 'general', or a hero's kind. */
+  kind: UnitKind;
+  of: Owner;
+  by: Owner;
+  prison: number;
+  x: number;
+  y: number;
+  /** The tick he was taken. */
+  at: number;
+  /** A hero's record, what he takes home (level, xp, talents, the Ace's marks). Absent for a General. */
+  hero?: { level: number; xp: number; talents?: string; marks?: number };
 }
 
 /** A hero's progress and ability state. Level and xp carry between campaign missions. */
@@ -708,6 +734,8 @@ export interface AiMemory {
   generalBack?: boolean;
   /** Credits put by for its next General, out of reach of its other spending (aiGenerals.ts). */
   generalFund?: number;
+  /** heroes:F6. No raid on the prison holding its General before this tick (aiPrisoners.ts). */
+  rescueAt?: number;
   // round6:C end.
   // round6:D begin. Formations and squads: optional AiMemory fields (its wave's squad).
   // round6:D end.
@@ -910,6 +938,8 @@ export interface GameState {
    * (AiMemory.wave's count when it forms), until]. Absent until a Spy is taken.
    */
   debriefs?: [number, number, number, number][];
+  /** Prisoners held (prisoners.ts). Absent until someone is taken; replaced whole, never edited in place. */
+  prisoners?: Prisoner[];
   /**
    * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
    * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.

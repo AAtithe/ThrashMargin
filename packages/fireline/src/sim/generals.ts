@@ -253,13 +253,9 @@ function fieldStep(s: GameState): void {
       generalFalls(s, o, body ? { x: body.x, y: body.y } : undefined);
     }
     if (g && p.generalUnit === undefined) {
-      p.generalUnit = g.id;
-      if (p.generalLostAt !== undefined) {
-        delete p.generalLostAt;
-        const d = doctrineOf(s, o);
-        if (d) setPerks(s, o, doctrinePerks(d.spec));
-        if (o === 0) say(s, 'A new General has taken command. The doctrine is back at full strength.', 'good');
-      }
+      const back = p.generalLostAt !== undefined;
+      generalUp(s, o, g);
+      if (back && o === 0) say(s, 'A new General has taken command. The doctrine is back at full strength.', 'good');
     }
   }
   if (s.tick % GENERAL_AURA_TICKS !== 0) return;
@@ -282,6 +278,20 @@ function fieldStep(s: GameState): void {
     if (on) u.aura = until;
     else if (u.aura !== undefined) delete u.aura;
   }
+}
+
+/**
+ * `g` takes command of this side (a replacement, or a General freed from prison: prisoners.ts), in place:
+ * the doctrine back at full strength. Says nothing. Rank and merit start again from nothing (generalFalls
+ * dropped them), freed or new alike.
+ */
+export function generalUp(s: GameState, o: Owner, g: Unit): void {
+  const p = s.players[o];
+  p.generalUnit = g.id;
+  if (p.generalLostAt === undefined) return;
+  delete p.generalLostAt;
+  const d = doctrineOf(s, o);
+  if (d) setPerks(s, o, doctrinePerks(d.spec));
 }
 
 /**
@@ -329,13 +339,15 @@ export function migrateGenerals(out: GameState): void {
   const badMem = (m: GameState['ai'][number]) =>
     !!m &&
     ((m.generalBack !== undefined && typeof m.generalBack !== 'boolean') ||
-      (m.generalFund !== undefined && !(Number.isFinite(m.generalFund) && (m.generalFund as number) >= 0)));
+      (m.generalFund !== undefined && !(Number.isFinite(m.generalFund) && (m.generalFund as number) >= 0)) ||
+      (m.rescueAt !== undefined && !intOk(m.rescueAt, 0)));
   if (Array.isArray(out.ai) && out.ai.some(badMem)) {
     out.ai = out.ai.map(m => {
       if (!badMem(m)) return m;
       const c = { ...m };
       if (c.generalBack !== undefined && typeof c.generalBack !== 'boolean') delete c.generalBack;
       if (c.generalFund !== undefined && !(Number.isFinite(c.generalFund) && (c.generalFund as number) >= 0)) delete c.generalFund;
+      if (c.rescueAt !== undefined && !intOk(c.rescueAt, 0)) delete c.rescueAt;
       return c;
     });
   }

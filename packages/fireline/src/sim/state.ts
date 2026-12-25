@@ -100,6 +100,7 @@ import { territoryOn } from './territory';
 import { STRATEGIC_BUILDINGS, cloneStructureFields, markIntel, migrateStructures, strategicOn } from './structures';
 // Spies: the listening post's ground (fireline-spies-design.md §9).
 import { markBugs, markDebriefs } from './spies';
+import { migratePrisoners } from './prisoners';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
@@ -791,6 +792,8 @@ export function cloneState(s: GameState): GameState {
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
     // Double agent: debriefs, tuples never edited in place.
     ...(s.debriefs ? { debriefs: s.debriefs.slice() } : {}),
+    // Prisoners (prisoners.ts): replaced whole, never edited in place.
+    ...(s.prisoners ? { prisoners: s.prisoners.slice() } : {}),
     // Doctrine Generals (doctrine.ts): effects replaced whole; phantoms one object deep (their paths never edited in place).
     ...(s.doctrineFx ? { doctrineFx: s.doctrineFx.slice() } : {}),
     ...(s.phantoms ? { phantoms: s.phantoms.map(p => ({ ...p })) } : {}),
@@ -1209,6 +1212,8 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
     // The Engineer's sweep (fireline-heroes-design.md E2): only on the Engineer hero, as a whole tick.
     if (u.sweep !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.sweep) && u.sweep >= 0)) delete out.sweep;
+    // Prisoners (prisoners.ts): `taken` lives only within the tick that takes him; never kept.
+    if (u.taken !== undefined) delete out.taken;
     return out;
   });
   // Sides: saves from before 3 and 4 sides have two players, no teams and a 64 by 64 map.
@@ -1320,6 +1325,8 @@ export function migrateState(raw: unknown): GameState | null {
   // round7:fortification begin. Counter-battery reveals and the commander's shelling counts.
   migrateFortification(out);
   migrateDebriefs(out);
+  // heroes:G0.5. Prisoners (prisoners.ts), kept only when well formed.
+  migratePrisoners(out);
   // round7:fortification end.
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;

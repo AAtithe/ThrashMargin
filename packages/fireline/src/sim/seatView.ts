@@ -99,6 +99,8 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.doctrineFx) v.doctrineFx = s.doctrineFx.map(e => ({ ...e, owner: sw(e.owner), ...(e.target !== undefined ? { target: sw(e.target) } : {}) }));
   if (s.phantoms) v.phantoms = s.phantoms.map(unit);
   if (s.reveals) v.reveals = tuples(s.reveals, 4);
+  // Prisoners (prisoners.ts): whose man and who holds him, swapped with the sides.
+  if (s.prisoners) v.prisoners = s.prisoners.map(p => ({ ...p, of: sw(p.of), by: sw(p.by) }));
   if (s.mines) v.mines = s.mines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.seaMines) v.seaMines = s.seaMines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.wrecks) v.wrecks = s.wrecks.map(w => ({ ...unit(w), ...(w.by !== undefined ? { by: sw(w.by) } : {}) }));
