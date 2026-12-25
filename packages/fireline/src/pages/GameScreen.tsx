@@ -21,7 +21,7 @@ import { AIR_LIFT, TILE } from '../game/art';
 import { useBarFit, useLayout } from '../game/layout';
 import Minimap, { ALERT_MS, type Alert } from '../game/Minimap';
 import { Renderer, type Camera, type Overlay } from '../game/renderer';
-import { BUILD_KEYS, BuildPanel, ForcesPanel, SelectionPanel, menuFor, pressBuild, tabsFor, type Tab } from '../game/Sidebar';
+import { BUILD_KEYS, menuFor, pressBuild, tabsFor, type Tab } from '../game/Sidebar';
 // round7:review begin. The after-action review: its button, on the end card, the paused card and the menu.
 import { ReviewButton } from '../components/Review';
 import GrandPanel from '../components/GrandPanel';
@@ -30,8 +30,11 @@ import BuildWindow, { BuildRail, RAIL_W } from '../game/BuildWindow';
 // Round 8: the build window's groups, unlock watch, planning numbers and quick bar (fireline-round8-build-window.md).
 import QuickBar from '../game/QuickBar';
 import { buildingSpecFor, factionOf as armyOf, unitSpecFor } from '../sim/specs';
-import { keyedList, nextStop, openKinds, standingKey, type Group, type Kind } from '../game/buildPlan';
-import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins } from '../game/buildStores';
+import { advise, groupOf, keyedList, nextStop, openKinds, standingKey, type Advice, type Group, type Kind } from '../game/buildPlan';
+import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins, scouted, techNews, updateNews } from '../game/buildStores';
+// fireline-heroes-design.md section 6: the right bar that never scrolls, and the Tech tree button's news.
+import { RightBar } from '../game/RightBar';
+import { NO_NEWS, addFlag, addUnlocks, clearNews, newestNews, newsQueued, researchNews, researchSeen, researchStarted, type NewsItem, type NewsTab, type ResearchSeen } from '../game/techNews';
 import { airRoom, rebaseProblem } from '../sim/air';
 import { researchProblem } from '../sim/research';
 import { MUSIC_LABEL, MUSIC_LEVELS, sound } from '../game/sound';
@@ -372,6 +375,17 @@ export function Battle({
   // it comes back on the same tab once the structure is placed or placement is cancelled.
   const [buildOpen, setBuildOpenState] = useState(false);
   const buildOpenRef = useRef(false);
+  // fireline-heroes-design.md U2.3: the same window, docked on the left by Build and the rail, or on
+  // the right against the bar by the Tech tree button. One window at a time.
+  const [buildSide, setBuildSideState] = useState<'left' | 'right'>('left');
+  const buildSideRef = useRef<'left' | 'right'>('left');
+  const setBuildSide = useCallback((side: 'left' | 'right') => {
+    buildSideRef.current = side;
+    setBuildSideState(side);
+  }, []);
+  // What the Tech tree button opened on: the advisor's suggestion (or the newest news) and the news
+  // it was showing, for the window's header. Cleared when the window moves left or closes.
+  const [techOpening, setTechOpening] = useState<{ suggest: Advice | null; target: { kind: string; tab: Tab } | null; news: NewsItem[]; n: number } | null>(null);
   const reopenAfterPlacing = useRef(false);
   const [help, setHelp] = useState(false);
   // The Save and load panel (components/SaveLoadPanel.tsx), and a Save now waiting on the server.
@@ -441,15 +455,24 @@ export function Battle({
     if (buildOpenRef.current === open) return;
     buildOpenRef.current = open;
     setBuildOpenState(open);
-    if (!open && refocus) window.setTimeout(() => document.getElementById('fl-build-open')?.focus({ preventScroll: true }), 0);
+    const back = buildSideRef.current === 'right' ? 'fl-tech-open' : 'fl-build-open';
+    if (!open && refocus) window.setTimeout(() => document.getElementById(back)?.focus({ preventScroll: true }), 0);
   }, []);
 
   /** The Build button and the backquote key. Opening while placing puts the structure back to Ready. */
   const toggleBuild = useCallback(() => {
     reopenAfterPlacing.current = false;
+    // The tech tree's window on the right moves left, staying open (U2.5: "Build moves it left").
+    if (buildOpenRef.current && buildSideRef.current === 'right') {
+      setBuildSide('left');
+      setTechOpening(null);
+      return;
+    }
     if (!buildOpenRef.current && placingRef.current) setPlacing(null);
+    setBuildSide('left');
+    setTechOpening(null);
     setBuildOpen(!buildOpenRef.current);
-  }, [setBuildOpen, setPlacing]);
+  }, [setBuildOpen, setPlacing, setBuildSide]);
 
   /**
    * A button on the build rail: the window slides out on that list, or goes away if that list is
@@ -458,16 +481,46 @@ export function Battle({
   const pickRail = useCallback(
     (t: Tab) => {
       reopenAfterPlacing.current = false;
-      if (buildOpenRef.current && tabRef.current === t) {
+      if (buildOpenRef.current && tabRef.current === t && buildSideRef.current === 'left') {
         setBuildOpen(false, false);
         return;
       }
       if (placingRef.current) setPlacing(null);
+      setBuildSide('left');
+      setTechOpening(null);
       setTab(t);
       setBuildOpen(true);
     },
-    [setBuildOpen, setPlacing],
+    [setBuildOpen, setPlacing, setBuildSide],
   );
+
+  /**
+   * The Tech tree button and V (U2.3): the window docked on the right, in tree view, on the tab of the
+   * advisor's suggestion (whether or not the advisor's rings are on), or of the newest news. Opening
+   * it clears the news; the window's header keeps what it said. Pressed again, it closes.
+   */
+  const openTech = useCallback(() => {
+    reopenAfterPlacing.current = false;
+    if (buildOpenRef.current && buildSideRef.current === 'right') {
+      setBuildOpen(false);
+      setTechOpening(null);
+      return;
+    }
+    if (placingRef.current) setPlacing(null);
+    const st = cur.current;
+    const news = techNews.get();
+    const suggest = advise(st, scouted(st));
+    const newest = newestNews(news);
+    const target = suggest ? { kind: suggest.kind as string, tab: suggest.tab as Tab } : newest ? { kind: newest.kind ?? '', tab: newest.tab as Tab } : null;
+    if (target && (tabsFor(st).includes(target.tab) || target.tab === 'research')) {
+      setTab(target.tab);
+      if (target.tab === 'building' && target.kind) setGroup(groupOf(target.kind));
+    }
+    setTechOpening(o => ({ suggest, target, news: [...news.items], n: (o?.n ?? 0) + 1 }));
+    updateNews(clearNews);
+    setBuildSide('right');
+    setBuildOpen(true);
+  }, [setBuildOpen, setPlacing, setBuildSide]);
 
   // Placing a structure closes the window, so the placement cursor is never under it; it comes back
   // on the same tab when the structure is placed or placement is cancelled.
@@ -513,13 +566,34 @@ export function Battle({
         markFresh(added.map(k => ({ kind: k, tab: categoryOf(k) })));
         const f = armyOf(st, 0);
         const nameOf = (k: string) => (k in BUILDINGS ? buildingSpecFor(f, k as BuildingKind).name : unitSpecFor(f, k as UnitKind).name);
+        // The Tech tree button lights with the same news (U2.2).
+        updateNews(n => addUnlocks(n, added.map(k => ({ kind: k, tab: categoryOf(k) as NewsTab, name: nameOf(k) }))));
         const built = [...kinds].filter(k => !prev.kinds.has(k)).map(nameOf);
         const names = added.map(nameOf);
         const list = names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
         showToast(`${built.length ? `${built.join(' and ')} ready` : 'Research done'}: ${list} unlocked`, 4200, 'good');
       }
-    } else clearFresh();
+    } else {
+      clearFresh();
+      techNews.set(NO_NEWS);
+    }
     unlockSeen.current = { id: st.id, key, kinds, open };
+  });
+  // U2.2: research on offer, diffed the same way. "Research ready" when a Lab first stands or an
+  // upgrade opens; "Lab idle" when research ends with more on offer. Nothing for what a battle loads with.
+  const researchSeenRef = useRef<{ id: string; key: string; seen: ResearchSeen } | null>(null);
+  useEffect(() => {
+    const st = cur.current;
+    const p0 = st.players[0];
+    const key = `${standingKey(st)}|${p0.research?.id ?? ''}|${(p0.paths ?? []).join(',')}|${JSON.stringify(p0.doctrines ?? {})}`;
+    const prev = researchSeenRef.current;
+    if (prev && prev.id === st.id && prev.key === key) return;
+    const seen = researchSeen(st);
+    if (prev && prev.id === st.id) {
+      const flag = researchNews(prev.seen, seen);
+      if (flag) updateNews(n => addFlag(n, flag));
+    }
+    researchSeenRef.current = { id: st.id, key, seen };
   });
 
   // Battle replays: where in the log the watched battle is.
@@ -561,6 +635,9 @@ export function Battle({
           return false;
         }
       } else cur.current = next;
+      // Queuing an item clears its news; starting research clears the research notes (U2.2).
+      if (a.type === 'queue') updateNews(n => newsQueued(n, a.kind));
+      else if (a.type === 'research') updateNews(n => researchStarted(newsQueued(n, a.upgrade)));
       if (a.type === 'queue' || a.type === 'cancel' || a.type === 'research' || a.type === 'cancelResearch') sound.play('queue');
       else if (a.type === 'place') sound.play('place');
       else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto' || a.type === 'paint')
@@ -997,6 +1074,11 @@ export function Battle({
     sound.play('select');
     refresh();
   };
+  // Development builds only: the sidebar check (scripts/tours/fireline-sidebar.cjs) selects by id,
+  // as a structure has no control group to press. Never in a production bundle.
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as { __flSelect?: (ids: number[]) => void }).__flSelect = replaceSelection;
+  });
 
   /** Every fighting unit you own: the touch stand-in for a box drawn round the whole army. */
   const selectArmy = () => {
@@ -1368,8 +1450,23 @@ export function Battle({
       // round6:B begin. Heroes in free play (fireline-round6-design.md): Z X C V and F in a skirmish
       // with heroes on (F runs the ability only when the selection is exactly one hero). B may change
       // the two blocks from here to "round6:B end".
-      const heroKey = (HERO_KEYS as readonly string[]).indexOf(k);
       const freeHeroes = !cur.current.mission && heroesInPlay(cur.current);
+      // V: the tech tree (U2.1), rebindable as 'techtree'. Where heroes are in play V is also the
+      // fourth hero: the hero keeps it while one stands in that place, and V opens the tree otherwise.
+      // A key the player moved the tree to always opens it.
+      const raw = e.key.toLowerCase();
+      if (k === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const st = cur.current;
+        const fourth = st.mission || st.planet ? heroOrder()[3] : freeHeroes ? skirmishHeroes(st)[3] : undefined;
+        const heroThere = !!fourth && (freeHeroes || fielded.current.has(fourth));
+        if (raw !== 'v' || !heroThere) {
+          e.preventDefault();
+          openTech();
+          return;
+        }
+      }
+      // A hero key keeps its hero when the command on it was moved elsewhere (remapKey reads it as nothing).
+      const heroKey = (HERO_KEYS as readonly string[]).indexOf(k || raw);
       if ((cur.current.mission || cur.current.planet || freeHeroes) && heroKey >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Z X C V: heroes 1 to 4 in bar order; twice to jump to the hero. A skirmish's bar holds the
         // heroes standing, in the campaign's order (a planet battle's is the campaign's bar).
@@ -1525,7 +1622,7 @@ export function Battle({
       window.removeEventListener('blur', blur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch, refresh, setPlacing, centreOn, help, grandOpen, changeSound, choosePlacing, jumpToAlert, selectHero, triggerAbility, setTargeting, toggleBuild, setBuildOpen, saveNow]);
+  }, [dispatch, refresh, setPlacing, centreOn, help, grandOpen, changeSound, choosePlacing, jumpToAlert, selectHero, triggerAbility, setTargeting, toggleBuild, setBuildOpen, saveNow, openTech]);
 
   // Browsers only allow audio after the player has touched the page.
   useEffect(() => {
@@ -2457,6 +2554,7 @@ export function Battle({
           )}
           {buildOpen && !help && !ended && (
             <BuildWindow
+              key={buildSide}
               state={s}
               tab={tab}
               setTab={setTab}
@@ -2467,10 +2565,13 @@ export function Battle({
               setPlacing={choosePlacing}
               touch={layout.touch}
               sheet={sheet}
+              side={buildSide}
+              opening={buildSide === 'right' ? techOpening : null}
               onLocate={centreOn}
               onClose={() => {
                 reopenAfterPlacing.current = false;
                 setBuildOpen(false);
+                setTechOpening(null);
               }}
             />
           )}
@@ -2549,59 +2650,44 @@ export function Battle({
           />
         )}
 
-        <aside
+        {/* The right bar (fireline-heroes-design.md section 6): a fixed column that never scrolls. */}
+        <RightBar
+          form={layout.stacked ? 'stacked' : layout.short ? 'short' : 'column'}
           style={
             layout.stacked
-              ? { ...sidebar, width: '100%', flex: '0 0 auto', maxHeight: '44%', borderLeft: 'none', borderTop: `1px solid ${UI.ruleStrong}` }
+              ? { ...sidebar, width: '100%', flex: '0 0 44%', height: '44%', borderLeft: 'none', borderTop: `1px solid ${UI.ruleStrong}`, padding: 8 }
               : layout.short
-                ? { ...sidebar, width: 228, flex: '0 0 228px', padding: 8 }
+                ? { ...sidebar, width: SHORT_BAR_W, flex: `0 0 ${SHORT_BAR_W}px`, padding: 8 }
                 : sidebar
           }
-          className="fl-scroll fl-d-side"
-          data-short={layout.short ? '1' : '0'}
-        >
-          {layout.stacked && overlay.current.selected.size > 0 && (
-            <section className="fl-d-sel" aria-label="Selection">
-              <h3 className="fl-d-sect">Selection</h3>
-              <SelectionPanel state={s} selected={overlay.current.selected} dispatch={dispatch} touch={layout.touch} onSelect={replaceSelection} />
-            </section>
-          )}
-          <BuildPanel
-            compact={layout.stacked || layout.short}
-            touch={layout.touch}
-            state={s}
-            tab={tabsFor(s).includes(tab) ? tab : 'building'}
-            group={group}
-            dispatch={dispatch}
-            placing={placing}
-            setPlacing={choosePlacing}
-            buildOpen={buildOpen}
-            onToggleBuild={toggleBuild}
-            onOpenTab={t => {
-              setTab(t);
-              setBuildOpen(true);
-            }}
-            onOpenGrand={() => {
-              // The build window lies above everything else; it would cover the panel.
-              reopenAfterPlacing.current = false;
-              setBuildOpen(false);
-              setGrandOpen(true);
-            }}
-            minimap={<Minimap state={s} vis={vis} online={uplinkOnline} cam={cam.current} onJump={centreOn} alerts={alerts.current} selected={overlay.current.selected} />}
-          />
-          {s.units.some(u => u.owner === 0) && (
-            <section className="fl-d-sel" aria-label="Forces">
-              <h3 className="fl-d-sect">Forces</h3>
-              <ForcesPanel state={s} selected={overlay.current.selected} onSelect={replaceSelection} onCentre={centreOn} />
-            </section>
-          )}
-          {!(layout.stacked && overlay.current.selected.size > 0) && (
-            <section className="fl-d-sel" aria-label="Selection">
-              <h3 className="fl-d-sect">{overlay.current.selected.size > 0 ? 'Selection' : 'Orders'}</h3>
-              <SelectionPanel state={s} selected={overlay.current.selected} dispatch={dispatch} touch={layout.touch} onSelect={replaceSelection} />
-            </section>
-          )}
-        </aside>
+          state={s}
+          touch={layout.touch}
+          selected={overlay.current.selected}
+          dispatch={dispatch}
+          onSelect={replaceSelection}
+          onCentre={centreOn}
+          tab={tabsFor(s).includes(tab) ? tab : 'building'}
+          group={group}
+          placing={placing}
+          setPlacing={choosePlacing}
+          buildOpen={buildOpen && buildSide === 'left'}
+          techOpen={buildOpen && buildSide === 'right'}
+          onToggleBuild={toggleBuild}
+          onOpenTech={openTech}
+          onOpenTab={t => {
+            setBuildSide('left');
+            setTechOpening(null);
+            setTab(t);
+            setBuildOpen(true);
+          }}
+          onOpenGrand={() => {
+            // The build window lies above everything else; it would cover the panel.
+            reopenAfterPlacing.current = false;
+            setBuildOpen(false);
+            setGrandOpen(true);
+          }}
+          minimap={<Minimap state={s} vis={vis} online={uplinkOnline} cam={cam.current} onJump={centreOn} alerts={alerts.current} selected={overlay.current.selected} />}
+        />
       </div>
       {ask && <ConfirmDialog ask={ask} onClose={closeAsk} />}
     </div>
@@ -2654,6 +2740,7 @@ export function Controls({ campaign = false, skirmish = !campaign, touch = false
     ],
     ['Shift + click or key', 'Queue five infantry or vehicles at once'],
     ['Tab', 'Next build list: Structures, Infantry, Vehicles, then Air and Research when you have them (Shift + Tab goes back)'],
+    ['V', "The tech tree, docked on the right on the advisor's suggestion; the Tech tree button at the top of the right bar lights and names what is new (where a fourth hero stands, V selects him instead)"],
     ['Production strip', 'Under the Build button: click an item to cancel the last one queued; click a ready structure to place it'],
     ['G', 'Toggle repair on the selected structure'],
     // round6:B begin. Heroes in free play: the Z X C V row for a skirmish with heroes on.
@@ -2991,17 +3078,19 @@ const body: CSSProperties = {
   flexWrap: 'wrap',
 };
 
-/** Width and scroll only: the console face (background, edge, bevel) is .fl-d-side in styles.css. */
+/**
+ * Width and padding only: the bar never scrolls (overflow hidden, its layout in .fl-d-side in
+ * styles.css, fireline-heroes-design.md U1.2), and the console face is there too.
+ */
 const sidebar: CSSProperties = {
   width: 268,
   flex: '0 0 268px',
-  maxHeight: '100%',
-  overflowY: 'auto',
+  height: '100%',
+  overflow: 'hidden',
   padding: 10,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 12,
 };
+/** A phone on its side: the bar is wide enough for the radar beside credits, power and Build. */
+const SHORT_BAR_W = 280;
 
 /** Finger-sized: 40px tall, the smallest target that is reliable on a phone. */
 const touchBtn: CSSProperties = { minHeight: 40, padding: '6px 12px', fontSize: '0.85rem' };

@@ -118,6 +118,8 @@ import { sections as generalOrderSections } from './drive-general';
 import { sections as engineerSections } from './drive-engineer';
 import { sections as doctrineSections } from './drive-doctrine';
 import { sections as aceSections } from './drive-ace';
+// fireline-heroes-design.md section 6: the Tech tree button's news and the advisor's research.
+import { sections as techNewsSections } from './drive-technews';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -3401,6 +3403,8 @@ if (!CAMPAIGN_ONLY) {
     ...doctrineSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1), from scripts/drive-ace.ts.
     ...aceSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The battle screen (fireline-heroes-design.md §6): the Tech tree button's news, from scripts/drive-technews.ts.
+    ...techNewsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

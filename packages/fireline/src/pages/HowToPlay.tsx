@@ -322,6 +322,19 @@ export default function HowToPlay() {
               The letter keys work with the window open or closed, on the list the Build button names; <kbd>Tab</kbd> changes the
               list. A list's fifteenth item onwards has no key: click it in the tree.
             </li>
+            {/* fireline-heroes-design.md section 6: the Tech tree button and the right bar that never scrolls. */}
+            <li>
+              The <strong>Tech tree</strong> button at the top of the right bar lights when something opens: it names what is new
+              ("New: Tank"), says <strong>Research ready</strong> when a Research Lab first stands or an upgrade opens, and{' '}
+              <strong>Lab idle</strong> when research ends with more on offer. Press it, or <kbd>V</kbd>, and the tree opens on
+              the right on the advisor&apos;s suggestion, with why, and what was new. Opening it, looking at a list or queuing an
+              item puts the light out.
+            </li>
+            <li>
+              The right bar never scrolls. Under the radar, its tabs show the <strong>Selection</strong>, your{' '}
+              <strong>Forces</strong> and, in modes with gauges, their <strong>Status</strong>; when a selection will not fit, it
+              splits into Units, Orders and Info, and a long list turns pages.
+            </li>
             <li>
               When a structure is ready and you pick it up, the window steps aside while you place it and comes back afterwards.
               Under the Build button, the <strong>production strip</strong> shows everything under way; click a ready structure
@@ -654,7 +667,7 @@ export default function HowToPlay() {
             Advanced tech only. A Helipad builds, rearms and repairs two aircraft: an aircraft out of ammunition flies home by
             itself, and <strong>Return to base</strong> in the selection panel sends one home at any time, to land, rearm, be
             repaired for nothing and stay parked. Aircraft are repaired only on their Helipad. To bring air cover into a fight,
-            click <strong>All aircraft</strong> or a kind in the sidebar's Forces list (wherever they are on the map), then
+            click <strong>All air</strong> or a kind on the right bar's Forces tab (wherever they are on the map), then
             right-click the enemy; click it again to go to them. They fly over water, rock and structures, and only
             anti-air (Skyhunters, Flak Tracks, Flak Cannons, Interceptors) and machine guns can reach them. Once a Research Lab
             stands, the build window's Research tab offers upgrades, one at a time, that last the rest of the battle: six with

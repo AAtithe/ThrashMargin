@@ -299,49 +299,78 @@ Today the aside (`GameScreen.tsx`, `overflowY: auto`, class `fl-scroll`) scrolls
 818 px). The largest blocks are the square radar (about 278 px), the Orders panel (up to about 520 px with
 24 units selected) and the Key bindings legend, open by default early in a battle (about 250 px).
 
-- [ ] **U1.1 A Playwright check first** (`scripts/tours/fireline-sidebar.cjs`): `aside.scrollHeight <=
+- [x] **U1.1 A Playwright check first** (`scripts/tours/fireline-sidebar.cjs`): `aside.scrollHeight <=
   clientHeight + 1`, no inner scroll box, no sideways scroll, radar at least 132 px, and `fl-credits`,
   `fl-power`, `fl-minimap`, `fl-build-open`, `fl-tech-open` fully on screen, at 1280x720, 1366x768,
   1440x900, 1920x1080, 375x812 and 812x375, across: an empty battle with the legend remembered open; 24
   mixed units; a lone hero; a Training Centre with Projects; a structure with a level and a garrison;
   research with five full queues; Grand War, Industry and Intel at once; eras on. It records today's
   failures before anything changes.
-- [ ] **U1.2 A fixed column**: `height: 100%`, `overflow: hidden`, no `fl-scroll`; stacked phones a fixed
+- [x] **U1.2 A fixed column**: `height: 100%`, `overflow: hidden`, no `fl-scroll`; stacked phones a fixed
   44%. Top to bottom: the Tech tree button; Credits and Power in one compact row (48 px; used and made move
   to the tooltip); a status strip only when a mode gauge is on (one 24 px line per gauge, at most two
   rows, the rest in a Status tab, Grand War's ids kept); Build and the queue strip (never wraps; cells
   shrink to icons at six); the radar, flexible from 248 down to 132 px; then the deck.
-- [ ] **U1.3 The deck**: one tabbed panel taking the rest of the height, tabs Selection, Forces and Status
+- [x] **U1.3 The deck**: one tabbed panel taking the rest of the height, tabs Selection, Forces and Status
   (Status only when needed). It follows the selection; a click on a tab holds until the selection changes.
   Forces chips become icon and count, the name in the label.
-- [ ] **U1.4 Fit levels** (`useDeckFit`, after `useBarFit`), measured before paint: 0 full; 1 compact rows
+- [x] **U1.4 Fit levels** (`useDeckFit`, after `useBarFit`), measured before paint: 0 full; 1 compact rows
   (no portrait, blurb clamped to two lines, notes one line); 2 the radar at its minimum; 3 Selection split
   into Units (the grid paged "1-12 of 24"), Orders and Info. Nothing in the aside ever scrolls.
-- [ ] **U1.5 Key bindings leave the aside**: the legend is deleted (they stay in the Help dialog); the empty
+- [x] **U1.5 Key bindings leave the aside**: the legend is deleted (they stay in the Help dialog); the empty
   prompt reads "Nothing selected: click a unit or drag a box. Press ? for keys."
-- [ ] **U1.6 Tours**: no step targets the legend or the Forces chips; new ids `fl-tech-open` and
+- [x] **U1.6 Tours**: no step targets the legend or the Forces chips; new ids `fl-tech-open` and
   `fl-deck-tab-*`; the Grand War step's gauge stays in view.
 
-- [ ] **U2.1 The button** (`#fl-tech-open`, full width at the top of the aside, key V, rebindable as
+- [x] **U2.1 The button** (`#fl-tech-open`, full width at the top of the aside, key V, rebindable as
   `techtree` in `KEY_COMMANDS`). At rest "Tech tree". Lit (`data-news="1"`): an accent border, a dot and
   one pulse (none with reduced motion), and it says what is new: "New: Tank", "New: Tank, Medic +2",
   "Research ready" when a Lab first stands or an upgrade opens, "Lab idle" when research ends with more
   on offer. The full list in its label and a `LiveRegion`.
-- [ ] **U2.2 When it lights and clears** (a `techNews` store beside `fresh`, fed by the unlock effect in
+- [x] **U2.2 When it lights and clears** (a `techNews` store beside `fresh`, fed by the unlock effect in
   `GameScreen.tsx`, research diffed the same way): nothing at battle load; opening the tree clears all;
   seeing an item's tab clears that tab; queuing an item clears it; starting research clears "Lab idle".
   Unit-tested.
-- [ ] **U2.3 Where it opens**: the same build window docked on the right against the aside (`side:
+- [x] **U2.3 Where it opens**: the same build window docked on the right against the aside (`side:
   'right'`), in tree view without changing the saved preference, one window at a time. It opens on the tab
   of `advise()`'s suggestion (even with the advisor toggle off; the card rings still follow the toggle),
   or the newest news item, focused, scrolled into view and ringed, with "Suggested next: War Factory, and
   why" and news chips in its header. Touch: a 44 px button and the full-screen sheet on the suggested item.
-- [ ] **U2.4 The advisor also suggests research** (today it never does), so "Research ready" has an item to
+- [x] **U2.4 The advisor also suggests research** (today it never does), so "Research ready" has an item to
   point at.
-- [ ] **U2.5 Checks**: `fireline-build-window.cjs` (a Generator lights "New: Refinery"; V opens the right
+- [x] **U2.5 Checks**: `fireline-build-window.cjs` (a Generator lights "New: Refinery"; V opens the right
   window with the advised card ringed; opening clears it; Build moves it left), `fireline-touch.cjs`, the
   guided tour's card placement clear of a right-docked window, `check:ui -- fireline` in both modes (new
   colours as tokens in both blocks), `npm run tours`, and a look at 1280x720 and 375 wide.
+
+### Built (2026-12-25)
+
+The bar is `src/game/RightBar.tsx`: `RightBar` lays it out (a flex column; a grid with the radar beside
+the controls on a phone, `data-form` stacked or short), `useDeckFit` folds the deck, `TechButton` is
+the button. Its pieces stay in `Sidebar.tsx` (`CashGauges`, `BuildOpenButton`, `ProductionStrip`,
+`StatusStrip`, `StatusPanel`, `SelectionPanel` with `part`, `ForcesPanel`); `BuildPanel` and the key
+bindings legend are gone. The news rules are pure functions in `src/game/techNews.ts`, held in the
+`techNews` store (`buildStores.ts`) and tested in `scripts/drive-technews.ts` (in `npm run drive`), which
+also tests the advisor's research (`researchPick`, `buildPlan.ts`). Where this differs from the plan:
+
+- **Fit level 3 can still overflow** in a phone on its side (about 100 pixels of deck): a panel too tall
+  even split turns pages beside the tabs (`PagedBody`: CSS columns, one shown, "1/3"), never a scroll.
+  At level 3 on a desktop the radar takes back any room the split frees.
+- **The radar's minimum is its frame**, 142 pixels, so the map inside is the 132 the check asks for.
+- **V and the fourth hero.** Z X C V are the heroes where heroes are in play. V opens the tree unless a
+  fourth hero stands in the bar (then V is his, as before); a key the player moves the tree to always
+  opens it, and V stays the hero's when it does (`remapKey` would otherwise read V as nothing).
+- **Phones**: an empty queue strip gives its line to the deck; Credits and Power sit one above the other
+  beside the radar on a phone on its side (a bar 280 pixels wide there, was 228).
+- **Grand War's line** carries `fl-grand-gauge`, `fl-grand-sites` and `fl-grand-open` (a button labelled
+  War); the full gauge on the Status tab has none of them, so each id is on the page once. The guided
+  run's Grand War step now says "Press War on the Grand War line".
+- The tour card keeps clear of any docked build window it is not pointing into (`GuidedTour.tsx`).
+- `window.__flSelect` (development builds only) lets the sidebar check select a structure by id.
+
+The check (`scripts/tours/fireline-sidebar.cjs`, run by `npm run tours -- fireline` after the top bar)
+recorded 111 failures against the old bar and none against this one. `checkTechButton` in
+`fireline-build-window.cjs` covers U2.5.
 
 ## 7. Every strand, every time
 
@@ -367,3 +396,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: G0.1 to G0.4, E1 and E2 built: the hero errand in the simulation for the Spy, Engineer and Commando, captures broken by any wound, charges and captures checked in saves, round 6's doctrine numbers corrected, the Engineer's mending and sweep, the computer's mending and patrol (`scripts/drive-engineer.ts`).
 - 2026-12-25: D1, the doctrine Generals' signature powers behind `setup.generalCommand` (§5.1).
 - 2026-12-25: A1 (the Ace's kill marks, painted or plain) built: `ace.ts`, `drive-ace.ts`; hero talents now survive a reload.
+- 2026-12-25: U1.1 to U1.6 and U2.1 to U2.5, the right bar that never scrolls and the Tech tree button; `RightBar.tsx`, `techNews.ts`, `scripts/tours/fireline-sidebar.cjs`, `scripts/drive-technews.ts`.

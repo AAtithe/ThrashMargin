@@ -29,6 +29,7 @@
 const { chromium } = require('playwright');
 const { checkBuildWindow } = require('./fireline-build-window.cjs');
 const { checkTopBar } = require('./fireline-topbar.cjs');
+const { checkSidebar } = require('./fireline-sidebar.cjs');
 const path = require('path');
 
 const BASE = process.env.TOUR_BASE || 'http://localhost:5306';
@@ -367,6 +368,8 @@ async function main() {
     if (!GRAND && !process.env.TOUR_SKIP_BW) await checkBuildWindow(browser, BASE, problems, OUT);
     // The top bar at every width, and really in and out of fullscreen (fireline-topbar.cjs).
     if (!GRAND && !process.env.TOUR_SKIP_BW) await checkTopBar(browser, BASE, problems, OUT);
+    // The right bar never scrolls, in eight battles at six sizes (fireline-sidebar.cjs).
+    if (!GRAND && !process.env.TOUR_SKIP_BW) await checkSidebar(browser, BASE, problems, OUT, { quick: !!process.env.TOUR_QUICK });
   } finally {
     await browser.close();
   }

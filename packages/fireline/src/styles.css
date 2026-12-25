@@ -5871,33 +5871,6 @@ kbd {
 .fl-d-stance > button {
   flex: 1;
 }
-.fl-d-legend {
-  margin: 0;
-  display: grid;
-  gap: 0;
-  font-size: 0.7rem;
-}
-.fl-d-legend > div {
-  display: grid;
-  grid-template-columns: 112px 1fr;
-  gap: 8px;
-  align-items: baseline;
-  padding: 3px 0;
-  border-bottom: 1px dashed var(--d-groove);
-}
-.fl-d-legend > div:last-child {
-  border-bottom: none;
-}
-.fl-d-legend dt {
-  color: var(--ui-text);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.fl-d-legend dd {
-  margin: 0;
-  color: var(--ui-text-soft);
-}
-
 /* ---- Build buttons ------------------------------------------------------------------------ */
 
 .fl-build {
@@ -8216,50 +8189,13 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
   box-shadow: 0 0 0 1px var(--d-btn-rule);
 }
 
-/* With nothing selected: a one-line prompt, and the key bindings folded once learned. */
-.fl-d-legend-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+/* With nothing selected: a one-line prompt (the key bindings are in the Controls dialog, ?). */
 .fl-d-legend-prompt {
   margin: 0;
   font-size: 0.74rem;
   line-height: 1.4;
   color: var(--ui-text-soft);
 }
-.fl-d-legend-wrap > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--d-label);
-  cursor: pointer;
-  list-style: none;
-}
-.fl-d-legend-wrap > summary::-webkit-details-marker {
-  display: none;
-}
-.fl-d-legend-wrap > summary::before {
-  content: "▸";
-  display: inline-block;
-  transition: transform 0.15s;
-}
-.fl-d-legend-wrap[open] > summary::before {
-  transform: rotate(90deg);
-}
-.fl-d-legend-wrap > summary:hover {
-  color: var(--ui-text);
-}
-.fl-d-legend-wrap > summary:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
-}
-
 /* Build tree: a locked item keeps its name and cost readable; only the picture goes grey. */
 .fl-build[data-state="locked"] {
   opacity: 1;
@@ -8471,13 +8407,11 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
   background-position: 50% 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .fl-d-legend-wrap > summary::before,
   .fl-d-feed > div,
   .fl-cmd {
     transition: none;
   }
 }
-:root[data-motion="off"] .fl-d-legend-wrap > summary::before,
 :root[data-motion="off"] .fl-d-feed > div,
 :root[data-motion="off"] .fl-cmd {
   transition: none;
@@ -8490,9 +8424,6 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
     min-height: 40px;
   }
   .fl-sel-cell {
-    min-height: 40px;
-  }
-  .fl-d-legend-wrap > summary {
     min-height: 40px;
   }
 }
@@ -10220,3 +10151,501 @@ div:not(.fl-dock):has(> .fl-objectives-pill[data-touch]) > .fl-banners {
 .fl-editor-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .fl-custom-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: flex-start; }
 .fl-custom-map .fl-map-thumb { width: 192px; height: 192px; max-width: 100%; }
+
+/* ---- The right bar that never scrolls (fireline-heroes-design.md, section 6) ----------------
+   A fixed column: Tech tree, Credits and Power, the status strip, Build and its queue, the radar,
+   and the deck taking the rest. RightBar.tsx folds the deck (data-fit 1 to 3) until it fits; nothing
+   in the bar scrolls. On a phone the radar sits beside the controls (data-form stacked and short). */
+.fl-d-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+.fl-d-side > * {
+  min-width: 0;
+}
+.fl-d-side[data-form="stacked"],
+.fl-d-side[data-form="short"] {
+  display: grid;
+  gap: 6px 8px;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.fl-d-side[data-form="stacked"] {
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+  grid-template-areas:
+    "radar tech"
+    "radar cash"
+    "radar build"
+    "radar strip"
+    "status status"
+    "deck deck";
+}
+.fl-d-side[data-form="short"] {
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+  grid-template-areas:
+    "radar tech"
+    "radar cash"
+    "radar build"
+    "strip strip"
+    "status status"
+    "deck deck";
+}
+.fl-rb-tech { grid-area: tech; }
+.fl-rb-cash { grid-area: cash; }
+.fl-rb-status { grid-area: status; }
+.fl-rb-build { grid-area: build; }
+.fl-rb-strip { grid-area: strip; }
+.fl-rb-radar { grid-area: radar; }
+.fl-d-side[data-form="stacked"] .fl-rb-radar,
+.fl-d-side[data-form="short"] .fl-rb-radar {
+  align-self: start;
+}
+.fl-d-side .fl-d-radar {
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+}
+.fl-d-side[data-form="column"] .fl-rb-radar {
+  flex: 0 0 auto;
+}
+.fl-rb-build .fl-build-open-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fl-d-side .fl-build-open {
+  min-height: 36px;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .fl-d-side .fl-build-open { min-height: 40px; }
+}
+
+/* The Tech tree button (U2.1): at rest a plain key; lit, an accent border, a dot and one pulse. */
+.fl-tech-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px 4px 10px;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--ui-text);
+  text-align: left;
+  background: linear-gradient(180deg, var(--d-btn-hi), var(--d-btn));
+  border: 1px solid var(--d-btn-rule);
+  border-radius: 5px;
+  box-shadow: inset 0 1px 0 var(--d-bevel), 0 1px 2px var(--d-drop-soft);
+  cursor: pointer;
+}
+.fl-tech-open:hover,
+.fl-tech-open[data-open="1"] {
+  background: var(--d-btn-on);
+}
+.fl-tech-open:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.fl-tech-word {
+  flex: 0 0 auto;
+  font-family: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 0.74rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.fl-tech-news {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.fl-tech-open kbd {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.fl-tech-open[data-news="1"] {
+  border-color: var(--ui-accent);
+  box-shadow: inset 0 0 0 1px var(--ui-accent), 0 1px 2px var(--d-drop-soft);
+  animation: fl-tech-pulse calc(900ms * var(--tm-motion, 1)) ease-out 1;
+}
+.fl-tech-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+}
+@keyframes fl-tech-pulse {
+  0% { box-shadow: 0 0 0 0 var(--ui-accent); }
+  100% { box-shadow: inset 0 0 0 1px var(--ui-accent), 0 0 0 8px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-tech-open[data-news="1"] { animation: none; }
+}
+:root[data-motion="off"] .fl-tech-open[data-news="1"] { animation: none; }
+@media (pointer: coarse) {
+  .fl-tech-open { min-height: 44px; font-size: 0.85rem; }
+}
+
+/* Credits and Power in one row of 48 pixels (stacked one above the other on a phone on its side). */
+.fl-d-cash {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.fl-d-cash[data-stack="1"] {
+  flex-direction: column;
+  gap: 4px;
+}
+.fl-d-cash .fl-d-gauge {
+  gap: 3px;
+  padding: 4px 7px 5px;
+  min-height: 0;
+}
+.fl-d-cash .fl-d-credits {
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.fl-d-cash[data-stack="0"] .fl-d-credits {
+  min-width: 84px;
+}
+.fl-d-cash .fl-d-credits .fl-credits-value {
+  font-size: 1.15rem;
+}
+.fl-d-cash .fl-d-power {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fl-d-cash .fl-d-meter {
+  height: 7px;
+}
+.fl-d-cash .fl-d-gauge-sub {
+  justify-content: flex-end;
+  font-size: 0.6rem;
+  line-height: 1;
+}
+.fl-d-cash[data-stack="1"] .fl-d-gauge-sub {
+  display: none;
+}
+/* Stacked, each gauge is one line: its label beside its figure or its lamps. */
+.fl-d-cash[data-stack="1"] .fl-d-gauge {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px;
+}
+.fl-d-cash[data-stack="1"] .fl-d-credits .fl-credits-value {
+  font-size: 0.9rem;
+}
+.fl-d-cash[data-stack="1"] .fl-d-power .fl-d-gauge-label {
+  flex: 0 0 auto;
+}
+.fl-d-cash[data-stack="1"] .fl-d-meter {
+  flex: 1 1 auto;
+  min-width: 18px;
+}
+.fl-d-cash[data-stack="1"] .fl-d-gauge-label {
+  gap: 4px;
+  letter-spacing: 0.06em;
+}
+
+/* The status strip: one 24 pixel line per mode gauge, at most two. */
+.fl-d-status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-d-status-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 6px;
+  font-size: 0.7rem;
+  color: var(--ui-text-soft);
+  background: var(--d-well);
+  border: 1px solid var(--d-well-rule);
+  border-radius: 4px;
+}
+.fl-d-status-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fl-d-status-body b {
+  color: var(--ui-text);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.fl-d-status-body [data-cut="1"] {
+  padding: 0 4px;
+  border-radius: 2px;
+  font-weight: 700;
+  color: var(--ui-ground);
+  background: var(--ui-warn);
+}
+.fl-d-status-name {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--d-label);
+}
+.fl-d-status-btn,
+.fl-d-status-more {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--ui-text);
+  background: var(--d-btn);
+  border: 1px solid var(--d-btn-rule);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.fl-d-status-btn {
+  border-color: var(--ui-accent);
+}
+.fl-d-status-btn:hover,
+.fl-d-status-more:hover {
+  background: var(--d-btn-on);
+}
+.fl-d-status-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The production strip never wraps: its cells shrink to icons as the queues fill. */
+.fl-d-side .fl-strip {
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-height: 36px;
+}
+.fl-d-side .fl-strip-cell {
+  flex: 0 1 52px;
+  min-width: 0;
+}
+.fl-d-side .fl-strip-item {
+  width: 100%;
+}
+
+/* The deck: tabs, and one panel taking the rest of the height. */
+.fl-deck {
+  grid-area: deck;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fl-deck-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-bottom: 1px solid var(--d-groove);
+}
+.fl-deck-tab {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--d-label);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.fl-deck-tab[aria-selected="true"] {
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-accent);
+}
+.fl-deck-tab:hover {
+  color: var(--ui-text);
+}
+.fl-deck-tab:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .fl-deck-tab { min-height: 40px; }
+}
+.fl-deck-count {
+  padding: 0 4px;
+  border-radius: 2px;
+  font-size: 0.6rem;
+  letter-spacing: 0;
+  color: var(--ui-ground);
+  background: var(--ui-accent);
+}
+.fl-deck-pager {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.66rem;
+  color: var(--ui-text-soft);
+}
+.fl-deck-pager button,
+.fl-sel-pager button {
+  min-width: 26px;
+  font: inherit;
+}
+.fl-deck-pager button {
+  height: 22px;
+  padding: 0 4px;
+  color: var(--ui-text);
+  background: var(--d-btn);
+  border: 1px solid var(--d-btn-rule);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.fl-deck-pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fl-deck-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.fl-deck-pages[data-paged="1"] {
+  height: 100%;
+  column-count: 1;
+  column-gap: 24px;
+  column-fill: auto;
+}
+.fl-deck-pages[data-paged="1"] > * > * {
+  break-inside: avoid;
+}
+.fl-sel-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.7rem;
+  color: var(--ui-text-soft);
+}
+.fl-d-forces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fl-d-forces .fl-d-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 4px;
+}
+.fl-d-chip-n {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+}
+
+/* Fit level 1 and on: compact rows. No portrait, the blurb in two lines, each note in one. */
+.fl-d-side[data-fit="1"] .fl-sel-hero,
+.fl-d-side[data-fit="2"] .fl-sel-hero,
+.fl-d-side[data-fit="3"] .fl-sel-hero {
+  display: none;
+}
+.fl-d-side:not([data-fit="0"]) .fl-sel-blurb {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.fl-d-side:not([data-fit="0"]) .fl-sel > span,
+.fl-d-side:not([data-fit="0"]) .fl-sel-note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fl-d-side:not([data-fit="0"]) .fl-sel {
+  gap: 4px !important;
+}
+.fl-d-side:not([data-fit="0"]) .fl-sel-grid {
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+}
+
+/* The build window docked on the right, against the bar (U2.3): the left dock, mirrored. */
+.fl-bw[data-docked="1"][data-side="right"] {
+  border-left: 1px solid var(--ui-tree-rule);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  box-shadow: -14px 6px 36px var(--ui-shadow), -2px 0 0 var(--ui-accent) inset;
+  transform-origin: right center;
+  animation-name: fl-bw-out-right;
+}
+@keyframes fl-bw-out-right {
+  from {
+    transform: translateX(28px) scaleX(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+/* The item the Tech tree button opened on: ringed. */
+.fl-bw [data-suggest="1"] {
+  outline: 3px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.fl-bw-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-tree-rule);
+  font-size: 0.76rem;
+  color: var(--ui-text-soft);
+}
+.fl-bw-suggest-line {
+  margin: 0;
+  line-height: 1.4;
+}
+.fl-bw-suggest-line strong {
+  color: var(--ui-text);
+}
+.fl-bw-news {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fl-bw-news-chip {
+  min-height: 24px;
+  padding: 1px 8px;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ui-text);
+  background: var(--ui-tint-accent);
+  border: 1px solid var(--ui-accent);
+  border-radius: 12px;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .fl-bw-news-chip { min-height: 40px; }
+}
