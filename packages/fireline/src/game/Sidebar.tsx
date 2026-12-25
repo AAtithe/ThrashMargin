@@ -9,6 +9,9 @@ import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
 import { enemiesOf, isAlly } from '../sim/sides';
 import { arsenalHeld, arsenalOf } from '../sim/sites';
 import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
+// The Ace's kill marks (ace.ts).
+import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REPAINT_TICKS } from '../sim/rules';
+import { aceShown, asSeen } from '../sim/ace';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
@@ -1619,6 +1622,18 @@ function OrdersLegend({ early }: { early: boolean }) {
 // round6:D. Formations and squads: the formation row and the touch group chips (fireline-round6-design.md).
 import { FormationControls } from './Formations';
 
+/** The Ace's kill marks and colours, in a line (ace.ts); `mine` for our own Ace, else an enemy Ace we know. */
+function aceLine(state: GameState, u: Unit, mine: boolean): string {
+  const h = u.hero!;
+  const n = h.marks ?? 0;
+  const marks = `${n} kill mark${n === 1 ? '' : 's'}`;
+  if (!mine) return h.painted ? `${marks}, painted on${n >= ACE_DREAD_MARKS ? ': our troops near her waver' : ''}.` : `${marks}. Plain colours, but we know her.`;
+  const repaint = h.repaint !== undefined ? ` Repainting: ${Math.round((h.repaint / ACE_REPAINT_TICKS) * 100)}%, standing still.` : '';
+  if (h.painted) return `${marks}, painted on.${n >= ACE_DREAD_MARKS ? ` Enemy troops within ${ACE_DREAD_RADIUS} tiles who see her waver.` : ` At ${ACE_DREAD_MARKS} the enemy near her wavers.`} The enemy knows her and goes for her.${repaint}`;
+  const shown = aceShown(state, u) ? ' Given away: the enemy knows her for now.' : ' The enemy takes her for an ordinary Tank.';
+  return `${marks}. Plain colours.${shown}${repaint}`;
+}
+
 export function SelectionPanel({
   state,
   selected,
@@ -1633,7 +1648,8 @@ export function SelectionPanel({
   /** Replaces the selection with these ids (the chips use it to take a kind out). */
   onSelect?: (ids: number[]) => void;
 }) {
-  const units = state.units.filter(u => selected.has(u.id));
+  // The Ace in plain colours (ace.ts): an enemy Ace we do not know reads as an ordinary Tank here too.
+  const units = state.units.filter(u => selected.has(u.id)).map(u => (u.kind === 'ace' && u.owner !== 0 ? asSeen(state, u, 0) : u));
   const building = state.buildings.find(b => selected.has(b.id));
   const { tip, bind } = useTip<BuildingKind | UnitKind>();
   // Sell and Disband ask inside the page: window.confirm would throw the player out of fullscreen.
@@ -1786,6 +1802,11 @@ export function SelectionPanel({
           {units.some(u => u.auto === 'hunt') &&
             (units.some(u => u.auto === 'hunt' && u.autoGoal !== undefined) ? 'Hunting enemy structures. ' : 'Hunting: no enemy structures found yet, waiting. ')}
           Any other order, or Stop, ends it.
+        </span>
+      )}
+      {one && one.kind === 'ace' && one.hero && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-marks">
+          {aceLine(state, one, mine)}
         </span>
       )}
       {one && one.modules && one.modules.length > 0 && (

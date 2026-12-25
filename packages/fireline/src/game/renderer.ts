@@ -13,6 +13,8 @@ import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
 import { phantomSeenThrough } from '../sim/doctrine';
 import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
+import { acePainted, asSeen } from '../sim/ace';
+import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS } from '../sim/rules';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
@@ -765,7 +767,8 @@ export class Renderer {
       }
       // Aircraft are drawn in their own pass, after every ground unit (below).
       if (UNITS[u.kind].category === 'air') aloft.push({ u, x, y });
-      else drawn.push({ u, x, y });
+      // The Ace in plain colours (ace.ts): to us an ordinary Tank, unless we know her.
+      else drawn.push({ u: u.kind === 'ace' && u.owner !== 0 ? asSeen(cur, u, 0) : u, x, y });
     }
     // Armour Command (round 11): wrecks on ground side 0 sees, and the mines side 0 knows of, under the units.
     if (cur.wrecks)
@@ -929,6 +932,8 @@ export class Renderer {
       const group = u.owner === 0 ? ov.groupOf?.get(u.id) : undefined;
       if (group !== undefined) groupBadge(ctx, x, y + r + 1, group);
       if (u.hero) drawHeroBadge(ctx, x - r + 4, y - r - 13, u.hero.level);
+      // The Ace's kill marks: painted, a tally anyone may read; plain, only on our own, faint.
+      if (u.kind === 'ace' && u.hero && (u.hero.marks || u.hero.repaint !== undefined)) drawKillMarks(ctx, x + r - 2, y - r - 13, u.hero.marks ?? 0, acePainted(u), u.hero.repaint, cur.tick);
     }
 
     // round6:C. Generals (fireline-round6-design.md): the command aura's ring round each General drawn.
@@ -2051,6 +2056,44 @@ function chevrons(ctx: CanvasRenderingContext2D, x: number, y: number, n: number
     ctx.strokeStyle = n >= 2 ? '#ffd75a' : '#e8c460';
     ctx.lineWidth = 1.5;
     ctx.stroke();
+  }
+}
+
+/**
+ * The Ace's kill marks (ace.ts): a tally plate, a stroke per mark (a slash through each five), left of
+ * the plate's right edge at (x, y). Painted it is bright (red once dread is on); plain, faint. A repaint
+ * under way draws its progress as a thin bar under the plate.
+ */
+function drawKillMarks(ctx: CanvasRenderingContext2D, x: number, y: number, marks: number, painted: boolean, repaint: number | undefined, tick: number) {
+  const shown = Math.min(marks, 20);
+  const groups = Math.ceil(shown / 5);
+  const w = Math.max(10, groups * 9 + 3);
+  const left = x - w;
+  ctx.globalAlpha = painted ? 1 : 0.55;
+  ctx.fillStyle = 'rgba(8,12,10,0.78)';
+  ctx.fillRect(left, y, w, 8);
+  ctx.strokeStyle = painted ? (marks >= ACE_DREAD_MARKS ? '#ff6b57' : '#f2efe6') : '#c8c4b8';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < shown; i++) {
+    const g = Math.floor(i / 5);
+    const k = i % 5;
+    const gx = left + 2 + g * 9;
+    if (k < 4) {
+      ctx.moveTo(gx + k * 2 + 0.5, y + 1.5);
+      ctx.lineTo(gx + k * 2 + 0.5, y + 6.5);
+    } else {
+      ctx.moveTo(gx - 0.5, y + 5.5);
+      ctx.lineTo(gx + 7.5, y + 2.5);
+    }
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (repaint !== undefined) {
+    ctx.fillStyle = 'rgba(8,12,10,0.78)';
+    ctx.fillRect(left, y + 9, w, 2.5);
+    ctx.fillStyle = (tick & 4) === 0 ? '#f2efe6' : '#c8c4b8';
+    ctx.fillRect(left, y + 9, w * Math.min(1, repaint / ACE_REPAINT_TICKS), 2.5);
   }
 }
 

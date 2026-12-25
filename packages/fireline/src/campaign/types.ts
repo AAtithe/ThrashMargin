@@ -40,6 +40,8 @@ export interface HeroRecord {
   wounded: boolean;
   /** Hero talents (2026-12-10; rules.ts HERO_TALENTS): the pick at each tier, 'a' or 'b'. Absent: none chosen. */
   talents?: ('a' | 'b' | null)[];
+  /** The Ace only (fireline-heroes-design.md §3 A1): kill marks carried between missions, 1 to ACE_MARKS_MAX. Absent: none. */
+  marks?: number;
 }
 
 export interface MissionRecord {

@@ -380,6 +380,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's
   phantoms are `s.phantoms`, never units, so nothing counts them; what sees through them is the Spy's
   unmasking rule (`spottedBy`). Off, nothing reads it. Tested in `scripts/drive-doctrine.ts` (inside `npm run drive`).
+- **Fireline's Ace keeps kill marks** (`fireline-heroes-design.md` §3 A1, `src/sim/ace.ts`): one per enemy unit,
+  carried between missions in her hero record. Plain (the default), the enemy sees an ordinary Tank (`asSeen`, used
+  by the renderer, the selection panel and `seatView`; never by the rules) and the computer's Spy leaves her alone
+  until three hits in ten seconds give her away. Painted, the computer's troops go for her first, and with five or
+  more marks enemy ground units near her that see her waver (`Unit.dread`). Anything a screen shows of an enemy Ace
+  goes through `asSeen`, or plain colours leak. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside
+  `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

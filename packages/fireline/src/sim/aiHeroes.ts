@@ -26,6 +26,7 @@
  */
 import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { assassinTarget } from './spies';
+import { aceKnown } from './ace';
 import { workingIntel } from './structures';
 import { buildingCentre, dist, distToBuilding } from './grid';
 import { abilityProblem, doAbility } from './mission';
@@ -467,6 +468,8 @@ function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
   let bestD = ASSASSIN_HUNT;
   for (const v of s.units) {
     if (!assassinTarget(s, owner, v)) continue;
+    // The Ace in plain colours is an ordinary Tank to it, until she is given away (ace.ts).
+    if (!aceKnown(s, v, owner)) continue;
     const d = dist(u.x, u.y, v.x, v.y);
     if (d > bestD) continue;
     if (workingIntel(s, v.owner).some(i => dist(buildingCentre(i).x, buildingCentre(i).y, v.x, v.y) <= INTEL_SWEEP_RADIUS + 2)) continue;

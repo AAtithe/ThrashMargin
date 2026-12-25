@@ -127,13 +127,14 @@ Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
 
 Today: a prototype tank with Overdrive; the computer just rides her with the wave.
 
-- [ ] **A1 Kill marks, painted or plain.** Each kill adds a mark (`ACE_MARKS_MAX = 20`). Painted, with
+- [x] **A1 Kill marks, painted or plain.** Each kill adds a mark (`ACE_MARKS_MAX = 20`). Painted, with
   `ACE_DREAD_MARKS = 5` or more, enemy ground units within `ACE_DREAD_RADIUS = 6` that see her waver
   (vehicles reload x1.2, infantry suppressed). Plain (the default), enemies see an ordinary Tank (renderer
   and `seatView`), and the computer's targeting ignores her, until three hits in ten seconds give her
   away for 30 seconds. Repainting takes `ACE_REPAINT_TICKS = 50` standing still. Counter: break sight;
   elite units and a General near by are immune; an enemy Spy or Intelligence Centre sees through plain
   colours. Marks carry between missions.
+  Built 2026-12-25 (§3.1 below).
 - [ ] **A2 Bailed out, walking home.** Her tank's death leaves her on foot (60 hp, unseen beyond
   `ACE_AFOOT_SPOT = 3`, marks halved). Within two tiles of her War Factory or Command Yard she remounts
   after `ACE_REMOUNT_TICKS = 300` (800 credits in free play, free in missions). A second death is the old
@@ -151,6 +152,39 @@ Today: a prototype tank with Overdrive; the computer just rides her with the wav
   seconds of x1.3 damage, immune to dread, each kill restoring 10%.
 - [ ] **A6 Take the wheel.** On foot, climb into one of your own tanks beside her and fight it as the Ace
   (her level, talents, marks and Overdrive on its stats). Her prototype comes back only at home.
+
+### 3.1 A1 as built
+
+`src/sim/ace.ts`, constants `ACE_*` in `rules.ts`, `scripts/drive-ace.ts` (ten sections in `npm run drive`).
+
+- **Marks.** `HeroState.marks`, one per enemy unit she destroys (a structure is none), to `ACE_MARKS_MAX`. In a
+  campaign the Ace standing at the end brings her marks home (`missionOutcome`, `applyOutcome`, `HeroRecord.marks`,
+  never fewer than she brought); fallen, she keeps the marks she brought. In free play a recruited-again Ace gets
+  hers back (`heroFallen.ace.marks`).
+- **Repaint.** `{type:'paint', id}` starts a repaint (`HeroState.repaint`, ticks) and stops her; any move
+  stops it, and a second press cancels it. Buttons: Repaint in the selection panel (`selectionActions.ts`, never
+  the F key) and a colours button beside Overdrive on the hero bar.
+- **Plain.** `asSeen(s, u, viewer)` turns an unknown enemy Ace into a Tank at the same share of health for the
+  renderer, the selection panel and an online seat's view (`seatView`, so a view swapped twice loses the
+  disguise: harmless, a view is never stepped or sent). `aceKnown` is true for her own team, painted, given away
+  (`HeroState.shown`, after `ACE_GIVEAWAY_HITS` enemy hits in `ACE_GIVEAWAY_TICKS`, kept in `HeroState.hits`), or
+  with an enemy Spy or working Intelligence Centre in reach (`spottedBy`, now exported from `spies.ts`).
+- **Dread.** Painted with `ACE_DREAD_MARKS`, every `ACE_DREAD_SCAN` ticks enemy ground units within
+  `ACE_DREAD_RADIUS` and within their own sight of her get `Unit.dread` for `ACE_DREAD_TICKS`: reload
+  `ACE_DREAD_RELOAD` times slower; with Infantry Command a soldier is pinned (suppression raised to
+  `SUPPRESS_AT`) instead. Immune: elite, in their General's aura, heroes and Generals; smoke round her hides her.
+  Infantry without Infantry Command waver like vehicles (the design's "suppressed" needs that toggle).
+- **The computer.** `acquire` scores a painted enemy Ace `ACE_FOCUS_TILES` nearer for a computer side only;
+  `aceAi` (from `runAi`, after the commander) switches its idle and attack-moving units within
+  `ACE_FOCUS_RANGE` to her. Given away in plain colours she is known (shown as the Ace, open to its Spy) but not
+  singled out: focused on every give-away, she was lost in Ace of Spades at Normal by the plan that wins it
+  (`campaign-check.ts`). It paints its own Ace with five marks while her wave gathers and repaints plain once she
+  is home. Its Spy's prey (`preyFor`) skips a plain Ace it does not know.
+- **No speed hook.** A1 changes no unit's speed; dread is a reload effect only.
+- **Found on the way.** `migrateState` dropped `HeroState.talents`, so a reloaded battle lost them; kept now.
+  And forged orders (`spies.ts` §13) could hand a War Factory's freshly recruited Ace to the Spy's side, giving it
+  two (drive-heroes "never more than one of each hero", seed b, once this round moved that battle): a hero never
+  comes out forged now, and the orders wait for the next vehicle.
 
 ## 4. The field General (`src/sim/generals.ts`, `scripts/drive-general.ts`)
 
@@ -332,3 +366,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: F1 field orders (Hold the line, Charge, Rally, the computer's use and its answer to a seen Charge) and F7 the Grand War Generals switch; `generalOrders.ts`, `aiGeneralOrders.ts`, `scripts/drive-general.ts`.
 - 2026-12-25: G0.1 to G0.4, E1 and E2 built: the hero errand in the simulation for the Spy, Engineer and Commando, captures broken by any wound, charges and captures checked in saves, round 6's doctrine numbers corrected, the Engineer's mending and sweep, the computer's mending and patrol (`scripts/drive-engineer.ts`).
 - 2026-12-25: D1, the doctrine Generals' signature powers behind `setup.generalCommand` (§5.1).
+- 2026-12-25: A1 (the Ace's kill marks, painted or plain) built: `ace.ts`, `drive-ace.ts`; hero talents now survive a reload.

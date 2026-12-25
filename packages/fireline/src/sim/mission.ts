@@ -54,7 +54,7 @@ import {
 import { computerSides, isAlly, isEnemy, peopleOf, playedByPerson, sidesOf, startOf } from './sides';
 import { addBuilding, addUnit, exploredOf, isStructure, log, newAiMemory, setupOf, updateExplored } from './state';
 // round6:B. Heroes in free play: the revive cooldown for a skirmish hero that falls.
-import { HERO_REVIVE_TICKS, TICKS_PER_SECOND } from './rules';
+import { ACE_MARKS_MAX, HERO_REVIVE_TICKS, TICKS_PER_SECOND } from './rules';
 // round7:planet begin
 import { spendSupport } from './planetLinks';
 // round7:planet end
@@ -258,7 +258,7 @@ export function setMaxHp(u: Unit, v: number): void {
  * side 0's Armour perk), half of it for a wounded hero. Unknown kinds and repeats are skipped.
  * Returns the heroes that found room. Used by missions and planet battles alike.
  */
-export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind; xp: number; wounded: boolean; talents?: string }[], x: number, y: number): Unit[] {
+export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind; xp: number; wounded: boolean; talents?: string; marks?: number }[], x: number, y: number): Unit[] {
   const list = heroes.filter((h, i, all) => UNITS[h.kind]?.hero && all.findIndex(o => o.kind === h.kind) === i);
   const placed = placeUnits(s, owner, list.map(h => h.kind), x, y);
   for (const u of placed) {
@@ -269,6 +269,9 @@ export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind
     // Hero talents: only when the career has chosen any, so a hero without them is the same object as before.
     const t = typeof carried.talents === 'string' && /^[ab-]{1,2}$/.test(carried.talents) && /[ab]/.test(carried.talents) ? carried.talents : undefined;
     if (t) u.hero.talents = t;
+    // The Ace's kill marks, carried from her last mission (ace.ts): only when she has any.
+    const marks = Math.min(ACE_MARKS_MAX, Math.floor(Number.isFinite(carried.marks) ? carried.marks! : 0));
+    if (u.kind === 'ace' && marks > 0) u.hero.marks = marks;
     const max = heroMaxHp(s, u, level);
     setMaxHp(u, max);
     u.hp = carried.wounded ? Math.max(1, Math.round(max / 2)) : max;
@@ -354,7 +357,7 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
   placeHeroes(
     s,
     0,
-    heroes.map(kind => ({ kind, xp: ctx.heroes[kind]!.xp, wounded: ctx.heroes[kind]!.wounded, talents: ctx.heroes[kind]!.talents })),
+    heroes.map(kind => ({ kind, xp: ctx.heroes[kind]!.xp, wounded: ctx.heroes[kind]!.wounded, talents: ctx.heroes[kind]!.talents, marks: ctx.heroes[kind]!.marks })),
     muster0.x,
     muster0.y,
   );
@@ -551,7 +554,8 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
   const won = m.result === 'won';
   const heroes: MissionOutcome['heroes'] = {};
   for (const [kind, xp] of Object.entries(m.fallen ?? {})) heroes[kind as HeroKind] = { xp: xp ?? 0, alive: false };
-  for (const u of s.units) if (u.owner === 0 && u.hero && u.hp > 0) heroes[u.kind as HeroKind] = { xp: u.hero.xp, alive: true };
+  // The Ace standing at the end brings her kill marks home (ace.ts).
+  for (const u of s.units) if (u.owner === 0 && u.hero && u.hp > 0) heroes[u.kind as HeroKind] = { xp: u.hero.xp, alive: true, ...(u.hero.marks ? { marks: u.hero.marks } : {}) };
   return {
     missionId: m.id,
     won,

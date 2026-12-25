@@ -317,6 +317,8 @@ export function aiDifficulty(s: GameState, owner: Owner): Difficulty {
   return owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
 }
 
+import { aceAi } from './ace';
+
 export function runAi(s: GameState, owner: Owner): void {
   // A passive mission enemy makes no decisions at all: its outpost and scripted units still fight
   // whatever comes in range, through the engine's own targeting.
@@ -329,7 +331,11 @@ export function runAi(s: GameState, owner: Owner): void {
     if (spot) doPlace(s, owner, ready!, spot.x, spot.y);
   }
   if (hook) hook(s, owner);
-  else commander(s, owner);
+  else {
+    commander(s, owner);
+    // The Ace's kill marks (ace.ts): its own Ace painted for an attack, its units on an enemy Ace they know. A no-op without an Ace.
+    aceAi(s, owner);
+  }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);
 }

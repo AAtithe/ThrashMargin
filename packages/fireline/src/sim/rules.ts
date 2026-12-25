@@ -608,7 +608,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 6,
     weapon: { kind: 'shell', damage: 70, range: 5.25, cooldown: 22 },
     requires: [],
-    blurb: 'A veteran tank commander in a prototype tank. Overdrive: faster and firing faster for a while.',
+    blurb: 'A veteran tank commander in a prototype tank. Overdrive: faster and firing faster for a while. Keeps a kill mark for every enemy unit: in plain colours she passes for a Tank, painted the enemy near her wavers.',
     hero: true,
   },
   // ---- Air power (round 4, workstream A): advanced tech only --------------------------------
@@ -2562,6 +2562,33 @@ export const ENGINEER_STRUCT_REPAIR = 1;
 export const ENGINEER_SWEEP_TICKS = 30;
 export const ENGINEER_SWEEP_REACH = 1;
 export const CHARGE_SPOT_RANGE = 3;
+/**
+ * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
+ * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
+ *
+ * - Painted, with ACE_DREAD_MARKS or more, enemy ground units within ACE_DREAD_RADIUS that can see her
+ *   (within their own sight) waver: reload ACE_DREAD_RELOAD times slower, and with Infantry Command a
+ *   soldier is pinned down. The mark is refreshed every ACE_DREAD_SCAN ticks and lasts ACE_DREAD_TICKS.
+ *   Elite units, units in their own General's aura, heroes and Generals are immune.
+ * - Plain (the default), the enemy sees an ordinary Tank and the computer's Spy leaves her alone, until
+ *   ACE_GIVEAWAY_HITS hits within ACE_GIVEAWAY_TICKS give her away for ACE_SHOWN_TICKS. An enemy Spy within SPY_SPOT_RANGE or a working enemy Intelligence Centre within
+ *   INTEL_SWEEP_RADIUS sees through plain colours.
+ * - Repainting either way takes ACE_REPAINT_TICKS standing still; moving stops it.
+ * - The computer's units prefer an enemy Ace wearing her marks painted as if she stood ACE_FOCUS_TILES
+ *   nearer, and switch to her within ACE_FOCUS_RANGE.
+ */
+export const ACE_MARKS_MAX = 20;
+export const ACE_DREAD_MARKS = 5;
+export const ACE_DREAD_RADIUS = 6;
+export const ACE_DREAD_RELOAD = 1.2;
+export const ACE_DREAD_SCAN = 5;
+export const ACE_DREAD_TICKS = 10;
+export const ACE_REPAINT_TICKS = 50;
+export const ACE_GIVEAWAY_HITS = 3;
+export const ACE_GIVEAWAY_TICKS = 100;
+export const ACE_SHOWN_TICKS = 300;
+export const ACE_FOCUS_TILES = 2;
+export const ACE_FOCUS_RANGE = 8;
 /**
  * Spies (fireline-spies-design.md). A Spy is unseen by everything but the other side's Spies: an enemy
  * Spy within SPY_SPOT_RANGE tiles unmasks him (and he unmasks it), and so does a working enemy

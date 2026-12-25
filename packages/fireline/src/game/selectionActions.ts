@@ -7,7 +7,8 @@ import { laySeaMineProblem } from '../sim/navalcommand';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
-import { BUILDINGS, UNITS } from '../sim/rules';
+import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
+import { isAce, paintProblem } from '../sim/ace';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
 // round7:structures begin.
 import { STRUCTURE_LEVELS } from '../sim/rules';
@@ -152,6 +153,21 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
       const ids = sel.units.filter(u => UNITS[u.kind].sweeper).map(u => u.id);
       return ids.length ? laySeaMineProblem(state, 0, ids) : null;
     },
+  },
+  // The Ace's kill marks (ace.ts): repaint her, marks painted on or plain colours. Never the F key (Overdrive's in a mission).
+  {
+    id: 'paint',
+    label: 'Repaint',
+    title: `Repaint the Ace in her other colours, standing still for ${ACE_REPAINT_TICKS / 10} seconds. Painted, her kill marks show: with ${ACE_DREAD_MARKS} or more, enemy troops near her who see her waver, but the enemy knows her and goes for her. Plain, the enemy takes her for an ordinary Tank until three hits in ten seconds give her away. Press again to stop a repaint.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? { type: 'paint', id: ace.id } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? paintProblem(state, 0, ace.id) : null;
+    },
+    noKey: true,
   },
   // Return to base: aircraft to their Helipad (rearm, repair, park), ships to their Naval Yard (mended there).
   {

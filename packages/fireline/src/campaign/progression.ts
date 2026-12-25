@@ -1,4 +1,4 @@
-import { HERO_KINDS, TALENT_LEVELS, heroLevelFor, type Difficulty, type HeroKind, type SupportPower } from '../sim/rules';
+import { ACE_MARKS_MAX, HERO_KINDS, TALENT_LEVELS, heroLevelFor, type Difficulty, type HeroKind, type SupportPower } from '../sim/rules';
 import { CAMPAIGN_LEVEL, isCampaignLevel, scaleMission, type CampaignLevel } from './difficulty';
 import type { MissionContext, MissionOutcome, MissionSpec, Perks } from '../sim/types';
 import { MISSIONS } from './missions';
@@ -239,7 +239,7 @@ export function missionContext(c: CampaignState, spec: MissionSpec, id: string, 
   const heroes: MissionContext['heroes'] = {};
   for (const h of heroesFor(c, spec)) {
     const rec = c.heroes[h] ?? freshHero();
-    heroes[h] = { xp: rec.xp, wounded: rec.wounded, ...(rec.talents?.some(x => x) ? { talents: talentString(rec) } : {}) };
+    heroes[h] = { xp: rec.xp, wounded: rec.wounded, ...(rec.talents?.some(x => x) ? { talents: talentString(rec) } : {}), ...(rec.marks ? { marks: rec.marks } : {}) };
   }
   const extraPowers: SupportPower[] = POWER_PERKS.filter(p => perkLevel(c, p.perk) > 0).map(p => p.power);
   const level = campaignLevel(c);
@@ -284,6 +284,16 @@ export function outcomeXp(spec: MissionSpec, outcome: MissionOutcome): number {
   return Math.round(base * (1 + XP_PER_EXTRA_STAR * extraStars)) + kills;
 }
 
+/**
+ * The Ace's kill marks after a mission (ace.ts): standing at the end, the marks she ended with (never fewer
+ * than she brought, to ACE_MARKS_MAX); fallen, the marks she brought. Any other hero, unchanged.
+ */
+function withMarks(rec: HeroRecord, fought: MissionOutcome['heroes'][HeroKind]): HeroRecord {
+  if (!fought?.alive || !fought.marks) return rec;
+  const marks = Math.min(ACE_MARKS_MAX, Math.max(rec.marks ?? 0, Math.floor(fought.marks)));
+  return marks > 0 ? { ...rec, marks } : rec;
+}
+
 /** Folds a finished mission into the campaign: xp, rank-ups and skill points, stars, heroes, unlocks. */
 export function applyOutcome(c: CampaignState, spec: MissionSpec, outcome: MissionOutcome): CampaignState {
   const gained = outcomeXp(spec, outcome);
@@ -308,7 +318,7 @@ export function applyOutcome(c: CampaignState, spec: MissionSpec, outcome: Missi
     const rec = c.heroes[k] ?? freshHero();
     const fought = outcome.heroes[k];
     heroes[k] = fought
-      ? { ...rec, xp: Math.max(rec.xp, Math.floor(fought.xp || 0)), wounded: !fought.alive }
+      ? withMarks({ ...rec, xp: Math.max(rec.xp, Math.floor(fought.xp || 0)), wounded: !fought.alive }, fought)
       : rec.wounded
         ? { ...rec, wounded: false }
         : rec;

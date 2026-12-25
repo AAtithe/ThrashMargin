@@ -117,6 +117,7 @@ import { sections as forgedSections } from './drive-forged';
 import { sections as generalOrderSections } from './drive-general';
 import { sections as engineerSections } from './drive-engineer';
 import { sections as doctrineSections } from './drive-doctrine';
+import { sections as aceSections } from './drive-ace';
 // High tiers (2026-11-28): tier three's additions, tiers four and five.
 import { sections as highTiersSections } from './drive-hightiers';
 import { sections as ranksSections } from './drive-ranks';
@@ -3398,6 +3399,8 @@ if (!CAMPAIGN_ONLY) {
     ...engineerSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // The doctrine Generals' signature powers (fireline-heroes-design.md §5, D1), from scripts/drive-doctrine.ts.
     ...doctrineSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1), from scripts/drive-ace.ts.
+    ...aceSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // High tiers (2026-11-28): tier three's additions, tiers four and five.
     ...highTiersSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...ranksSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),

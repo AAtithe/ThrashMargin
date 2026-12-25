@@ -5,6 +5,8 @@ import { abilityCooldown, hasTalent } from './mission';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
 import { commandoErrandStep, type ErrandHooks } from './heroErrand';
 import { engineerErrandStep, engineerSweepStep } from './engineers';
+// The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
+import { aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -515,6 +517,8 @@ function heroes(s: GameState, ctx: Ctx): void {
       const max = maxHpOf(u);
       if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * TALENT_REGEN_PER_SECOND)));
     }
+    // The Ace: a lapsed give-away, the repaint, and her dread while painted (ace.ts).
+    if (u.kind === 'ace') aceTick(s, u);
     const a = h.active;
     if (a?.kind === 'overdrive' && s.tick >= a.until) delete h.active;
     else if (a?.kind === 'capture') {
@@ -586,6 +590,8 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
     tell(s, killer.owner, `${unitSpecOf(s, killer).name} promoted to ${VET_NAMES[rank]}.`, 'good');
   }
   if (killer.hero) gainHeroXp(s, killer, t.building ? killXp(t.building, true) : killXp(t.unit!, false));
+  // The Ace: a kill mark for each enemy unit (ace.ts).
+  if (killer.kind === 'ace' && killer.hero && t.unit) aceMark(s, killer);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -736,7 +742,8 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
   const kind = head.kind as UnitKind;
   const MAP_W = s.mapW;
   // Forged orders (spies.ts): a War Factory a Spy has been into may build this one for his side.
-  const to = producer.forged ? forgedFor(s, producer, owner) : owner;
+  // Never a hero: one forged Ace gave a side two of them (drive-heroes "never more than one", seed b); the orders wait for the next vehicle.
+  const to = producer.forged && !UNITS[kind].hero ? forgedFor(s, producer, owner) : owner;
   const u = addUnit(s, to, kind, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5);
   u.fx = 0;
   u.fy = frontDir(s, to);
@@ -987,7 +994,9 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
     if (d > range) return;
     // A Spy nobody has spotted is never picked as a target.
     if ((e.kind === 'spy' || canHide(e.kind) || (s.smokes !== undefined && veiled(s, e))) && !seenBy(s, e, owner)) return;
-    const score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
+    let score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
+    // The Ace (ace.ts): a computer side goes for an enemy Ace it knows; in plain colours she is any Tank.
+    if (e.kind === 'ace') score -= aceFocusBonus(s, owner, e);
     if (score < bestScore) {
       bestScore = score;
       best = e.id;
@@ -1171,6 +1180,8 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   const victim = t.unit ?? t.building!;
   if (victim.hp <= 0) return;
   victim.hp -= amount;
+  // The Ace in plain colours: three hits in ten seconds give her away (ace.ts).
+  if (t.unit && t.unit.kind === 'ace' && t.unit.hero) aceHit(s, t.unit, p.owner);
   // Infantry Command (round 10): bullets and shells pin infantry down; a Shock Trooper's burst burns
   // a soldier inside the Bunker it hits. No-ops without it.
   if (s.setup?.infantryCommand) {
@@ -1233,6 +1244,8 @@ function burnGarrison(s: GameState, b: Building, raw: number, p: Projectile, sho
 
 function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   const spec = unitSpecOf(s, u);
+  // The Ace's dread lapses (ace.ts).
+  if (u.dread !== undefined) dreadLapse(s, u);
   if (spec.category === 'air') {
     updateAircraft(s, u, ctx.air);
     return;
@@ -1398,6 +1411,11 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           }
           // Infantry Command (round 10): a pinned-down soldier reloads slower (u.suppress exists only with it).
           if (u.suppress !== undefined && suppressed(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * SUPPRESS_RELOAD));
+          // The Ace's dread: a unit wavering near her reloads slower (u.dread exists only near a painted Ace).
+          if (u.dread !== undefined) {
+            const dm = dreadReloadMul(s, u);
+            if (dm !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * dm));
+          }
         }
       } else if (
         u.order.type === 'attack' ||
@@ -1982,6 +2000,8 @@ function removeDead(s: GameState): void {
     for (const u of s.units) {
       if (u.hp > 0) continue;
       if (u.hero) noteFallen(s, u);
+      // The Ace: in free play her kill marks wait on the fallen record for her return (ace.ts).
+      if (u.kind === 'ace' && u.hero) aceFallen(s, u);
       // Double agent: a Spy falling in reach of an enemy Intelligence Centre is taken and talks.
       if (u.kind === 'spy') takenAlive(s, u);
       // round7:review begin. The after-action review: the loss and any riders aboard, for the history

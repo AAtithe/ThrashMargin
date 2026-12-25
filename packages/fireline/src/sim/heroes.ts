@@ -72,6 +72,8 @@ function enlist(s: GameState, u: Unit): void {
   const xp = fallen ? fallen.xp : 0;
   const level = heroLevelFor(xp);
   u.hero = { level, xp, abilityCd: 0 };
+  // The Ace comes back with the kill marks she had (ace.ts).
+  if (fallen?.marks) u.hero.marks = fallen.marks;
   const max = heroMaxHp(s, u, level);
   setMaxHp(u, max);
   u.hp = fallen ? Math.max(1, Math.round(max / 2)) : max;
