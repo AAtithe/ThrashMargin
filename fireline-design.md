@@ -177,8 +177,10 @@ device. `game/layout.ts` reads the window and decides the arrangement.
 - **Layout.** An upright narrow window stacks the map over the build panel (the panel takes at
   most 44%, and the selection moves to its top). A phone on its side keeps the sidebar, narrowed to
   228px with the minimap beside credits and power. Under 1100px the top bar keeps Lobby, clock,
-  Pause and Menu; speed, sound, theme, motion, the tour and the controls sheet move into the Menu, which
-  pauses the battle and hides the tour card while open. The shell uses `100dvh`.
+  Pause and Menu (and, with a mouse, Fullscreen); speed, sound, theme, motion, the tour and the
+  controls sheet move into the Menu, which pauses the battle and hides the tour card while open. From
+  1100px up the bar measures itself and folds only what does not fit (`useBarFit`, `layout.ts`): the
+  display settings first, then speed, sound, saving and help, Fullscreen last. The shell uses `100dvh`.
 - **Edge scrolling ignores mouse events within a second of a touch.** Browsers follow a tap with a
   synthetic mouse move; without the guard, a tap near the edge of the map started edge-scrolling
   and carried the view away from the base.
@@ -4440,3 +4442,12 @@ tick in every browser. See `multiplayer-scope.md` §9, phase 5 step 6.
 - **2026-12-22.** Online: close-out (the owner's rule). A commander away five minutes while the others wait
   is closed out by the relay, which gives their surrender for them; the battle goes on. See
   `multiplayer-scope.md`.
+
+### 2026-12-25: The top bar fits, and Fullscreen is always in reach
+
+The full top bar needs about 1430px but was shown from 1100px, so on an ordinary laptop (1280 or 1366
+wide, or any browser zoomed in) Fullscreen ran off the right-hand edge, and the shell clips, so nothing
+could scroll to it. A breakpoint cannot be right for a row whose width depends on fonts, side names and
+labels: the bar now measures itself (`useBarFit`). Side names keep to one line and shorten, where four
+sides once made the bar 72px tall. `scripts/tours/fireline-topbar.cjs`, run by `npm run tours -- fireline`,
+checks every width and really enters and leaves fullscreen.

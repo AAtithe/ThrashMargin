@@ -5281,7 +5281,7 @@ kbd {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  min-width: 104px;
+  min-width: 118px;
   padding: 0 4px 0 10px;
   border-left: 1px solid var(--d-groove);
   box-shadow: inset 1px 0 0 var(--d-bevel);
@@ -5300,6 +5300,7 @@ kbd {
 .fl-d-mark::before {
   /* The brass diamond: the Meridian Corps mark, as on every unit the player owns. */
   content: "";
+  flex: none;
   width: 7px;
   height: 7px;
   background: var(--ui-accent);
@@ -5506,6 +5507,32 @@ kbd {
 }
 .fl-d-view {
   gap: 1px;
+}
+.fl-d-sides {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+/* In the bar the side names keep to one line, so the bar keeps its height: with everything out they
+   take their full width and the display settings fold away first; after that they shorten, each with
+   its full name in its title and in the Menu. The least width is set inline, by how many there are. */
+.fl-d-top .fl-d-sides {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.fl-d-top[data-fit="0"] .fl-d-sides {
+  flex-shrink: 0;
+}
+/* The first thing given up besides the display settings: captions the buttons do not need. */
+.fl-d-top[data-fit="1"] .fl-d-group-label {
+  display: none;
+}
+.fl-d-top .fl-d-sides > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @media (max-width: 1239px) {
   .fl-d-op { max-width: 150px; }
