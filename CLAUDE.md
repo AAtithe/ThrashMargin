@@ -320,6 +320,13 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   fuel on the Island only (`fuelOn`, `fuelMaxOf` in `air.ts`; never set elsewhere, so other saves and
   replays are unchanged), and Sonic Jets for the Air strike. The commander ferries its army on those two
   maps only (`aiFerry.ts`). Tested in `scripts/drive-islandmaps2.ts`.
+- **Fireline's swift aircraft** (`setup.swiftAir`, 2026-12-25): every aircraft but the Sonic Jet flies 1.5 times
+  as fast in new skirmishes, Grand Wars and online battles; `airSpeedOf(s, owner, kind)` (`research.ts`) is the
+  one reader. The key is written on a setup only when on, so older saves, replays and matches are unchanged;
+  missions, War for the Planet and the Expanse (its own 1.6) never have it, and the daily challenge changes on
+  `DAILY_SWIFT_FROM`. A bomb's fall and gap are shorter with it (`SWIFT_BOMB_FLIGHT`, `SWIFT_BOMB_GAP`) so runs
+  still land; change the speed and those must follow. Tested in `scripts/drive-swiftair.ts`; `scripts/air-share.ts`
+  measures what aircraft are worth with it off and on, `npm run ladder:fire -- ... --swift-air` the balance.
 - **Fireline's vast maps** (256 to 320 tiles, `'vast'` in `MAP_SIZES`) are the only size with ravines
   (`'v'`, bridged by `'b'`) and ruined cities (`'x'` ruins, `'p'` streets), laid by `src/sim/hazards.ts`
   through each generator's symmetric brush; standard, large and huge stay exactly as balanced. A new
