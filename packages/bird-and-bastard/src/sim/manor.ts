@@ -2,7 +2,9 @@
  * The manor: tenures, wages, rents, contentment and the packmen. Every function here does nothing in a game
  * whose setup leaves the manor out, so Plain plays as it did before there was any.
  */
-import { DIFFICULTY, ENTRY_FINE, GOODS, INCOMERS_AGAIN, KIND_RENT, LOADS_A_VISIT, PACKMEN_AT, PRICE, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, seasonOf } from './rules';
+import { DIFFICULTY, ENTRY_FINE, GOODS, INCOMERS_AGAIN, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, seasonOf } from './rules';
+import { distance } from './lattice';
+import { mapFor } from './maps';
 import { money } from './money';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
@@ -14,7 +16,7 @@ export const TENURES: Record<Tenure, { name: string; many: string; terms: string
 export const TENURE_IDS = Object.keys(TENURES) as Tenure[];
 
 /** The hands a household gives to the lord's work. */
-export const handsOf = (b: Building): number => Math.max(0, b.adults - (b.adults > 0 && b.tenure !== 'cottar' ? 1 : 0));
+export const handsOf = (b: Building): number => Math.max(0, b.adults - (b.tenure !== 'cottar' ? b.homes : 0));
 
 const home = (b: Building) => b.kind === 'cottage' && b.up && b.adults > 0;
 
@@ -49,6 +51,13 @@ export function reasons(s: GameState, b: Building): Reason[] {
   if (b.tenure !== 'cottar') add(RENTS[s.terms.rent].says, RENTS[s.terms.rent].heart);
   if (b.tenure === 'husbandman') add('Works a strip of his own', 5);
   if (b.tenure === 'customary') add('Holds his land by right', 10);
+  if (s.setup.growth) {
+    const m = mapFor(s.seed, s.setup.size);
+    const church = s.buildings.filter(x => x.kind === 'chapel' && x.up && distance(m, x.node, b.node) <= 18).reduce((n, x) => Math.max(n, x.level), 0);
+    if (church) add(church > 1 ? 'A church to be proud of' : 'A chapel within reach', 4 + church * 3);
+    if (s.ale) add('Ale at the last feast', 10);
+    if (b.level > 1) add('A sound house', (b.level - 1) * 3);
+  }
   if (b.tenure === 'cottar' && s.chapter.stage === 'after') add('Hands are scarce now, and he knows it', -12);
   return out;
 }
@@ -59,7 +68,8 @@ export const heartWord = (h: number) => (h >= 70 ? 'Content' : h >= 45 ? 'Settle
 
 export function meanHeart(s: GameState): number {
   const homes = s.buildings.filter(home);
-  return homes.length ? Math.floor(homes.reduce((n, b) => n + b.heart, 0) / homes.length) : 0;
+  const n = homes.reduce((t, b) => t + b.homes, 0);
+  return n ? Math.floor(homes.reduce((t, b) => t + b.heart * b.homes, 0) / n) : 0;
 }
 
 /** A season's drift: a heart moves a little toward what its reasons add up to. Returns the homes that give up. */
@@ -97,11 +107,11 @@ export function michaelmasDues(s: GameState): void {
   let homes = 0;
   for (const b of s.buildings) {
     if (!home(b)) continue;
-    homes++;
+    homes += b.homes;
     // Terms begun in the last half year owe nothing yet.
     if (b.tenure === 'cottar' || s.tick - b.since < YEAR / 2) continue;
-    if (b.tenure === 'customary') pay(s, 'rents', rentOf(s));
-    else { const n = kindRentOf(s); hall.stock.oats += n; s.book.oats.in += n; }
+    if (b.tenure === 'customary') pay(s, 'rents', rentOf(s) * b.homes);
+    else { const n = kindRentOf(s) * b.homes; hall.stock.oats += n; s.book.oats.in += n; }
   }
   const tax = s.owed + homes * TAX_EACH;
   const paid = Math.min(tax, s.silver);
@@ -122,7 +132,8 @@ export function roadOpen(s: GameState): boolean {
 /** Pence a load: what they give for it, and what they ask. Corn follows the harvest. */
 export function priceOf(s: GameState, g: Good): { give: number; ask: number } {
   const corn = g === 'oats' || g === 'meal' || g === 'bread';
-  const give = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g];
+  const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g];
+  const give = stands(s, 'quay') ? Math.floor((inland * 5) / 4) : inland;
   return { give, ask: Math.floor((give * 3) / 2) + 1 };
 }
 /** The next day they are due, supposing the road is open then. */
@@ -133,28 +144,36 @@ export function nextPackmen(tick: number): number {
 }
 
 export interface Dealt { sold: [Good, number][]; bought: [Good, number][]; got: number; spent: number }
-/** They trade at the hall, by the standing orders: so many loads out, so many in. */
+const stands = (s: GameState, kind: Building['kind']) => s.buildings.some(b => b.kind === kind && b.up);
+/** Loads they will take at a visit, and as many they will leave. */
+export const loadsAVisit = (s: GameState) => LOADS_A_VISIT + (stands(s, 'market') ? MARKET_LOADS : 0) + (stands(s, 'quay') ? QUAY_LOADS : 0);
+/** They trade by the standing orders: so many loads out, so many in. At the hall; once the dale has grown, from every store. */
 export function deal(s: GameState): Dealt {
   const hall = s.buildings.find(b => b.kind === 'hall')!;
+  const stores = s.setup.growth ? s.buildings.filter(b => b.kind === 'hall' || (b.kind === 'store' && b.up)) : [hall];
+  const held = (g: Good) => stores.reduce((n, b) => n + b.stock[g], 0);
   const d: Dealt = { sold: [], bought: [], got: 0, spent: 0 };
-  let room = LOADS_A_VISIT;
-  for (const g of GOODS) {
+  let room = loadsAVisit(s);
+  // With more to sell than they can carry, the dearest goes first.
+  const order = s.setup.growth ? GOODS.slice().sort((p, q) => PRICE[q] - PRICE[p] || GOODS.indexOf(p) - GOODS.indexOf(q)) : GOODS;
+  for (const g of order) {
     const keep = s.trade[g].sell;
     if (keep < 0) continue;
-    const n = Math.min(room, Math.max(0, hall.stock[g] - keep));
+    const n = Math.min(room, Math.max(0, held(g) - keep));
     if (!n) continue;
     room -= n;
-    hall.stock[g] -= n;
+    let left = n;
+    for (const b of stores) { const k = Math.min(left, b.stock[g]); b.stock[g] -= k; left -= k; }
     s.book[g].sold += n;
     d.sold.push([g, n]);
     d.got += n * priceOf(s, g).give;
   }
   pay(s, 'sales', d.got);
-  room = LOADS_A_VISIT;
+  room = loadsAVisit(s);
   for (const g of GOODS) {
     const upTo = s.trade[g].buy;
     const ask = priceOf(s, g).ask;
-    const n = Math.min(room, Math.max(0, upTo - hall.stock[g]), Math.floor(s.silver / ask));
+    const n = Math.min(room, Math.max(0, upTo - held(g)), Math.floor(s.silver / ask));
     if (n <= 0) continue;
     room -= n;
     hall.stock[g] += n;

@@ -2,18 +2,20 @@
  * The clock. Everybody and everything with work in hand carries the tick it ends (`t1`, `due`), so a
  * tick only touches what falls due. Changes a draft made by `advance`, never the state it was given.
  */
-import { mapFor, type DaleMap } from './maps';
-import { network, occupied, stepTicks, type Net, type Occupied } from './route';
-import { errand, inSeason } from './work';
+import type { DaleMap } from './maps';
+import { homesIn, landOf, quicker, raiseCost, reachedNext } from './growth';
+import { roadLoad } from './roads';
+import { network, occupied, pathTicks, stepTicks, type Net, type Occupied } from './route';
+import { GOES_OUT, errand, inSeason } from './work';
 import { drift, deal, meanHeart, michaelmasDues, payWages, roadOpen, takeUpHolding } from './manor';
 import { lookRound, makeUpAccount } from './account';
 import { money } from './money';
 import { cropOf } from './farm';
-import { findWork, inStore, isStore, workedGood, sendGoods, setDown, storesNear } from './logistics';
+import { busyHands, findWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
-  ACT_TICKS, BREAD_PER_PEAT, BUILD_TICKS, CARRIER_REST, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, HUNGRY_AGAIN, IDLE_EVERY,
-  INCOMERS_AGAIN, INCOMERS_EVERY, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
-  WARNED_AT, WORK_TICKS, YEAR, seasonOf,
+  ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
+  INCOMERS_AGAIN, INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
+  WARNED_AT, YEAR, seasonOf,
 } from './rules';
 import { roll } from './rng';
 import { checkObjectives } from './objectives';
@@ -29,7 +31,7 @@ export function draft(s: GameState): GameState {
     rocks: s.rocks.slice(),
     flags: s.flags.map(f => ({ ...f, goods: f.goods.slice() })),
     roads: s.roads.map(r => ({ ...r, c: r.c && { ...r.c } })),
-    buildings: s.buildings.map(b => ({ ...b, stock: { ...b.stock }, out: b.out.slice() })),
+    buildings: s.buildings.map(b => ({ ...b, stock: { ...b.stock }, pile: b.pile && { ...b.pile }, out: b.out.slice() })),
     walkers: s.walkers.map(w => ({ ...w })),
     book,
     news: s.news.slice(),
@@ -55,7 +57,7 @@ const dice = (s: GameState, n: number): number => {
 
 export { inStore };
 export const isHome = (b: Building) => b.kind === 'cottage' && b.up && b.adults > 0;
-export const households = (s: GameState) => s.buildings.filter(isHome).length;
+export const households = homesIn;
 export const foodInStore = (s: GameState) => s.buildings.filter(isStore).reduce((n, b) => n + FOOD.reduce((t, g) => t + b.stock[g], 0), 0);
 
 // ---------------------------------------------------------------------------------------------
@@ -65,7 +67,7 @@ function walkCarrier(s: GameState, m: DaleMap, r: Road, c: Carrier, to: number, 
   c.to = to;
   c.stuck = false;
   const next = c.i + Math.sign(to - c.i);
-  const t = stepTicks(m, r.path[c.i], r.path[next]);
+  const t = stepTicks(m, r.path[c.i], r.path[next], r.track);
   c.t0 = s.tick;
   c.t1 = s.tick + t;
   if (working) { r.w1 += t; c.busy = s.tick; }
@@ -75,8 +77,7 @@ function walkCarrier(s: GameState, m: DaleMap, r: Road, c: Carrier, to: number, 
 function loadFor(net: Net, r: Road, flag: number): number {
   const f = net.flag(flag)!;
   return f.goods.findIndex(l => {
-    const b = net.building(l.to);
-    return !!b && net.next(flag, b.flag)?.id === r.id;
+    return net.way(flag, l)?.id === r.id;
   });
 }
 
@@ -86,31 +87,37 @@ function carrierDue(s: GameState, m: DaleMap, net: Net, r: Road): void {
   if (c.i !== c.to) {
     c.i += Math.sign(c.to - c.i);
     // Only a step that ends at an end, or in the middle with nothing to do, needs a thought.
-    if (c.i !== c.to) return walkCarrier(s, m, r, c, c.to, c.load !== null || c.to === 0 || c.to === last);
+    if (c.i !== c.to) return walkCarrier(s, m, r, c, c.to, c.load !== null || c.second !== null || c.to === 0 || c.to === last);
   }
   const wait = (t: number) => { c.t0 = s.tick; c.t1 = s.tick + t; };
   const atEnd = c.i === 0 || c.i === last;
   if (atEnd) {
     const here = net.flag(c.i === 0 ? r.a : r.b)!;
     const far = c.i === 0 ? last : 0;
-    if (c.load) {
-      const b = net.building(c.load.to);
-      if (b && b.flag === here.id) { b.stock[c.load.g]++; c.load = null; }
+    // Set down what he carries: the pony's load first, then his own.
+    for (const slot of ['second', 'load'] as const) {
+      const l = c[slot];
+      if (!l) continue;
+      const b = net.building(l.to);
+      if (b && b.flag === here.id) { receive(b, l.g); c[slot] = null; }
       else if (b && net.next(here.id, b.flag)?.id === r.id) return walkCarrier(s, m, r, c, far, true); // the way changed under him
-      else if (here.goods.length < FLAG_CAP) { here.goods.push(c.load); c.load = null; }
+      else if (here.goods.length < FLAG_CAP || c.jam >= (s.setup.growth ? JAM_TRIES : GRIDLOCK_TRIES)) { c.jam = 0; here.goods.push(net.laid(here.id, l)); c[slot] = null; }
       else {
         // A full flag: he can still change loads with it, if it holds one going his way.
         const k = loadFor(net, r, here.id);
-        if (k < 0) { c.stuck = true; r.w1 += 5; c.busy = s.tick; return wait(5); }
+        if (k < 0) { c.stuck = true; c.jam++; r.w1 += 5; c.busy = s.tick; return wait(5); }
+        c.jam = 0;
         const take = here.goods[k];
-        here.goods[k] = c.load;
-        c.load = take;
+        here.goods[k] = net.laid(here.id, l);
+        c[slot] = take;
         return walkCarrier(s, m, r, c, far, true);
       }
     }
     const k = loadFor(net, r, here.id);
     if (k >= 0) {
       c.load = here.goods.splice(k, 1)[0];
+      const more = r.pony ? loadFor(net, r, here.id) : -1;
+      if (more >= 0) c.second = here.goods.splice(more, 1)[0];
       return walkCarrier(s, m, r, c, far, true);
     }
     if (loadFor(net, r, c.i === 0 ? r.b : r.a) >= 0) return walkCarrier(s, m, r, c, far, true);
@@ -123,7 +130,8 @@ function carrierDue(s: GameState, m: DaleMap, net: Net, r: Road): void {
   const a = loadFor(net, r, r.a) >= 0;
   const b = loadFor(net, r, r.b) >= 0;
   if (a || b) return walkCarrier(s, m, r, c, a && (!b || c.i * 2 <= last) ? 0 : last, true);
-  if (s.tick - c.busy >= CARRIER_REST) { r.c = null; return; }
+  // In a dale with growth, a quiet path gives its carrier up at once when somebody else wants a hand.
+  if (s.tick - c.busy >= (s.setup.growth && busyHands(s) >= totalHands(s) ? CARRIER_REST_SHORT : CARRIER_REST)) { r.c = null; return; }
   wait(5);
 }
 
@@ -137,13 +145,18 @@ function arrive(s: GameState, m: DaleMap, net: Net, w: Walker): void {
     const r = net.road(w.to);
     if (!r || r.c) return;
     const node = w.path[w.path.length - 1];
-    r.c = { i: r.path[0] === node ? 0 : r.path.length - 1, to: 0, t0: s.tick, t1: s.tick + 1, load: null, busy: s.tick, stuck: false };
+    r.c = { i: r.path[0] === node ? 0 : r.path.length - 1, to: 0, t0: s.tick, t1: s.tick + 1, load: null, second: null, busy: s.tick, stuck: false, jam: 0 };
     r.c.to = r.c.i;
     return;
   }
   const b = net.building(w.to);
   if (w.role === 'builder' || w.role === 'worker') {
     gone();
+    if (b?.up && b.pile && w.role === 'builder') {
+      b.mason = 1;
+      b.masonAt = s.tick + BUILD_TICKS * GOODS.reduce((n, g) => n + (raiseCost(b, b.level + 1)[g] ?? 0), 0);
+      return;
+    }
     if (b && b.up === (w.role === 'worker')) { b.staff++; if (b.staff === 1) b.due = s.tick + 1; }
     return;
   }
@@ -152,7 +165,7 @@ function arrive(s: GameState, m: DaleMap, net: Net, w: Walker): void {
     if (!w.act) {
       w.act = true;
       w.t0 = s.tick;
-      w.t1 = s.tick + (ACT_TICKS[b.kind] ?? 60);
+      w.t1 = s.tick + quicker(ACT_TICKS[b.kind] ?? 60, b.level);
       return;
     }
     const node = w.path[w.path.length - 1];
@@ -169,7 +182,9 @@ function arrive(s: GameState, m: DaleMap, net: Net, w: Walker): void {
   }
   gone();
   b.due = s.tick + 1;
-  const g = RULES[b.kind].gives;
+  const brings = BRINGS[b.kind];
+  const g = brings ? brings[b.turn % brings.length] : RULES[b.kind].gives;
+  if (brings) b.turn = (b.turn + 1) % brings.length;
   if (g) { b.out.push(g); s.book[g].made++; }
 }
 
@@ -184,8 +199,6 @@ function walkerDue(s: GameState, m: DaleMap, net: Net, w: Walker): void {
 
 // ---------------------------------------------------------------------------------------------
 // Workplaces.
-
-const GOES_OUT = new Set(['woodcutter', 'coppice', 'quarry', 'peat', 'fishery']);
 
 function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b: Building): void {
   const again = (t: number) => { b.due = s.tick + t; };
@@ -211,40 +224,60 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
     const path = errand(s, m, occ(), b);
     if (!path) return again(100);
     s.walkers.push({ id: s.nextId++, role: 'out', to: b.id, path, i: 0, t0: s.tick, t1: s.tick + OFFROAD_STEP, act: false });
-    b.w1 += (path.length - 1) * OFFROAD_STEP * 2 + (ACT_TICKS[b.kind] ?? 0);
+    b.w1 += (path.length - 1) * OFFROAD_STEP * 2 + quicker(ACT_TICKS[b.kind] ?? 0, b.level);
     b.due = -1;
     return;
   }
   if (b.kind === 'farm') return farmDue(s, b, again);
-  const time = WORK_TICKS[b.kind];
-  if (!time) { b.due = -1; return; }
+  const recipe = RECIPES[b.kind];
+  if (!recipe) { b.due = -1; return; }
   // `sown` marks a piece of work in hand at the saw, the stones or the oven.
   if (b.sown === 1) {
     b.sown = 0;
-    const g = RULES[b.kind].gives!;
-    b.out.push(g);
-    s.book[g].made++;
+    if (b.kind === 'stable') s.ponies++;
+    else {
+      const g = b.kind === 'smithy' ? b.make : recipe.out[b.turn % recipe.out.length];
+      if (recipe.out.length > 1) b.turn = (b.turn + 1) % recipe.out.length;
+      b.out.push(g);
+      s.book[g].made++;
+    }
     return again(1);
   }
-  const need = workedGood(b)!;
-  const starved = () => { if (!b.eat) b.eat = s.tick; again(10); };
-  if (b.stock[need] < 1) return starved();
-  if (b.kind === 'bakehouse' && b.reaped < 1) {
-    // `reaped` counts the loaves left in the last load of peat.
-    if (b.stock.peat < 1) return starved();
-    b.stock.peat--;
-    s.book.peat.used++;
-    b.reaped = BREAD_PER_PEAT;
+  if (lacking(b) || (b.kind === 'stable' && s.ponies >= s.roads.length)) { if (!b.eat) b.eat = s.tick; return again(10); }
+  if (recipe.fuel) {
+    // `reaped` counts the batches left in the last load of fuel or feed.
+    if (b.reaped < 1) {
+      b.stock[recipe.fuel.good]--;
+      s.book[recipe.fuel.good].used++;
+      b.reaped = recipe.fuel.per;
+    }
+    b.reaped--;
   }
-  if (b.kind === 'bakehouse') b.reaped--;
   b.eat = 0;
-  b.stock[need]--;
-  s.book[need].used++;
+  if (recipe.in) { b.stock[recipe.in] -= recipe.n; s.book[recipe.in].used += recipe.n; }
   b.sown = 1;
-  // Half the hands, half the pace.
-  const t = Math.floor((time * RULES[b.kind].staff) / b.staff);
+  // Half the hands, half the pace; a better building, a better one.
+  const t = quicker(Math.floor((recipe.ticks * RULES[b.kind].staff) / b.staff), b.level);
   b.w1 += t;
   again(t);
+}
+
+/** The masons are done: a level better, on the same spot. */
+function raised(s: GameState, b: Building): void {
+  for (const g of GOODS) s.book[g].used += b.pile![g];
+  b.level++;
+  b.pile = null;
+  b.mason = 0;
+  b.masonAt = 0;
+  tell(s, `The ${b.kind === 'chapel' && b.level === 2 ? 'chapel is raised to a church' : `${RULES[b.kind].name.toLowerCase().replace('austhwaite ', '')} is raised: ${LEVEL_NAME[b.level].toLowerCase()}`}.`, 'good');
+}
+
+/** Ponies go where the need is greatest, and come off a path that has gone quiet at the turn of a season. */
+function placePonies(s: GameState, net: Net): void {
+  let free = s.ponies - s.roads.filter(r => r.pony).length;
+  if (free <= 0) return;
+  const want = s.roads.filter(r => !r.pony).map(r => ({ r, l: roadLoad(s, r, net) })).filter(x => x.l.level !== 'light').sort((p, q) => q.l.share + q.l.waiting * 8 - p.l.share - p.l.waiting * 8 || p.r.id - q.r.id);
+  for (const { r } of want) { if (free <= 0) return; r.pony = true; free--; }
 }
 
 function finish(s: GameState, b: Building): void {
@@ -257,7 +290,7 @@ function finish(s: GameState, b: Building): void {
   b.w1 = 0;
   b.reaped = 0;
   b.eat = 0;
-  tell(s, b.kind === 'cottage' ? 'A new cottage stands ready for a household.' : `The ${RULES[b.kind].name.toLowerCase()} is built.`, 'good');
+  tell(s, b.kind === 'cottage' ? 'A new cottage stands ready for a household.' : b.kind === 'bridge' ? 'The bridge stands. The river is no longer in the way.' : `The ${RULES[b.kind].name.toLowerCase()} is built.`, 'good');
 }
 
 function farmDue(s: GameState, b: Building, again: (t: number) => void): void {
@@ -271,8 +304,8 @@ function farmDue(s: GameState, b: Building, again: (t: number) => void): void {
   }
   if (season === 2 && b.reaped < cropOf(b, s.harvest)) {
     b.reaped++;
-    b.out.push('oats');
-    s.book.oats.made++;
+    b.out.push(b.crop);
+    s.book[b.crop].made++;
     const t = Math.floor(50 / b.staff);
     b.w1 += t;
     return again(t);
@@ -285,15 +318,21 @@ function farmDue(s: GameState, b: Building, again: (t: number) => void): void {
 
 function householdDue(s: GameState, m: DaleMap, b: Building): void {
   if (s.tick >= b.eat) {
-    const from = storesNear(s, m, b.node).find(st => FOOD.some(g => st.stock[g] > 0));
-    if (from) {
-      const g = FOOD.find(k => from.stock[k] > 0)!;
-      from.stock[g]--;
-      s.book[g].used++;
+    // Every household under the roof eats, or none is said to have.
+    const stores = storesNear(s, m, b.node);
+    const plenty = stores.reduce((n, st) => n + FOOD.reduce((t, g) => t + st.stock[g], 0), 0) >= b.homes;
+    if (plenty) {
+      let last: Good = 'bread';
+      for (let k = 0; k < b.homes; k++) {
+        const from = stores.find(st => FOOD.some(g => st.stock[g] > 0))!;
+        last = FOOD.find(g => from.stock[g] > 0)!;
+        from.stock[last]--;
+        s.book[last].used++;
+      }
       // A husbandman's own strip feeds his house half the time.
-      b.eat = s.tick + (g === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (b.tenure === 'husbandman' ? 2 : 1);
+      b.eat = s.tick + (last === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (b.tenure === 'husbandman' ? 2 : 1);
       b.hungry = 0;
-      b.health = Math.min(100, b.health + (g === 'meal' ? 8 : 25));
+      b.health = Math.min(100, b.health + (last === 'meal' ? 8 : 25));
     } else {
       b.hungry++;
       b.eat = s.tick + HUNGRY_AGAIN;
@@ -303,21 +342,25 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
   }
   if (s.tick >= b.fire) {
     const stores = storesNear(s, m, b.node);
-    const from = stores.find(st => st.stock.peat > 0) ?? stores.find(st => st.stock.timber > 0);
-    b.fire += YEAR;
-    if (from) {
+    let cold = false;
+    // Two households under one roof share a hearth: a raised cottage saves fuel as well as ground.
+    for (let k = 0; k < Math.ceil(b.homes / 2) && !cold; k++) {
+      const from = stores.find(st => st.stock.peat > 0) ?? stores.find(st => st.stock.timber > 0);
+      if (!from) { cold = true; break; }
       const g = from.stock.peat > 0 ? 'peat' : 'timber';
       from.stock[g]--;
       s.book[g].used++;
-      b.cold = false;
-    } else {
-      b.cold = true;
+    }
+    b.fire += YEAR;
+    b.cold = cold;
+    if (cold) {
       b.health -= 40;
       tell(s, 'A household has no fuel for the winter.', 'bad');
     }
   }
   if (b.health <= 0) {
     b.adults = 0;
+    b.homes = 0;
     b.health = 0;
     tell(s, 'A household has left the dale, cold or hungry.', 'bad');
   }
@@ -326,16 +369,22 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
 function incomers(s: GameState): void {
   const c = s.chapter;
   if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < INCOMERS_AGAIN) || (c.stage === 'warned' && c.choice === 'shut'))) return;
-  const empty = s.buildings.find(b => b.kind === 'cottage' && b.up && b.adults === 0);
-  if (!empty || foodInStore(s) * 2 < households(s) + 1) return;
-  // Nobody moves to a dale with a bad name.
-  if (s.setup.manor && meanHeart(s) < 40) return;
-  settle(s, empty, 2 + dice(s, 2));
-  takeUpHolding(s);
-  tell(s, 'A household has taken the empty cottage.', 'good');
+  // A hamlet draws one household at a time; a place of note draws more.
+  for (let k = 0; k <= s.tier; k++) {
+    const room = s.buildings.find(b => b.kind === 'cottage' && b.up && b.homes < b.level);
+    if (!room || foodInStore(s) * 2 < households(s) + 1) return;
+    // Nobody moves to a dale with a bad name.
+    if (s.setup.manor && meanHeart(s) < 40) return;
+    settle(s, room, 2 + dice(s, 2));
+    takeUpHolding(s);
+    tell(s, 'A household has taken the empty cottage.', 'good');
+  }
 }
 
 export function settle(s: GameState, b: Building, adults: number): void {
+  // A second household under a raised roof joins the first on its terms.
+  b.homes++;
+  if (b.homes > 1) { b.adults += adults; s.chapter.peak = Math.max(s.chapter.peak, households(s)); return; }
   b.adults = adults;
   b.health = 80;
   b.hungry = 0;
@@ -353,13 +402,24 @@ export function settle(s: GameState, b: Building, adults: number): void {
 // ---------------------------------------------------------------------------------------------
 // The year.
 
+/** So many loads out of the stores, wherever they are. */
+function takeFrom(s: GameState, g: Good, n: number): void {
+  for (const b of s.buildings) if (isStore(b)) { const k = Math.min(n, b.stock[g]); b.stock[g] -= k; n -= k; }
+}
+
 /** A quarter day on the manor: wages, then what each household makes of its lot. */
 function quarterDay(s: GameState): void {
   if (!s.setup.manor) return;
   const short = payWages(s);
   if (short > 0) tell(s, `The strongbox was ${money(short)} short of the wages.`, 'bad');
+  if (s.setup.growth) {
+    const share = Math.ceil(households(s) / ALE_SHARE);
+    s.ale = inStore(s, 'ale') >= share;
+    if (s.ale) { takeFrom(s, 'ale', share); s.book.ale.used += share; }
+  }
   for (const b of drift(s)) {
     b.adults = 0;
+    b.homes = 0;
     b.health = 0;
     tell(s, 'A household has packed up and gone, sick of its terms.', 'bad');
   }
@@ -394,9 +454,20 @@ function newSeason(s: GameState): void {
   if (season === 1 && s.setup.weather && s.harvest !== 4) {
     tell(s, s.harvest < 4 ? 'A wet summer. The harvest will be poor: a quarter down.' : 'A fine summer. The harvest will be good: a quarter up.', s.harvest < 4 ? 'bad' : 'good');
   }
+  if (s.setup.growth && s.ponies) {
+    if (season === 3) {
+      const fed = Math.min(s.ponies, inStore(s, 'hay'));
+      takeFrom(s, 'hay', fed);
+      s.book.hay.used += fed;
+      if (fed < s.ponies) tell(s, `${s.ponies - fed} ${s.ponies - fed === 1 ? 'pony' : 'ponies'} turned off the dale: there was no hay to winter them.`, 'bad');
+      s.ponies = fed;
+    }
+    let kept = 0;
+    for (const r of s.roads) if (r.pony) { if (kept < s.ponies && r.w0 * 4 >= SEASON) kept++; else r.pony = false; }
+  }
   if (season === 3) {
     const lost = s.buildings.reduce((n, b) => n + (b.kind === 'farm' && b.up ? cropOf(b, s.harvest) - b.reaped : 0), 0);
-    if (lost > 0) tell(s, `${lost} ${lost === 1 ? 'load' : 'loads'} of oats stood unreaped and rotted. The farms were short of hands.`, 'bad');
+    if (lost > 0) tell(s, `${lost} ${lost === 1 ? 'load' : 'loads'} of corn stood unreaped and rotted. The farms were short of hands.`, 'bad');
   }
 }
 
@@ -426,6 +497,7 @@ function plague(s: GameState): void {
         for (let k = 0; k < b.adults; k++) if (dice(s, 100) < odds) died++;
         if (!died) continue;
         b.adults -= died;
+        b.homes = Math.min(b.homes, b.adults);
         c.dead += died;
         tell(s, b.adults === 0 ? 'A whole household has died.' : `${died === 1 ? 'One' : 'Two'} dead in a cottage.`, 'bad');
       }
@@ -451,8 +523,8 @@ function endCheck(s: GameState): void {
 /** The dale `ticks` later. Stops early if the chapter ends or a choice must be made. */
 export function advance(before: GameState, ticks: number): GameState {
   const s = draft(before);
-  const m = mapFor(s.seed, s.setup.size);
-  const net = network(s);
+  let m = landOf(s);
+  let net = network(s);
   let occ: Occupied | null = null;
   const occupiedNow = () => (occ ??= occupied(s));
   for (let i = 0; i < ticks; i++) {
@@ -462,7 +534,17 @@ export function advance(before: GameState, ticks: number): GameState {
     for (const w of s.walkers.slice()) if (w.t1 <= s.tick) walkerDue(s, m, net, w);
     for (const r of s.roads) if (r.c && r.c.t1 <= s.tick) carrierDue(s, m, net, r);
     for (const b of s.buildings) {
-      if (b.due >= 0 && b.due <= s.tick) buildingDue(s, m, net, occupiedNow, b);
+      if (b.due >= 0 && b.due <= s.tick) {
+        const was = b.up;
+        buildingDue(s, m, net, occupiedNow, b);
+        if (b.kind === 'bridge' && b.up && !was) {
+          // The ground has changed: paths over it are quicker from this moment.
+          m = landOf(s);
+          for (const r of s.roads) r.len = pathTicks(m, r.path, r.track);
+          net = network(s);
+        }
+      }
+      if (b.mason && b.masonAt <= s.tick) raised(s, b);
       if (b.adults > 0 && (b.eat <= s.tick || b.fire <= s.tick)) householdDue(s, m, b);
     }
     if (s.saplings.length && s.saplings.some(p => p[1] <= s.tick)) {
@@ -475,7 +557,13 @@ export function advance(before: GameState, ticks: number): GameState {
       findWork(s, m, net);
       checkObjectives(s);
     }
-    if (s.tick % IDLE_EVERY === 0) lookRound(s, net);
+    if (s.tick % IDLE_EVERY === 0) {
+      lookRound(s, net);
+      if (s.setup.growth) {
+        placePonies(s, net);
+        while (reachedNext(s)) { s.tier++; tell(s, `The dale is a ${TIERS[s.tier].toLowerCase()} now. There is more that can be built, and higher that it can be raised.`, 'good'); }
+      }
+    }
     if (s.tick % SEASON === PACKMEN_AT) packmen(s);
     if (s.tick % INCOMERS_EVERY === 0) incomers(s);
     endCheck(s);

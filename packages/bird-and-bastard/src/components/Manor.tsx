@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon } from './icons';
-import { TENURES, TENURE_IDS, IN, LINE_NAME, OUT, handsOf, heading, heartWord, kindRentOf, meanHeart, nextPackmen, priceOf, reasons, rentOf, roadOpen, wageBill } from '../sim/manor';
+import { goodsSeen } from './Panels';
+import { TENURES, TENURE_IDS, IN, LINE_NAME, OUT, handsOf, heading, heartWord, kindRentOf, loadsAVisit, meanHeart, nextPackmen, priceOf, reasons, rentOf, roadOpen, wageBill } from '../sim/manor';
 import { money } from '../sim/money';
 import { inStore } from '../sim/logistics';
 import { refusal } from '../sim/orders';
-import { GOODS, GOOD_NAME, LOADS_A_VISIT, RENTS, WAGES, YEAR } from '../sim/rules';
+import { GOOD_NAME, RENTS, WAGES, YEAR } from '../sim/rules';
 import type { Account, Building, GameAction, GameState, Good, Rent, Wage } from '../sim/types';
 
 const quarter = (tick: number) => ['spring', 'summer', 'autumn', 'winter'][Math.floor((tick % YEAR) / 600)];
@@ -22,7 +23,7 @@ function Stepper({ label, value, none, least, onChange }: { label: string; value
 }
 
 export function ManorPanel({ state: s, act }: { state: GameState; act: (a: GameAction) => void }) {
-  const tenants = TENURE_IDS.map(t => [t, s.buildings.filter(b => b.adults > 0 && b.tenure === t).length] as const);
+  const tenants = TENURE_IDS.map(t => [t, s.buildings.filter(b => b.tenure === t).reduce((n, b) => n + b.homes, 0)] as const);
   const set = (g: Good, sell: number, buy: number) => {
     // The two orders never cross: raising one past the other moves the other along with it.
     const b = sell >= 0 ? Math.min(buy, sell) : buy;
@@ -45,10 +46,10 @@ export function ManorPanel({ state: s, act }: { state: GameState; act: (a: GameA
       <p className="bb-soft">At Michaelmas a customary tenant pays {money(rentOf(s))}, and a husbandman {kindRentOf(s)} loads of oats. Choose each household’s tenure at its cottage.</p>
       <h3>Orders for the packmen</h3>
       <p className="bb-soft">
-        {roadOpen({ ...s, tick: nextPackmen(s.tick) }) ? `They come next in ${quarter(nextPackmen(s.tick))}.` : 'The road is shut to them for now.'} They will take {LOADS_A_VISIT} loads and leave {LOADS_A_VISIT} at a visit, for silver.
+        {roadOpen({ ...s, tick: nextPackmen(s.tick) }) ? `They come next in ${quarter(nextPackmen(s.tick))}.` : 'The road is shut to them for now.'} They will take {loadsAVisit(s)} loads and leave {loadsAVisit(s)} at a visit, for silver.
       </p>
       <ul className="bb-trade">
-        {GOODS.map(g => {
+        {goodsSeen(s).map(g => {
           const o = s.trade[g];
           const p = priceOf(s, g);
           return (

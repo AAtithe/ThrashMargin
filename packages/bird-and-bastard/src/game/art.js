@@ -473,7 +473,13 @@ export function drawLoad(g, load, x, y) {
     boards() { for (let i = 0; i < 3; i++) box(['#b39363', '#a18254', '#bd9d6c'][i], 13, 0.9, 0.1, 0, -i * 0.95); },
     stone() { box('#8d8f88', 5.4, 3.4, 1); box('#9b9c94', 3.4, 2.3, 0.8, -0.6, -3.1); },
     slate() { for (let i = 0; i < 5; i++) box(i % 2 ? '#66747a' : '#56636a', 7.4 - i * 0.4, 0.75, 0.1, (i % 2) * 0.5, -i * 0.8); },
-    sack() { g.fillStyle = lit('#b7a47c', x - 3, x + 3); g.beginPath(); g.moveTo(x - 1, y - 6.6); g.quadraticCurveTo(x - 4, y - 4, x - 3, y); g.quadraticCurveTo(x, y + 0.6, x + 3, y); g.quadraticCurveTo(x + 3.8, y - 4, x + 0.9, y - 6.6); g.lineTo(x + 1.6, y - 7.8); g.lineTo(x - 1.5, y - 7.7); g.closePath(); g.fill(); line('#5d4c33', 0.45, [-1, -6.5], [1, -6.5]); line('rgba(40,30,15,.35)', 0.3, [-0.8, -6], [-1.8, -1]); line('rgba(40,30,15,.35)', 0.3, [0.8, -6], [1.6, -2]); },
+    sack() { sack('#b7a47c'); },
+    barley() { sack('#c9ad63'); line('#7a5f22', 0.5, [-1.4, -2], [1.4, -2]); },
+    malt() { sack('#94714a'); line('#e8dcc0', 0.5, [-1.6, -2.4], [1.6, -2.4]); line('#e8dcc0', 0.5, [-1.6, -3.6], [1.4, -3.6]); },
+    web() { box('#cfc3a6', 9, 3.4, 1.6); g.fillStyle = '#e6dcc4'; g.beginPath(); g.ellipse(x + 4, y - 1.7, 0.9, 1.6, 0, 0, 7); g.fill(); g.strokeStyle = '#7d7054'; g.lineWidth = 0.3; g.stroke(); },
+    leather() { box('#6b4327', 7.6, 3, 1.4); g.strokeStyle = '#2f1c10'; g.lineWidth = 0.35; g.beginPath(); g.ellipse(x + 2.7, y - 1.5, 0.7, 1.1, 0, 0, 7); g.stroke(); line('#d8c39a', 0.5, [-1.8, 0], [-1.8, -3]); box('#7c5233', 6, 2.2, 1, -0.4, -2.9); },
+    dairy() { box('#dcb964', 6.4, 2.5, 1.1); box('#e6c878', 5.4, 2.2, 1, 0.2, -2.4); line('rgba(90,64,20,.5)', 0.25, [-2.2, -3.6], [2.6, -3.6]); },
+    meat() { g.fillStyle = lit('#9a4a3c', x - 3, x + 3); g.beginPath(); g.ellipse(x - 0.8, y - 3, 3.2, 2.5, 0.35, 0, 7); g.fill(); g.strokeStyle = '#4c1f18'; g.lineWidth = 0.3; g.stroke(); line('#e8dfcc', 1.1, [1.6, -1.8], [4.4, -0.7]); g.fillStyle = '#e8dfcc'; g.beginPath(); g.arc(x + 4.5, y - 0.7, 0.9, 0, 7); g.fill(); },
     hay() { box('#a89a5c', 9, 5.6, 2.4); for (let i = 0; i < 16; i++) { const a = i * 2.4; line(i % 2 ? '#d3c587' : '#776b38', 0.28, [Math.cos(a) * 3, -2.8 + Math.sin(a) * 1.8], [Math.cos(a) * 4.9, -2.8 + Math.sin(a) * 3]); } line('#5d4c33', 0.5, [0, 0], [0, -5.6]); },
     fleece() { for (const [a, b, r, c] of [[1.4, -1.6, 2.6, '#a89f8d'], [-1.6, -1.8, 2.7, '#cfc7b4'], [0, -3.2, 2.7, '#ded7c6'], [-1.3, -3.7, 1.5, '#ece6d8']]) { g.fillStyle = c; g.beginPath(); g.ellipse(x + a, y + b, r, r * 0.78, 0, 0, 7); g.fill(); } line('#6b5f4b', 0.4, [0.4, 0], [0.2, -5.2]); },
     hide() { box('#7d5b40', 8, 2.2, 1); box('#93705020'.slice(0, 7), 7, 1.7, 0.8, -0.3, -2); line('#3e2b1c', 0.4, [-1.5, 0], [-1.5, -3.6]); line('#3e2b1c', 0.4, [1.7, 0], [1.7, -3.6]); },
@@ -490,6 +496,7 @@ export function drawLoad(g, load, x, y) {
     arms() { for (const a of [-1.4, 0, 1.4]) { line('#6a5639', 0.6, [a, 0], [a * 1.5, -9]); g.fillStyle = '#a4acae'; g.beginPath(); g.moveTo(x + a * 1.5 - 0.7, y - 9); g.lineTo(x + a * 1.6, y - 12.4); g.lineTo(x + a * 1.5 + 0.7, y - 9); g.fill(); } line('#3e2b1c', 0.7, [-1.8, -4], [1.8, -4]); },
     silver() { box('#5d432c', 7, 4, 0.5); box('#6d5136', 7.2, 1.5, 0.7, 0, -3.8); for (const v of [-2.2, 2.2]) line('#8d9496', 0.6, [v, 0], [v, -5.3]); box('#a4acae', 1, 1.3, 0.2, 0, -3); },
   })[load]?.();
+  function sack(c) { g.fillStyle = lit(c, x - 3, x + 3); g.beginPath(); g.moveTo(x - 1, y - 6.6); g.quadraticCurveTo(x - 4, y - 4, x - 3, y); g.quadraticCurveTo(x, y + 0.6, x + 3, y); g.quadraticCurveTo(x + 3.8, y - 4, x + 0.9, y - 6.6); g.lineTo(x + 1.6, y - 7.8); g.lineTo(x - 1.5, y - 7.7); g.closePath(); g.fill(); line('#5d4c33', 0.45, [-1, -6.5], [1, -6.5]); line('rgba(40,30,15,.35)', 0.3, [-0.8, -6], [-1.8, -1]); line('rgba(40,30,15,.35)', 0.3, [0.8, -6], [1.6, -2]); }
   function basket() { box('#8b7048', 6.6, 3.4, 0.8); for (let i = 0; i < 3; i++) line('rgba(45,32,15,.45)', 0.25, [-3.2, -0.8 - i], [3.2, -0.8 - i]); }
 }
 export function pony(g, x, y, dir, phase, loads, rider) {
@@ -534,4 +541,30 @@ BUILD.woodcutter = (s, e) => {
 BUILD.coppice = s => {
   s.house({ x: -7, y: -7, L: 24, D: 16, H: 8, R: 9, a: 0.26, wall: 'wattle', roof: 'turf', win: 0 });
   for (let i = 0; i < 9; i++) { const x = 11 + (i % 3) * 7, y = -4 + Math.floor(i / 3) * 6; s.ink([x, y], [x + 0.6, y - 7], 0.7, 0.8); s.blob(x + 0.6, y - 8, 2.2, 2.6, s.season === 2 ? '#94713a' : s.season === 3 ? '#8a8272' : '#66783f'); }
+};
+BUILD.tannery=(s,e)=>{const[w,r]=fabric(e,1);s.house({x:-12,y:-12,L:38,D:20,H:13,R:10,a:.12,wall:w,roof:r});for(const[x,y]of[[-22,17],[-6,20],[10,18]]){s.box({x,y,L:13,D:11,H:3,wall:'timber',top:'#4a3527'})}for(const y of[-4,8]){for(const x of[24,42])s.ink(s.scr([x,y,0]),s.scr([x,y,17]),1.2,.85);s.face([[25,y,16],[41,y,16],[40,y,4],[26,y,4]],[33,y-9,0],'#8b6547','boardTex',1)}};
+BUILD.bridge=(s,e)=>{const g=s.g;g.fillStyle='#5b747c';g.beginPath();g.ellipse(0,9,46,14,0,0,7);g.fill();const b=[],t=[];for(let i=0;i<=16;i++){const u=i/16;t.push([-44+88*u,4-Math.sin(u*3.14)*(e>1?17:9)]);b.push([-44+88*u,11])}const c=e>1?'#aaa594':'#7d684a';for(let i=0;i<16;i++){const q=[[t[i][0],0,0-t[i][1]],[t[i+1][0],0,-t[i+1][1]],[t[i+1][0],0,-11],[t[i][0],0,-11]];const under=e>1?[[-24,9],[0,13],[24,9]].some(([x,w])=>Math.abs(t[i][0]+2.7-x)<w-2):i%4;s.face(under?[q[0],q[1],[q[1][0],0,q[1][2]-6],[q[0][0],0,q[0][2]-6]]:q,[0,-20,0],c,e>1?'dressedTex':'boardTex',1)}for(let i=0;i<16;i++)s.ink([t[i][0],t[i][1]-4],[t[i+1][0],t[i+1][1]-4],1.4,.75)};
+BUILD.chapel = BUILD.church;
+/** What stands on the bank beside a bridge: its two posts. The deck itself is drawn over the water by the scene. */
+BUILD.bridgepost = (s, e) => { for (const x of [-7, 7]) s.box({ x, y: 2, L: 3, D: 3, H: 9, wall: e > 1 ? 'dressed' : 'timber' }); };
+BUILD.meadow = s => {
+  s.house({ x: -12, y: -9, L: 21, D: 14, H: 7, R: 8, a: 0.2, wall: 'wattle', roof: 'thatch', win: 0 });
+  for (const [x, y, w] of [[12, -4, 13], [22, 8, 12], [3, 12, 14]]) s.cone(x, y, w, w * 0.85, s.season === 3 ? '#b3ad94' : '#a99a58');
+};
+BUILD.malthouse = (s, e) => {
+  const [w, r] = fabric(Math.max(1, e), 2);
+  s.house({ x: -5, L: 40, D: 19, H: 10, R: 10, a: -0.16, wall: w, roof: r, win: 1 });
+  s.box({ x: 22, y: 5, L: 13, D: 13, H: 11, wall: 'stone' }); s.house({ x: 22, y: 5, z: 11, L: 13, D: 13, H: 0.4, R: 9, wall: 'stone', roof: 'slate', win: 0 });
+  for (const [x, y] of [[-13, 11], [-7, 13], [-1, 11]]) drawLoad(s.g, 'malt', x, y);
+};
+BUILD.stable = (s, e) => {
+  const [w, r] = fabric(e, 1);
+  s.house({ x: -8, y: -12, L: 44, D: 17, H: 10, R: 9, a: 0.12, wall: w, roof: r, win: 0, door: -0.25 });
+  for (let x = -26; x <= 30; x += 8) s.ink(s.scr([x, 21, 0]), s.scr([x, 21, 7]), 1.1, 0.8);
+  for (const z of [3, 6]) s.ink(s.scr([-26, 21, z]), s.scr([30, 21, z]), 0.8, 0.7);
+  pony(s.g, 9, 7, -1, 0, []);
+};
+BUILD.slate = s => {
+  BUILD.quarry(s);
+  for (const [x, y] of [[-34, 16], [-25, 19], [-8, 20]]) for (let i = 0; i < 2; i++) drawLoad(s.g, 'slate', x, y - i * 4);
 };

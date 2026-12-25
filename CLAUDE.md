@@ -408,7 +408,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `npm run tours -- mahjong`. Design and build log: `mahjong-design.md`.
 - **Rise of The Bird and The Bastard** (`packages/bird-and-bastard`, key `bird_bastard`, at `/bird-and-bastard/`; design and
   build log in `dalegarth-design.md`, whose working title it replaced): a settlement game of roads and carriers in
-  1345. **`npm run drive:bird`** (in `npm run check`; about 1.2 million assertions in about 20 seconds, `-- --deep`
+  1345. **`npm run drive:bird`** (in `npm run check`; about 1.5 million assertions in about a minute, `-- --deep`
   for 200 seeds) holds what the game rests on: no load is made or lost whatever is done to the roads, everything in
   the state is a whole number, any number of ticks at once equals the same ticks one by one, a save plays on the same
   with its keys in any order, and a dale that has stopped for a season always gives a reason (`src/sim/why.ts`: a new
@@ -418,7 +418,12 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. Silver moves only through
   `pay` (`manor.ts`), so the Michaelmas account (`account.ts`) can be made up from the purse; it and everything else of the
   manor is off in Plain and in saves from before it (`migrateState`, schema 1). The harness checks the reeve's finding against
-  its own, read from the sentences on screen, so a change to either `holdUp` or `why.ts` can fail it. The picture
+  its own, read from the sentences on screen, so a change to either `holdUp` or `why.ts` can fail it. Everything past
+  the first eleven buildings stands behind `setup.growth` (`growth.ts`: tiers, levels, tracks, ponies, bridges): the
+  first chapter and Plain play as they did, held by `GOLDEN` in `drive.ts`, so re-record it (`scripts/golden.ts`) only on
+  purpose and say so in the commit. Ask `landOf(s)`, never `mapFor`, where anybody may walk or build: a bridge changes it.
+  A dale with growth is saved packed (`pack.ts`; `migrateState` unpacks first). `npx tsx scripts/grow.ts <seed> <years>` is the
+  second scripted player, hamlet to honour, and prints each year; the deep run takes one dale there per part. The picture
   (`src/game/`) reads the state and never the other way round; its squares are painted in workers.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the

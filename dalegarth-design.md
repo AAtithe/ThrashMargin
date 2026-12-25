@@ -1,7 +1,7 @@
 # RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-25): D0 to D4 built, behind the admin switch. At D3 the owner chose to go on. This
+Status (2026-12-25): D0 to D5 built, behind the admin switch. At D3 the owner chose to go on. This
 file is the contract the build is held to. Every number in it is a starting value to be measured by the
 harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
 otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
@@ -707,3 +707,47 @@ lost 9 in 100 and reached the goal 16 times in 100. A person who uses tenures sh
 
 Departures from the contract: silver goes straight to the strongbox and is not carried (§7), until the port at D5; nothing is ever lost from the stock, so the
 account has no Lost column until fire and raids can cause one; repairs wait for decay.
+
+### 2026-12-25: D5, growth
+
+All of it sits behind one rule, `growth`. The first chapter and Plain play as they did; a dale gains growth when its first chapter is carried on, or from the
+start in the new preset, The Long Dale (wide ground, silver, weather, no pestilence, no end), or by the lobby's switch.
+
+- **Tiers.** The five of §8, with what the next one asks for shown on the dale's panel and in order. Nothing slips back.
+- **Buildings.** 18 more, 30 in all with the hall: chapel, hay meadow, sheepfold, vaccary, malthouse, brewhouse, weaver, fulling mill, tannery, crag quarry, iron pit,
+  charcoal pitstead, bloomery, smithy, pony stable, bridge, market, quay. The build list is grouped by purpose and names what the next tier opens.
+- **Goods.** 17 more, 25 in all. The bar shows only those the dale has met. Farms sow oats or barley; the smith makes tools or arms.
+- **Raising.** Four levels on the same spot, a tier apart: stone, then slate, then iron. A cottage holds a household for each level, a workshop does a quarter more, a
+  chapel becomes a church. The picture changes with it.
+- **Roads.** Stoned tracks from Township, paid for in stone. Ponies carry a second load, go where the need is, and must be wintered on hay. A bridge is walked dry.
+- **Trade.** A market doubles what the packmen carry; a quay adds 16 loads each way and a quarter to the price. From then on they deal from every store.
+
+What the scripted dales found. None of these showed in six years of a hamlet; all of them show in sixty of a town.
+
+| Fault | What it did | Now |
+|---|---|---|
+| Every carrier on a load's whole route was called as it set out | 17 hands in 20 stood waiting on paths, and nobody felled a tree | Three paths ahead |
+| "Lead a second path round" was advice that did nothing | Loads took the one shortest way however long its queue | A load set down joins the shorter queue among roads that bring it nearer |
+| Fuel, builders and masons came last for hands | A dale short of hands could never raise the cottage that would mend it | They go before the carriers |
+| Flags could fill in a ring, each waiting on the next | One dale stood still for fifty years; one of the four reference games of the first chapter held a carrier for two seasons | A carrier turned away long enough sets his load down. Loads only move nearer, so any ring clears |
+| Slate and iron needed crag, and 6 to 8 dales in 10 have none | No honour was possible there | Steep fellside serves, and every dale has it |
+
+The fourth applies to the first chapter too, after two seasons' wait, so one reference game was recorded anew. The chapter's balance over 150 dales is as it was:
+goal reached 143 (Gentle), 147 (Gentle, tenants), 99 (Fair) and 5 (Hard), against 144, 147, 99 and 5.
+
+Acceptance. A second scripted player (`scripts/grow.ts`) keeps each trade in proportion, stores where the queue forms and raises before it spreads. Of eight dales it took two to
+honour, both in year 57, and four more to market town within fifty years; one stayed a village and one starved in year 6, on twelve cottages and one farm. Measured at honour:
+
+| Budget (§13) | Allowed | At honour (200 households, 180 to 195 buildings, 440 paths) |
+|---|---|---|
+| Save, packed | 250 KB | 120 to 129 KB (about 250 as it stands) |
+| A tick, p99 | 8 ms | 3.7 to 5.4 ms |
+| After a change to the paths | 20 ms | 6 ms, worst 9 |
+| Script, compressed | 400 KB | 139 KB |
+
+Frames on a phone at this size are not measured: the test machine draws without a graphics card.
+
+Departures from the contract: an honour's three manors and standing of 70 wait for land and neighbours (D6), and a village's pele for raids (D7). 30 buildings, not about 45: the rest belong to war,
+law and the great house. No causeway beside the track, no loss of silver on the road to the sea. Raising follows the tier, not the date.
+
+Known weaknesses, for D6: silver has too little to buy late on (an honour held over £500), and oats paid in kind pile up. Land for sale is the planned answer to the first.

@@ -1,16 +1,18 @@
 /** What stands where, the way a load goes along the roads, and the way a new road finds. All derived, never saved. */
 import { around, within } from './lattice';
 import { isWet, passable, type DaleMap } from './maps';
-import { SLOPE_TICKS, STEP, STEP_MAX, WET_TICKS } from './rules';
-import type { Building, Flag, GameState, Road } from './types';
+import { SLOPE_TICKS, STEP, STEP_MAX, TRACK_SLOPE, TRACK_STEP, WET_TICKS } from './rules';
+import type { Building, Flag, GameState, Load, Road } from './types';
 
 /** Ticks to walk from one node to the next along a road. Up or down cost alike. */
-export function stepTicks(m: DaleMap, a: number, b: number): number {
+export function stepTicks(m: DaleMap, a: number, b: number, track = false): number {
   const climb = Math.abs(m.height[a] - m.height[b]);
+  // A stoned track is quicker, eases the slopes and stands clear of the wet.
+  if (track) return Math.min(STEP_MAX, TRACK_STEP + Math.max(0, climb - 1) * TRACK_SLOPE);
   return Math.min(STEP_MAX, STEP + Math.max(0, climb - 1) * SLOPE_TICKS) + (isWet(m, b) || isWet(m, a) ? WET_TICKS : 0);
 }
 
-export const pathTicks = (m: DaleMap, path: readonly number[]) => path.reduce((t, n, i) => (i ? t + stepTicks(m, path[i - 1], n) : 0), 0);
+export const pathTicks = (m: DaleMap, path: readonly number[], track = false) => path.reduce((t, n, i) => (i ? t + stepTicks(m, path[i - 1], n, track) : 0), 0);
 
 export interface Occupied {
   flag: Map<number, Flag>;
@@ -42,8 +44,13 @@ export interface Net {
   to(flag: number): Map<number, number>;
   /** The road a load at `from` takes next on its way to flag `to`. */
   next(from: number, to: number): Road | null;
+  /** The road this load, lying at this flag, waits for: its own choice if it made one, else the shortest way. */
+  way(from: number, l: Load): Road | null;
+  /** A load as it is set down here: where a second road also leads nearer, it joins the shorter queue. */
+  laid(from: number, l: Load): Load;
 }
 
+const kept: { key: string; id: string; dists: Map<number, Map<number, number>> } = { key: '', id: '', dists: new Map() };
 export function network(s: GameState): Net {
   const flags = new Map(s.flags.map(f => [f.id, f]));
   const buildings = new Map(s.buildings.map(b => [b.id, b]));
@@ -53,7 +60,11 @@ export function network(s: GameState): Net {
     at.get(r.a)?.push(r);
     at.get(r.b)?.push(r);
   }
-  const dists = new Map<number, Map<number, number>>();
+  // Distances depend on the paths alone, which only an order or a bridge changes, so they are kept from one call to the next.
+  let key = '';
+  for (const r of s.roads) key += `${r.id}:${r.len},`;
+  if (kept.key !== key || kept.id !== s.id) { kept.key = key; kept.id = s.id; kept.dists = new Map(); }
+  const dists = kept.dists;
   const to = (flag: number) => {
     let d = dists.get(flag);
     if (d) return d;
@@ -76,7 +87,8 @@ export function network(s: GameState): Net {
     dists.set(flag, d);
     return d;
   };
-  return {
+  const other = (r: Road, f: number) => (r.a === f ? r.b : r.a);
+  const net: Net = {
     flag: id => flags.get(id),
     building: id => buildings.get(id),
     road: id => roads.get(id),
@@ -93,7 +105,34 @@ export function network(s: GameState): Net {
       }
       return best;
     },
+    way(from, l) {
+      const b = buildings.get(l.to);
+      if (!b) return null;
+      const r = l.via === undefined ? undefined : roads.get(l.via);
+      if (r && (r.a === from || r.b === from)) {
+        const d = to(b.flag);
+        if ((d.get(other(r, from)) ?? Infinity) < (d.get(from) ?? 0)) return r;
+      }
+      return net.next(from, b.flag);
+    },
+    laid(from, l) {
+      const plain = { g: l.g, to: l.to };
+      const b = buildings.get(l.to);
+      if (!s.setup.growth || !b || b.flag === from) return plain;
+      const d = to(b.flag);
+      const here = d.get(from);
+      if (here === undefined) return plain;
+      // Only roads that end nearer than this, so no load can ever go round in a ring.
+      const ways = (at.get(from) ?? []).filter(r => (d.get(other(r, from)) ?? Infinity) < here);
+      if (ways.length < 2) return plain;
+      const queue = flags.get(from)!.goods.map(x => net.way(from, x)?.id);
+      const cost = (r: Road) => d.get(other(r, from))! + r.len * (1 + queue.filter(q => q === r.id).length * (r.pony ? 1 : 2) + (r.c?.stuck ? 2 : 0));
+      let best = ways[0];
+      for (const r of ways) if (cost(r) < cost(best) || (cost(r) === cost(best) && r.id < best.id)) best = r;
+      return best.id === net.next(from, b.flag)?.id ? plain : { ...plain, via: best.id };
+    },
   };
+  return net;
 }
 
 /** The nodes walked along the roads from one flag to another, or null when no road leads there. */

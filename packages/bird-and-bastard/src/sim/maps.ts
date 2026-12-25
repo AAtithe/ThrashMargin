@@ -25,6 +25,8 @@ export interface DaleMap extends Grid {
   rocks: [number, number][];
   hall: number;
   sum: number;
+  /** Water nodes carried by a bridge: walked dry. Only on the copy growth.ts makes (`landOf`). */
+  bridge?: ReadonlySet<number>;
 }
 
 /** Smooth value noise, 0 to 1. */
@@ -55,7 +57,9 @@ export function slopeAt(m: DaleMap, node: number): number {
   return most;
 }
 
-export const isWet = (m: DaleMap, n: number) => m.ground[n] === 's' || m.ford[n] || m.beck[n];
+export const isWet = (m: DaleMap, n: number) => (m.ground[n] === 's' || m.ford[n] || m.beck[n]) && !m.bridge?.has(n);
+/** Where the bones of the fell show: crag, or fellside too steep to hold its turf. Not every dale has crag; every one has this. */
+export const isScar = (m: DaleMap, n: number) => m.ground[n] === 'c' || ((m.ground[n] === 'f' || m.ground[n] === 'i') && slopeAt(m, n) >= 5);
 export const passable = (m: DaleMap, n: number) => m.ground[n] !== 'c' && (m.ground[n] !== 'w' || m.ford[n]);
 
 function make(seed: number, w: number, h: number): DaleMap {

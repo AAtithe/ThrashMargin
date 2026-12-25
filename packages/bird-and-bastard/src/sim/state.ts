@@ -1,4 +1,5 @@
 /** A new dale, and the check a loaded one must pass. */
+import { unpackState } from './pack';
 import { distance, within } from './lattice';
 import { mapFor } from './maps';
 import { occupied, network, findRoad } from './route';
@@ -7,7 +8,7 @@ import { place, layRoad } from './orders';
 import { settle } from './tick';
 import { openingSilver } from './manor';
 import { money } from './money';
-import { DIFFICULTY, GOODS, MAP_DIMS, PRESETS } from './rules';
+import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
 import { seedFromString } from './rng';
 import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
 
@@ -25,6 +26,7 @@ export function setupFrom(raw: unknown): Setup {
     pestilence: mode === 'story',
     weather: typeof r.weather === 'boolean' ? r.weather : base.weather,
     manor: mode === 'story' || (typeof r.manor === 'boolean' ? r.manor : base.manor),
+    growth: mode === 'plain' && (typeof r.growth === 'boolean' ? r.growth : base.growth),
   };
 }
 
@@ -49,7 +51,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, in: 0, used: 0, sold: 0 };
   const silver = openingSilver({ setup });
   const s: GameState = {
-    schema: 2, id, name, createdAt: opts.createdAt, seed, setup, mapSum: m.sum,
+    schema: 3, id, name, createdAt: opts.createdAt, seed, setup, mapSum: m.sum,
     tick: 0, rng: seedFromString(`${seed}/dice`), nextId: 1, status: 'active', result: null,
     trees: m.trees, saplings: [], rocks: m.rocks.map(r => [r[0], r[1]]),
     flags: [], roads: [], buildings: [], walkers: [], book, harvest: 4,
@@ -57,6 +59,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     chapter: { stage: 'before', choice: null, dead: 0, peak: 0, met: [] },
     silver, purse: emptyPurse(), owed: 0, terms: { wage: 'custom', rent: 'custom', unpaid: false }, trade: noOrders(), idle: [],
     since: { tick: 0, silver, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
+    tier: 0, ponies: 0, ale: false,
     orders: 0,
   };
   // The hamlet as the marriage found it: raised by the player's own rules, then finished at once.
@@ -106,26 +109,48 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
 /** Whether a stored object is a game this build can play: right shape, and the ground it was made on. */
 export function isCurrentShape(raw: unknown): raw is GameState {
   const s = raw as Partial<GameState> | null;
-  if (!s || typeof s !== 'object' || s.schema !== 2 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
+  if (!s || typeof s !== 'object' || s.schema !== 3 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
   if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
   const m = mapFor(s.seed, s.setup.size);
   return m.sum === s.mapSum && s.trees.length === m.w * m.h;
 }
 
+type Old = Omit<GameState, 'schema'> & { schema: number };
 /**
- * A save from an older build, brought up to date. The first chapter's builds (schema 1) had no manor: such a game
- * carries on without one, exactly as it was, and gains the stock side of the Michaelmas account from here on.
+ * A save from an older build, brought up to date one step at a time. The first builds (schema 1) had no manor, and those
+ * with one (schema 2) no growth: each carries on without, exactly as it was. The first chapter gains growth when it is
+ * carried on past its end.
  */
 export function migrateState(raw: unknown): GameState {
-  const old = raw as (Omit<GameState, 'schema'> & { schema: number }) | null;
-  if (!old || typeof old !== 'object' || old.schema !== 1 || !old.setup || !old.book || !Array.isArray(old.buildings)) return raw as GameState;
+  let s = unpackState(raw) as Old | null;
+  if (!s || typeof s !== 'object' || !s.setup || !s.book || !Array.isArray(s.buildings) || !Array.isArray(s.roads)) return raw as GameState;
+  if (s.schema === 1) s = withManor(s);
+  if (s.schema === 2) s = withGrowth(s);
+  return s as GameState;
+}
+function withManor(old: Old): Old {
   const book = {} as Record<Good, BookLine>;
-  for (const g of GOODS) book[g] = { open: old.book[g]?.open ?? 0, made: old.book[g]?.made ?? 0, in: 0, used: old.book[g]?.used ?? 0, sold: 0 };
+  for (const g of FIRST_GOODS) book[g] = { open: old.book[g]?.open ?? 0, made: old.book[g]?.made ?? 0, in: 0, used: old.book[g]?.used ?? 0, sold: 0 };
+  const since = {} as Record<Good, BookLine>;
+  for (const g of FIRST_GOODS) since[g] = { ...book[g] };
   return {
     ...old, schema: 2, setup: { ...old.setup, manor: false }, book,
     buildings: old.buildings.map(b => ({ ...b, tenure: 'cottar', since: 0, heart: 60 })),
     silver: 0, purse: emptyPurse(), owed: 0, terms: { wage: 'custom', rent: 'custom', unpaid: false }, trade: noOrders(), idle: [],
-    since: { tick: old.tick, silver: 0, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
+    since: { tick: old.tick, silver: 0, purse: emptyPurse(), book: since }, accounts: [],
+  };
+}
+function withGrowth(old: Old): Old {
+  const wide = <T,>(from: Record<Good, T>, blank: () => T): Record<Good, T> => { const out = {} as Record<Good, T>; for (const g of GOODS) out[g] = from[g] ?? blank(); return out; };
+  const line = (): BookLine => ({ open: 0, made: 0, in: 0, used: 0, sold: 0 });
+  return {
+    ...old, schema: 3, setup: { ...old.setup, growth: false }, book: wide(old.book, line), trade: wide(old.trade, () => ({ sell: -1, buy: 0 })),
+    since: { ...old.since, book: wide(old.since.book, line) },
+    roads: old.roads.map(r => ({ ...r, pony: false, track: false, c: r.c && { ...r.c, second: null, jam: 0 } })),
+    buildings: old.buildings.map(b => ({
+      ...b, stock: wide(b.stock, () => 0), level: 1, pile: null, mason: 0, masonAt: 0, turn: 0, span: [], homes: b.adults > 0 ? 1 : 0, crop: 'oats', make: 'tools',
+    })),
+    tier: 0, ponies: 0, ale: false,
   };
 }

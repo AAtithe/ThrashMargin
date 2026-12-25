@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { processAction } from '../sim/orders';
 import { isCurrentShape, migrateState } from '../sim/state';
+import { packState } from '../sim/pack';
 import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState, Setup } from '../sim/types';
@@ -38,7 +39,7 @@ export function useGameCloud() {
   const flush = useCallback(() => {
     if (dirty.current && latest.current) {
       dirty.current = false;
-      saver.current?.save(latest.current.id, latest.current);
+      saver.current?.save(latest.current.id, packState(latest.current));
     }
   }, []);
 
@@ -147,7 +148,7 @@ export function useGameCloud() {
         dirty.current = true;
       } else {
         dirty.current = false;
-        saver.current?.save(next.id, next);
+        saver.current?.save(next.id, packState(next));
       }
       return next;
     });

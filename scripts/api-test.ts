@@ -18,6 +18,9 @@ import path from 'path';
 import { Pool } from 'pg';
 import jwt from 'jsonwebtoken';
 import http from 'http';
+import { isDeepStrictEqual } from 'node:util';
+import { packState } from '../packages/bird-and-bastard/src/sim/pack';
+import { migrateState as migrateBird } from '../packages/bird-and-bastard/src/sim/state';
 
 const URL_ = process.env.API_TEST_DATABASE_URL ?? '';
 const host = (() => {
@@ -567,7 +570,16 @@ async function suite(mode: 'fresh' | 'legacy') {
     const row = (await play('GET', bird, A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId);
     ok(row?.status === 'victory' && row.turn === 1351 && row.name === 'api dale', `bird: a finished chapter lists as finished in its year (got ${JSON.stringify(row)})`);
     ok((await play('PUT', bird, A2, made.body.gameId, {})).status === 400, 'bird: a save without state is refused');
-    for (const g of [made, junk]) await play('DELETE', bird, A2, g.body.gameId);
+    // Growth is asked for by name, never in the story; and a grown dale's save goes up packed and comes back the same.
+    const long = await play('POST', bird, A2, undefined, { name: 'long', setup: { mode: 'plain', size: 'wide', difficulty: 'gentle', manor: true, growth: true, weather: true }, seed: 'q4' });
+    ok(long.status === 201 && long.body.state.setup.growth === true && st.setup.growth === false && long.body.state.tier === 0, 'bird: a long dale begins with growth, and a plain one without unless asked');
+    const tale = await play('POST', bird, A2, undefined, { setup: { mode: 'story', growth: true } });
+    ok(tale.body.state?.setup.growth === false, 'bird: the story cannot be begun with growth');
+    const packed = packState(long.body.state);
+    ok((await play('PUT', bird, A2, long.body.gameId, { state: packed, version: 0 })).status === 200, 'bird: a packed save is stored');
+    const back = migrateBird((await play('GET', bird, A2, long.body.gameId)).body.state);
+    ok(isDeepStrictEqual(back, long.body.state), 'bird: and opens as it was');
+    for (const g of [made, junk, long, tale]) await play('DELETE', bird, A2, g.body.gameId);
     ok((await play('GET', bird, A2, made.body.gameId)).status === 404, 'bird: a deleted dale is gone');
   }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and

@@ -1,6 +1,6 @@
 /** Work done away from the door: where a workplace's hand goes, and when there is anything to go for. */
-import { distance, within } from './lattice';
-import { passable, type DaleMap } from './maps';
+import { around, distance, within } from './lattice';
+import { isScar, passable, type DaleMap } from './maps';
 import { walkOut, waterside, type Occupied } from './route';
 import { plantable } from './build';
 import { RULES, seasonOf } from './rules';
@@ -15,6 +15,8 @@ export function errand(s: GameState, m: DaleMap, o: Occupied, b: Building): numb
   else if (b.kind === 'quarry') spots = s.rocks.filter(r => r[1] > 0 && distance(m, r[0], b.node) <= reach).sort((p, q) => distance(m, p[0], b.node) - distance(m, q[0], b.node) || p[0] - q[0]).map(r => r[0]);
   else if (b.kind === 'coppice') spots = within(m, b.node, reach).filter(n => distance(m, n, b.node) > 1 && plantable(m, o, s, n));
   else if (b.kind === 'peat') spots = within(m, b.node, reach).filter(n => m.ground[n] === 's');
+  else if (b.kind === 'meadow') spots = within(m, b.node, reach).filter(n => m.ground[n] === 'm' && !o.building.has(n) && !o.field.has(n));
+  else if (b.kind === 'slate' || b.kind === 'ironpit') spots = within(m, b.node, reach + 1).filter(n => passable(m, n) && !o.building.has(n) && (isScar(m, n) || around(m, n).some(k => m.ground[k] === 'c')));
   else spots = waterside(m, b.node, reach).filter(n => !o.building.has(n));
   for (const n of spots.slice(0, 12)) {
     if (taken.has(n) || n === b.node) continue;
@@ -26,4 +28,7 @@ export function errand(s: GameState, m: DaleMap, o: Occupied, b: Building): numb
 
 /** Whether a workplace of this kind works at all in this season. */
 export const inSeason = (b: Pick<Building, 'kind'>, tick: number) =>
-  b.kind === 'peat' ? seasonOf(tick) < 2 : b.kind === 'coppice' ? seasonOf(tick) !== 3 : true;
+  b.kind === 'peat' ? seasonOf(tick) < 2 : b.kind === 'coppice' ? seasonOf(tick) !== 3 : b.kind === 'meadow' ? seasonOf(tick) === 1 || seasonOf(tick) === 2 : true;
+
+/** Workplaces whose hand goes out and brings a load home. */
+export const GOES_OUT: ReadonlySet<Building['kind']> = new Set<Building['kind']>(['woodcutter', 'coppice', 'quarry', 'peat', 'fishery', 'meadow', 'slate', 'ironpit']);

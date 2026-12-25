@@ -1,11 +1,17 @@
 /** Every shape the simulation keeps. Whole numbers, strings and booleans only: see rules.ts for units. */
 
-export type Good = 'timber' | 'boards' | 'stone' | 'oats' | 'meal' | 'bread' | 'fish' | 'peat';
+export type Good =
+  | 'timber' | 'boards' | 'stone' | 'oats' | 'meal' | 'bread' | 'fish' | 'peat'
+  // The goods of growth (D5), after the first eight so that everything that walks the list meets those first.
+  | 'slate' | 'barley' | 'hay' | 'wool' | 'hides' | 'ore' | 'charcoal' | 'malt' | 'web' | 'cloth' | 'leather' | 'iron'
+  | 'dairy' | 'meat' | 'ale' | 'tools' | 'arms';
 export type Stock = Record<Good, number>;
 
 export type Kind =
   | 'hall' | 'cottage' | 'woodcutter' | 'coppice' | 'sawpit' | 'quarry'
-  | 'farm' | 'mill' | 'bakehouse' | 'peat' | 'fishery' | 'store';
+  | 'farm' | 'mill' | 'bakehouse' | 'peat' | 'fishery' | 'store'
+  | 'chapel' | 'meadow' | 'sheepfold' | 'vaccary' | 'malthouse' | 'brewhouse' | 'weaver' | 'fulling' | 'tannery'
+  | 'slate' | 'ironpit' | 'charcoal' | 'bloomery' | 'smithy' | 'stable' | 'bridge' | 'market' | 'quay';
 
 export type Mode = 'story' | 'plain';
 export type Difficulty = 'gentle' | 'fair' | 'hard';
@@ -22,12 +28,16 @@ export interface Setup {
   weather: boolean;
   /** Silver, tenures, contentment and the packmen (manor.ts). */
   manor: boolean;
+  /** Tiers, raising buildings in place, ponies, bridges and the wider trades (growth.ts). */
+  growth: boolean;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
 export interface Load {
   g: Good;
   to: number;
+  /** The road it waits for, when more than one would bring it nearer. Only in a dale with growth. */
+  via?: number;
 }
 
 export interface Flag {
@@ -44,10 +54,14 @@ export interface Carrier {
   t0: number;
   t1: number;
   load: Load | null;
+  /** What his pony carries beside, when the road has one. */
+  second: Load | null;
   /** The tick he last had work, for sending him home after a season without any. */
   busy: number;
   /** Standing at a full flag with a load he cannot put down. */
   stuck: boolean;
+  /** How many times he has tried, since he was first turned away. */
+  jam: number;
 }
 
 export interface Road {
@@ -59,6 +73,10 @@ export interface Road {
   /** Ticks to walk it one way. */
   len: number;
   c: Carrier | null;
+  /** A fell pony works this road, and doubles its load. */
+  pony: boolean;
+  /** Laid with stone: quicker underfoot, up hill and over the wet. */
+  track: boolean;
   /** Ticks worked last season and so far this season. */
   w0: number;
   w1: number;
@@ -80,7 +98,19 @@ export interface Building {
   first: boolean;
   /** Finished goods waiting for room at the flag. */
   out: Load['g'][];
-  // Cottages: the household.
+  /** 1 to 4: turf and timber, stone footings, limewash, slate. */
+  level: number;
+  /** Materials brought for raising it a level, or null when it is not being raised. */
+  pile: Stock | null;
+  /** A mason at work on it, and the tick he will be done. */
+  mason: number;
+  masonAt: number;
+  /** Which of its goods comes next, where it makes more than one. */
+  turn: number;
+  /** The water nodes a bridge spans. */
+  span: number[];
+  // Cottages: the households, one to a level at most, and their grown hands.
+  homes: number;
   adults: number;
   health: number;
   /** A household's next meal. In a workshop, the tick its work ran out, or 0. */
@@ -93,7 +123,9 @@ export interface Building {
   since: number;
   /** Contentment, 0 to 100. */
   heart: number;
-  // Farms.
+  // Farms, and a smithy's orders.
+  crop: 'oats' | 'barley';
+  make: 'tools' | 'arms';
   fields: number[];
   sown: number;
   reaped: number;
@@ -203,7 +235,7 @@ export interface Chapter {
 export type Result = 'thriving' | 'held' | 'faded' | 'lost';
 
 export interface GameState {
-  schema: 2;
+  schema: 3;
   id: string;
   name: string;
   createdAt: number;
@@ -241,6 +273,11 @@ export interface GameState {
   idle: IdleLine[];
   since: Snapshot;
   accounts: Account[];
+  /** 0 hamlet, 1 township, 2 village, 3 market town, 4 honour. Never goes back. */
+  tier: number;
+  ponies: number;
+  /** There was ale for the last quarter day's feast. */
+  ale: boolean;
   orders: number;
 }
 
@@ -258,5 +295,9 @@ export type GameAction =
   | { type: 'TENURE'; id: number; tenure: Tenure }
   | { type: 'TERMS'; wage: Wage; rent: Rent }
   | { type: 'TRADE'; good: Good; sell: number; buy: number }
+  | { type: 'RAISE'; id: number }
+  | { type: 'TRACK'; road: number }
+  | { type: 'CROP'; id: number; crop: 'oats' | 'barley' }
+  | { type: 'MAKE'; id: number; make: 'tools' | 'arms' }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
   | { type: 'CONTINUE' };

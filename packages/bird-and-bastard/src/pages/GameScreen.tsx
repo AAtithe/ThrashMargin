@@ -8,11 +8,11 @@ import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
-import { BuildList, SidePanel, StockBar, when } from '../components/Panels';
+import { BuildList, SidePanel, StockBar, goodsSeen, when } from '../components/Panels';
 import { AccountSheet, ManorPanel } from '../components/Manor';
 import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
-import { mapFor } from '../sim/maps';
+import { landOf } from '../sim/growth';
 import { siteProblem } from '../sim/build';
 import { findRoad, network, occupied } from '../sim/route';
 import { refusal } from '../sim/orders';
@@ -71,7 +71,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   const [tour, setTour] = useState<number | null>(() => (state.setup.mode === 'story' && state.tick === 0 && !tourDone(state.id) ? 0 : null));
   const dale = useRef<DaleHandle>(null);
   const pace = usePace();
-  const map = mapFor(state.seed, state.setup.size);
+  const map = landOf(state);
   const latest = useRef(state);
   latest.current = state;
 
@@ -303,7 +303,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
             </p>
             <table className="bb-table">
               <thead><tr><th>Loads</th><th>Began with</th><th>Made</th>{state.setup.manor && <th>Came in</th>}<th>Used</th>{state.setup.manor && <th>Sold</th>}<th>Left</th></tr></thead>
-              <tbody>{GOODS.map(g => { const b = state.book[g]; return <tr key={g}><td>{GOOD_NAME[g]}</td><td>{b.open}</td><td>{b.made}</td>{state.setup.manor && <td>{b.in}</td>}<td>{b.used}</td>{state.setup.manor && <td>{b.sold}</td>}<td>{b.open + b.made + b.in - b.used - b.sold}</td></tr>; })}</tbody>
+              <tbody>{goodsSeen(state).map(g => { const b = state.book[g]; return <tr key={g}><td>{GOOD_NAME[g]}</td><td>{b.open}</td><td>{b.made}</td>{state.setup.manor && <td>{b.in}</td>}<td>{b.used}</td>{state.setup.manor && <td>{b.sold}</td>}<td>{b.open + b.made + b.in - b.used - b.sold}</td></tr>; })}</tbody>
             </table>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {state.result !== 'lost' && <Button tone="primary" onClick={() => { setClosed(true); dispatch({ type: 'CONTINUE' }); setSpeed(0); }}>Carry on in this dale</Button>}

@@ -9,7 +9,7 @@ export interface Objective {
   at: (s: GameState) => [number, number];
 }
 
-const homes = (s: GameState) => s.buildings.filter(b => b.kind === 'cottage' && b.up && b.adults > 0).length;
+const homes = (s: GameState) => s.buildings.reduce((n, b) => n + b.homes, 0);
 const stored = (s: GameState) => s.buildings.reduce((n, b) => n + (b.kind === 'hall' || (b.kind === 'store' && b.up) ? FOOD.reduce((t, g) => t + b.stock[g], 0) : 0), 0);
 
 const ALL: readonly Objective[] = [

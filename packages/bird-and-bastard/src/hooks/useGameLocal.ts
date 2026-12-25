@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { packState } from '../sim/pack';
 import { createInitialState, isCurrentShape, migrateState } from '../sim/state';
 import { processAction } from '../sim/orders';
 import { yearOf } from '../sim/rules';
@@ -35,7 +36,7 @@ const statusOf = (s: GameState) => (s.status !== 'ended' ? 'active' : s.result =
 
 function writeSave(s: GameState): boolean {
   try {
-    localStorage.setItem(stateKey(s.id), JSON.stringify(s));
+    localStorage.setItem(stateKey(s.id), JSON.stringify(packState(s)));
     const meta: SaveMeta = { id: s.id, name: s.name, turn: yearOf(s.tick), status: statusOf(s), savedAt: Date.now() };
     localStorage.setItem(INDEX_KEY, JSON.stringify([meta, ...readIndex().filter(m => m.id !== s.id)].slice(0, 50)));
     return true;

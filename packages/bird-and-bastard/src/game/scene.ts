@@ -5,11 +5,12 @@
  */
 import { mapFor, slopeAt, type DaleMap } from '../sim/maps';
 import { siteProblem } from '../sim/build';
+import { landOf, raiseCost } from '../sim/growth';
 import { cropOf } from '../sim/farm';
-import { network, occupied, roadCanEnd } from '../sim/route';
+import { network, occupied, roadCanEnd, type Net } from '../sim/route';
 import { roadLoad } from '../sim/why';
 import { isHome } from '../sim/tick';
-import { FLAG_CAP, GOODS, ROCK_LOADS, RULES, SEASON, seasonOf } from '../sim/rules';
+import { BRINGS, FLAG_CAP, GOODS, ROCK_LOADS, RULES, SEASON, seasonOf } from '../sim/rules';
 import type { Building, GameState, Good, Kind } from '../sim/types';
 import { BUILD, Sketch, carrier, drawLoad, person, sheep, stream, tone, tree, wheel, type LoadArt } from './art';
 import { GroundStore } from './groundStore';
@@ -29,14 +30,18 @@ export interface Overlay {
   hover: number | null;
 }
 
-export const LOAD_ART: Record<Good, LoadArt> = { timber: 'log', boards: 'boards', stone: 'stone', oats: 'sack', meal: 'sack', bread: 'bread', fish: 'fish', peat: 'peat' };
-const ART: Record<Kind, string> = { hall: 'hall', cottage: 'cottage', woodcutter: 'woodcutter', coppice: 'coppice', sawpit: 'saw', quarry: 'quarry', farm: 'farm', mill: 'mill', bakehouse: 'bakehouse', peat: 'peat', fishery: 'fishery', store: 'barn' };
+export const LOAD_ART: Record<Good, LoadArt> = { timber: 'log', boards: 'boards', stone: 'stone', oats: 'sack', meal: 'sack', bread: 'bread', fish: 'fish', peat: 'peat',
+  slate: 'slate', barley: 'barley', hay: 'hay', wool: 'fleece', hides: 'hide', ore: 'ore', charcoal: 'charcoal', malt: 'malt', web: 'web', cloth: 'cloth', leather: 'leather', iron: 'iron', dairy: 'dairy', meat: 'meat', ale: 'ale', tools: 'tools', arms: 'arms' };
+export const ART: Record<Kind, string> = { hall: 'hall', cottage: 'cottage', woodcutter: 'woodcutter', coppice: 'coppice', sawpit: 'saw', quarry: 'quarry', farm: 'farm', mill: 'mill', bakehouse: 'bakehouse', peat: 'peat', fishery: 'fishery', store: 'barn',
+  chapel: 'chapel', meadow: 'meadow', sheepfold: 'fold', vaccary: 'byre', malthouse: 'malthouse', brewhouse: 'brewhouse', weaver: 'weaver', bridge: 'bridgepost', fulling: 'fulling', tannery: 'tannery', slate: 'slate', ironpit: 'ironpit', charcoal: 'charcoal', bloomery: 'bloomery', smithy: 'smithy', stable: 'stable', market: 'cross', quay: 'quay' };
 /** Room each drawing needs round its foot: half width, above, below. And its scale beside the people. */
-const ROOM: Record<string, [number, number, number]> = { hall: [124, 118, 74], quarry: [70, 60, 40], fishery: [64, 60, 36] };
-const SCALE: Partial<Record<Kind, number>> = { hall: 0.92, farm: 0.92, quarry: 0.7, fishery: 0.72, store: 0.92, peat: 0.95 };
+const ROOM: Record<string, [number, number, number]> = { hall: [124, 118, 74], quarry: [70, 60, 40], fishery: [64, 60, 36], chapel: [112, 104, 66], slate: [70, 60, 40], quay: [74, 70, 44] };
+const SCALE: Partial<Record<Kind, number>> = { hall: 0.92, farm: 0.92, quarry: 0.7, fishery: 0.72, store: 0.92, peat: 0.95, chapel: 0.6, slate: 0.7, vaccary: 0.86, sheepfold: 0.8, fulling: 0.86, bloomery: 0.86, charcoal: 0.8, ironpit: 0.85, quay: 0.72, market: 0.86, stable: 0.9 };
 const COATS = ['#75583f', '#7f4336', '#48667a', '#667046', '#8d7443'];
 /** Where a chimney stands on each drawing, and how much it smokes. */
-const SMOKE: Partial<Record<Kind, [number, number, number]>> = { cottage: [5, -24, 0.55], bakehouse: [12, -32, 0.95], hall: [26, -44, 0.8], farm: [-18, -36, 0.6] };
+const SMOKE: Partial<Record<Kind, [number, number, number]>> = { cottage: [5, -24, 0.55], bakehouse: [12, -32, 0.95], hall: [26, -44, 0.8], farm: [-18, -36, 0.6], brewhouse: [-12, -32, 0.9], smithy: [-11, -30, 0.9], bloomery: [-17, -30, 1.2], charcoal: [-11, -18, 1.1], malthouse: [22, -24, 0.7] };
+/** Those that smoke only while there is work in hand. */
+const FIRED: ReadonlySet<Kind> = new Set<Kind>(['bakehouse', 'brewhouse', 'smithy', 'bloomery', 'charcoal', 'malthouse']);
 
 const mark = { good: '#ffd83a', edge: '#1c2522' };
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
@@ -51,6 +56,8 @@ export class Scene {
   private sites: { key: string; at: [number, number][] } = { key: '', at: [] };
   private readonly flock: { x: number; y: number; d: number; f: number }[] = [];
   private cloud: HTMLCanvasElement | null = null;
+  /** The network of the state last drawn: worked out once a state, not once a frame. */
+  private net: { of: GameState; net: Net } | null = null;
 
   constructor(seed: string, size: GameState['setup']['size']) {
     this.map = mapFor(seed, size);
@@ -84,7 +91,9 @@ export class Scene {
     const art = ART[b.kind];
     const [w, up, down] = ROOM[art] ?? [80, 80, 44];
     const v = b.id % 24;
-    return this.sprite(`${art}/${v}/${season}`, w, up, down, g => BUILD[art](new Sketch(g, v * 13 + 3, season), 0, v));
+    // Each level is the same house a generation on: wattle and thatch, then stone, then slate, then limewash.
+    const era = b.kind === 'market' ? 2 : b.level - 1;
+    return this.sprite(`${art}/${era}/${v}/${season}`, w, up, down, g => BUILD[art](new Sketch(g, v * 13 + 3, season), era, v));
   }
 
   /** Trees are placed once for each state of the woods. */
@@ -145,14 +154,15 @@ export class Scene {
 
   /** Every node that would take this building, or how big a building each would take. */
   private marks(s: GameState, kind: Kind | null): [number, number][] {
-    const key = `${kind}/${s.orders}/${s.buildings.length}/${s.trees === this.wood.of ? 1 : s.tick}`;
+    const land = landOf(s);
+    const key = `${kind}/${land.bridge?.size ?? 0}/${s.orders}/${s.buildings.length}/${s.trees === this.wood.of ? 1 : s.tick}`;
     if (this.sites.key === key) return this.sites.at;
     const o = occupied(s);
     const at: [number, number][] = [];
     for (let n = 0; n < this.map.w * this.map.h; n++) {
-      if (kind) { if (siteProblem(this.map, o, s, kind, n) === null) at.push([n, RULES[kind].size]); }
+      if (kind) { if (siteProblem(land, o, s, kind, n) === null) at.push([n, RULES[kind].size]); }
       else if (slopeAt(this.map, n) <= 3) {
-        const size = siteProblem(this.map, o, s, 'cottage', n) !== null ? 0 : siteProblem(this.map, o, s, 'store', n) !== null ? 1 : siteProblem(this.map, o, s, 'hall', n) !== null ? 2 : 3;
+        const size = siteProblem(land, o, s, 'cottage', n) !== null ? 0 : siteProblem(land, o, s, 'store', n) !== null ? 1 : siteProblem(land, o, s, 'hall', n) !== null ? 2 : 3;
         if (size) at.push([n, size]);
       }
     }
@@ -184,7 +194,8 @@ export class Scene {
     g.imageSmoothingQuality = 'high';
     this.store.draw(g, season, L, T, R, B);
     const seen = (x: number, y: number, m = 130) => x > L - m && x < R + m && y > T - m * 0.6 && y < B + m;
-    const net = network(s);
+    if (this.net?.of !== s) this.net = { of: s, net: network(s) };
+    const net = this.net.net;
 
     // Fields: ridge and furrow, in the state each has reached.
     for (const b of s.buildings) b.fields.forEach((n, i) => {
@@ -197,7 +208,10 @@ export class Scene {
       g.drawImage(f.c, x - f.w, y - f.up, f.w * 2, f.h);
     });
 
+    for (const b of s.buildings) if (b.kind === 'bridge' && b.up) { const [x, y] = this.ground.at(b.node); if (seen(x, y, 160)) this.deck(g, b); }
+
     // Roads: trodden earth, worn wider where the traffic is.
+    const near = s.roads.filter(r => r.path.some(n => seen(...(this.ground.at(n).slice(0, 2) as [number, number]), 40)));
     g.lineCap = 'round';
     g.lineJoin = 'round';
     const mud = season === 3 ? ['#8b8676', '#b9b6a8', '#7a7464'] : ['#7f6d4e', '#95805c', '#6d5b3f'];
@@ -205,10 +219,20 @@ export class Scene {
       g.lineWidth = w;
       g.strokeStyle = c;
       g.globalAlpha = a;
-      for (const r of s.roads) { this.trace(g, r.path); g.stroke(); }
+      for (const r of near) { this.trace(g, r.path); g.stroke(); }
     }
     g.globalAlpha = 1;
-    if (over.view === 'load') for (const r of s.roads) {
+    // Tracks: stone laid over the earth, with a kerb.
+    for (const [w, c, dash] of [[6, '#5f5d54', []], [4.6, season === 3 ? '#cfcfc8' : '#aeaa9b', []], [3.2, '#837f72', [1.6, 3]]] as [number, string, number[]][]) {
+      g.lineWidth = w;
+      g.strokeStyle = c;
+      g.setLineDash(dash);
+      g.lineCap = dash.length ? 'butt' : 'round';
+      for (const r of near) if (r.track) { this.trace(g, r.path); g.stroke(); }
+    }
+    g.setLineDash([]);
+    g.lineCap = 'round';
+    if (over.view === 'load') for (const r of near) {
       // Never by colour alone: the band widens with the load, and a full road is broken by dark bars.
       const l = roadLoad(s, r, net);
       this.trace(g, r.path);
@@ -255,6 +279,7 @@ export class Scene {
         if (b.up) g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
         else site(g, x, y, b, p, k);
         g.globalAlpha = 1;
+        if (b.pile) works(g, x, y, b);
         if (b.kind === 'mill' && b.up) wheel(g, x - 25, y - 3, 12, b.sown === 1 && b.staff > 0 ? t * 1.4 : 0.3);
         if (b.kind === 'farm' && b.up && b.staff > 0 && (season === 0 || season === 2)) for (let i = 0; i < b.staff; i++) {
           const n = b.fields[Math.min(b.fields.length - 1, (season === 0 ? b.sown : b.reaped) % b.fields.length)];
@@ -284,15 +309,15 @@ export class Scene {
       const going = c.i !== c.to;
       const [x, y, d, dir] = along(r.path, c.i, going ? c.i + Math.sign(c.to - c.i) : c.i, c.t0, c.t1);
       if (!seen(x, y, 40)) continue;
-      const resting = !going && !c.load;
-      add(d + 3, () => carrier(g, x, y, dir, going ? clock * 0.8 : 0, c.load && LOAD_ART[c.load.g], { k: size, idle: resting ? 1 : 0, hood: COATS[r.id % 5] }));
+      const resting = !going && !c.load && !r.pony;
+      add(d + 3, () => carrier(g, x, y, dir, going ? clock * 0.8 : 0, c.load && LOAD_ART[c.load.g], { k: size, idle: resting ? 1 : 0, hood: COATS[r.id % 5], ponyLoads: r.pony ? [c.load && LOAD_ART[c.load.g], c.second && LOAD_ART[c.second.g]] : null }));
     }
     for (const w of s.walkers) {
       const last = w.i >= w.path.length - 1;
       const [x, y, d, dir] = along(w.path, w.i, w.act || last ? w.i : w.i + 1, w.t0, w.t1);
       if (!seen(x, y, 40)) continue;
       const b = net.building(w.to);
-      const good = w.role === 'back' && b ? RULES[b.kind].gives : null;
+      const good = w.role === 'back' && b ? BRINGS[b.kind]?.[b.turn] ?? RULES[b.kind].gives : null;
       const phase = w.act ? Math.sin(t * 5) * 0.8 : clock * 0.8;
       add(d + 3, () => person(g, { x, y, dir, phase, k: size * 0.95, coat: COATS[w.id % 5], hood: COATS[(w.id + 2) % 5], gown: w.id % 3 === 0 && w.role !== 'out' && w.role !== 'back' ? 1 : 0, load: good ? LOAD_ART[good] : null }));
     }
@@ -302,7 +327,7 @@ export class Scene {
     if (over.view === 'dale') this.clouds(g, t, season);
     for (const b of s.buildings) {
       const m = SMOKE[b.kind];
-      if (!m || !b.up || (b.kind === 'cottage' && !isHome(b)) || (b.kind === 'bakehouse' && b.sown !== 1)) continue;
+      if (!m || !b.up || (b.kind === 'cottage' && !isHome(b)) || (FIRED.has(b.kind) && b.sown !== 1)) continue;
       const [x, y] = this.ground.at(b.node);
       if (seen(x, y)) smoke(g, x + m[0], y + m[1], t + b.id * 3, m[2]);
     }
@@ -324,7 +349,7 @@ export class Scene {
       const ok = this.marks(s, over.placing).some(k => k[0] === over.hover);
       const [x, y] = this.ground.at(over.hover);
       if (ok) {
-        const p = this.sprite(`${ART[over.placing]}/1/${season}`, ...(ROOM[ART[over.placing]] ?? [80, 80, 44]) as [number, number, number], q => BUILD[ART[over.placing!]](new Sketch(q, 16, season), 0, 1));
+        const p = this.sprite(`${ART[over.placing]}/1/${season}`, ...(ROOM[ART[over.placing]] ?? [80, 80, 44]) as [number, number, number], q => BUILD[ART[over.placing!]](new Sketch(q, 16, season), over.placing === 'market' ? 2 : 0, 1));
         const k = SCALE[over.placing] ?? 1;
         g.globalAlpha = 0.8;
         g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k);
@@ -339,11 +364,37 @@ export class Scene {
         this.trace(g, over.way);
         g.lineWidth = 6; g.strokeStyle = mark.edge; g.stroke();
         g.lineWidth = 3.4; g.strokeStyle = mark.good; g.stroke();
-      } else if (over.hover !== null && !roadCanEnd(this.map, o, over.hover)) {
+      } else if (over.hover !== null && !roadCanEnd(landOf(s), o, over.hover)) {
         const [hx, hy] = this.ground.at(over.hover);
         g.strokeStyle = '#a3372a'; g.lineWidth = 2; g.beginPath(); g.moveTo(hx - 5, hy - 3); g.lineTo(hx + 5, hy + 3); g.moveTo(hx + 5, hy - 3); g.lineTo(hx - 5, hy + 3); g.stroke();
       }
       ring(g, x, y, 13, cam.z);
+    }
+  }
+
+  /** A bridge's deck, bank to bank over the water it spans: planks at first, then dressed stone with a parapet. */
+  private deck(g: CanvasRenderingContext2D, b: Building): void {
+    const m = this.map;
+    const step = b.span.length && b.span[0] < b.node ? -m.w : m.w;
+    const ends = [b.span[0] - step, ...b.span, b.span[b.span.length - 1] + step].map(n => this.ground.at(n));
+    const [ax, ay] = ends[0];
+    const [bx, by] = ends[ends.length - 1];
+    const stone = b.level > 1;
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const [ux, uy] = [(bx - ax) / len, (by - ay) / len];
+    const [px, py] = [-uy * 8, ux * 8];
+    const rise = (k: number) => Math.sin(k * Math.PI) * 5;
+    const at = (k: number, side: number): [number, number] => [ax + (bx - ax) * k + px * side, ay + (by - ay) * k + py * side - rise(k)];
+    const strip = (dx: number, dy: number) => { g.beginPath(); for (let i = 0; i <= 12; i++) { const [x, y] = at(i / 12, -1); g.lineTo(x + dx, y + dy); } for (let i = 12; i >= 0; i--) { const [x, y] = at(i / 12, 1); g.lineTo(x + dx, y + dy); } g.closePath(); };
+    strip(4, 6); g.fillStyle = 'rgba(24,34,40,.4)'; g.fill();
+    strip(0, 0); g.fillStyle = stone ? '#a9a595' : '#8a7250'; g.fill();
+    g.lineWidth = 0.6; g.strokeStyle = stone ? 'rgba(50,50,44,.45)' : 'rgba(40,28,14,.6)';
+    for (let k = 0.04; k < 1; k += stone ? 0.09 : 0.05) { g.beginPath(); g.moveTo(...at(k, -1)); g.lineTo(...at(k, 1)); g.stroke(); }
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      for (let i = 0; i <= 12; i++) { const [x, y] = at(i / 12, side); g.lineTo(x, y - (stone ? 2 : 4)); }
+      g.lineWidth = stone ? 3 : 1.4; g.strokeStyle = stone ? '#7f7c70' : '#5d4b33'; g.stroke();
+      if (!stone) for (let i = 0; i <= 4; i++) { const [x, y] = at(i / 4, side); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 5); g.stroke(); }
     }
   }
 
@@ -413,6 +464,20 @@ function site(g: CanvasRenderingContext2D, x: number, y: number, b: Building, p:
   g.beginPath(); g.moveTo(x - w, y + 0.4 * w - 11); g.lineTo(x + w, y + 0.4 * w - 11); g.stroke();
   let i = 0;
   for (const q of GOODS) for (let n = 0; n < Math.max(0, b.stock[q] - b.done); n++, i++) if (i < 6) drawLoad(g, LOAD_ART[q], x - w * 0.5 + (i % 3) * 9, y + w * 0.5 + 3 - Math.floor(i / 3) * 4);
+}
+
+/** Masons at a building being raised: the materials brought for it, and poles against the wall once they begin. */
+function works(g: CanvasRenderingContext2D, x: number, y: number, b: Building): void {
+  const w = b.kind === 'hall' ? 60 : RULES[b.kind].size === 1 ? 17 : 27;
+  if (b.mason) {
+    g.strokeStyle = '#5d4b33';
+    g.lineWidth = 1.1;
+    for (const k of [-0.7, 0, 0.7]) { g.beginPath(); g.moveTo(x + k * w, y + w * 0.32); g.lineTo(x + k * w, y - 22); g.stroke(); }
+    for (const h of [6, 17]) { g.beginPath(); g.moveTo(x - w * 0.85, y + w * 0.32 - h); g.lineTo(x + w * 0.85, y + w * 0.32 - h); g.stroke(); }
+  }
+  let i = 0;
+  const cost = raiseCost(b, b.level + 1);
+  for (const q of GOODS) for (let n = 0; n < Math.min(cost[q] ?? 0, b.pile![q]); n++, i++) if (i < 8) drawLoad(g, LOAD_ART[q], x + w * 0.55 + (i % 2) * 9, y + w * 0.5 + 3 - Math.floor(i / 2) * 4);
 }
 
 function smoke(g: CanvasRenderingContext2D, x: number, y: number, t: number, k: number): void {

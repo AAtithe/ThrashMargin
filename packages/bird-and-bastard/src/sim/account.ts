@@ -5,19 +5,18 @@
  * work was wanted, is put down to its cause, and a cause is followed back to where it began. A bakehouse without
  * meal because the mill has no miller is a want of hands, not of meal.
  */
-import { errand, inSeason } from './work';
-import { hasWork, inStore, isStore, onTheWay, staffWanted, workedGood } from './logistics';
-import { mapFor } from './maps';
+import { GOES_OUT, errand, inSeason } from './work';
+import { hasWork, inStore, isStore, lacking, onTheWay, staffWanted } from './logistics';
+import { homesIn as households } from './growth';
+import { landOf } from './growth';
 import { occupied, type Net } from './route';
 import { roadLoad } from './roads';
-import { FLAG_CAP, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RULES, WORK_TICKS, YEAR, yearOf } from './rules';
+import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RECIPES, RULES, WORK_TICKS, YEAR, makes, yearOf } from './rules';
 import type { Account, Building, GameState, Good, IdleLine, Road, Snapshot } from './types';
 
 export type CauseKind = IdleLine['kind'];
 export interface Cause { kind: CauseKind; good: Good | null; road: number }
 const cause = (kind: CauseKind, good: Good | null = null, road = 0): Cause => ({ kind, good, road });
-
-const households = (s: GameState) => s.buildings.filter(b => b.kind === 'cottage' && b.up && b.adults > 0).length;
 
 /** Whether the dale is short enough of a good for its want to matter. An idle mill beside a full store costs nothing. */
 export function isWanted(s: GameState, g: Good): boolean {
@@ -26,7 +25,9 @@ export function isWanted(s: GameState, g: Good): boolean {
   if (g === 'timber') return inStore(s, 'timber') < 6;
   if (g === 'stone') return inStore(s, 'stone') < 6;
   if (g === 'peat') return inStore(s, 'peat') < n + 4;
-  return inStore(s, 'bread') + inStore(s, 'fish') + inStore(s, 'meal') < n * 2;
+  if (g === 'oats' || FOOD.includes(g)) return FOOD.reduce((t, f) => t + inStore(s, f), 0) < n * 2;
+  // Everything else is for making other things, for feasts or for sale: a small stock is enough.
+  return inStore(s, g) < 6;
 }
 
 /** What a load left at a flag, or stuck behind one, is waiting for. */
@@ -47,14 +48,14 @@ export function holdUp(s: GameState, net: Net, b: Building, depth = 0): Cause | 
     return worst ? onPath(s, net, worst) ?? cause('path', null, worst.id) : cause('path');
   }
   if (!inSeason(b, s.tick)) return null;
-  const need = workedGood(b);
-  if (need && b.sown !== 1) {
-    const g = b.stock[need] < 1 ? need : b.kind === 'bakehouse' && b.reaped < 1 && b.stock.peat < 1 ? 'peat' : null;
+  const recipe = !!RECIPES[b.kind];
+  if (recipe && b.sown !== 1) {
+    const g = lacking(b);
     if (g) {
       if (onTheWay(s)(b.id, g)) {
         for (const f of s.flags) {
-          if (!f.goods.some(l => l.g === g && l.to === b.id)) continue;
-          const r = net.next(f.id, b.flag);
+          const l = f.goods.find(x => x.g === g && x.to === b.id);
+          const r = l ? net.way(f.id, l) : null;
           const c = r && onPath(s, net, r);
           if (c) return c;
         }
@@ -65,7 +66,7 @@ export function holdUp(s: GameState, net: Net, b: Building, depth = 0): Cause | 
         const r = net.next(store.flag, b.flag);
         return r ? onPath(s, net, r) : cause('path');
       }
-      const makers = s.buildings.filter(x => x.up && RULES[x.kind].gives === g);
+      const makers = s.buildings.filter(x => x.up && makes(x.kind, g));
       if (!makers.length) return cause('none', g);
       for (const x of makers) { const c = holdUp(s, net, x, depth + 1); if (c) return c; }
       return cause('more', g);
@@ -74,7 +75,7 @@ export function holdUp(s: GameState, net: Net, b: Building, depth = 0): Cause | 
   if (!hasWork(s, b)) return null;
   if (b.staff < 1) return s.walkers.some(w => w.role === 'worker' && w.to === b.id) ? null : cause('hands');
   if (b.kind === 'farm') return b.staff < staffWanted(s, b) && !s.walkers.some(w => w.role === 'worker' && w.to === b.id) ? cause('hands') : null;
-  if (!need && !s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id) && errand(s, mapFor(s.seed, s.setup.size), occupied(s), b) === null) return cause('spent', gives);
+  if (GOES_OUT.has(b.kind) && !s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id) && errand(s, landOf(s), occupied(s), b) === null) return cause('spent', gives);
   return null;
 }
 
@@ -151,7 +152,7 @@ export function makeUpAccount(s: GameState): Account {
     const had = a.open + a.made + a.in - a.used - a.sold;
     const line = { good: g, had, made: b.made - a.made + (b.open - a.open), in: b.in - a.in, used: b.used - a.used, sold: b.sold - a.sold, left: 0 };
     return { ...line, left: line.had + line.made + line.in - line.used - line.sold };
-  });
+  }).filter(l => l.had || l.made || l.in || l.used || l.sold || l.left);
   const account: Account = {
     year: yearOf(s.tick), tick: s.tick, whole: s.tick - from.tick >= YEAR, opened: from.silver, purse, closed: s.silver, owed: s.owed, stock,
     households: households(s), held: top, text: said.text, ask: said.ask, since,

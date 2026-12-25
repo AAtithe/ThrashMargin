@@ -3,14 +3,14 @@
  * else (dalegarth-design.md §7: a requirement of the first playable build). A stalled dale must always
  * be able to say why, and scripts/drive.ts holds it to that.
  */
-import { mapFor } from './maps';
+import { landOf, raiseCost } from './growth';
 import { isHome } from './tick';
-import { errand, inSeason } from './work';
+import { GOES_OUT, errand, inSeason } from './work';
 import { LONG_WALK, roadLoad } from './roads';
 import { SULLEN, reasons } from './manor';
 import { network, occupied, type Net } from './route';
-import { busyHands, hasWork, isStore, nearestStore, onTheWay, staffWanted, totalHands } from './logistics';
-import { FLAG_CAP, GOODS, GOOD_NAME, RULES, SEASONS, seasonOf } from './rules';
+import { busyHands, hasWork, isStore, lacking, nearestStore, pileReady, onTheWay, staffWanted, totalHands } from './logistics';
+import { FLAG_CAP, GOODS, GOOD_NAME, RULES, SEASONS, makes, seasonOf } from './rules';
 import type { Building, GameState, Good, Road } from './types';
 
 export interface Why {
@@ -31,8 +31,9 @@ function heldUp(s: GameState, net: Net, b: Building, g: Good): string | null {
     if (n && f.goods.length >= FLAG_CAP) return `${loads(n, g)} ${n === 1 ? 'is' : 'are'} held at a full flag.`;
   }
   for (const f of s.flags) {
-    const n = f.goods.filter(l => l.g === g && l.to === b.id).length;
-    const r = n ? net.next(f.id, b.flag) : null;
+    const lying = f.goods.filter(l => l.g === g && l.to === b.id);
+    const n = lying.length;
+    const r = n ? net.way(f.id, lying[0]) : null;
     if (r && !r.c && !s.walkers.some(w => w.role === 'carrier' && w.to === r.id)) return `${loads(n, g)} ${n === 1 ? 'waits' : 'wait'} on a path with no carrier: every hand is busy.`;
     if (r && r.c && roadLoad(s, r, net).level === 'full') return `${loads(n, g)} ${n === 1 ? 'waits' : 'wait'} on a path that cannot keep up.`;
   }
@@ -47,15 +48,14 @@ function short(s: GameState, net: Net, b: Building, g: Good): string {
   if (coming) return `${loads(coming, g)} ${coming === 1 ? 'is' : 'are'} on the way.`;
   const stocked = s.buildings.filter(x => isStore(x) && x.stock[g] > 0);
   if (stocked.length) return net.to(b.flag).has(stocked[0].flag) ? 'The store has it, and will send when its flag clears.' : 'The store has it, but no path leads here from there.';
-  const maker = s.buildings.filter(x => RULES[x.kind].gives === g);
+  const maker = s.buildings.filter(x => makes(x.kind, g)).sort((p, q) => Number(RULES[q.kind].gives === g) - Number(RULES[p.kind].gives === g) || p.id - q.id);
   if (!maker.length) return `There is none in store, and nothing in the dale makes ${GOOD_NAME[g]}.`;
   if (!maker.some(x => x.up)) return `There is none in store until the ${RULES[maker[0].kind].name.toLowerCase()} is built.`;
   return `There is none in store. Look at the ${RULES[maker[0].kind].name.toLowerCase()}.`;
 }
 
-export function whyBuilding(s: GameState, b: Building): Why {
-  const net = network(s);
-  const m = mapFor(s.seed, s.setup.size);
+export function whyBuilding(s: GameState, b: Building, net: Net = network(s)): Why {
+  const m = landOf(s);
   if (b.kind === 'hall') return good('Goods come in and go out by its flag.');
   const joined = nearestStore(s, net, b.flag) !== null;
   const coming = (role: 'worker' | 'builder') => s.walkers.some(w => w.role === role && w.to === b.id);
@@ -70,6 +70,9 @@ export function whyBuilding(s: GameState, b: Building): Why {
     if (miss) { const t = short(s, net, b, miss); return { tone: /on the way/.test(t) ? 'wait' : 'stuck', text: `Waiting for ${GOOD_NAME[miss]}. ${t}` }; }
     return good('Building.');
   }
+  if (b.kind === 'bridge') return good('It carries every path that crosses here.');
+  if (b.kind === 'chapel') return good(b.level > 1 ? 'The church serves every household within reach.' : 'The chapel serves every household within reach.');
+  if (b.kind === 'market' || b.kind === 'quay') return joined ? good(s.setup.manor ? 'It trades whenever the packmen come.' : 'It stands ready. Without silver in this dale there is nothing for it to trade.') : stuck('No path leads here from the hall.');
   if (b.kind === 'cottage') {
     if (!isHome(b)) return wait('Empty. A household comes when there is food to spare in store.');
     if (b.hungry > 1) return stuck('Hungry. There is no bread, fish or meal in store.');
@@ -93,22 +96,21 @@ export function whyBuilding(s: GameState, b: Building): Why {
     if (!b.sown) return wait('Nothing was sown this spring. It must wait for the next.');
     return season === 2 ? good(`Harvest home: ${b.reaped} loads.`) : good(`${b.sown} fields sown and growing. The harvest is in autumn.`);
   }
-  if (!inSeason(b, s.tick)) return wait(b.kind === 'peat' ? 'Peat is cut in spring and summer. The cutter is free until then.' : 'Nothing is planted in winter.');
-  const need = GOODS.find(g => (RULES[b.kind].takes[g] ?? 0) > 0 && b.stock[g] < 1 && !(g === 'peat' && b.reaped > 0));
+  if (!inSeason(b, s.tick)) return wait(b.kind === 'peat' ? 'Peat is cut in spring and summer. The cutter is free until then.' : b.kind === 'meadow' ? 'Hay is mown in summer and autumn. The mower is free until then.' : 'Nothing is planted in winter.');
+  const need = lacking(b);
   if (need && b.sown !== 1) { const t = short(s, net, b, need); return { tone: /on the way/.test(t) ? 'wait' : 'stuck', text: `Waiting for ${GOOD_NAME[need]}. ${t}` }; }
   if (b.staff < 1) return !coming('worker') && busyHands(s) >= totalHands(s) ? stuck(`Nobody to work it: ${noHands()}.`) : wait('A hand is on the way.');
   const less = b.staff < staffWanted(s, b) ? ' It is a hand short.' : '';
   if (b.kind === 'farm') return good(seasonOf(s.tick) === 0 ? `Sowing: ${b.sown} of ${b.fields.length} fields.${less}` : `Harvest: ${b.reaped} loads in so far.${less}`);
   if (s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id)) return good(b.kind === 'fishery' ? 'Fishing.' : b.kind === 'coppice' ? 'Planting.' : `Out for ${GOOD_NAME[RULES[b.kind].gives!]}.`);
-  if (RULES[b.kind].near && !RULES[b.kind].takes.oats || b.kind === 'coppice') {
+  if (GOES_OUT.has(b.kind)) {
     if (errand(s, m, occupied(s), b)) return good('Setting out.');
-    return stuck({ woodcutter: 'No trees left within reach. A coppicer nearby would plant more.', quarry: 'The outcrop is worked out.', coppice: 'No open ground left to plant.', peat: 'The moss cannot be reached.', fishery: 'The water cannot be reached.' }[b.kind as 'woodcutter'] ?? 'Nothing to do.');
+    return stuck({ woodcutter: 'No trees left within reach. A coppicer nearby would plant more.', quarry: 'The outcrop is worked out.', coppice: 'No open ground left to plant.', peat: 'The moss cannot be reached.', fishery: 'The water cannot be reached.', meadow: 'The meadow cannot be reached.', slate: 'The fellside cannot be reached.', ironpit: 'The fellside cannot be reached.' }[b.kind as 'woodcutter'] ?? 'Nothing to do.');
   }
   return good(`Working.${less}`);
 }
 
-export function whyRoad(s: GameState, r: Road): Why {
-  const net = network(s);
+export function whyRoad(s: GameState, r: Road, net: Net = network(s)): Why {
   const l = roadLoad(s, r, net);
   if (r.c?.stuck) return stuck('Its carrier cannot set his load down: the flag ahead is full.');
   if (!r.c) {
@@ -130,16 +132,28 @@ export interface Bottleneck {
 /** Everything that is stuck at this moment, the buildings first. */
 export function bottlenecks(s: GameState): Bottleneck[] {
   const out: Bottleneck[] = [];
+  // One network for the whole look: worked out afresh for each of 700 things, it cost a grown dale half its frame.
+  const net = network(s);
   for (const b of s.buildings) {
-    const w = whyBuilding(s, b);
+    const w = whyBuilding(s, b, net);
     if (w.tone === 'stuck') out.push({ kind: 'building', id: b.id, text: `${RULES[b.kind].name}: ${w.text}` });
   }
   for (const r of s.roads) {
-    const w = whyRoad(s, r);
+    const w = whyRoad(s, r, net);
     if (w.tone === 'stuck') out.push({ kind: 'road', id: r.id, text: `Path: ${w.text}` });
   }
   return out;
 }
 
 export const seasonName = (tick: number) => SEASONS[seasonOf(tick)];
+/** How the raising of a building stands, or null when it is not being raised. */
+export function whyRaise(s: GameState, b: Building): Why | null {
+  if (!b.pile) return null;
+  if (b.mason) return good('The masons are at work.');
+  if (pileReady(b)) return s.walkers.some(w => w.role === 'builder' && w.to === b.id) ? wait('Everything is here. A mason is on the way.') : stuck('Everything is here, and there is nobody to build: every hand in the dale is busy.');
+  const cost = raiseCost(b, b.level + 1);
+  const miss = GOODS.find(g => b.pile![g] < (cost[g] ?? 0))!;
+  const t = short(s, network(s), b, miss);
+  return { tone: /on the way/.test(t) ? 'wait' : 'stuck', text: `Waiting for ${GOOD_NAME[miss]}. ${t}` };
+}
 export { roadLoad };

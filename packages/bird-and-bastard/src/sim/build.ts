@@ -1,7 +1,8 @@
 /** Where a building may stand, and why not. One set of rules for the screen's markers, the orders and the scripted player. */
 import { around, distance, step, within } from './lattice';
-import { passable, slopeAt, type DaleMap } from './maps';
+import { isScar, passable, slopeAt, type DaleMap } from './maps';
 import { flagProblem, type Occupied } from './route';
+import { spanFrom } from './growth';
 import { FIELDS_PER_FARM, MAX_SLOPE, RULES } from './rules';
 import type { GameState, Kind } from './types';
 
@@ -41,7 +42,15 @@ export function siteProblem(m: DaleMap, o: Occupied, s: Pick<GameState, 'trees' 
     if (what === 'water' && !near.some(n => m.ground[n] === 'w' || (kind === 'mill' && m.beck[n]))) return kind === 'mill' ? 'A mill needs the beck or the river within two steps.' : 'Needs the river within two steps.';
     if (what === 'moss' && !near.some(n => m.ground[n] === 's')) return `Needs a moss within ${r} steps.`;
     if (what === 'rock' && !s.rocks.some(k => k[1] > 0 && distance(m, k[0], node) <= r)) return `Needs an outcrop within ${r} steps.`;
+    if (what === 'crag' && !near.some(n => isScar(m, n))) return `Needs crag or a steep fellside within ${r} steps.`;
+    if (what === 'fell' && !near.some(n => m.ground[n] === 'i' || m.ground[n] === 'f')) return `Needs the fellside within ${r} steps.`;
+    if (what === 'meadow' && near.filter(n => m.ground[n] === 'm' && !o.field.has(n)).length < 4) return `Needs open meadow by the water within ${r} steps.`;
     if (what === 'trees' && !near.some(n => s.trees[n] === '1' && passable(m, n))) return `Needs trees within ${r} steps.`;
+  }
+  if (kind === 'bridge') {
+    const span = spanFrom(m, door);
+    if (!span.length) return 'A bridge’s door must stand on the bank, with the far side straight across.';
+    if (span.every(n => m.bridge?.has(n))) return 'There is a bridge here already.';
   }
   if (kind === 'farm' && fieldsFor(m, o, s, node).length < 3) return 'A farm needs level open ground for at least three fields.';
   return null;

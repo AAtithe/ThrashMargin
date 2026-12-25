@@ -18,8 +18,7 @@ export function roadLoad(s: GameState, r: Road, net: Net = network(s)): RoadLoad
   const gone = s.tick % SEASON;
   const share = Math.min(100, Math.floor(((r.w0 * (SEASON - gone)) / SEASON + r.w1) * 100 / SEASON));
   const waiting = [r.a, r.b].reduce((n, id) => n + (net.flag(id)?.goods.filter(l => {
-    const b = net.building(l.to);
-    return !!b && net.next(id, b.flag)?.id === r.id;
+    return net.way(id, l)?.id === r.id;
   }).length ?? 0), 0);
   // A long path with a queue is overworked whatever its carrier's hours say: his next trip is too far off.
   const full = r.c?.stuck || waiting >= 6 || (waiting >= 2 && r.len >= LONG_WALK);

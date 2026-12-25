@@ -8,12 +8,13 @@ import { handsOf } from '../sim/manor';
 import { network } from '../sim/route';
 import { inStore, isHome } from '../sim/tick';
 import { isStore, wants } from '../sim/logistics';
-import { refusal, toolsFor } from '../sim/orders';
+import { closed, refusal, toolsFor, trackCost } from '../sim/orders';
+import { levelCap, needsFor, raiseCost, tierName } from '../sim/growth';
 import { cropOf } from '../sim/farm';
-import { bottlenecks, roadLoad, whyBuilding, whyRoad, type Bottleneck, type Why } from '../sim/why';
+import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck, type Why } from '../sim/why';
 import { objectives, finalAim } from '../sim/objectives';
-import { BUILDABLE, FLAG_CAP, GOODS, GOOD_NAME, RULES, SEASONS, TICKS_PER_SECOND, seasonOf, yearOf } from '../sim/rules';
-import type { Building, GameAction, GameState, Good, Kind } from '../sim/types';
+import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, seasonOf, yearOf } from '../sim/rules';
+import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import type { Picked } from '../game/scene';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
@@ -29,6 +30,46 @@ function Goods({ list }: { list: [Good, string][] }) {
       {list.map(([g, text]) => <li key={g}><GoodIcon good={g} /> {text} {GOOD_NAME[g]}</li>)}
     </ul>
   );
+}
+
+/** The goods this dale has had to do with: the first eight, and any other once it has been made, bought or begun with. */
+export const goodsSeen = (s: GameState): Good[] => GOODS.filter(g => FIRST_GOODS.includes(g) || s.book[g].open + s.book[g].made + s.book[g].in > 0);
+
+/** What raising a building takes, how that stands, and why not when it cannot be. */
+function Raise({ state: s, b, act }: { state: GameState; b: Building; act: (a: GameAction) => void }) {
+  if (b.pile) {
+    const cost = raiseCost(b, b.level + 1);
+    return (
+      <>
+        <h3>Being raised</h3>
+        <Reason why={whyRaise(s, b)!} />
+        <Goods list={GOODS.filter(g => cost[g]).map(g => [g, `${b.pile![g]} of ${cost[g]}`])} />
+      </>
+    );
+  }
+  if (b.level >= MAX_LEVEL || (b.level < levelCap(s.tier) && refusal(s, { type: 'RAISE', id: b.id }) !== null)) return null;
+  const no = refusal(s, { type: 'RAISE', id: b.id });
+  const cost = raiseCost(b, b.level + 1);
+  return (
+    <>
+      <h3>Raise it: {LEVEL_NAME[b.level + 1].toLowerCase()}</h3>
+      <p className="bb-soft">{b.kind === 'cottage' ? 'Room for one more household, on the same plot.' : b.kind === 'chapel' ? (b.level === 1 ? 'The chapel becomes a church.' : 'A finer church, and prouder parishioners.') : b.kind === 'hall' || b.kind === 'store' ? 'A sounder house, and a finer one.' : 'A quarter more done by the same hands.'} It goes on working meanwhile.</p>
+      <Goods list={GOODS.filter(g => cost[g]).map(g => [g, String(cost[g])])} />
+      <div className="bb-acts"><Button disabled={no !== null} disabledReason={no ?? ''} onClick={() => act({ type: 'RAISE', id: b.id })} data-testid="raise">Raise it</Button></div>
+    </>
+  );
+}
+
+/** The last six pieces of news, the same thing said again counted and not repeated. */
+function latest(news: readonly News[]): (News & { times: number })[] {
+  const out: (News & { times: number })[] = [];
+  for (let i = news.length - 1; i >= 0; i--) {
+    const had = out.find(n => n.text === news[i].text && when(n.tick) === when(news[i].tick));
+    if (had) had.times++;
+    else if (out.length < 6) out.push({ ...news[i], times: 1 });
+    else break;
+  }
+  return out;
 }
 
 interface Props {
@@ -48,10 +89,11 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
   const can = (a: GameAction) => refusal(s, a) === null;
   return (
     <>
-      <h2>{rule.name}</h2>
+      <h2>{b.kind === 'chapel' && b.level > 1 ? 'Church' : rule.name}</h2>
+      {b.level > 1 && <p className="bb-soft">{LEVEL_NAME[b.level]}</p>}
       <p className="bb-soft">
         {!b.up ? `Being built: ${b.done} of ${cost.reduce((n, g) => n + (rule.cost[g] ?? 0), 0)} parts done`
-          : b.kind === 'cottage' ? (isHome(b) ? `A household of ${b.adults} grown, giving ${many(handsOf(b), 'hand')}` : 'No household yet')
+          : b.kind === 'cottage' ? (isHome(b) ? `${b.homes > 1 ? `${b.homes} households, ${b.adults}` : `A household of ${b.adults}`} grown, giving ${many(handsOf(b), 'hand')}${b.homes < b.level ? `. Room for ${b.level - b.homes} more` : ''}` : 'No household yet')
           : rule.staff ? `${b.staff} of ${rule.staff} at work` : rule.does}
       </p>
       <Reason why={why} />
@@ -60,6 +102,24 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
       {b.up && isStore(b) && <Goods list={GOODS.filter(g => b.stock[g] > 0).map(g => [g, String(b.stock[g])])} />}
       {b.up && takes.length > 0 && <Goods list={takes.map(g => [g, `${b.stock[g]} of ${wants(b, g) || rule.takes[g]}`])} />}
       {b.kind === 'farm' && b.up && <p className="bb-soft">{many(b.fields.length, 'field')}, {b.sown} sown this year{b.sown ? `, for ${many(cropOf(b, s.harvest), 'load')}` : ''}.</p>}
+      {b.kind === 'farm' && s.setup.growth && (
+        <>
+          <h3>Sown with</h3>
+          <div className="bb-row" role="group" aria-label="Crop">
+            {(['oats', 'barley'] as const).map(c => <Button key={c} size="small" aria-pressed={b.crop === c} onClick={() => b.crop !== c && act({ type: 'CROP', id: b.id, crop: c })}>{c === 'oats' ? 'Oats, for bread' : 'Barley, for ale'}</Button>)}
+          </div>
+        </>
+      )}
+      {b.kind === 'smithy' && b.up && (
+        <>
+          <h3>The smith makes</h3>
+          <div className="bb-row" role="group" aria-label="What the smith makes">
+            {(['tools', 'arms'] as const).map(c => <Button key={c} size="small" aria-pressed={b.make === c} onClick={() => b.make !== c && act({ type: 'MAKE', id: b.id, make: c })}>{c === 'tools' ? 'Tools' : 'Arms'}</Button>)}
+          </div>
+          <p className="bb-soft">Tools of your own save buying gear from the packmen each time you build.</p>
+        </>
+      )}
+      {b.up && s.setup.growth && <Raise state={s} b={b} act={act} />}
       <div className="bb-acts">
         {!joined && <Button tone="primary" onClick={() => lead(b.flag)} data-testid="lead">Lead a path from here</Button>}
         {b.up && rule.staff > 0 && <Button onClick={() => act({ type: 'WORK', id: b.id, on: !b.on })}>{b.on ? 'Stop work here' : 'Start work again'}</Button>}
@@ -74,6 +134,9 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
 export function SidePanel(props: Props) {
   const { state: s, picked, act, choose, lead } = props;
   const net = useMemo(() => network(s), [s]);
+  // Looked over once a second of the game at Normal speed, and at every order: nobody reads faster, and a grown dale is a long look.
+  const look = `${s.id}/${s.orders}/${Math.floor(s.tick / TICKS_PER_SECOND)}/${picked ? 1 : 0}`;
+  const held = useMemo(() => (picked ? [] : bottlenecks(s)), [look]); // eslint-disable-line react-hooks/exhaustive-deps
   if (picked?.type === 'building') {
     const b = net.building(picked.id);
     if (b) return <BuildingPanel {...props} b={b} />;
@@ -83,17 +146,19 @@ export function SidePanel(props: Props) {
     if (r) {
       const l = roadLoad(s, r, net);
       const flags = refusal(s, { type: 'SPACE', road: r.id });
+      const track = refusal(s, { type: 'TRACK', road: r.id });
       return (
         <>
-          <h2>Path</h2>
-          <p className="bb-soft">{many(r.path.length - 1, 'step')}, {Math.round(r.len / TICKS_PER_SECOND)} seconds end to end</p>
+          <h2>{r.track ? 'Stoned track' : 'Path'}</h2>
+          <p className="bb-soft">{many(r.path.length - 1, 'step')}, {Math.round(r.len / TICKS_PER_SECOND)} seconds end to end{r.pony ? '. A pony doubles its load' : ''}</p>
           <Reason why={whyRoad(s, r)} />
           <p>Its carrier worked {l.share} parts in a hundred of the last season. {l.waiting ? `${many(l.waiting, 'load')} waiting for it now.` : 'Nothing waits for it.'}</p>
           <div className="bb-acts">
             <Button tone="primary" disabled={flags !== null} disabledReason={flags ?? ''} onClick={() => act({ type: 'SPACE', road: r.id })} data-testid="space">Set flags along it</Button>
+            {s.setup.growth && !r.track && s.tier >= TRACK_TIER && <Button disabled={track !== null} disabledReason={track ?? ''} onClick={() => act({ type: 'TRACK', road: r.id })} data-testid="track">Lay it with stone, {many(trackCost(r), 'load')}</Button>}
             <Button tone="danger" onClick={() => act({ type: 'REMOVE_ROAD', road: r.id })}>Take it up</Button>
           </div>
-          <p className="bb-soft">More flags mean more carriers, each with a shorter walk. They also take more hands from the fields.</p>
+          <p className="bb-soft">More flags mean more carriers, each with a shorter walk. They also take more hands from the fields.{s.setup.growth && !r.track ? ` Stone makes a path much quicker to walk${s.tier < TRACK_TIER ? `, once the dale is a ${tierName(TRACK_TIER).toLowerCase()}` : ''}.` : ''}</p>
         </>
       );
     }
@@ -118,7 +183,7 @@ export function SidePanel(props: Props) {
     }
   }
   // Six hungry cottages are one line with a count, not six lines.
-  const stuck = [...bottlenecks(s).reduce((m, x) => { const had = m.get(x.text); if (had) had.n++; else m.set(x.text, { ...x, n: 1 }); return m; }, new Map<string, Bottleneck & { n: number }>()).values()];
+  const stuck = [...held.reduce((m, x) => { const had = m.get(x.text); if (had) had.n++; else m.set(x.text, { ...x, n: 1 }); return m; }, new Map<string, Bottleneck & { n: number }>()).values()];
   const story = s.setup.mode === 'story';
   return (
     <>
@@ -130,7 +195,17 @@ export function SidePanel(props: Props) {
         {stuck.slice(0, 5).map(x => <li key={`${x.kind}${x.id}`}><button type="button" onClick={() => choose({ type: x.kind, id: x.id }, true)}>{x.n > 1 ? x.text.replace(':', ` (${x.n}):`) : x.text}</button></li>)}
         {stuck.length > 5 && <li className="bb-soft">And {stuck.length - 5} more.</li>}
       </ul>
-      {story && (
+      {s.setup.growth && (
+        <>
+          <h3 data-testid="tier">{s.tier === TIERS.length - 1 ? 'An honour' : `${/^[AEIOU]/.test(tierName(s.tier)) ? 'An' : 'A'} ${tierName(s.tier).toLowerCase()}, and to be ${/^[AEIOU]|^Honour/.test(tierName(s.tier + 1)) ? 'an' : 'a'} ${tierName(s.tier + 1).toLowerCase()}`}</h3>
+          {s.tier === TIERS.length - 1 ? <p>There is no greater dale in Cumberland. {s.ponies ? `${many(s.ponies, 'pony', 'ponies')} on its tracks.` : ''}</p> : (
+            <ul className="bb-lines">
+              {needsFor(s, s.tier + 1).map(n => <li key={n.text} className="bb-aim"><span>{n.text}</span><b data-tone={n.now >= n.need ? 'good' : undefined}>{n.now >= n.need ? 'Done' : n.need === 1 ? 'Not yet' : `${n.now} of ${n.need}`}</b></li>)}
+            </ul>
+          )}
+        </>
+      )}
+      {story && !s.setup.growth && (
         <>
           <h3>Aims</h3>
           <ul className="bb-lines">
@@ -145,7 +220,7 @@ export function SidePanel(props: Props) {
       )}
       <h3>News</h3>
       <ul className="bb-lines">
-        {s.news.slice(-6).reverse().map((n, i) => <li key={`${n.tick}/${i}/${n.text}`} data-tone={n.tone}>{n.text} <span className="bb-soft">{when(n.tick)}</span></li>)}
+        {latest(s.news).map((n, i) => <li key={`${n.tick}/${i}/${n.text}`} data-tone={n.tone}>{n.text}{n.times > 1 ? ` (${n.times} times)` : ''} <span className="bb-soft">{when(n.tick)}</span></li>)}
       </ul>
     </>
   );
@@ -153,9 +228,9 @@ export function SidePanel(props: Props) {
 
 export function BuildList({ state: s, pick }: { state: GameState; pick: (k: Kind) => void }) {
   const have = useMemo(() => Object.fromEntries(GOODS.map(g => [g, inStore(s, g)])) as Record<Good, number>, [s]);
-  return (
+  const list = (kinds: readonly Kind[]) => (
     <ul>
-      {BUILDABLE.map(k => {
+      {kinds.map(k => {
         const r = RULES[k];
         return (
           <li key={k}>
@@ -172,13 +247,34 @@ export function BuildList({ state: s, pick }: { state: GameState; pick: (k: Kind
       })}
     </ul>
   );
+  const open = BUILDABLE.filter(k => closed(s, k) === null);
+  if (!s.setup.growth) return list(open);
+  const later = BUILDABLE.filter(k => RULES[k].tier === s.tier + 1);
+  return (
+    <>
+      {GROUPS.map(([name, kinds]) => {
+        const now = kinds.filter(k => open.includes(k));
+        return now.length > 0 && <div key={name}><h3>{name}</h3>{list(now)}</div>;
+      })}
+      {later.length > 0 && <p className="bb-soft">Once the dale is a {tierName(s.tier + 1).toLowerCase()}: {later.map(k => RULES[k].name.toLowerCase()).join(', ')}.</p>}
+    </>
+  );
 }
+
+/** The build list of a dale with growth, by what each trade is for. */
+const GROUPS: readonly [string, readonly Kind[]][] = [
+  ['Homes and ways', ['cottage', 'store', 'chapel', 'bridge', 'stable', 'market', 'quay']],
+  ['Wood and stone', ['woodcutter', 'coppice', 'sawpit', 'quarry', 'slate']],
+  ['Food and fuel', ['farm', 'mill', 'bakehouse', 'peat', 'fishery', 'meadow', 'vaccary', 'malthouse', 'brewhouse']],
+  ['Cloth and leather', ['sheepfold', 'weaver', 'fulling', 'tannery']],
+  ['Iron', ['ironpit', 'charcoal', 'bloomery', 'smithy']],
+];
 
 /** The stock in store, along the top. */
 export function StockBar({ state: s }: { state: GameState }) {
   return (
     <ul className="bb-stock" aria-label="In store">
-      {GOODS.map(g => <li key={g} title={GOOD_NAME[g]}><GoodIcon good={g} size={22} /><span className="kit-sr-only">{GOOD_NAME[g]}</span>{inStore(s, g)} <small>{g}</small></li>)}
+      {goodsSeen(s).map(g => <li key={g} title={GOOD_NAME[g]}><GoodIcon good={g} size={22} /><span className="kit-sr-only">{GOOD_NAME[g]}</span>{inStore(s, g)} <small>{g}</small></li>)}
     </ul>
   );
 }

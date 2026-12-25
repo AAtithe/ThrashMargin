@@ -1,0 +1,81 @@
+/**
+ * Growth: tiers, levels, ponies and bridges (dalegarth-design.md §8). Nothing here acts in a dale whose setup leaves
+ * growth out, so the first chapter and Plain play as they did before there was any.
+ */
+import { mapFor, passable, type DaleMap } from './maps';
+import { MAX_LEVEL, RAISE_COST, TIERS } from './rules';
+import type { Building, GameState, Good, Stock } from './types';
+
+export const homesIn = (s: GameState) => s.buildings.reduce((n, b) => n + b.homes, 0);
+const has = (s: GameState, kind: Building['kind'], level = 1) => s.buildings.some(b => b.kind === kind && b.up && b.level >= level);
+
+export interface Need {
+  text: string;
+  now: number;
+  need: number;
+}
+/** What the next tier asks for, and how far along each thing is. Empty at the last. */
+export function needsFor(s: GameState, tier: number): Need[] {
+  const yes = (text: string, ok: boolean): Need => ({ text, now: ok ? 1 : 0, need: 1 });
+  const homes = (n: number): Need => ({ text: `${n} households`, now: Math.min(n, homesIn(s)), need: n });
+  const made = (g: Good, n: number, text: string): Need => ({ text, now: Math.min(n, s.book[g].made), need: n });
+  switch (tier) {
+    case 1: return [homes(20), yes('A corn mill', has(s, 'mill')), yes('A chapel', has(s, 'chapel'))];
+    case 2: return [homes(50), yes('A chapel raised to a church', has(s, 'chapel', 2)), made('ale', 12, '12 loads of ale brewed')];
+    case 3: return [homes(110), yes('A market', has(s, 'market')), yes('A bridge', has(s, 'bridge')), { text: '12 loads of cloth or of iron made', now: Math.min(12, Math.max(s.book.cloth.made, s.book.iron.made)), need: 12 }];
+    case 4: return [homes(200), yes('The hall raised to its height', has(s, 'hall', MAX_LEVEL)), yes('A quay', has(s, 'quay')), made('cloth', 40, '40 loads of cloth made'), made('iron', 40, '40 loads of iron made')];
+    default: return [];
+  }
+}
+export const tierName = (t: number) => TIERS[t];
+export const reachedNext = (s: GameState) => s.tier < TIERS.length - 1 && needsFor(s, s.tier + 1).every(n => n.now >= n.need);
+
+/** The highest level a dale of this tier can raise a building to. */
+export const levelCap = (tier: number) => Math.min(MAX_LEVEL, tier + 1);
+export function raiseCost(b: Pick<Building, 'kind'>, level: number): Partial<Stock> {
+  const c = RAISE_COST[level] ?? {};
+  if (b.kind !== 'hall') return c;
+  return Object.fromEntries(Object.entries(c).map(([g, n]) => [g, (n ?? 0) * 2]));
+}
+/** What a better house gets done: a quarter more with each level. */
+export const quicker = (ticks: number, level: number) => Math.max(1, Math.floor((ticks * 4) / (3 + level)));
+
+// ---------------------------------------------------------------------------------------------
+// Bridges.
+
+/** The water a bridge with its door here would span, bank to bank straight up or down the picture; empty when it cannot. */
+export function spanFrom(m: DaleMap, door: number): number[] {
+  if (door < 0) return [];
+  for (const dir of [1, -1]) {
+    const out: number[] = [];
+    const y0 = Math.floor(door / m.w);
+    const x = door - y0 * m.w;
+    for (let i = 1; i <= 6; i++) {
+      const y = y0 + i * dir;
+      if (y < 1 || y >= m.h - 1) break;
+      const n = y * m.w + x;
+      if (m.ground[n] === 'w') { if (out.length || i <= 2) out.push(n); else break; if (out.length > 4) break; }
+      else if (out.length) { if (passable(m, n)) return out; break; }
+      else if (!passable(m, n)) break;
+    }
+  }
+  return [];
+}
+const lands = new Map<string, DaleMap>();
+/** The ground as it is walked today: the dale's own, with its bridges. Remembering it changes no result. */
+export function landOf(s: Pick<GameState, 'seed' | 'setup' | 'buildings'>): DaleMap {
+  const m = mapFor(s.seed, s.setup.size);
+  let key = '';
+  for (const b of s.buildings) if (b.kind === 'bridge' && b.up) key += `${b.node},`;
+  if (!key) return m;
+  key = `${s.seed}/${s.setup.size}/${key}`;
+  let l = lands.get(key);
+  if (!l) {
+    const bridge = new Set<number>();
+    for (const b of s.buildings) if (b.kind === 'bridge' && b.up) b.span.forEach(n => bridge.add(n));
+    l = { ...m, ford: m.ford.map((f, n) => f || bridge.has(n)), bridge };
+    if (lands.size > 8) lands.clear();
+    lands.set(key, l);
+  }
+  return l;
+}

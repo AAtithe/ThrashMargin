@@ -3,20 +3,30 @@
  * `processAction` returns the same object when there is one (CLAUDE.md, invariant 2).
  */
 import { adjacent } from './lattice';
-import { mapFor, type DaleMap } from './maps';
+import type { DaleMap } from './maps';
+import { landOf, levelCap, spanFrom, tierName } from './growth';
 import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
-import { isStore } from './logistics';
+import { inStore, isStore } from './logistics';
 import { advance, draft, tell } from './tick';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
-import { BUILDABLE, FLAG_CAP, GOODS, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, WAGES, noStock } from './rules';
+import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, noStock } from './rules';
 import type { Building, Flag, GameAction, GameState, Kind, Road } from './types';
 
 export const MAX_ADVANCE = 2400;
 
 /** What must be bought in to begin a building, in pence. */
-export const toolsFor = (s: Pick<GameState, 'setup'>, k: Kind) => (s.setup.manor ? TOOLS[k] ?? 0 : 0);
+export const toolsFor = (s: GameState, k: Kind) => (s.setup.manor && !ownTools(s, k) ? TOOLS[k] ?? 0 : 0);
+/** A dale with a smithy uses its own tools instead of the packmen's. A market's charter is still bought. */
+export const ownTools = (s: GameState, k: Kind) => s.setup.growth && (TOOLS[k] ?? 0) > 0 && k !== 'market' && inStore(s, 'tools') > 0;
+/** Whether this dale knows a building, and its tier opens it. */
+export function closed(s: GameState, k: Kind): string | null {
+  const tier = RULES[k].tier;
+  if (tier === undefined) return null;
+  if (!s.setup.growth) return 'That is not known in this dale yet.';
+  return s.tier < tier ? `That comes when the dale is a ${tierName(tier).toLowerCase()}.` : null;
+}
 
 export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
@@ -25,13 +35,37 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
-  const m = mapFor(s.seed, s.setup.size);
+  const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
   switch (a.type) {
     case 'PLACE':
       if (!BUILDABLE.includes(a.kind)) return 'That cannot be built.';
-      if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : 'its gear'}.`;
+      if (closed(s, a.kind)) return closed(s, a.kind);
+      if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : a.kind === 'market' ? 'the king’s charter' : 'its gear'}.`;
       return node(a.node) ? siteProblem(m, occupied(s), s, a.kind, a.node) : 'Off the edge of the dale.';
+    case 'RAISE': {
+      const b = s.buildings.find(x => x.id === a.id);
+      if (!s.setup.growth) return 'Nothing is raised in this dale yet.';
+      if (!b || !b.up) return 'There is nothing standing to raise.';
+      if (b.kind === 'bridge' || b.kind === 'sheepfold' || b.kind === 'market') return 'It is as good as it need be.';
+      if (b.pile) return 'It is being raised already.';
+      if (b.level >= MAX_LEVEL) return 'It is as fine as such a building can be.';
+      return b.level >= levelCap(s.tier) ? `A ${tierName(s.tier).toLowerCase()} can raise it no higher. The next tier will.` : null;
+    }
+    case 'CROP': {
+      const b = s.buildings.find(x => x.id === a.id);
+      if (!s.setup.growth) return 'Only oats are sown in this dale.';
+      if (!b || b.kind !== 'farm') return 'Nothing is sown there.';
+      if (a.crop !== 'oats' && a.crop !== 'barley') return 'That will not grow here.';
+      if (b.crop === a.crop) return 'That is its crop already.';
+      return b.sown > 0 && b.up ? 'This year’s seed is in the ground. Change it after the harvest.' : null;
+    }
+    case 'MAKE': {
+      const b = s.buildings.find(x => x.id === a.id);
+      if (!b || b.kind !== 'smithy') return 'There is no smith there.';
+      if (a.make !== 'tools' && a.make !== 'arms') return 'He cannot make that.';
+      return b.make === a.make ? 'He is making those already.' : null;
+    }
     case 'TENURE': {
       const b = s.buildings.find(x => x.id === a.id);
       if (!s.setup.manor) return 'There are no tenures in this game.';
@@ -71,6 +105,14 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (!r) return 'There is no such path.';
       return spots(s, m, r).length ? null : 'There is no room for another flag along it.';
     }
+    case 'TRACK': {
+      const r = s.roads.find(x => x.id === a.road);
+      if (!r) return 'There is no such path.';
+      if (!s.setup.growth) return 'There are only plain paths in this dale.';
+      if (r.track) return 'It is a stoned track already.';
+      if (s.tier < TRACK_TIER) return `Tracks can be laid once the dale is a ${tierName(TRACK_TIER).toLowerCase()}.`;
+      return inStore(s, 'stone') < trackCost(r) ? `It takes ${trackCost(r)} ${trackCost(r) === 1 ? 'load' : 'loads'} of stone, and the stores hold ${inStore(s, 'stone')}.` : null;
+    }
     case 'REMOVE_ROAD':
       return s.roads.some(r => r.id === a.road) ? null : 'There is no such path.';
     case 'REMOVE_FLAG': {
@@ -87,6 +129,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (!b) return 'There is no such building.';
       if (b.kind === 'hall') return 'This is your house.';
       if (b.adults > 0) return 'A household lives here.';
+      if (b.kind === 'bridge' && b.up && s.roads.some(r => r.path.some(n => b.span.includes(n)))) return 'Paths cross it. Take them up first.';
       if (isStore(b) && GOODS.reduce((n, g) => n + b.stock[g], 0) > FLAG_CAP) return 'It is too full to clear. Stop goods coming to it first.';
       return null;
     }
@@ -112,11 +155,16 @@ export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
   if (a.type === 'ADVANCE') return advance(s, a.ticks);
   const d = draft(s);
-  const m = mapFor(d.seed, d.setup.size);
+  const m = landOf(d);
   d.orders++;
   switch (a.type) {
-    case 'PLACE': pay(d, 'tools', toolsFor(d, a.kind)); place(d, m, a.kind, a.node); break;
+    case 'PLACE':
+      if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));
+      place(d, m, a.kind, a.node); break;
     case 'TENURE': { const b = d.buildings.find(x => x.id === a.id)!; if (TENURE_IDS.indexOf(a.tenure) < TENURE_IDS.indexOf(b.tenure)) b.heart = Math.max(0, b.heart - 25); b.tenure = a.tenure; b.since = d.tick; break; }
+    case 'RAISE': d.buildings.find(b => b.id === a.id)!.pile = noStock(); break;
+    case 'CROP': d.buildings.find(b => b.id === a.id)!.crop = a.crop; break;
+    case 'MAKE': d.buildings.find(b => b.id === a.id)!.make = a.make; break;
     case 'TERMS': d.terms.wage = a.wage; d.terms.rent = a.rent; break;
     case 'TRADE': d.trade[a.good] = { sell: a.sell, buy: a.buy }; break;
     case 'FLAG': setFlag(d, m, a.node); break;
@@ -124,6 +172,15 @@ export function processAction(s: GameState, a: GameAction): GameState {
     case 'SPACE': {
       const r = d.roads.find(x => x.id === a.road)!;
       for (const n of spots(d, m, r)) setFlag(d, m, n);
+      break;
+    }
+    case 'TRACK': {
+      const r = d.roads.find(x => x.id === a.road)!;
+      let n = trackCost(r);
+      d.book.stone.used += n;
+      for (const b of d.buildings) if (isStore(b)) { const k = Math.min(n, b.stock.stone); b.stock.stone -= k; n -= k; }
+      r.track = true;
+      r.len = pathTicks(m, r.path, true);
       break;
     }
     case 'REMOVE_ROAD': takeUp(d, d.roads.find(r => r.id === a.road)!); break;
@@ -142,7 +199,8 @@ export function processAction(s: GameState, a: GameAction): GameState {
     }
     case 'CONTINUE':
       d.status = 'active';
-      tell(d, 'The dale goes on.');
+      // The first chapter teaches with twelve buildings; past it, a dale with its manor may grow.
+      if (d.setup.manor && !d.setup.growth) { d.setup = { ...d.setup, growth: true }; tell(d, 'The dale goes on, and may grow: there is a chapel to build, and sheep for the fell.', 'good'); } else tell(d, 'The dale goes on.');
       break;
   }
   return d;
@@ -162,8 +220,8 @@ export function place(d: GameState, m: DaleMap, kind: Kind, node: number): Build
   const flag = occupied(d).flag.get(door) ?? setFlag(d, m, door);
   const fields = kind === 'farm' ? fieldsFor(m, occupied(d), d, node) : [];
   const b: Building = {
-    id: d.nextId++, kind, node, flag: flag.id, up: false, done: 0, stock: noStock(), staff: 0, due: -1, on: true, first: false, out: [],
-    adults: 0, health: 0, eat: 0, fire: 0, hungry: 0, cold: false, tenure: 'cottar', since: 0, heart: 0, fields, sown: 0, reaped: 0, w0: 0, w1: 0,
+    id: d.nextId++, kind, node, flag: flag.id, up: false, done: 0, level: 1, pile: null, mason: 0, masonAt: 0, turn: 0, span: kind === 'bridge' ? spanFrom(m, door) : [], stock: noStock(), staff: 0, due: -1, on: true, first: false, out: [],
+    homes: 0, adults: 0, health: 0, eat: 0, fire: 0, hungry: 0, cold: false, tenure: 'cottar', since: 0, heart: 0, crop: 'oats', make: 'tools', fields, sown: 0, reaped: 0, w0: 0, w1: 0,
   };
   d.buildings.push(b);
   clearGround(d, [node, ...fields]);
@@ -178,22 +236,27 @@ export function setFlag(d: GameState, m: DaleMap, node: number): Flag {
   clearGround(d, [node]);
   if (r) {
     const k = r.path.indexOf(node);
-    if (r.c?.load) f.goods.push(r.c.load);
+    for (const l of [r.c?.load, r.c?.second]) if (l) f.goods.push(l);
     const one = road(d, m, r.a, f.id, r.path.slice(0, k + 1));
     const two = road(d, m, f.id, r.b, r.path.slice(k));
+    one.pony = r.pony;
+    if (r.track) for (const x of [one, two]) { x.track = true; x.len = pathTicks(m, x.path, true); }
     // The carrier keeps the half he is standing in; the other half calls a man of its own.
     if (r.c) {
       const mine = r.c.i <= k ? one : two;
       const i = r.c.i <= k ? r.c.i : r.c.i - k;
-      mine.c = { ...r.c, i, to: i, t0: d.tick, t1: d.tick + 1, load: null, stuck: false };
+      mine.c = { ...r.c, i, to: i, t0: d.tick, t1: d.tick + 1, load: null, second: null, stuck: false, jam: 0 };
     }
     d.roads = d.roads.filter(x => x.id !== r.id);
   }
   return f;
 }
 
+/** Loads of stone to lay a path as a track. */
+export const trackCost = (r: Pick<Road, 'path'>) => Math.ceil((r.path.length - 1) / TRACK_STEPS);
+
 function road(d: GameState, m: DaleMap, a: number, b: number, path: number[]): Road {
-  const r: Road = { id: d.nextId++, a, b, path, len: pathTicks(m, path), c: null, w0: 0, w1: 0 };
+  const r: Road = { id: d.nextId++, a, b, path, len: pathTicks(m, path), c: null, pony: false, track: false, w0: 0, w1: 0 };
   d.roads.push(r);
   return r;
 }
@@ -221,7 +284,7 @@ export function spots(s: GameState, m: DaleMap, r: Road): number[] {
 
 function takeUp(d: GameState, r: Road): void {
   // What the carrier had on his back is left at the nearer flag, over the usual eight if need be.
-  if (r.c?.load) d.flags.find(f => f.id === (r.c!.i * 2 < r.path.length ? r.a : r.b))!.goods.push(r.c.load);
+  for (const l of [r.c?.load, r.c?.second]) if (l) d.flags.find(f => f.id === (r.c!.i * 2 < r.path.length ? r.a : r.b))!.goods.push(l);
   d.roads = d.roads.filter(x => x.id !== r.id);
   d.walkers = d.walkers.filter(w => !(w.role === 'carrier' && w.to === r.id));
 }
@@ -236,9 +299,11 @@ function liftFlag(d: GameState, m: DaleMap, f: Flag): void {
     const to = q.a === f.id ? q.b : q.a;
     const keep = d.flags.find(x => x.id === from)!;
     keep.goods.push(...f.goods);
-    for (const r of met) if (r.c?.load) keep.goods.push(r.c.load);
+    for (const r of met) for (const l of [r.c?.load, r.c?.second]) if (l) keep.goods.push(l);
     const joined = road(d, m, from, to, [...first, ...second.slice(1)]);
-    if (p.c || q.c) joined.c = { i: first.length - 1, to: first.length - 1, t0: d.tick, t1: d.tick + 1, load: null, busy: d.tick, stuck: false };
+    if (p.c || q.c) joined.c = { i: first.length - 1, to: first.length - 1, t0: d.tick, t1: d.tick + 1, load: null, second: null, busy: d.tick, stuck: false, jam: 0 };
+    joined.pony = p.pony || q.pony;
+    if (p.track && q.track) { joined.track = true; joined.len = pathTicks(m, joined.path, true); }
     d.roads = d.roads.filter(r => r.id !== p.id && r.id !== q.id);
     d.walkers = d.walkers.filter(w => !(w.role === 'carrier' && (w.to === p.id || w.to === q.id)));
   }
@@ -248,7 +313,7 @@ function liftFlag(d: GameState, m: DaleMap, f: Flag): void {
 function clear(d: GameState, b: Building): void {
   // Whatever lay inside goes out to the flag, and finds its way to a store.
   const f = d.flags.find(x => x.id === b.flag)!;
-  for (const g of GOODS) for (let i = 0; i < b.stock[g]; i++) f.goods.push({ g, to: 0 });
+  for (const g of GOODS) for (let i = 0; i < b.stock[g] + (b.pile?.[g] ?? 0); i++) f.goods.push({ g, to: 0 });
   for (const g of b.out) f.goods.push({ g, to: 0 });
   d.buildings = d.buildings.filter(x => x.id !== b.id);
   d.walkers = d.walkers.filter(w => w.role === 'carrier' || w.to !== b.id);

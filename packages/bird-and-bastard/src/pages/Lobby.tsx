@@ -59,7 +59,7 @@ export default function Lobby() {
     setBusy(true);
     setRefused(false);
     try {
-      const id = await createGame(name.trim() || (preset === 'story' ? 'Austhwaite' : 'A new dale'), setup, preset === 'plain' ? seed.trim() || undefined : undefined);
+      const id = await createGame(name.trim() || (preset === 'story' ? 'Austhwaite' : preset === 'long' ? 'The Long Dale' : 'A new dale'), setup, preset !== 'story' ? seed.trim() || undefined : undefined);
       if (id) navigate(`/game/${id}`);
       else setRefused(true);
     } finally {
@@ -97,16 +97,18 @@ export default function Lobby() {
             <SelectField label="Difficulty" value={setup.difficulty} hint={DIFFICULTY[setup.difficulty].blurb} onChange={e => setSetup({ ...setup, difficulty: e.target.value as Difficulty })}>
               {(Object.keys(DIFFICULTY) as Difficulty[]).map(d => <option key={d} value={d}>{DIFFICULTY[d].label}</option>)}
             </SelectField>
-            {preset === 'plain' && (
+            {preset !== 'story' && (
               <>
                 <SelectField label="Land" value={setup.size} onChange={e => setSetup({ ...setup, size: e.target.value as MapSize })}>
                   {(Object.keys(MAP_DIMS) as MapSize[]).map(z => <option key={z} value={z}>{MAP_DIMS[z].label}</option>)}
                 </SelectField>
                 <Toggle pressed={setup.manor} onPressedChange={v => setSetup({ ...setup, manor: v })}>Silver, tenures and packmen</Toggle>
+                <Toggle pressed={setup.growth} onPressedChange={v => setSetup({ ...setup, growth: v })}>Growth: tiers, trades and raising</Toggle>
+                <Toggle pressed={setup.weather} onPressedChange={v => setSetup({ ...setup, weather: v })}>Good and bad harvests</Toggle>
                 <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same dale." onChange={e => setSeed(e.target.value)} />
               </>
             )}
-            <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={preset === 'story' ? 'Austhwaite' : 'A new dale'} onChange={e => setName(e.target.value)} />
+            <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={preset === 'story' ? 'Austhwaite' : preset === 'long' ? 'The Long Dale' : 'A new dale'} onChange={e => setName(e.target.value)} />
             {error && refused && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
             <div>
               <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
