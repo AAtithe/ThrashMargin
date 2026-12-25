@@ -10,6 +10,8 @@ import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_T
 import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 // heroes:E5.
 import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
+// heroes:E6.
+import { DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../sim/rules';
 import { ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
@@ -537,6 +539,16 @@ export default function HowToPlay() {
               takes apart the labs it captures, and a War Factory or Barracks when it has its own.
             </li>
             {/* heroes:E5 end. */}
+            {/* heroes:E6 begin. Detonating a rig (engineers.ts). */}
+            <li data-testid="howto-engineer-detonate">
+              A rig can also be the bait. While the Engineer who rigged a structure lives, select it and press{' '}
+              <strong>Detonate</strong>: next moment it goes up with up to {DETONATE_BLAST} damage on everything within{' '}
+              {RIG_DETONATE_RADIUS} tiles that is not yours. Capture their Refinery, rig it, let their army gather to take it
+              back, and blow it. The computer does the same once {DETONATE_VALUE} credits of your army stand round one of its
+              rigs. Allies are not spared: in a Grand War with diplomacy, an ally caught by your blast trusts you{' '}
+              {RIG_FRIENDLY_TRUST} less.
+            </li>
+            {/* heroes:E6 end. */}
             <li>
               The <strong>Commando</strong> plants remote charges. Select him and right-click an enemy structure: he walks there
               and plants one, {seconds(CHARGE_PLANT_TICKS)} standing beside it (a hit or a step stops him). Shift-click more

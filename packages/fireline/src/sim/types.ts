@@ -1386,6 +1386,8 @@ export type GameAction =
   | { type: 'ability'; id: number; target?: number }
   // heroes:E4. The Engineer raises a sandbag line on his own ground at (x, y) (engineers.ts).
   | { type: 'fieldworks'; id: number; x: number; y: number }
+  // heroes:E6. Sets off this side's rig on structure `id` while its Engineer lives (engineers.ts).
+  | { type: 'detonateRig'; id: number }
   /** The Ace (ace.ts): start repainting her in the other colours (painted marks or plain), or stop a repaint under way. */
   | { type: 'paint'; id: number }
   | { type: 'power'; power: SupportPower; x: number; y: number }

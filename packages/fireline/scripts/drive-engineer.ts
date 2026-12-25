@@ -30,6 +30,11 @@ import { reverseBlueprint, reverseEngineer } from '../src/sim/engineers';
 import { missionOutcome } from '../src/sim/mission';
 import { stealableUpgrade } from '../src/sim/research';
 import { DISMANTLE_REFUND, DISMANTLE_TICKS, UPGRADES, type UpgradeId } from '../src/sim/rules';
+// heroes:E6.
+import { rigCatch, rigDetonateProblem } from '../src/sim/engineers';
+import { diplomacyOn, idx, trustOf } from '../src/sim/grandDiplomacy';
+import { isAlly } from '../src/sim/sides';
+import { DETONATE_VALUE, GRAND_PRESETS, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../src/sim/rules';
 import { missionById, MISSIONS } from '../src/campaign/missions';
 import { NO_PERKS } from '../src/campaign/progression';
 import { RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS, UNITS } from '../src/sim/rules';
@@ -811,6 +816,89 @@ function reverseComputerTests(ok: Ok): void {
 }
 // heroes:E5 end.
 
+// heroes:E6 begin. Detonating a rig by hand.
+
+function detonateTests(ok: Ok): void {
+  const { s, fac0, eng, fc, gen } = rigScene('detonate');
+  s.rigs = [{ b: fac0.id, side: 0, by: eng.id, at: 0 }];
+  // An enemy soldier beyond a tripped rig's reach but inside the hand blast's.
+  const mid = (RIG_RADIUS + RIG_DETONATE_RADIUS) / 2;
+  const r1 = addUnit(s, 1, 'rifleman', fc.x, fac0.y - mid);
+  const far = addUnit(s, 1, 'rifleman', fc.x, fac0.y - RIG_DETONATE_RADIUS - 2);
+  ok(rigDetonateProblem(s, 0, fac0.id) === null, 'our rig, its Engineer alive: Detonate is ready');
+  ok(processAction(s, { type: 'detonateRig', id: gen.id }) === s, 'a structure with no rig: refused (the same state)');
+  const a = processAction(s, { type: 'detonateRig', id: fac0.id });
+  ok(a !== s && a.rigs![0].fire === s.tick + 1 && a.rigs![0].big === true, 'pressed, it goes up on the next tick, the bigger blast');
+  ok(processAction(a, { type: 'detonateRig', id: fac0.id }) === a, 'pressed again: refused');
+  const x = tick(a, 2);
+  ok(!x.buildings.some(b => b.id === fac0.id), 'the War Factory goes up');
+  ok(!x.units.some(u => u.id === r1.id) || uOf(x, r1.id).hp < unitHp('rifleman'), `an enemy ${mid} tiles off is caught (beyond a tripped rig's ${RIG_RADIUS})`);
+  ok(uOf(x, far.id).hp === unitHp('rifleman'), `an enemy beyond ${RIG_DETONATE_RADIUS} tiles is not`);
+  ok(x.log.some(l => /The Engineer set off our rigged War Factory/.test(l.text)), 'we hear of it');
+  // Only while the Engineer who rigged it lives, and only his side's.
+  const dead = copy(s);
+  dead.units = dead.units.filter(u => u.id !== eng.id);
+  ok(rigDetonateProblem(dead, 0, fac0.id) !== null && processAction(dead, { type: 'detonateRig', id: fac0.id }) === dead, 'with its Engineer dead: refused');
+  const theirs = copy(s);
+  theirs.rigs = [{ b: gen.id, side: 1, by: 0, at: 0 }];
+  ok(processAction(theirs, { type: 'detonateRig', id: gen.id }) === theirs, 'their rig: refused');
+  ok(rigDetonateProblem(theirs, 1, gen.id) !== null, 'a mission\'s rig, laid by no Engineer, is never set off by hand');
+  ok(json(tick(migrateState(copy(a))!, 5)) === json(tick(a, 5)), 'a save between the press and the blast plays on the same');
+}
+
+function detonateComputerTests(ok: Ok): void {
+  const { s, hq1, hq0 } = scene('detonate-ai');
+  s.units = [];
+  const fac = s.buildings.find(b => b.owner === 1 && b.kind === 'factory')!;
+  const e = hero(addUnit(s, 1, 'engineer', buildingCentre(hq1).x, hq1.y + 6));
+  e.hero!.abilityCd = 9999;
+  s.rigs = [{ b: fac.id, side: 1, by: e.id, at: 0 }];
+  const plan = (x: GameState) => heroPlan(x, 1, buildingCentre(hq1), x.buildings.filter(b => b.owner === 0), x.units.filter(u => u.owner === 1), x.units.filter(u => u.owner === 0));
+  const c = buildingCentre(fac);
+  const few = copy(s);
+  addUnit(few, 0, 'rifleman', fac.x - 1, c.y);
+  plan(few);
+  ok(few.rigs![0].fire === undefined, `a soldier or two by its rig: the computer waits (below ${DETONATE_VALUE} credits)`);
+  const many = copy(s);
+  let value = 0;
+  for (let i = 0; value < DETONATE_VALUE; i++) {
+    const t = addUnit(many, 0, 'tank', fac.x - 1 - (i % 2), c.y - 1 + Math.floor(i / 2));
+    value += UNITS[t.kind].cost;
+  }
+  ok(rigCatch(many, 1, bOf(many, fac.id)).value >= DETONATE_VALUE, `our tanks round it, worth ${rigCatch(many, 1, bOf(many, fac.id)).value} credits`);
+  plan(many);
+  ok(many.rigs![0].fire === many.tick + 1 && many.rigs![0].big === true, 'the computer sets it off');
+  ok(hq0.id > 0, 'scene');
+}
+
+function friendlyFireTests(ok: Ok): void {
+  // A Grand War with diplomacy: sides 0 and 1 allied; side 0's rig goes up among side 1's troops.
+  const s = createInitialState('gw-ff', 'ff', { seed: 'ff', difficulty: 'normal', createdAt: 0, setup: GRAND_PRESETS.frontier });
+  s.units = [];
+  ok(diplomacyOn(s), 'diplomacy on');
+  const chars = s.grand!.stance!.split('');
+  chars[idx(0, 1)] = 'a';
+  chars[idx(1, 0)] = 'a';
+  const ends = s.grand!.ends!.slice();
+  ends[idx(0, 1)] = ends[idx(1, 0)] = s.tick + 99999;
+  s.grand = { ...s.grand!, stance: chars.join(''), ends };
+  ok(isAlly(s, 0, 1), 'allied');
+  const home = s.buildings.find(x => x.owner === 0 && isStructure(x))!;
+  const b = addBuilding(s, 0, 'power', home.x - 6, home.y, -100);
+  const bc = buildingCentre(b);
+  const eng = hero(addUnit(s, 0, 'engineer', b.x - 3, bc.y));
+  const ally = addUnit(s, 1, 'rifleman', b.x - 0.6, bc.y);
+  s.rigs = [{ b: b.id, side: 0, by: eng.id, at: 0 }];
+  const trust = trustOf(s, 1, 0);
+  const killed = s.players[0].stats.killed;
+  const x = tick(processAction(s, { type: 'detonateRig', id: b.id }), 2);
+  ok(!x.units.some(u => u.id === ally.id) || uOf(x, ally.id).hp < unitHp('rifleman'), 'the ally\'s soldier beside it is caught');
+  ok(trustOf(x, 1, 0) === Math.max(0, trust - RIG_FRIENDLY_TRUST), `and the ally trusts us ${RIG_FRIENDLY_TRUST} less (${trust} to ${trustOf(x, 1, 0)})`);
+  ok(x.players[0].stats.killed === killed, 'no kill booked for friendly fire');
+  ok(x.log.some(l => /Our blast caught/.test(l.text)), 'and we hear of it');
+}
+// heroes:E6 end.
+
 export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: the errand, the capture and G0.1', quiet(errandTests)],
   ['Engineer: the Commando\'s errand', quiet(commandoErrandTests)],
@@ -833,4 +921,8 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Engineer: a captured Research Lab taken apart (E5)', quiet(reverseLabTests)],
   ['Engineer: plans kept from a mission (E5)', quiet(reverseMissionTests)],
   ['Engineer: the computer takes apart what it captured (E5)', quiet(reverseComputerTests)],
+  // heroes:E6.
+  ['Engineer: Detonate a rig (E6)', quiet(detonateTests)],
+  ['Engineer: the computer\'s threshold (E6)', quiet(detonateComputerTests)],
+  ['Engineer: friendly fire costs trust in a Grand War (E6)', quiet(friendlyFireTests)],
 ];

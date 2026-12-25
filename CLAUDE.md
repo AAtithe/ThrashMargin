@@ -389,6 +389,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   action, `hero.works`, `heroes:E4`) lays Sandbag Walls only where the side may build one (`placementProblem`).
   Reverse engineering (`heroes:E5`): a captured structure (`Building.takenFrom`) taken apart puts the other army's
   unit in `PlayerState.reversed`, which `techAllowed` reads; in a mission it goes through `mission.stolen`.
+  Detonate (`heroes:E6`, the `detonateRig` action) only while `Rig.by` lives; an ally caught in any rig's blast is
+  hurt without a kill booked and, in a Grand War, trusts the side less (`friendlyFire`, `grandDiplomacy.ts`).
   Tested in `scripts/drive-engineer.ts`.
 - **Fireline's Commando plants remote charges** (`fireline-heroes-design.md` §1, `src/sim/commandos.ts`): each
   charge is an entry in `s.charges` (never a field on the structure), planted by the hero errand in

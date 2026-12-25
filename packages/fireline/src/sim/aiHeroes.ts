@@ -42,6 +42,8 @@ import { rigProblem, rigsOf, rigsSeenBy } from './engineers';
 import { doFieldworks, fieldworksProblem } from './engineers';
 // heroes:E5.
 import { reversible } from './engineers';
+// heroes:E6.
+import { aiRigDetonate } from './engineers';
 import { RIG_MAX } from './rules';
 import { AI_CHARGES, aiCommandoDetonate, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
@@ -145,6 +147,8 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
     }
 
     if (kind === 'engineer') {
+      // heroes:E6. Its rigs go up once enough of the enemy stands round one (engineers.ts).
+      aiRigDetonate(s, owner);
       if (u.hero.active?.kind === 'capture' || u.hero.active?.kind === 'rig' || u.hero.active?.kind === 'unrig' || u.hero.active?.kind === 'reverse') continue;
       if (e && s.tick - e.since > ERRAND_TICKS) {
         drop(e, true);

@@ -53,6 +53,9 @@ import { cityCounts, citiesOf, grandOn, townsHeld, townsOf } from './cities';
 import { next, seedFromString } from './rng';
 import { enemiesOf, isAlly, isEnemy, sidesOf, stanceOf } from './sides';
 import type { GameState, GrandTemper, TreatyKind } from './types';
+// heroes:E6.
+import { tell } from './state';
+import { RIG_FRIENDLY_TRUST } from './rules';
 
 type Say = (s: GameState, text: string, tone: 'info' | 'good' | 'bad') => void;
 
@@ -147,6 +150,19 @@ function standDown(s: GameState, a: Owner, b: Owner): void {
     if (them !== null && x.engage && ownerOf.get(x.engage) === them) x.engage = 0;
   }
 }
+
+// heroes:E6 begin.
+/**
+ * Friendly fire (engineers.ts, a rig set off among an ally's units): in a Grand War with diplomacy the
+ * ally's trust in the side falls RIG_FRIENDLY_TRUST, and both hear. A no-op anywhere else.
+ */
+export function friendlyFire(s: GameState, by: Owner, victim: Owner): void {
+  if (!diplomacyOn(s) || by === victim) return;
+  shiftTrust(s, victim, by, -RIG_FRIENDLY_TRUST);
+  tell(s, by, `Our blast caught ${name(victim)}'s troops. They trust us less.`, 'bad');
+  tell(s, victim, `${Name(by)}'s blast caught our troops. We trust them less.`, 'bad');
+}
+// heroes:E6 end.
 
 function shiftTrust(s: GameState, a: Owner, b: Owner, by: number): void {
   const t = s.grand!.trust!.slice();

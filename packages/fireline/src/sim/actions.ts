@@ -47,6 +47,8 @@ import { deployProblem, doDeploy, doUndeploy, undeployProblem } from './engineer
 import { abilityProblem, doAbility, doPower, powerProblem } from './mission';
 // heroes:E4.
 import { doFieldworks, fieldworksProblem } from './engineers';
+// heroes:E6.
+import { doDetonateRig, rigDetonateProblem } from './engineers';
 import { canCancelResearch, canResearch, doCancelResearch, doDoctrine, doPath, doResearch, doctrineProblem, pathProblem } from './research';
 import { doLoadout, loadoutProblem } from './loadout';
 import { cloneState, log } from './state';
@@ -231,6 +233,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (fieldworksProblem(s, side, a.id, a.x, a.y) !== null) return s;
       const c = cloneState(s);
       doFieldworks(c, side, a.id, a.x, a.y);
+      return c;
+    }
+    // heroes:E6. A rig set off by hand (engineers.ts).
+    case 'detonateRig': {
+      if (rigDetonateProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doDetonateRig(c, side, a.id);
       return c;
     }
     // The Ace (ace.ts): repaint her, painted marks or plain colours.

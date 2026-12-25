@@ -209,7 +209,7 @@ Tests: `scripts/drive-engineer.ts` (six sections, 109 assertions).
   it over `REVERSE_TICKS = 200`. A War Factory or Barracks of the other army adds its best unit your army
   lacks to your build list for the battle (`Player.reversed`); a Lab or Tech Centre refunds half its cost
   and gives one upgrade. In a mission the plans are kept if you win.
-- [ ] **E6 Detonate a rig.** A rigged structure gets a Detonate button (`DETONATE_BLAST = 400` within 3
+- [x] **E6 Detonate a rig.** A rigged structure gets a Detonate button (`DETONATE_BLAST = 400` within 3
   tiles) while the Engineer lives: capture their Refinery, rig it, let their army gather to retake it,
   blow it. Computer detonates at `DETONATE_VALUE = 2000` of enemy units in reach. Friendly fire on an ally
   costs trust in a Grand War.
@@ -301,6 +301,29 @@ reverse), so the constants are `DISMANTLE_TICKS` (200) and `DISMANTLE_REFUND` (0
 - **Tests.** Four sections marked (E5) in `drive-engineer.ts`, 30 assertions: Meridian learning Ashen's
   vehicle in free play, a lab's refund and technology, a mission's plans kept through `missionOutcome`, the
   computer.
+
+### 2.4 E6 as built (2026-12-25)
+
+The block marked `heroes:E6` in `engineers.ts`; `DETONATE_BLAST` (400), `RIG_DETONATE_RADIUS` (3, the design's
+"within 3 tiles"), `DETONATE_VALUE` (2000) and `RIG_FRIENDLY_TRUST` (10, mine) in `rules.ts`.
+
+- **The order.** A new action, `{ type: 'detonateRig', id }` (the structure), from the Detonate button on our
+  rigged structure's selection panel (`EngineerNotes.tsx`). `rigDetonateProblem` refuses it unless the rig is
+  the side's own, not already set off, and the Engineer who laid it (`Rig.by`) stands alive on that side; a
+  mission's rig (`by: 0`) is never set off by hand. Pressed, the rig gets `fire` on the next tick and `big`.
+- **The blast.** `rigsStep` reads `big`: `DETONATE_BLAST` within `RIG_DETONATE_RADIUS` in place of
+  `RIG_BLAST` within `RIG_RADIUS`, the structure lost either way. The bait play works because the Engineer
+  rigs any whole structure of his side, a captured Refinery included (a captured War Factory, Barracks or lab
+  is taken apart instead, E5).
+- **Friendly fire.** Every rig's blast, tripped or by hand, hurts an ally's ground units too, with no kill
+  booked to anyone; in a Grand War with diplomacy each ally caught loses `RIG_FRIENDLY_TRUST` of its trust in
+  the side, once a blast, and both hear (`friendlyFire`, the block marked `heroes:E6` in `grandDiplomacy.ts`).
+- **The computer.** Each decision, with an Engineer (`aiRigDetonate`, from `heroPlan`): a rig of its own whose
+  Engineer lives goes up once enemy ground units worth `DETONATE_VALUE` stand within reach (`rigCatch`) and
+  none of its allies' do. Its counter to the player's bait is E3's: its Engineer sent to retake a structure
+  sees the rig and defuses it first.
+- **Screen.** The Detonate button with its reason when refused; How to play has a paragraph.
+- **Tests.** Three sections marked (E6) in `drive-engineer.ts`, 22 assertions.
 
 ## 3. The Ace (`src/sim/ace.ts`, `scripts/drive-ace.ts`)
 
@@ -673,3 +696,4 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: E3 built (§2.1): the Engineer rigs his own structures, set off by an enemy capture or Spy, seen and defused only by an enemy Engineer; the computer rigs its front and its Spy avoids a found rig; the Combine's rigged Refinery in Fireline (`engineers.ts`, six sections in `drive-engineer.ts`).
 - 2026-12-25: E4's field works half (§2.2): the Engineer's sandbag line on his own ground (`fieldworks` action, Ctrl + right-click), the computer's line before its Command Yard; the bridge half stays with the Commando's C2.
 - 2026-12-25: E5 built (§2.3): a captured War Factory, Barracks, Research Lab or Tech Centre taken apart by the Engineer (`Building.takenFrom`, `PlayerState.reversed`, plans kept from a mission through the stolen-plans path).
+- 2026-12-25: E6 built (§2.4): Detonate on a rigged structure while its Engineer lives, the computer's threshold, friendly fire on an ally costing trust in a Grand War.

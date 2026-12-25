@@ -29,6 +29,11 @@
  *   army's best unit of its kind his side lacks goes on its build list (`PlayerState.reversed`; in a
  *   campaign mission the stolen-plans path, kept on a win), or half its price back and a technology.
  *
+ * - E6, Detonate (heroes:E6): while the Engineer who rigged it lives, his side may set a rig off by hand
+ *   (the `detonateRig` action): DETONATE_BLAST within RIG_DETONATE_RADIUS. The computer does at
+ *   DETONATE_VALUE of enemy units in reach (aiRigDetonate). An ally caught in any rig's blast is hurt,
+ *   and in a Grand War with diplomacy trusts the side less (friendlyFire, grandDiplomacy.ts).
+ *
  * Heroes exist only in missions, planet battles and free play with heroes on, so nothing here acts
  * anywhere else. Everything reads only the state and the tick: no clock, no dice.
  */
@@ -40,6 +45,10 @@ import { addBuilding } from './state';
 import { syncSkirmishPowers, techAllowed } from './state';
 import { grantUpgrade, stealableUpgrade } from './research';
 import { DISMANTLE_REFUND, DISMANTLE_TICKS, UPGRADES, type UnitKind } from './rules';
+// heroes:E6.
+import { DAMAGE_VS, DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS } from './rules';
+import { friendlyFire } from './grandDiplomacy';
+import { unitSpecOf } from './specs';
 import { FIELDWORKS_LENGTH, FIELDWORKS_REACH, FIELDWORKS_TICKS } from './rules';
 import { defuseCharge } from './commandos';
 import { approach, type ErrandHooks } from './heroErrand';
@@ -353,17 +362,27 @@ export function rigsStep(s: GameState, hooks: RigHooks): void {
   for (const r of due) {
     const b = s.buildings.find(x => x.id === r.b)!;
     const c = buildingCentre(b);
-    const damage = RIG_BLAST;
-    const radius = RIG_RADIUS;
+    // heroes:E6. Set off by hand: the bigger blast.
+    const damage = r.big ? DETONATE_BLAST : RIG_BLAST;
+    const radius = r.big ? RIG_DETONATE_RADIUS : RIG_RADIUS;
     const killer = s.units.find(v => v.id === r.by && v.hp > 0 && v.owner === r.side);
     b.hp = 0;
     s.effects.push({ id: s.nextId++, kind: 'boom', x: c.x, y: c.y, at: s.tick, size: 3, weapon: 'artillery' });
+    const caught = new Set<Owner>();
     for (const v of s.units) {
       if (v.hp <= 0 || v.owner === r.side || UNITS[v.kind].category === 'air' || UNITS[v.kind].untouchable) continue;
       const d = distToBuilding(v.x, v.y, b);
       if (d > radius) continue;
-      hooks.hurt(r.side, killer, v, damage * (1 - (0.5 * d) / radius));
+      const hit = damage * (1 - (0.5 * d) / radius);
+      if (!isAlly(s, v.owner, r.side)) {
+        hooks.hurt(r.side, killer, v, hit);
+        continue;
+      }
+      // heroes:E6. An ally caught in it: hurt, no kill booked to anyone, and (Grand War) trust lost once.
+      v.hp = Math.max(0, v.hp - Math.max(1, Math.round(hit * DAMAGE_VS.artillery[unitSpecOf(s, v).armor])));
+      caught.add(v.owner);
     }
+    for (const o of caught) friendlyFire(s, r.side, o);
   }
 }
 // heroes:E3 end.
@@ -544,3 +563,55 @@ export function reverseEngineer(s: GameState, owner: Owner, b: Building): void {
   syncSkirmishPowers(s);
 }
 // heroes:E5 end.
+
+// heroes:E6 begin. Detonating a rig by hand (fireline-heroes-design.md §2 E6).
+
+/** The Engineer who can set off rig `r` by hand: the one who laid it, alive and still his side's. */
+const rigger = (s: GameState, r: Rig): Unit | undefined =>
+  r.by ? s.units.find(v => v.id === r.by && v.hp > 0 && v.owner === r.side && v.kind === 'engineer' && !!v.hero) : undefined;
+
+/** Why side `side` cannot set off its rig on structure `id` now, or null. */
+export function rigDetonateProblem(s: GameState, side: Owner, id: number): string | null {
+  if (s.winner !== null || s.mission?.result) return 'The battle is over';
+  if (!Number.isInteger(id)) return 'Choose a rigged structure';
+  const r = rigOn(s, id);
+  if (!r || r.side !== side) return 'Choose a structure of yours that is rigged';
+  if (r.fire !== undefined) return 'It is already going up';
+  if (!rigger(s, r)) return 'Only while the Engineer who rigged it lives';
+  return null;
+}
+
+/** Applies what rigDetonateProblem has passed, in place: it goes up on the next tick, the bigger blast. */
+export function doDetonateRig(s: GameState, side: Owner, id: number): void {
+  s.rigs = s.rigs!.map(r => (r.b === id ? { ...r, fire: s.tick + 1, big: true as const } : r));
+  const b = s.buildings.find(x => x.id === id)!;
+  tell(s, side, `The Engineer set off our rigged ${buildingSpecOf(s, b).name}.`, 'good');
+}
+
+/** The credits of enemy ground units, and whether any ally's unit, within the hand blast's reach of `b` (side `side`'s rig). */
+export function rigCatch(s: GameState, side: Owner, b: Building): { value: number; allies: boolean } {
+  let value = 0;
+  let allies = false;
+  for (const v of s.units) {
+    if (v.hp <= 0 || v.owner === side || UNITS[v.kind].category === 'air' || distToBuilding(v.x, v.y, b) > RIG_DETONATE_RADIUS) continue;
+    if (isAlly(s, v.owner, side)) allies = true;
+    else value += unitSpecOf(s, v).cost;
+  }
+  return { value, allies };
+}
+
+/**
+ * The computer's hand on its rigs (aiHeroes.ts, each decision): one whose Engineer lives goes up once enemy
+ * units worth DETONATE_VALUE stand within its reach and none of its allies' do. A no-op without rigs.
+ */
+export function aiRigDetonate(s: GameState, owner: Owner): void {
+  if (!s.rigs?.length) return;
+  for (const r of s.rigs) {
+    if (r.side !== owner || r.fire !== undefined || !rigger(s, r)) continue;
+    const b = s.buildings.find(x => x.id === r.b);
+    if (!b) continue;
+    const c = rigCatch(s, owner, b);
+    if (c.value >= DETONATE_VALUE && !c.allies && rigDetonateProblem(s, owner, r.b) === null) doDetonateRig(s, owner, r.b);
+  }
+}
+// heroes:E6 end.

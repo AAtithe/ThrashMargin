@@ -2626,6 +2626,19 @@ export const FIELDWORKS_REACH = 2;
 export const DISMANTLE_TICKS = 200;
 export const DISMANTLE_REFUND = 0.5;
 // heroes:E5 end.
+// heroes:E6 begin. Detonating a rig by hand (engineers.ts, fireline-heroes-design.md §2 E6).
+/**
+ * While the Engineer who rigged a structure lives, his side may set it off by hand (the bait: let the
+ * enemy gather to retake it): on the next tick it goes up with DETONATE_BLAST, less toward the edge, on
+ * every ground unit not of the side within RIG_DETONATE_RADIUS tiles of it. The computer sets one off
+ * when enemy units worth DETONATE_VALUE credits stand in reach and none of its allies' do. In a Grand War
+ * with diplomacy, a blast that catches an ally's units costs RIG_FRIENDLY_TRUST of that ally's trust.
+ */
+export const DETONATE_BLAST = 400;
+export const RIG_DETONATE_RADIUS = 3;
+export const DETONATE_VALUE = 2000;
+export const RIG_FRIENDLY_TRUST = 10;
+// heroes:E6 end.
 /**
  * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
  * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
