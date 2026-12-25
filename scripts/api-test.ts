@@ -579,7 +579,14 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('PUT', bird, A2, long.body.gameId, { state: packed, version: 0 })).status === 200, 'bird: a packed save is stored');
     const back = migrateBird((await play('GET', bird, A2, long.body.gameId)).body.state);
     ok(isDeepStrictEqual(back, long.body.state), 'bird: and opens as it was');
-    for (const g of [made, junk, long, tale]) await play('DELETE', bird, A2, g.body.gameId);
+    // Four houses: the neighbours' dales travel inside yours, packed, and nobody else's save is touched.
+    const four = await play('POST', bird, A2, undefined, { name: 'four', setup: { mode: 'plain', size: 'hamlet', neighbours: 3 }, seed: 'n4' });
+    ok(four.status === 201 && four.body.state.setup.size === 'houses' && four.body.state.realm?.houses.length === 3 && four.body.state.realm.houses.every((h: { dale: { buildings: unknown[] } }) => h.dale.buildings.length > 6), 'bird: neighbours come with their own ground and their own dales');
+    ok((await play('PUT', bird, A2, four.body.gameId, { state: packState(four.body.state), version: 0 })).status === 200, 'bird: a packed valley is stored');
+    ok(isDeepStrictEqual(migrateBird((await play('GET', bird, A2, four.body.gameId)).body.state), four.body.state), 'bird: and all four houses open as they were');
+    const odd = await play('POST', bird, A2, undefined, { setup: { mode: 'story', neighbours: 3 } });
+    ok(odd.body.state?.realm === null && odd.body.state.setup.neighbours === 0, 'bird: the story has no neighbours yet');
+    for (const g of [made, junk, long, tale, four, odd]) await play('DELETE', bird, A2, g.body.gameId);
     ok((await play('GET', bird, A2, made.body.gameId)).status === 404, 'bird: a deleted dale is gone');
   }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and

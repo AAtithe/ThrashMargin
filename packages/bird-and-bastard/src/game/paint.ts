@@ -45,7 +45,8 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number): 
   const y0 = cy * CHUNK;
   const [water, floor, rough, brack, high, crag, skyA, skyB] = TINT[season];
   const shingle = season === 3 ? [178, 180, 176] : [150, 146, 130];
-  const depth = gr.h - TOP;
+  // Past the last row: hills on the south edge lift it up the picture, and would leave a bare strip below.
+  const depth = gr.h - TOP + 400;
   const pack = (r: number, g: number, b: number) => (0xff000000 | (Math.min(255, b) << 16) | (Math.min(255, g) << 8) | Math.min(255, r)) >>> 0;
   let R = 0;
   let G = 0;

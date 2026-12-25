@@ -1,7 +1,7 @@
 # RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-25): D0 to D5 built, behind the admin switch. At D3 the owner chose to go on. This
+Status (2026-12-25): D0 to D6 built, behind the admin switch. At D3 the owner chose to go on. This
 file is the contract the build is held to. Every number in it is a starting value to be measured by the
 harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
 otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
@@ -751,3 +751,40 @@ Departures from the contract: an honour's three manors and standing of 70 wait f
 law and the great house. No causeway beside the track, no loss of silver on the road to the sea. Raising follows the tier, not the date.
 
 Known weaknesses, for D6: silver has too little to buy late on (an honour held over £500), and oats paid in kind pile up. Land for sale is the planned answer to the first.
+
+### 2026-12-25: D6, neighbours and land
+
+A new preset, Four Houses: yours, Pennington, Hudleston and Furness Abbey along one valley of 256 by 80 nodes. All of it sits behind one rule, `neighbours`.
+Every earlier ground is unchanged and every earlier save opens.
+
+- **Neighbours.** Each is a whole dale of its own, run by the same clock and rules and by the planner that plays the scripted dales (`plan.ts`), with a person's orders
+  and refusals. They begin with a full store and are given nothing after. Their halls, carriers and fields are on the map, and can be tapped and asked after.
+- **Manors.** The ground is cut into 36, worked out from the seed. Each house begins with three. The rest are waste on the fell and freehold on the floor. A house builds only on
+  its own land, and a manor passes whole, with its buildings, households, paths and every load on them.
+- **Gaining land.** Wall in waste (12 stone, a fee, a year). Buy a freehold when it comes up at Michaelmas, or a house's outlying manor if it thinks well enough of you. Lease for twelve years.
+  Marry, once in fifteen years, for a dowry. Go to law: four quarter days, the odds shown, a serjeant-at-law for a price.
+- **Losing it.** Rent you cannot pay, a lease not renewed, or a suit brought by a house that thinks ill of you.
+- **Favour and standing.** Favour is 0 to 100 for each house, with its last eight deeds and what each was worth. Standing is the same with Percy, the overlord, and tells in court.
+  Gifts buy both, up to ten a year. Food sent to a hungry house counts double.
+- **Honour** now asks for three manors gained and a standing of 70, where there are neighbours.
+
+Acceptance, 150 valleys of twelve years with nobody helped: 443 of 447 neighbours alive, none smaller than it began, 24 households each on average from six.
+Every way to land was used by the scripted house: walled, bought and leased within twelve years, married and won at law within thirty-six.
+
+| Budget (§13) | Allowed | Four houses at 36 years, about 300 to 420 households in all |
+|---|---|---|
+| Save, packed | 250 KB | 121 to 146 KB, by a second packing format; 580 KB in the first |
+| A tick, p99 | 8 ms | 3.6 and 5.9 ms alone; 6.8 to 9.1 with four runs sharing the machine. The worst single tick, when a neighbour plans, 16 to 26 |
+
+What the first runs found:
+
+- One neighbour in eight starved by year six, each beside a store full of oats: the mill was begun last. The planner now begins with the stones and the oven, and adds no homes before both stand.
+- Path distances were remembered for one house at a time, so four houses wiped each other's memory every tick. One memory each took the slowest ticks from 17 ms to under 7, and an honour's path change from 6 ms to 2.
+- Harder settings were to make neighbours plan better. Measured over 40 valleys each, they came out smaller, because they shared your lean start. They now begin alike, and difficulty is how much less you begin with:
+  at year twelve you have 27, 24 or 19 households on Gentle, Fair and Hard, against their 24.
+
+Departures from the contract: improving the intake is walling in a manor of waste, not a strip at a time. Holding land by a pele and taking it by feud wait for D7. Percy is a figure and not yet a lord with dues and
+summons (D8). A marriage binds two houses to keep out of court, and carries no other duty until there are levies to call on. Neighbours do not deal, marry or go to law among themselves.
+
+Known weaknesses: the scripted house rarely builds far from its hall, so for it land is more a rank than a need. Whether a person feels the want of it is for the owner to say. A neighbour with
+over £100 has little to spend it on, as an honour had before land was for sale.

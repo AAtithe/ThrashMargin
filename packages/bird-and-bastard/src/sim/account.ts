@@ -9,6 +9,7 @@ import { GOES_OUT, errand, inSeason } from './work';
 import { hasWork, inStore, isStore, lacking, onTheWay, staffWanted } from './logistics';
 import { homesIn as households } from './growth';
 import { landOf } from './growth';
+import { IN, OUT } from './manor';
 import { occupied, type Net } from './route';
 import { roadLoad } from './roads';
 import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RECIPES, RULES, WORK_TICKS, YEAR, makes, yearOf } from './rules';
@@ -145,7 +146,7 @@ export function makeUpAccount(s: GameState): Account {
     since = `Last year ${what} cost us ${loads(h.lost)}. This year it cost ${now >= 50 ? loads(now) : 'nothing'}.`;
   }
   const purse = {} as Account['purse'];
-  for (const k of ['rents', 'sales', 'fines', 'wages', 'tools', 'bought', 'tax'] as const) purse[k] = s.purse[k] - from.purse[k];
+  for (const k of [...IN, ...OUT]) purse[k] = s.purse[k] - from.purse[k];
   const stock = GOODS.map(g => {
     const a = from.book[g];
     const b = s.book[g];

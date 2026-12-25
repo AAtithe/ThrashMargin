@@ -18,6 +18,8 @@ export function errand(s: GameState, m: DaleMap, o: Occupied, b: Building): numb
   else if (b.kind === 'meadow') spots = within(m, b.node, reach).filter(n => m.ground[n] === 'm' && !o.building.has(n) && !o.field.has(n));
   else if (b.kind === 'slate' || b.kind === 'ironpit') spots = within(m, b.node, reach + 1).filter(n => passable(m, n) && !o.building.has(n) && (isScar(m, n) || around(m, n).some(k => m.ground[k] === 'c')));
   else spots = waterside(m, b.node, reach).filter(n => !o.building.has(n));
+  // Nobody fells, digs or cuts on another house's land.
+  if (m.own) spots = spots.filter(n => m.own![n]);
   for (const n of spots.slice(0, 12)) {
     if (taken.has(n) || n === b.node) continue;
     const p = walkOut(m, o, b.node, n, reach + 4);

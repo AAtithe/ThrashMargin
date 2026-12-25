@@ -520,8 +520,8 @@ function endCheck(s: GameState): void {
   }
 }
 
-/** The dale `ticks` later. Stops early if the chapter ends or a choice must be made. */
-export function advance(before: GameState, ticks: number): GameState {
+/** One house's dale `ticks` later: realm.ts runs the valley. Stops early if the chapter ends or a choice must be made. */
+export function run(before: GameState, ticks: number): GameState {
   const s = draft(before);
   let m = landOf(s);
   let net = network(s);

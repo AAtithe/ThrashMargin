@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
 import { Household } from './Manor';
+import { HoldingPanel } from './Valley';
+import { houseName } from '../sim/realm';
 import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';
 import { network } from '../sim/route';
@@ -131,12 +133,30 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
   );
 }
 
+/** A neighbour's building: what it is and how it does, and nothing to order. */
+function TheirsPanel({ state: s, house, id }: { state: GameState; house: number; id: number }) {
+  const d = s.realm!.houses[house - 1].dale;
+  const b = d.buildings.find(x => x.id === id);
+  if (!b) return null;
+  return (
+    <>
+      <h2>{b.kind === 'hall' ? `${d.name} Hall` : b.kind === 'chapel' && b.level > 1 ? 'Church' : RULES[b.kind].name}</h2>
+      <p className="bb-soft">Held by {houseName(s, house)}{b.level > 1 ? `. ${LEVEL_NAME[b.level]}` : ''}</p>
+      <Reason why={whyBuilding(d, b)} />
+      {b.kind === 'cottage' && b.homes > 0 && <p>{many(b.homes, 'household')}, {b.adults} grown.</p>}
+      {isStore(b) && <Goods list={GOODS.filter(g => b.stock[g] > 0).map(g => [g, String(b.stock[g])])} />}
+    </>
+  );
+}
+
 export function SidePanel(props: Props) {
   const { state: s, picked, act, choose, lead } = props;
   const net = useMemo(() => network(s), [s]);
   // Looked over once a second of the game at Normal speed, and at every order: nobody reads faster, and a grown dale is a long look.
   const look = `${s.id}/${s.orders}/${Math.floor(s.tick / TICKS_PER_SECOND)}/${picked ? 1 : 0}`;
   const held = useMemo(() => (picked ? [] : bottlenecks(s)), [look]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (picked?.type === 'manor' && s.realm) return <HoldingPanel state={s} id={picked.id} act={act} />;
+  if (picked?.type === 'building' && picked.house) return <TheirsPanel state={s} house={picked.house} id={picked.id} />;
   if (picked?.type === 'building') {
     const b = net.building(picked.id);
     if (b) return <BuildingPanel {...props} b={b} />;

@@ -4,8 +4,12 @@
  * at its usual value is left out and put back on loading. Only dales with growth are packed, so every other save stays
  * as it was, and migrateState unpacks before anything else reads the state. Pure, and the round trip is exact.
  */
-import { GOODS } from './rules';
-import type { Building, GameState, Good, Road, Stock } from './types';
+import { step, type Grid } from './lattice';
+import { mapFor } from './maps';
+import { GOODS, MAP_DIMS } from './rules';
+import type { Building, GameState, Good, House, Load, Realm, Road, Role, Stock } from './types';
+
+const ROLES: readonly Role[] = ['carrier', 'builder', 'worker', 'out', 'back'];
 
 const goodsHeld = (s: Stock) => Object.fromEntries(GOODS.filter(g => s[g]).map(g => [g, s[g]]));
 const goodsBack = (s: Partial<Stock> | undefined): Stock => { const out = {} as Stock; for (const g of GOODS) out[g] = s?.[g] ?? 0; return out; };
@@ -26,24 +30,120 @@ function thin<T extends object>(x: T, usual: Partial<T>): Partial<T> {
   return out;
 }
 
+/** The first format, of the first days of growth: read, never written. */
+function unpackFirst(p: GameState & { packed?: number }): unknown {
+  const { packed: _, ...s } = p;
+  return {
+    ...s,
+    buildings: (p.buildings as unknown as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
+    roads: p.roads.map(r => ({ ...usualRoad(), ...r })),
+    accounts: p.accounts.map(a => ({ ...a, stock: stockLines(a.stock as unknown as number[][]) })),
+  };
+}
+type Thin = Building & { s?: Partial<Stock>; p?: Partial<Stock> };
+const stockLines = (rows: number[][]) => rows.map(([g, had, made, came, used, sold, left]) => ({ good: GOODS[g] as Good, had, made, in: came, used, sold, left }));
+
+// ---------------------------------------------------------------------------------------------
+// The second format, for a valley of four houses. A path is its first node and a digit a step; ids are kept as the step
+// from the one before; ticks as the time from now; and the woods as what has changed since the ground was made.
+
+type Row = (number | string | Row)[];
+const loadRow = (l: Load): Row => (l.via === undefined ? [GOODS.indexOf(l.g), l.to] : [GOODS.indexOf(l.g), l.to, l.via]);
+const loadBack = (r: Row): Load => (r.length > 2 ? { g: GOODS[r[0] as number], to: r[1] as number, via: r[2] as number } : { g: GOODS[r[0] as number], to: r[1] as number });
+
+function wayOf(g: Grid, path: readonly number[]): string {
+  let out = '';
+  for (let i = 1; i < path.length; i++) for (let d = 0; d < 6; d++) if (step(g, path[i - 1], d) === path[i]) { out += d; break; }
+  return out;
+}
+function wayBack(g: Grid, from: number, way: string): number[] {
+  const out = [from];
+  for (const d of way) out.push(step(g, out[out.length - 1], Number(d)));
+  return out;
+}
+/** Lengths of unchanged and changed woodland, turn about. */
+function woods(now: string, was: string): string {
+  const runs: string[] = [];
+  let same = true;
+  let n = 0;
+  for (let i = 0; i < now.length; i++) {
+    if ((now[i] === was[i]) === same) n++;
+    else { runs.push(n.toString(36)); same = !same; n = 1; }
+  }
+  runs.push(n.toString(36));
+  return runs.join(' ');
+}
+function woodsBack(runs: string, was: string): string {
+  let out = '';
+  let same = true;
+  for (const x of runs.split(' ')) {
+    const n = parseInt(x, 36);
+    const piece = was.slice(out.length, out.length + n);
+    out += same ? piece : piece.replace(/[01]/g, c => (c === '1' ? '0' : '1'));
+    same = !same;
+  }
+  return out;
+}
+
 export function packState(s: GameState): GameState | Record<string, unknown> {
   if (!s.setup.growth) return s;
+  const m = mapFor(s.seed, s.setup.size);
+  const now = s.tick;
+  let last = 0;
+  const id = (n: number) => { const d = n - last; last = n; return d; };
+  const flags = s.flags.map((f): Row => [id(f.id), f.node, ...f.goods.map(loadRow)]);
+  last = 0;
+  const roads = s.roads.map((r): Row => {
+    const row: Row = [id(r.id), r.a, r.b, r.path[0], wayOf(m, r.path), r.len, (r.pony ? 1 : 0) + (r.track ? 2 : 0), r.w0, r.w1];
+    const c = r.c;
+    if (c) row.push([c.i, c.to, c.t0 - now, c.t1 - now, c.busy - now, c.stuck ? 1 : 0, c.jam, c.load ? loadRow(c.load) : 0, c.second ? loadRow(c.second) : 0]);
+    return row;
+  });
+  const book = (b: GameState['book']) => GOODS.map(g => { const l = b[g]; return l.open || l.made || l.in || l.used || l.sold ? [l.open, l.made, l.in, l.used, l.sold] : 0; });
   return {
-    ...s, packed: 1,
+    ...s, packed: 2, flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
     buildings: s.buildings.map(b => { const { stock, pile, ...rest } = b; return { ...thin(rest, usualBuilding()), s: goodsHeld(stock), ...(pile ? { p: goodsHeld(pile) } : {}) }; }),
-    roads: s.roads.map(r => thin(r, usualRoad())),
+    walkers: s.walkers.map((w): Row => [w.id, ROLES.indexOf(w.role), w.to, w.path[0], wayOf(m, w.path), w.i, w.t0 - now, w.t1 - now, w.act ? 1 : 0]),
     accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left]) })),
+    realm: s.realm && { ...s.realm, houses: s.realm.houses.map(h => ({ ...h, dale: packState(h.dale) })) },
+  };
+}
+
+function unpackSecond(p: Record<string, unknown>): unknown {
+  const { packed: _, ...rest } = p;
+  const s = rest as unknown as GameState;
+  if (typeof s.seed !== 'string' || !s.setup || !(s.setup.size in MAP_DIMS) || typeof p.trees !== 'string') return p;
+  const m = mapFor(s.seed, s.setup.size);
+  const now = s.tick;
+  let last = 0;
+  const id = (d: number) => (last += d);
+  const flags = (p.flags as Row[]).map(([n, node, ...goods]) => ({ id: id(n as number), node, goods: (goods as Row[]).map(loadBack) }));
+  last = 0;
+  const roads = (p.roads as Row[]).map(([n, a, b, from, way, len, bits, w0, w1, c]) => {
+    const k = c as (number | Row)[] | undefined;
+    const t = (i: number) => k![i] as number;
+    return {
+      id: id(n as number), a, b, path: wayBack(m, from as number, way as string), len,
+      c: k ? { i: t(0), to: t(1), t0: t(2) + now, t1: t(3) + now, busy: t(4) + now, stuck: t(5) === 1, jam: t(6), load: k[7] ? loadBack(k[7] as Row) : null, second: k[8] ? loadBack(k[8] as Row) : null } : null,
+      pony: ((bits as number) & 1) > 0, track: ((bits as number) & 2) > 0, w0, w1,
+    };
+  });
+  const book = (rows: (number[] | 0)[]) => { const out = {} as GameState['book']; GOODS.forEach((g, i) => { const l = rows[i] || [0, 0, 0, 0, 0]; out[g] = { open: l[0], made: l[1], in: l[2], used: l[3], sold: l[4] }; }); return out; };
+  const realm = p.realm as (Omit<Realm, 'houses'> & { houses: (Omit<House, 'dale'> & { dale: unknown })[] }) | null;
+  return {
+    ...s, flags, roads, trees: woodsBack(p.trees, m.trees), book: book(p.book as (number[] | 0)[]), since: { ...s.since, book: book(s.since.book as unknown as (number[] | 0)[]) },
+    buildings: (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
+    walkers: (p.walkers as Row[]).map(([n, role, to, from, way, i, t0, t1, act]) => ({ id: n, role: ROLES[role as number], to, path: wayBack(m, from as number, way as string), i, t0: (t0 as number) + now, t1: (t1 as number) + now, act: act === 1 })),
+    accounts: s.accounts.map(a => ({ ...a, stock: stockLines(a.stock as unknown as number[][]) })),
+    realm: realm && { ...realm, houses: realm.houses.map(h => ({ ...h, dale: unpackState(h.dale) })) },
   };
 }
 
 export function unpackState(raw: unknown): unknown {
   const p = raw as (GameState & { packed?: number }) | null;
-  if (!p || typeof p !== 'object' || p.packed !== 1 || !Array.isArray(p.buildings) || !Array.isArray(p.roads) || !Array.isArray(p.accounts)) return raw;
-  const { packed: _, ...s } = p;
-  return {
-    ...s,
-    buildings: (p.buildings as unknown as (Building & { s?: Partial<Stock>; p?: Partial<Stock> })[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
-    roads: p.roads.map(r => ({ ...usualRoad(), ...r })),
-    accounts: p.accounts.map(a => ({ ...a, stock: (a.stock as unknown as number[][]).map(([g, had, made, came, used, sold, left]) => ({ good: GOODS[g] as Good, had, made, in: came, used, sold, left })) })),
-  };
+  if (!p || typeof p !== 'object' || !Array.isArray(p.buildings) || !Array.isArray(p.roads) || !Array.isArray(p.accounts)) return raw;
+  if (p.packed === 1) return unpackFirst(p);
+  // A save damaged on its way comes back as it is, and the check on loading refuses it.
+  if (p.packed === 2) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
+  return raw;
 }

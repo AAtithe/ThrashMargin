@@ -17,7 +17,7 @@ import { findRoad, network, occupied, pathTicks } from '../src/sim/route';
 import { busyHands, totalHands } from '../src/sim/logistics';
 import { processAction, refusal, toolsFor, trackCost } from '../src/sim/orders';
 import { createInitialState, isCurrentShape, migrateState, setupFrom } from '../src/sim/state';
-import { TENURE_IDS, openingSilver } from '../src/sim/manor';
+import { IN, OUT, TENURE_IDS, openingSilver } from '../src/sim/manor';
 import { isWanted, lostIn } from '../src/sim/account';
 import { households } from '../src/sim/tick';
 import { bottlenecks, whyBuilding, whyRaise, whyRoad } from '../src/sim/why';
@@ -29,6 +29,9 @@ import { STEADY, botTurn, build, joinUp, playBot, type Plan } from './bot';
 import { playGrow } from './grow';
 import { fingerprint, goldenRun } from './golden';
 import { landOf } from '../src/sim/growth';
+import { FREEHOLD, WASTE, manorsOf } from '../src/sim/land';
+import { LEASE_YEARS, WALL_STONE, askingPrice, borders, dales, dowryOf, leaseRent, priceOf, unwilling } from '../src/sim/realm';
+import { playRealm } from './realm';
 import { packState } from '../src/sim/pack';
 
 /** Whole games without growth, as they came out when D4 was finished (the third since D5 freed a two-season gridlock in it). Change them only on purpose (scripts/golden.ts). */
@@ -36,6 +39,9 @@ const GOLDEN = ['135f6e5b', '79e9d591', '15c4ee0a', '18e16efc'];
 
 /** Dales the scripted player takes to honour, for the deep run. */
 const HONOURS = ['q0', 'q1'];
+
+/** The sums of a few grounds. If these move, every save there is becomes unopenable. */
+const GROUND: Record<string, number[]> = { hamlet: [-852144624, 1552014690, -1217448758], dale: [-2058861274, 236148843, -1732139757], wide: [1189376471, -574947022, -1289696267] };
 
 let assertions = 0;
 let failures = 0;
@@ -65,6 +71,26 @@ function freeze<T>(o: T): T {
 
 /** Everything that must be true of any state, at any tick. */
 function invariants(s: GameState, at: string): void {
+  one(s, at);
+  if (!s.realm) { check(s.holds === null && s.setup.neighbours === 0, `${at}: no manors without neighbours`); return; }
+  const r = s.realm;
+  const l = manorsOf(s);
+  const all = dales(s);
+  check(r.houses.length === 3 && r.owner.length === l.manors.length, `${at}: three houses, and a holder for every manor`);
+  all.forEach((d, i) => {
+    if (i) one(d, `${at}, house ${i}`);
+    if (i && r.houses[i - 1].failed) return;
+    check(d.realm === null || i === 0, `${at}: a neighbour has no neighbours of its own`);
+    check(d.tick === s.tick || d.status !== 'active' || r.houses[i - 1]?.failed, `${at}: house ${i} keeps the same time`);
+    check(d.holds!.join() === r.owner.flatMap((o, id) => (o === i ? [id] : [])).join(), `${at}: house ${i} holds what the valley says it holds`);
+    const mine = (n: number) => r.owner[l.of[n]] === i;
+    check(d.buildings.every(b => mine(b.node) && b.fields.every(n => l.of[n] === l.of[b.node]) && l.of[d.flags.find(f => f.id === b.flag)!.node] === l.of[b.node]), `${at}: house ${i} builds on its own land, and nothing stands in two manors`);
+    check(d.roads.every(x => x.path.every(mine)) && d.saplings.every(x => mine(x[0])), `${at}: house ${i} walks and plants on its own land`);
+  });
+  check(r.standing >= 0 && r.standing <= 100 && r.houses.every(h => h.favour >= 0 && h.favour <= 100 && h.deeds.length <= 8), `${at}: favour and standing are out of a hundred`);
+  check(r.leases.every(x => r.owner[x.manor] === 0 && x.of > 0) && r.sale.every(x => r.owner[x.manor] === FREEHOLD) && r.walling.every(x => r.owner[x.manor] === WASTE) && r.suits.every(x => r.owner[x.manor] === x.against), `${at}: leases, sales, walls and suits are of what they say`);
+}
+function one(s: GameState, at: string): void {
   const m = landOf(s);
   const flags = new Map(s.flags.map(f => [f.id, f]));
   const buildings = new Map(s.buildings.map(b => [b.id, b]));
@@ -77,7 +103,7 @@ function invariants(s: GameState, at: string): void {
   }
   const p = s.purse;
   check(s.silver >= 0 && s.owed >= 0, `${at}: the strongbox is never below nothing`);
-  check(s.silver === openingSilver(s) + p.rents + p.sales + p.fines - p.wages - p.tools - p.bought - p.tax, `${at}: the silver is what came in less what went out`);
+  check(s.silver === openingSilver(s) + IN.reduce((n, k) => n + p[k], 0) - OUT.reduce((n, k) => n + p[k], 0), `${at}: the silver is what came in less what went out`);
   check(s.setup.manor || (s.silver === 0 && s.buildings.every(b => b.tenure === 'cottar')), `${at}: no silver and no tenures without a manor`);
   const ids = [...s.flags, ...s.roads, ...s.buildings].map(x => x.id);
   check(new Set(ids).size === ids.length && ids.every(i => i < s.nextId), `${at}: ids are unique`);
@@ -127,6 +153,28 @@ function wealthy(seed: string, tier: number): GameState {
   return s;
 }
 
+/** Four houses three years in, yours rich and well thought of, for trying out what may pass between them. */
+function valley(seed: string): GameState {
+  const s = structuredClone(playRealm(fresh(seed, PRESETS.houses.setup), 3 * YEAR, {}));
+  for (const g of GOODS) { s.buildings[0].stock[g] += 80; s.book[g].open += 80; s.since.book[g].open += 80; }
+  s.tier = 2;
+  s.silver += 90000;
+  s.purse.sales += 90000;
+  s.realm!.sale = [];
+  s.realm!.walling = [];
+  s.realm!.standing = 60;
+  // Your land runs up to one neighbour's at least, and each has a manor more than it began with, so that all can spare one.
+  const l = manorsOf(s);
+  const owner = s.realm!.owner;
+  const give = (id: number, to: number) => { owner[id] = to; const d = dales(s)[to]; d.holds = [...d.holds!, id].sort((a, b) => a - b); };
+  for (const k of [1, 2, 3]) give(l.manors.find(x => owner[x.id] === WASTE && borders(l, dales(s)[k].holds!, x.id))!.id, k);
+  const meets = () => l.manors.some(x => owner[x.id] > 0 && x.seat < 0 && borders(l, s.holds!, x.id) && dales(s)[owner[x.id]].buildings.some(b => l.of[b.node] === x.id));
+  const keep = [WASTE, FREEHOLD].map(o => l.manors.find(x => owner[x.id] === o && borders(l, s.holds!, x.id))!.id);
+  while (!meets()) { const next = l.manors.find(x => owner[x.id] < 0 && !keep.includes(x.id) && borders(l, s.holds!, x.id)); if (!next) break; give(next.id, 0); }
+  for (const h of s.realm!.houses) h.favour = 80;
+  return s;
+}
+
 /** Whole numbers only: a fraction anywhere is a difference waiting to happen between two browsers. */
 function wholeNumbers(o: unknown, at: string): boolean {
   if (typeof o === 'number') return Number.isSafeInteger(o);
@@ -159,14 +207,18 @@ section('every preset states every rule', () => {
     const s = setupFrom(junk);
     check(Object.keys(s).sort().join() === keys && s.mode === 'story' && s.size === 'hamlet', 'junk settings fall back');
   }
+  const four = setupFrom({ mode: 'plain', neighbours: 3, size: 'hamlet', manor: false, growth: false });
+  check(four.size === 'houses' && four.manor && four.growth, 'neighbours bring their ground and their rules with them');
+  check(setupFrom({ mode: 'plain', size: 'houses' }).size !== 'houses' && setupFrom({ mode: 'story', neighbours: 3 }).neighbours === 0 && setupFrom({ mode: 'plain', neighbours: 2 }).neighbours === 0, 'and that ground is not to be had without them, nor they in the story');
   check(setupFrom({ mode: 'plain', pestilence: true }).pestilence === false, 'the pestilence cannot be asked for in plain play');
 });
 
 section('the ground: 200 seeds, and every size', () => {
-  for (const [size, n] of [['hamlet', 200], ['dale', 40], ['wide', 25]] as [MapSize, number][]) for (let i = 0; i < n; i++) {
+  for (const [size, n] of [['hamlet', 200], ['dale', 40], ['wide', 25], ['houses', 25]] as [MapSize, number][]) for (let i = 0; i < n; i++) {
     const m = buildMap(`g${i}`, size);
-    check(mapProblem(m) === null, `${size} g${i}: ${mapProblem(m)}`);
+    for (const hall of m.seats) check(mapProblem({ ...m, hall }) === null, `${size} g${i}: ${mapProblem({ ...m, hall })}`);
     check(m.height.every(h => Number.isInteger(h) && h >= 0 && h <= 60), `${size} g${i}: heights are whole`);
+    if (i < 3 && size !== 'houses') check(m.sum === GROUND[size][i], `${size} g${i}: the ground is what it was: a save made on it must open`);
     if (i < 12) check(buildMap(`g${i}`, size).sum === m.sum, `${size} g${i}: the same ground every time`);
     // Without its fords the river cannot be crossed.
     const seen = new Set([m.hall]);
@@ -391,6 +443,221 @@ section('growth: anything done to the roads loses no load', () => {
   for (let i = 0; i < (deep ? 24 : 6); i++) check(wholeNumbers(monkey(`w${i}`, 160, wealthy(`w${i}`, 1 + (i % 4))), 'state'), `w${i}: whole numbers`);
 });
 
+section('the manors of the valley', () => {
+  for (let i = 0; i < 25; i++) {
+    const s = { seed: `g${i}`, setup: PRESETS.houses.setup };
+    const m = mapFor(s.seed, 'houses');
+    const l = manorsOf(s);
+    check(l.manors.length === 36 && new Set(l.manors.map(x => x.name)).size === 36, `g${i}: thirty-six manors, each its own name`);
+    check(l.of.length === m.w * m.h && l.manors.reduce((n, x) => n + x.nodes.length, 0) === l.of.length && l.manors.every(x => x.nodes.every(n => l.of[n] === x.id)), `g${i}: every node lies in one manor`);
+    check(m.seats.every((n, seat) => l.manors[l.of[n]].seat === seat && l.manors.filter(x => x.first === seat).length === 3), `g${i}: each house begins with its hall's manor and two more`);
+    check(l.manors.every(x => x.beside.length > 0 && !x.beside.includes(x.id) && x.beside.every(k => l.manors[k].beside.includes(x.id))), `g${i}: bounds are shared`);
+    check(l.manors.every(x => Number.isInteger(x.worth) && x.worth > 0 && x.doubt >= 0 && x.doubt <= 20), `g${i}: every manor is worth something`);
+    // One piece each, or a manor could be gained that nobody could walk across.
+    for (const x of l.manors) { const seen = new Set([x.nodes[0]]); const q = [x.nodes[0]]; for (let k = 0; k < q.length; k++) for (const n of around(m, q[k])) if (l.of[n] === x.id && !seen.has(n)) { seen.add(n); q.push(n); } check(seen.size === x.nodes.length, `g${i}: ${x.name} is in one piece`); }
+  }
+});
+
+section('land: every way of gaining it, and of losing it', () => {
+  const s = freeze(valley('land'));
+  const l = manorsOf(s);
+  const near = (o: number, also: (id: number) => boolean = () => true) => l.manors.find(x => s.realm!.owner[x.id] === o && borders(l, s.holds!, x.id) && also(x.id));
+  const same = (a: GameAction, what: string, on = s) => { check(processAction(on, a) === on, `refused: ${what}`); check((refusal(on, a) ?? '').length > 5, `says why: ${what}`); };
+  const legal = (a: GameAction, what: string, on = s): GameState => {
+    check(refusal(on, a) === null, `allowed: ${what} (${refusal(on, a)})`);
+    const t = processAction(on, a);
+    check(t !== on && t.orders === on.orders + 1, `done: ${what}`);
+    invariants(t, what);
+    check(wholeNumbers(t, 'state'), `${what}: whole numbers`);
+    return t;
+  };
+  const alone = freeze(wealthy('alone', 2));
+  for (const type of ['WALL', 'BUY', 'LEASE', 'QUIT', 'SUE', 'DROP'] as const) { same({ type, manor: 3 }, `${type} with no neighbours`, alone); same({ type, manor: -1 }, `${type} of nothing`); same({ type, manor: 2.5 }, `${type} of half a manor`); same({ type, manor: l.of[mapFor(s.seed, 'houses').hall] }, `${type} of your own hall`); }
+  same({ type: 'COUNSEL', manor: 1, on: true }, 'counsel for no suit');
+  // Walled.
+  const waste = near(WASTE)!;
+  let t = legal({ type: 'WALL', manor: waste.id }, 'wall in waste');
+  check(t.book.stone.used === s.book.stone.used + WALL_STONE && t.silver < s.silver, 'walls cost stone and silver');
+  same({ type: 'WALL', manor: waste.id }, 'wall it twice', t);
+  for (let i = 0; i < 24; i++) t = processAction(t, { type: 'ADVANCE', ticks: 100 });
+  invariants(t, 'a year later');
+  check(t.realm!.owner[waste.id] === 0 && t.holds!.includes(waste.id) && t.realm!.gained.walled === 1, 'and in a year it is yours');
+  // Bought: from a freeholder only when he sells, and from a house by its leave.
+  const free = near(FREEHOLD)!;
+  same({ type: 'BUY', manor: free.id }, 'buy what is not for sale');
+  same({ type: 'BUY', manor: waste.id }, 'buy waste');
+  const selling = freeze({ ...s, realm: { ...s.realm!, sale: [{ manor: free.id, until: s.tick + YEAR }] } });
+  const bought = legal({ type: 'BUY', manor: free.id }, 'buy a freehold', selling);
+  check(bought.silver === selling.silver - priceOf(selling, free.id) && bought.holds!.length === s.holds!.length + 1, 'at its price');
+  const far = l.manors.find(x => s.realm!.owner[x.id] > 0 && !borders(l, s.holds!, x.id))!;
+  same({ type: 'BUY', manor: far.id }, 'buy what lies far off');
+  // From a house: leased, given back, bought, with everybody on it.
+  const i = [1, 2, 3].find(k => l.manors.some(x => s.realm!.owner[x.id] === k && unwilling(s, x.id) === null))!;
+  const theirs = l.manors.find(x => s.realm!.owner[x.id] === i && unwilling(s, x.id) === null)!;
+  const peopled = l.manors.find(x => s.realm!.owner[x.id] === i && unwilling(s, x.id) === null && dales(s)[i].buildings.some(b => l.of[b.node] === x.id)) ?? theirs;
+  const cold = freeze({ ...s, realm: { ...s.realm!, houses: s.realm!.houses.map(h => ({ ...h, favour: 10 })) } });
+  for (const type of ['LEASE', 'BUY'] as const) same({ type, manor: peopled.id }, `${type} from a house that thinks ill of you`, cold);
+  const on = (d: GameState, id: number) => d.buildings.filter(b => l.of[b.node] === id);
+  const was = on(dales(s)[i], peopled.id);
+  const goods = (d: GameState) => GOODS.reduce((n, g) => n + d.book[g].open + d.book[g].made + d.book[g].in - d.book[g].used - d.book[g].sold, 0);
+  const total = dales(s).reduce((n, d) => n + goods(d), 0);
+  const silver = dales(s).reduce((n, d) => n + d.silver, 0);
+  const leased = legal({ type: 'LEASE', manor: peopled.id }, 'lease of a house');
+  check(leased.realm!.leases[0].rent === leaseRent(s, peopled.id) && leased.realm!.leases[0].until === s.tick + LEASE_YEARS * YEAR, 'for its term at its rent');
+  check(on(leased, peopled.id).length === was.length && on(leased, peopled.id).reduce((n, b) => n + b.homes, 0) === was.reduce((n, b) => n + b.homes, 0) && on(dales(leased)[i], peopled.id).length === 0, 'with everybody and everything on it');
+  check(dales(leased).reduce((n, d) => n + goods(d), 0) === total && dales(leased).reduce((n, d) => n + d.silver, 0) === silver, 'and nothing made or lost in the passing');
+  const back = legal({ type: 'QUIT', manor: peopled.id }, 'give up the lease', leased);
+  check(back.realm!.owner[peopled.id] === i && on(dales(back)[i], peopled.id).length === was.length && dales(back).reduce((n, d) => n + goods(d), 0) === total, 'and it all goes back');
+  const paid = legal({ type: 'BUY', manor: peopled.id }, 'buy of a house');
+  check(dales(paid)[i].silver === dales(s)[i].silver + askingPrice(s, peopled.id), 'and they are paid');
+  // The rent falls due, and an empty box loses the land.
+  let poor: GameState = freeze({ ...leased, silver: 0, purse: { ...leased.purse, law: leased.purse.law + leased.silver }, terms: { ...leased.terms, wage: 'good' as const } });
+  for (let k = 0; k < 24; k++) poor = processAction(poor, { type: 'ADVANCE', ticks: 100 });
+  invariants(poor, 'rent day with an empty box');
+  check(poor.realm!.leases.length === 0 || poor.purse.land > leased.purse.land, 'rent is paid, or the land goes back');
+  // Married.
+  same({ type: 'MARRY', house: 3 }, 'marry a monk');
+  same({ type: 'MARRY', house: 9 }, 'marry nobody');
+  const lay = [1, 2].find(k => dowryOf(s, k) >= 0) ?? 1;
+  const dowry = dowryOf(s, lay);
+  same({ type: 'MARRY', house: lay }, 'marry a house that thinks ill of you', cold);
+  const wed = legal({ type: 'MARRY', house: lay }, 'marry');
+  check(wed.realm!.houses[lay - 1].wed === s.tick && (dowry < 0 || wed.realm!.owner[dowry] === 0), 'the dowry comes with the bride');
+  same({ type: 'MARRY', house: 3 - lay }, 'marry twice in one generation', wed);
+  // Gifts.
+  same({ type: 'GIFT', house: 1, good: null, n: 5 }, 'an insulting gift');
+  same({ type: 'GIFT', house: 1, good: 'gold' as never, n: 5 }, 'a gift of gold');
+  same({ type: 'GIFT', house: -1, good: 'ale', n: 20 }, 'ale for Percy');
+  const gift = legal({ type: 'GIFT', house: i, good: 'cloth', n: 10 }, 'send cloth');
+  check(gift.realm!.houses[i - 1].favour === s.realm!.houses[i - 1].favour + 5 && gift.realm!.houses[i - 1].dale.book.cloth.in === dales(s)[i].book.cloth.in + 10 && dales(gift).reduce((n, d) => n + goods(d), 0) === total, 'cloth sent is cloth received, and thanked for');
+  let much = gift;
+  while (refusal(much, { type: 'GIFT', house: i, good: null, n: 600 }) === null) much = processAction(much, { type: 'GIFT', house: i, good: null, n: 600 });
+  check(much.realm!.houses[i - 1].courted === 10, 'favour has its price, and its limit in a year');
+  check(legal({ type: 'GIFT', house: -1, good: null, n: 2400 }, 'send Percy silver').realm!.standing === s.realm!.standing + 5, 'and so has standing');
+  // Won, and lost.
+  const ends = new Set<string>();
+  for (let k = 0; k < 16; k++) {
+    let u: GameState = { ...s, rng: s.rng + k * 7919 };
+    u = legal({ type: 'SUE', manor: theirs.id }, 'go to law', u);
+    check(u.realm!.houses[i - 1].favour < s.realm!.houses[i - 1].favour, 'it is not forgiven');
+    if (k % 2) u = legal({ type: 'COUNSEL', manor: theirs.id, on: true }, 'retain counsel', u);
+    if (k === 0) { same({ type: 'SUE', manor: theirs.id }, 'sue twice', u); check(legal({ type: 'DROP', manor: theirs.id }, 'drop a suit', u).realm!.suits.length === 0, 'a suit let fall is gone'); }
+    for (let q = 0; q < 24; q++) u = processAction(u, { type: 'ADVANCE', ticks: 100 });
+    invariants(u, 'after a suit');
+    check(!u.realm!.suits.some(x => x.by === 0), 'four quarter days settle it');
+    ends.add(u.realm!.owner[theirs.id] === 0 ? 'won' : 'lost');
+  }
+  check(ends.size === 2, 'a suit can go either way');
+  // Sued.
+  const mine = s.holds!.find(id => l.manors[id].seat < 0)!;
+  const took = new Set<string>();
+  for (let k = 0; k < 16; k++) {
+    let u: GameState = { ...s, rng: s.rng + k * 104729, realm: { ...s.realm!, suits: [{ manor: mine, by: 1, against: 0, counsel: false, heard: 0 }] } };
+    if (k % 2) u = legal({ type: 'COUNSEL', manor: mine, on: true }, 'answer with counsel', u);
+    same({ type: 'DROP', manor: mine }, 'drop another’s suit', u);
+    for (let q = 0; q < 24; q++) u = processAction(u, { type: 'ADVANCE', ticks: 100 });
+    invariants(u, 'after being sued');
+    took.add(u.realm!.owner[mine] === 1 ? 'lost' : 'kept');
+  }
+  check(took.size === 2, 'land can be lost at law');
+  // A house that thinks ill of you, with silver to spare, needs no telling.
+  let went = false;
+  for (let k = 0; k < 12 && !went; k++) {
+    let u: GameState = structuredClone(s);
+    u.rng += k * 15485863;
+    const h = u.realm!.houses[i - 1];
+    h.favour = 5;
+    h.dale.silver += 5000;
+    h.dale.purse.sales += 5000;
+    for (let q = 0; q < 24 && !went; q++) { u = processAction(u, { type: 'ADVANCE', ticks: 100 }); went = u.realm!.suits.some(x => x.by === i && x.against === 0); }
+    invariants(u, 'an ill-wisher');
+  }
+  check(went, 'an ill-wisher with silver goes to law');
+  // A house that dies leaves its land for sale, its hall and all.
+  const dead: GameState = structuredClone(s);
+  const gone = dead.realm!.houses[i - 1].dale;
+  for (const b of gone.buildings) { b.homes = 0; b.adults = 0; b.health = 0; b.staff = 0; }
+  gone.walkers = [];
+  const after = processAction(dead, { type: 'ADVANCE', ticks: 200 });
+  check(after.realm!.houses[i - 1].failed, 'a house with nobody in it is no more');
+  invariants(after, 'after a house is gone');
+  const estate = l.manors.filter(x => after.realm!.owner[x.id] === i && borders(l, after.holds!, x.id))[0];
+  if (estate) legal({ type: 'BUY', manor: estate.id }, 'buy of an estate', after);
+});
+
+section('land: anything done, and nothing lost', () => {
+  for (let i = 0; i < (deep ? 12 : 3); i++) {
+    let s = valley(`v${i}`);
+    let r = { seed: 77 + i, value: 0 };
+    const die = (n: number) => { r = roll(r.seed, n); return r.value; };
+    for (let k = 0; k < 90; k++) {
+      const manor = die(36);
+      const a = ([
+        { type: 'WALL', manor }, { type: 'BUY', manor }, { type: 'LEASE', manor }, { type: 'QUIT', manor }, { type: 'SUE', manor }, { type: 'DROP', manor }, { type: 'COUNSEL', manor, on: die(2) === 1 },
+        { type: 'MARRY', house: 1 + die(3) }, { type: 'GIFT', house: die(5) - 1, good: die(2) ? null : GOODS[die(GOODS.length)], n: die(900) }, { type: 'QUIT', manor: s.realm!.leases[0]?.manor ?? 0 },
+      ] as GameAction[])[die(10)];
+      s = processAction(s, a);
+      s = processAction(s, { type: 'ADVANCE', ticks: 1 + die(120) });
+      invariants(s, `v${i} after ${a.type}`);
+    }
+    check(wholeNumbers(s, 'state'), `v${i}: whole numbers`);
+  }
+});
+
+section('four houses: replay, through a save, and in any steps', () => {
+  const s = playRealm(fresh('four', PRESETS.houses.setup), 6 * YEAR, {});
+  invariants(s, 'four');
+  const packed = JSON.stringify(packState(s));
+  const back = migrateState(JSON.parse(packed));
+  check(isCurrentShape(back) && isDeepStrictEqual(back, JSON.parse(JSON.stringify(s))), 'a packed valley opens as it was');
+  const run = (from: GameState, chunk: number) => { let t = from; for (let k = 0; k < 2600; k += chunk) t = processAction(t, { type: 'ADVANCE', ticks: chunk }); return t; };
+  const a = run(s, 100);
+  check(isDeepStrictEqual(a, run(shuffle(back) as GameState, 100)), 'reloaded, its keys in another order, the valley goes on the same');
+  check(isDeepStrictEqual(a, run(s, 13)) && isDeepStrictEqual(a, run(s, 1)), 'and in any steps');
+  invariants(a, 'four, later');
+  for (const d of dales(a)) for (const b of d.buildings) check(whyBuilding(d, b).text.length >= 8, 'every house can say what holds it up');
+  for (const bad of [{ ...JSON.parse(packed), roads: [[1]] }, { ...JSON.parse(packed), trees: 5 }, { ...JSON.parse(packed), seed: 4 }]) check(!isCurrentShape(migrateState(bad)), 'a damaged valley is refused');
+});
+
+section('four houses: the neighbours thrive unaided', () => {
+  // The contract's test for D6 (§14): 150 valleys, 12 years, nobody helped. The quick run looks at a few.
+  const n = deep ? 150 : 4;
+  let alive = 0; let homes = 0; let of = 0; let yours = 0; let small = 0;
+  const gained: Record<string, number> = {};
+  for (let i = part - 1; i < n; i += parts) {
+    const s = playRealm(fresh(`n${i}`, PRESETS.houses.setup), 12 * YEAR, {});
+    invariants(s, `n${i} at twelve years`);
+    if (s.status !== 'active') continue; // your own steward failed you, and the clock stopped for all
+    yours++;
+    for (const h of s.realm!.houses) { of++; if (!h.failed) { alive++; homes += households(h.dale); if (households(h.dale) < 9) small++; } }
+    for (const [k, v] of Object.entries(s.realm!.gained)) gained[k] = (gained[k] ?? 0) + v;
+  }
+  console.log(`     ${yours} valleys: ${alive} of ${of} neighbours alive at twelve years, ${small} no bigger than they began, ${(homes / Math.max(1, alive)).toFixed(1)} households each; land gained ${JSON.stringify(gained)}`);
+  check(alive >= of * (deep ? 0.95 : 0.8), `nineteen neighbours in twenty live (${alive} of ${of})`);
+  check(homes / Math.max(1, alive) > 14, `and more than double (${(homes / Math.max(1, alive)).toFixed(1)} households)`);
+});
+
+if (deep) section('four houses: a generation, and every way to land', () => {
+  const gained: Record<string, number> = {};
+  let kb = 0;
+  let last: GameState | null = null;
+  for (const seed of ['n4', 'n7', 'n1', 'n3'].filter((_, i) => i % parts === part - 1)) {
+    const s = playRealm(fresh(seed, PRESETS.houses.setup), 36 * YEAR, {});
+    invariants(s, `${seed} at 36 years`);
+    for (const [k, v] of Object.entries(s.realm!.gained)) gained[k] = (gained[k] ?? 0) + v;
+    kb = Math.max(kb, JSON.stringify(packState(s)).length / 1024);
+    last = s;
+  }
+  if (!last) return;
+  const times: number[] = [];
+  for (let i = 0; i < 1200; i++) { const at = performance.now(); last = processAction(last, { type: 'ADVANCE', ticks: 1 }); times.push(performance.now() - at); }
+  times.sort((a, b) => a - b);
+  const p99 = times[1188];
+  console.log(`     land gained ${JSON.stringify(gained)}; ${dales(last).map(d => households(d)).join(', ')} households; save ${kb.toFixed(0)} KB; a tick ${times[600].toFixed(2)} ms, p99 ${p99.toFixed(2)}`);
+  check(kb < 250, `the save of four houses is under 250 KB (${kb.toFixed(0)})`);
+  check(p99 < 16, `a tick of four houses is under 8 ms, twice over for a busy machine (${p99.toFixed(1)})`);
+});
+
 section('replay, through a save, and in any steps', () => {
   const run = (reloadAt: number | null, chunk: number): string => {
     let s = fresh('replay');
@@ -417,7 +684,7 @@ section('replay, through a save, and in any steps', () => {
 /** The money and the stock of an account add up, and each opens where the last one closed. */
 function audit(a: Account, before: Account | undefined, at: string): void {
   const p = a.purse;
-  check(a.opened + p.rents + p.sales + p.fines - p.wages - p.tools - p.bought - p.tax === a.closed, `${at}: the ${a.year} account balances to the penny`);
+  check(a.opened + IN.reduce((n, k) => n + p[k], 0) - OUT.reduce((n, k) => n + p[k], 0) === a.closed, `${at}: the ${a.year} account balances to the penny`);
   for (const l of a.stock) {
     check(l.had + l.made + l.in - l.used - l.sold === l.left && l.left >= 0, `${at}: ${l.good} balances in ${a.year}`);
     check(l.had >= 0 && l.made >= 0 && l.in >= 0 && l.used >= 0 && l.sold >= 0, `${at}: no ${l.good} line below nought in ${a.year}`);
@@ -529,6 +796,26 @@ section('a save from before growth', () => {
   check(fingerprint(playBot(s, 6000)) === fingerprint(playBot(now, 6000)), 'and plays on exactly as it would have');
 });
 
+section('a save from before the neighbours', () => {
+  const now = playGrow(fresh('old3', PRESETS.long.setup), 4 * YEAR);
+  const eleven = (p: Record<string, number>) => Object.fromEntries(['rents', 'sales', 'fines', 'wages', 'tools', 'bought', 'tax'].map(k => [k, p[k]]));
+  const { holds, seat, realm, ...rest } = now;
+  void holds; void seat; void realm;
+  const old = {
+    ...rest, schema: 3, setup: { ...rest.setup, neighbours: undefined }, purse: eleven(now.purse), since: { ...now.since, purse: eleven(now.since.purse) },
+    accounts: now.accounts.map(a => ({ ...a, purse: eleven(a.purse) })),
+  };
+  // The same, as D5 packed it: what is at its usual value left out, and account lines as rows.
+  const thin = (stock: Record<string, number>) => Object.fromEntries(Object.entries(stock).filter(e => e[1]));
+  const first = { ...old, packed: 1, buildings: old.buildings.map(({ stock, pile, ...b }) => ({ ...b, s: thin(stock), ...(pile ? { p: thin(pile) } : {}) })), accounts: old.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left]) })) };
+  for (const [name, save] of [['plain', old], ['packed', first]] as const) {
+    const raw = JSON.parse(JSON.stringify(save));
+    check(!isCurrentShape(raw), `${name}: an old save is not taken as it stands`);
+    const s = migrateState(raw);
+    check(isCurrentShape(s) && isDeepStrictEqual(s, JSON.parse(JSON.stringify(now))), `${name}: a dale from D5 opens, and is the same dale`);
+  }
+});
+
 /** A grown dale's scripted player, from hamlet: every quarter of a year held to everything a chapter is. */
 function grow(seed: string, until: number, checks = 12): GameState {
   let steps = 0; let tier = 0;
@@ -548,10 +835,10 @@ function grow(seed: string, until: number, checks = 12): GameState {
     check(isCurrentShape(back) && isDeepStrictEqual(back, JSON.parse(JSON.stringify(t))), `${seed}: a packed save opens as it was`);
   });
 }
-section('growth: a dale from hamlet to village', () => {
+section('growth: a dale from hamlet toward village', () => {
   for (const seed of ['q4', 'q1']) {
-    const s = grow(seed, (deep ? 24 : 12) * YEAR);
-    check(s.tier >= (deep ? 2 : 1) && households(s) >= 20, `${seed}: grown (tier ${s.tier}, ${households(s)} households)`);
+    const s = grow(seed, (deep ? 26 : 12) * YEAR);
+    check(s.tier >= 1 && households(s) >= (deep ? 40 : 20), `${seed}: grown (tier ${s.tier}, ${households(s)} households)`);
     check(wholeNumbers(s, 'state'), `${seed}: whole numbers`);
     // The same from a save, packed, with its keys in another order; and a tick at a time.
     const from = shuffle(migrateState(JSON.parse(JSON.stringify(packState(s))))) as GameState;

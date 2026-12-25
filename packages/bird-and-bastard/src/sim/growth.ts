@@ -3,6 +3,7 @@
  * growth out, so the first chapter and Plain play as they did before there was any.
  */
 import { mapFor, passable, type DaleMap } from './maps';
+import { groundOf, manorsOf } from './land';
 import { MAX_LEVEL, RAISE_COST, TIERS } from './rules';
 import type { Building, GameState, Good, Stock } from './types';
 
@@ -23,7 +24,9 @@ export function needsFor(s: GameState, tier: number): Need[] {
     case 1: return [homes(20), yes('A corn mill', has(s, 'mill')), yes('A chapel', has(s, 'chapel'))];
     case 2: return [homes(50), yes('A chapel raised to a church', has(s, 'chapel', 2)), made('ale', 12, '12 loads of ale brewed')];
     case 3: return [homes(110), yes('A market', has(s, 'market')), yes('A bridge', has(s, 'bridge')), { text: '12 loads of cloth or of iron made', now: Math.min(12, Math.max(s.book.cloth.made, s.book.iron.made)), need: 12 }];
-    case 4: return [homes(200), yes('The hall raised to its height', has(s, 'hall', MAX_LEVEL)), yes('A quay', has(s, 'quay')), made('cloth', 40, '40 loads of cloth made'), made('iron', 40, '40 loads of iron made')];
+    case 4: return [homes(200), yes('The hall raised to its height', has(s, 'hall', MAX_LEVEL)), yes('A quay', has(s, 'quay')), made('cloth', 40, '40 loads of cloth made'), made('iron', 40, '40 loads of iron made'),
+      // Among neighbours, an honour is land and a name as well.
+      ...(s.realm ? [{ text: 'Three manors gained', now: Math.max(0, Math.min(3, s.holds!.length - 3)), need: 3 }, { text: 'Standing of 70 with Percy', now: Math.min(70, s.realm.standing), need: 70 }] : [])];
     default: return [];
   }
 }
@@ -63,9 +66,9 @@ export function spanFrom(m: DaleMap, door: number): number[] {
 }
 const lands = new Map<string, DaleMap>();
 /** The ground as it is walked today: the dale's own, with its bridges. Remembering it changes no result. */
-export function landOf(s: Pick<GameState, 'seed' | 'setup' | 'buildings'>): DaleMap {
+export function landOf(s: Pick<GameState, 'seed' | 'setup' | 'buildings' | 'holds' | 'seat'>): DaleMap {
   const m = mapFor(s.seed, s.setup.size);
-  let key = '';
+  let key = s.holds ? `${s.seat}:${s.holds.join()}/` : '';
   for (const b of s.buildings) if (b.kind === 'bridge' && b.up) key += `${b.node},`;
   if (!key) return m;
   key = `${s.seed}/${s.setup.size}/${key}`;
@@ -73,8 +76,9 @@ export function landOf(s: Pick<GameState, 'seed' | 'setup' | 'buildings'>): Dale
   if (!l) {
     const bridge = new Set<number>();
     for (const b of s.buildings) if (b.kind === 'bridge' && b.up) b.span.forEach(n => bridge.add(n));
-    l = { ...m, ford: m.ford.map((f, n) => f || bridge.has(n)), bridge };
-    if (lands.size > 8) lands.clear();
+    l = { ...m, ford: bridge.size ? m.ford.map((f, n) => f || bridge.has(n)) : m.ford, bridge };
+    if (s.holds) { l.own = groundOf(s, s.holds); l.part = manorsOf(s).of; l.hall = m.seats[s.seat]; }
+    if (lands.size > 16) lands.clear();
     lands.set(key, l);
   }
   return l;

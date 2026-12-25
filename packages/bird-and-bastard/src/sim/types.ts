@@ -15,7 +15,7 @@ export type Kind =
 
 export type Mode = 'story' | 'plain';
 export type Difficulty = 'gentle' | 'fair' | 'hard';
-export type MapSize = 'hamlet' | 'dale' | 'wide';
+export type MapSize = 'hamlet' | 'dale' | 'wide' | 'houses';
 
 /** Every rule a game can switch, stated by every preset (rules.ts, PRESETS). */
 export interface Setup {
@@ -30,6 +30,8 @@ export interface Setup {
   manor: boolean;
   /** Tiers, raising buildings in place, ponies, bridges and the wider trades (growth.ts). */
   growth: boolean;
+  /** Houses beside yours on the same ground, each a whole dale of its own (realm.ts): none, or three. */
+  neighbours: 0 | 3;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
@@ -162,7 +164,7 @@ export interface BookLine {
 export type Tenure = 'cottar' | 'husbandman' | 'customary';
 export type Wage = 'none' | 'custom' | 'good';
 export type Rent = 'low' | 'custom' | 'high';
-export type PurseLine = 'rents' | 'sales' | 'fines' | 'wages' | 'tools' | 'bought' | 'tax';
+export type PurseLine = 'rents' | 'sales' | 'fines' | 'received' | 'wages' | 'tools' | 'bought' | 'tax' | 'land' | 'law' | 'gifts';
 export type Purse = Record<PurseLine, number>;
 /** A standing order with the packmen: sell what is over `sell` (-1: none), buy up to `buy` (0: none). */
 export interface TradeOrder {
@@ -235,7 +237,7 @@ export interface Chapter {
 export type Result = 'thriving' | 'held' | 'faded' | 'lost';
 
 export interface GameState {
-  schema: 3;
+  schema: 4;
   id: string;
   name: string;
   createdAt: number;
@@ -279,7 +281,77 @@ export interface GameState {
   /** There was ale for the last quarter day's feast. */
   ale: boolean;
   orders: number;
+  /** The manors this house holds, by number, or null where land is not held by manors and all of it may be built on. */
+  holds: number[] | null;
+  /** Which of the ground's seats is this house's. */
+  seat: number;
+  /** The other houses and all that passes between them and yours. Null in every dale without neighbours, and in the neighbours' own. */
+  realm: Realm | null;
 }
+
+/** Who has a manor: a house by number (0 is yours), waste nobody has walled, or a freeholder. */
+export type Holder = number;
+export type HouseKey = 'pennington' | 'hudleston' | 'furness';
+export interface Deed {
+  year: number;
+  text: string;
+  by: number;
+}
+/** What a planner remembers of plots and paths that failed, so it does not try them again at once. */
+export type Memo = Record<string, number>;
+export interface House {
+  key: HouseKey;
+  /** What it thinks of you, 0 to 100, and what for: the last eight deeds. */
+  favour: number;
+  deeds: Deed[];
+  /** Favour bought with gifts since the last Michaelmas. */
+  courted: number;
+  /** The tick of the marriage between you, or 0. */
+  wed: number;
+  /** Its people are gone, and its land is for sale. */
+  failed: boolean;
+  memo: Memo;
+  dale: GameState;
+}
+export interface Lease {
+  manor: number;
+  /** The house whose land it is. The tenant is always yours. */
+  of: number;
+  rent: number;
+  until: number;
+}
+export interface Suit {
+  manor: number;
+  /** The house that sues, and the house that holds. One of them is yours. */
+  by: number;
+  against: number;
+  /** Your serjeant-at-law is retained. */
+  counsel: boolean;
+  /** Quarter days it has been heard at, of four. */
+  heard: number;
+}
+export interface Walling {
+  manor: number;
+  by: number;
+  until: number;
+}
+export interface Realm {
+  /** The holder of each manor. */
+  owner: Holder[];
+  /** Freehold manors on the market, and until when. */
+  sale: { manor: number; until: number }[];
+  leases: Lease[];
+  suits: Suit[];
+  walling: Walling[];
+  /** What the overlord, Percy, thinks of your house: 0 to 100. */
+  standing: number;
+  /** Standing bought with gifts since the last Michaelmas. */
+  courted: number;
+  /** Manors gained, by each way there is of gaining one. */
+  gained: Record<Way, number>;
+  houses: House[];
+}
+export type Way = 'walled' | 'bought' | 'leased' | 'married' | 'won';
 
 export type GameAction =
   | { type: 'ADVANCE'; ticks: number }
@@ -299,5 +371,15 @@ export type GameAction =
   | { type: 'TRACK'; road: number }
   | { type: 'CROP'; id: number; crop: 'oats' | 'barley' }
   | { type: 'MAKE'; id: number; make: 'tools' | 'arms' }
+  | { type: 'WALL'; manor: number }
+  | { type: 'BUY'; manor: number }
+  | { type: 'LEASE'; manor: number }
+  | { type: 'QUIT'; manor: number }
+  | { type: 'SUE'; manor: number }
+  | { type: 'COUNSEL'; manor: number; on: boolean }
+  | { type: 'DROP'; manor: number }
+  | { type: 'MARRY'; house: number }
+  /** To a house by number, or to the overlord (-1): silver, or loads of a good out of your stores. */
+  | { type: 'GIFT'; house: number; good: Good | null; n: number }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
   | { type: 'CONTINUE' };

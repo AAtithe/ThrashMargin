@@ -3,6 +3,9 @@
  * only reads the state. Where people stand between two steps is worked out from the ticks they set off and
  * arrive, so movement is smooth at any speed.
  */
+import { step } from '../sim/lattice';
+import { manorsOf, WASTE, type Land } from '../sim/land';
+import { HOUSES, dales } from '../sim/realm';
 import { mapFor, slopeAt, type DaleMap } from '../sim/maps';
 import { siteProblem } from '../sim/build';
 import { landOf, raiseCost } from '../sim/growth';
@@ -11,14 +14,15 @@ import { network, occupied, roadCanEnd, type Net } from '../sim/route';
 import { roadLoad } from '../sim/why';
 import { isHome } from '../sim/tick';
 import { BRINGS, FLAG_CAP, GOODS, ROCK_LOADS, RULES, SEASON, seasonOf } from '../sim/rules';
-import type { Building, GameState, Good, Kind } from '../sim/types';
+import type { Building, GameState, Good, Kind, Road } from '../sim/types';
 import { BUILD, Sketch, carrier, drawLoad, person, sheep, stream, tone, tree, wheel, type LoadArt } from './art';
 import { GroundStore } from './groundStore';
-import { Ground, TOP, TY } from './ground';
+import { Ground, TOP, TX, TY } from './ground';
 
-export type View = 'dale' | 'load' | 'ground';
+export type View = 'dale' | 'load' | 'ground' | 'land';
 export interface Camera { x: number; y: number; z: number }
-export type Picked = { type: 'building' | 'road' | 'flag'; id: number } | null;
+/** What is chosen: yours, or a neighbour's when `house` says so. */
+export type Picked = { type: 'building' | 'road' | 'flag' | 'manor'; id: number; house?: number } | null;
 export interface Overlay {
   view: View;
   picked: Picked;
@@ -44,6 +48,10 @@ const SMOKE: Partial<Record<Kind, [number, number, number]>> = { cottage: [5, -2
 const FIRED: ReadonlySet<Kind> = new Set<Kind>(['bakehouse', 'brewhouse', 'smithy', 'bloomery', 'charcoal', 'malthouse']);
 
 const mark = { good: '#ffd83a', edge: '#1c2522' };
+/** The colour each holder's land is drawn in: yours, Pennington, Hudleston, the abbey. */
+export const HOLDER: Record<number, string> = { 0: '#ffd83a', 1: '#c8553d', 2: '#4f86b5', 3: '#efe9da' };
+/** The sides of a node's brick, by direction (lattice.ts), a little inside it so two holders' lines lie side by side. */
+const SIDE = [[0.46, -0.5, 0.46, 0.5], [0, 0.46, 0.5, 0.46], [-0.5, 0.46, 0, 0.46], [-0.46, -0.5, -0.46, 0.5], [-0.5, -0.46, 0, -0.46], [0, -0.46, 0.5, -0.46]] as const;
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 interface Sprite { c: HTMLCanvasElement; w: number; up: number; h: number }
 
@@ -55,9 +63,14 @@ export class Scene {
   private wood: { of: string; at: { x: number; y: number; d: number; kind: 'oak' | 'ash' | 'birch' | 'thorn'; v: number; k: number }[] } = { of: '', at: [] };
   private sites: { key: string; at: [number, number][] } = { key: '', at: [] };
   private readonly flock: { x: number; y: number; d: number; f: number }[] = [];
+  private marked = '';
   private cloud: HTMLCanvasElement | null = null;
   /** The network of the state last drawn: worked out once a state, not once a frame. */
-  private net: { of: GameState; net: Net } | null = null;
+  private nets: { of: GameState; all: { d: GameState; net: Net; house: number }[] } | null = null;
+  private readonly spots = new Map<number, Scene['wood']['at'][number]>();
+  private woods: { key: readonly unknown[]; trees: string } = { key: [], trees: '' };
+  private readonly plots = new Map<number, Path2D>();
+  private bounds: { key: string; lines: Map<number, Path2D> } = { key: '', lines: new Map() };
 
   constructor(seed: string, size: GameState['setup']['size']) {
     this.map = mapFor(seed, size);
@@ -97,20 +110,87 @@ export class Scene {
   }
 
   /** Trees are placed once for each state of the woods. */
-  private trees(s: GameState): Scene['wood']['at'] {
-    if (this.wood.of === s.trees) return this.wood.at;
+  private trees(trees: string): Scene['wood']['at'] {
+    if (this.wood.of === trees) return this.wood.at;
     const at: Scene['wood']['at'] = [];
     const m = this.map;
-    for (let n = 0; n < s.trees.length; n++) {
-      if (s.trees[n] !== '1') continue;
+    for (let n = 0; n < trees.length; n++) {
+      if (trees[n] !== '1') continue;
+      const known = this.spots.get(n);
+      if (known) { at.push(known); continue; }
       const r = stream(n * 17 + 3);
       const [x, y, d] = this.ground.at(n);
       const high = m.ground[n] === 'f';
       const p = r();
-      at.push({ x: x + (r() - 0.5) * 15, y: y + (r() - 0.5) * 8, d: d + (r() - 0.5) * 6, kind: high ? 'thorn' : m.ground[n] === 'i' ? (p < 0.55 ? 'birch' : 'thorn') : p < 0.5 ? 'oak' : p < 0.76 ? 'ash' : p < 0.92 ? 'birch' : 'thorn', v: Math.floor(r() * 8), k: 0.8 + r() * 0.25 });
+      const spot: (typeof at)[number] = { x: x + (r() - 0.5) * 15, y: y + (r() - 0.5) * 8, d: d + (r() - 0.5) * 6, kind: high ? 'thorn' : m.ground[n] === 'i' ? (p < 0.55 ? 'birch' : 'thorn') : p < 0.5 ? 'oak' : p < 0.76 ? 'ash' : p < 0.92 ? 'birch' : 'thorn', v: Math.floor(r() * 8), k: 0.8 + r() * 0.25 };
+      this.spots.set(n, spot);
+      at.push(spot);
     }
-    this.wood = { of: s.trees, at };
+    this.wood = { of: trees, at };
     return at;
+  }
+
+  /** The woods as they stand: each house fells and plants on its own land, and keeps its own count. */
+  private woodland(s: GameState): string {
+    if (!s.realm) return s.trees;
+    const key = [...dales(s).map(d => d.trees), s.realm.owner.join()];
+    if (key.every((k, i) => k === this.woods.key[i])) return this.woods.trees;
+    const trees = s.trees.split('');
+    const l = manorsOf(s);
+    s.realm.owner.forEach((o, id) => { if (o > 0) { const from = s.realm!.houses[o - 1].dale.trees; for (const n of l.manors[id].nodes) trees[n] = from[n]; } });
+    this.woods = { key, trees: trees.join('') };
+    return this.woods.trees;
+  }
+
+  /** Every house's dale with its paths, worked out once a state and not once a frame. */
+  private all(s: GameState): { d: GameState; net: Net; house: number }[] {
+    if (this.nets?.of !== s) {
+      const old = this.nets?.all;
+      this.nets = { of: s, all: dales(s).map((d, house) => (old?.[house]?.d === d ? old[house] : { d, net: network(d), house })) };
+    }
+    return this.nets.all;
+  }
+
+  /** A manor's ground, as one shape. */
+  private plot(l: Land, id: number): Path2D {
+    let p = this.plots.get(id);
+    if (!p) {
+      p = new Path2D();
+      for (const n of l.manors[id].nodes) {
+        const [x, y] = this.ground.flat(n);
+        // Laid like bricks, each corner on the ground, so neighbours meet on any slope.
+        [[-0.5, -0.5], [0, -0.5], [0.5, -0.5], [0.5, 0.5], [0, 0.5], [-0.5, 0.5]].forEach(([i, j], k) => { const q = this.corner(x + i * TX, y + j * TY); if (k) p!.lineTo(...q); else p!.moveTo(...q); });
+        p.closePath();
+      }
+      this.plots.set(id, p);
+    }
+    return p;
+  }
+  /** A point of the ground, as it is seen. */
+  private corner(x: number, y: number): [number, number] {
+    return [x, TOP + y - this.ground.heightAt(x, y)];
+  }
+  /** Where one holder's land meets another's: a line between every two nodes that differ. */
+  private edges(s: GameState, l: Land): Map<number, Path2D> {
+    const owner = s.realm!.owner;
+    const key = owner.join();
+    if (this.bounds.key === key) return this.bounds.lines;
+    const lines = new Map<number, Path2D>();
+    const m = this.map;
+    for (let n = 0; n < l.of.length; n++) for (let d = 0; d < 6; d++) {
+      const k = step(m, n, d);
+      const o = owner[l.of[n]];
+      if (k < 0 || o < 0 || owner[l.of[k]] === o) continue;
+      let p = lines.get(o);
+      if (!p) lines.set(o, (p = new Path2D()));
+      const [x, y] = this.ground.flat(n);
+      // The side of the brick that faces that way: east and west whole, the four others half a top or bottom each.
+      const [i0, j0, i1, j1] = SIDE[d];
+      p.moveTo(...this.corner(x + i0 * TX, y + j0 * TY));
+      p.lineTo(...this.corner(x + i1 * TX, y + j1 * TY));
+    }
+    this.bounds = { key, lines };
+    return lines;
   }
 
   /** The nearest node to a point on the picture. */
@@ -129,11 +209,12 @@ export class Scene {
   pick(s: GameState, x: number, y: number): Picked {
     let best: Picked = null;
     let bd = 1;
-    for (const b of s.buildings) {
+    const every = dales(s).map((d, house) => ({ d, tag: house ? { house } : {} }));
+    for (const { d: dale, tag } of every) for (const b of dale.buildings) {
       const [px, py] = this.ground.at(b.node);
       const r = b.kind === 'hall' ? 78 : RULES[b.kind].size === 1 ? 20 : 34;
       const d = Math.hypot((px - x) / r, (py - 9 - y) / (r * 0.72));
-      if (d < bd) { bd = d; best = { type: 'building', id: b.id }; }
+      if (d < bd) { bd = d; best = { type: 'building', id: b.id, ...tag }; }
     }
     if (best) return best;
     bd = 15;
@@ -155,7 +236,8 @@ export class Scene {
   /** Every node that would take this building, or how big a building each would take. */
   private marks(s: GameState, kind: Kind | null): [number, number][] {
     const land = landOf(s);
-    const key = `${kind}/${land.bridge?.size ?? 0}/${s.orders}/${s.buildings.length}/${s.trees === this.wood.of ? 1 : s.tick}`;
+    const key = `${kind}/${land.bridge?.size ?? 0}/${s.orders}/${s.buildings.length}/${s.trees === this.marked ? 1 : s.tick}/${s.holds?.join() ?? ''}`;
+    this.marked = s.trees;
     if (this.sites.key === key) return this.sites.at;
     const o = occupied(s);
     const at: [number, number][] = [];
@@ -194,24 +276,26 @@ export class Scene {
     g.imageSmoothingQuality = 'high';
     this.store.draw(g, season, L, T, R, B);
     const seen = (x: number, y: number, m = 130) => x > L - m && x < R + m && y > T - m * 0.6 && y < B + m;
-    if (this.net?.of !== s) this.net = { of: s, net: network(s) };
-    const net = this.net.net;
+    const all = this.all(s);
+    const net = all[0].net;
+    const land = s.realm ? manorsOf(s) : null;
 
     // Fields: ridge and furrow, in the state each has reached.
-    for (const b of s.buildings) b.fields.forEach((n, i) => {
+    for (const { d: dale } of all) for (const b of dale.buildings) b.fields.forEach((n, i) => {
       const [x, y] = this.ground.at(n);
       if (!seen(x, y)) return;
       const into = (s.tick % SEASON) / SEASON;
-      const crop = cropOf(b, s.harvest);
+      const crop = cropOf(b, dale.harvest);
       const kind = !b.up ? 'turf' : season === 0 ? (i < b.sown ? (into > 0.75 ? 'shoot' : 'plough') : 'stubble') : i >= b.sown ? 'fallow' : season === 1 ? 'green' : season === 2 ? (crop && i < Math.floor((b.reaped * b.sown) / crop) ? 'stubble' : 'gold') : 'stubble';
       const f = this.sprite(`field/${kind}/${i % 3}/${season === 3 ? 1 : 0}`, 24, 18, 18, q => field(q, kind, i % 3, season === 3));
       g.drawImage(f.c, x - f.w, y - f.up, f.w * 2, f.h);
     });
 
-    for (const b of s.buildings) if (b.kind === 'bridge' && b.up) { const [x, y] = this.ground.at(b.node); if (seen(x, y, 160)) this.deck(g, b); }
+    for (const { d: dale } of all) for (const b of dale.buildings) if (b.kind === 'bridge' && b.up) { const [x, y] = this.ground.at(b.node); if (seen(x, y, 160)) this.deck(g, b); }
 
     // Roads: trodden earth, worn wider where the traffic is.
-    const near = s.roads.filter(r => r.path.some(n => seen(...(this.ground.at(n).slice(0, 2) as [number, number]), 40)));
+    const inView = (r: Road) => r.path.some(n => seen(...(this.ground.at(n).slice(0, 2) as [number, number]), 40));
+    const near = all.flatMap(({ d: dale, net: ways, house }) => dale.roads.filter(inView).map(r => ({ r, ways, house, dale })));
     g.lineCap = 'round';
     g.lineJoin = 'round';
     const mud = season === 3 ? ['#8b8676', '#b9b6a8', '#7a7464'] : ['#7f6d4e', '#95805c', '#6d5b3f'];
@@ -219,7 +303,7 @@ export class Scene {
       g.lineWidth = w;
       g.strokeStyle = c;
       g.globalAlpha = a;
-      for (const r of near) { this.trace(g, r.path); g.stroke(); }
+      for (const { r } of near) { this.trace(g, r.path); g.stroke(); }
     }
     g.globalAlpha = 1;
     // Tracks: stone laid over the earth, with a kerb.
@@ -228,13 +312,13 @@ export class Scene {
       g.strokeStyle = c;
       g.setLineDash(dash);
       g.lineCap = dash.length ? 'butt' : 'round';
-      for (const r of near) if (r.track) { this.trace(g, r.path); g.stroke(); }
+      for (const { r } of near) if (r.track) { this.trace(g, r.path); g.stroke(); }
     }
     g.setLineDash([]);
     g.lineCap = 'round';
-    if (over.view === 'load') for (const r of near) {
+    if (over.view === 'load') for (const { r, ways, dale } of near) {
       // Never by colour alone: the band widens with the load, and a full road is broken by dark bars.
-      const l = roadLoad(s, r, net);
+      const l = roadLoad(dale, r, ways);
       this.trace(g, r.path);
       g.lineWidth = 5 + l.share * 0.08 + (l.level === 'full' ? 4 : 0);
       g.strokeStyle = l.level === 'full' ? '#c8452f' : l.level === 'busy' ? '#e2b61f' : '#3f8f8a';
@@ -252,24 +336,27 @@ export class Scene {
     const faded = over.view !== 'dale' || over.placing !== null || over.from !== null;
     const things: { d: number; draw: () => void }[] = [];
     const add = (d: number, draw: () => void) => things.push({ d, draw });
-    const trees = this.trees(s);
+    const trees = this.trees(this.woodland(s));
     for (const tr of trees) if (seen(tr.x, tr.y, 60)) add(tr.d, () => {
       const p = this.sprite(`${tr.kind}/${tr.v}/${season}`, 40, 58, 10, q => tree(q, tr.kind, tr.v + 3, season));
       if (faded) g.globalAlpha = 0.5;
       g.drawImage(p.c, tr.x - p.w * tr.k, tr.y - p.up * tr.k, p.w * 2 * tr.k, p.h * tr.k);
       g.globalAlpha = 1;
     });
-    for (const [n, due] of s.saplings) {
+    for (const { d: dale } of all) for (const [n, due] of dale.saplings) {
       const [x, y, d] = this.ground.at(n);
       if (seen(x, y, 40)) add(d, () => { const k = 0.3 + 0.5 * (1 - Math.max(0, due - s.tick) / 2400); const p = this.sprite(`birch/${n % 8}/${season}`, 40, 58, 10, q => tree(q, 'birch', (n % 8) + 3, season)); g.drawImage(p.c, x - p.w * k, y - p.up * k, p.w * 2 * k, p.h * k); });
     }
-    for (const [n, left] of s.rocks) {
+    for (const { d: dale, house } of all) for (const [n, left] of dale.rocks) {
+      // Each house has its own count of the stone on its own land; what nobody holds is as it was, in yours.
+      if (land && Math.max(0, s.realm!.owner[land.of[n]]) !== house) continue;
       const [x, y, d] = this.ground.at(n);
       if (seen(x, y, 60)) add(d, () => { const k = Math.ceil((left / ROCK_LOADS) * 3); const p = this.sprite(`rock/${n % 5}/${k}`, 22, 24, 12, q => outcrop(q, n % 5, k)); g.drawImage(p.c, x - p.w, y - p.up, p.w * 2, p.h); });
     }
     for (const a of this.flock) if (seen(a.x, a.y, 20)) add(a.d, () => sheep(g, a.x, a.y, a.f));
 
-    for (const b of s.buildings) {
+    const chosen = (type: string, id: number, house: number) => over.picked?.type === type && over.picked.id === id && (over.picked.house ?? 0) === house;
+    for (const { d: dale, house } of all) for (const b of dale.buildings) {
       const [x, y, d] = this.ground.at(b.node);
       if (!seen(x, y, 150)) continue;
       add(d + 1, () => {
@@ -286,12 +373,12 @@ export class Scene {
           const [fx, fy] = this.ground.at(n);
           person(g, { x: fx + i * 9 - 5, y: fy + 4, dir: i ? -1 : 1, phase: 1 + Math.sin(t * 3 + i), tool: season === 2 ? 'scythe' : null, coat: COATS[(b.id + i) % 5], hood: COATS[(b.id + i + 2) % 5] });
         }
-        if (over.picked?.type === 'building' && over.picked.id === b.id) ring(g, x, y, b.kind === 'hall' ? 104 : RULES[b.kind].size === 1 ? 24 : 40, cam.z);
+        if (chosen('building', b.id, house)) ring(g, x, y, b.kind === 'hall' ? 104 : RULES[b.kind].size === 1 ? 24 : 40, cam.z);
       });
     }
-    for (const f of s.flags) {
+    for (const { d: dale, house } of all) for (const f of dale.flags) {
       const [x, y, d] = this.ground.at(f.node);
-      if (seen(x, y, 40)) add(d + 2, () => { stoop(g, x, y, f.goods.map(l => LOAD_ART[l.g]), t + f.id); if (over.picked?.type === 'flag' && over.picked.id === f.id) ring(g, x, y, 13, cam.z); });
+      if (seen(x, y, 40)) add(d + 2, () => { stoop(g, x, y, f.goods.map(l => LOAD_ART[l.g]), t + f.id); if (chosen('flag', f.id, house)) ring(g, x, y, 13, cam.z); });
     }
 
     // People. Carriers are held up in size as the view pulls back, so the network can always be read.
@@ -303,7 +390,7 @@ export class Scene {
       const [bx] = this.ground.flat(path[j]);
       return [p[0], p[1], p[2], bx < ax ? -1 : 1];
     };
-    for (const r of s.roads) {
+    for (const { r } of near) {
       const c = r.c;
       if (!c) continue;
       const going = c.i !== c.to;
@@ -312,11 +399,11 @@ export class Scene {
       const resting = !going && !c.load && !r.pony;
       add(d + 3, () => carrier(g, x, y, dir, going ? clock * 0.8 : 0, c.load && LOAD_ART[c.load.g], { k: size, idle: resting ? 1 : 0, hood: COATS[r.id % 5], ponyLoads: r.pony ? [c.load && LOAD_ART[c.load.g], c.second && LOAD_ART[c.second.g]] : null }));
     }
-    for (const w of s.walkers) {
+    for (const { d: dale, net: ways } of all) for (const w of dale.walkers) {
       const last = w.i >= w.path.length - 1;
       const [x, y, d, dir] = along(w.path, w.i, w.act || last ? w.i : w.i + 1, w.t0, w.t1);
       if (!seen(x, y, 40)) continue;
-      const b = net.building(w.to);
+      const b = ways.building(w.to);
       const good = w.role === 'back' && b ? BRINGS[b.kind]?.[b.turn] ?? RULES[b.kind].gives : null;
       const phase = w.act ? Math.sin(t * 5) * 0.8 : clock * 0.8;
       add(d + 3, () => person(g, { x, y, dir, phase, k: size * 0.95, coat: COATS[w.id % 5], hood: COATS[(w.id + 2) % 5], gown: w.id % 3 === 0 && w.role !== 'out' && w.role !== 'back' ? 1 : 0, load: good ? LOAD_ART[good] : null }));
@@ -325,12 +412,14 @@ export class Scene {
     for (const th of things) th.draw();
 
     if (over.view === 'dale') this.clouds(g, t, season);
-    for (const b of s.buildings) {
+    for (const { d: dale } of all) for (const b of dale.buildings) {
       const m = SMOKE[b.kind];
       if (!m || !b.up || (b.kind === 'cottage' && !isHome(b)) || (FIRED.has(b.kind) && b.sown !== 1)) continue;
       const [x, y] = this.ground.at(b.node);
       if (seen(x, y)) smoke(g, x + m[0], y + m[1], t + b.id * 3, m[2]);
     }
+
+    if (land) this.bound(g, s, land, over, cam.z, seen);
 
     // What the player is choosing.
     if (over.placing || over.view === 'ground') for (const [n, sz] of this.marks(s, over.placing)) {
@@ -369,6 +458,48 @@ export class Scene {
         g.strokeStyle = '#a3372a'; g.lineWidth = 2; g.beginPath(); g.moveTo(hx - 5, hy - 3); g.lineTo(hx + 5, hy + 3); g.moveTo(hx + 5, hy - 3); g.lineTo(hx - 5, hy + 3); g.stroke();
       }
       ring(g, x, y, 13, cam.z);
+    }
+  }
+
+  /** Whose land is whose. Your own bounds always show; the land view shows every holder's, named as well as coloured. */
+  private bound(g: CanvasRenderingContext2D, s: GameState, l: Land, over: Overlay, z: number, seen: (x: number, y: number, m?: number) => boolean): void {
+    const owner = s.realm!.owner;
+    const whole = over.view === 'land';
+    const lines = this.edges(s, l);
+    g.lineCap = 'round';
+    if (whole) for (const m of l.manors) {
+      const o = owner[m.id];
+      g.globalAlpha = o === 0 ? 0.24 : o > 0 ? 0.3 : 0.12;
+      g.fillStyle = HOLDER[o] ?? '#8c8c80';
+      g.fill(this.plot(l, m.id));
+    }
+    for (const [o, line] of lines) {
+      if (!whole && o !== 0) continue;
+      g.globalAlpha = whole ? 0.95 : 0.6;
+      for (const [w, c] of [[whole ? 5 : 3, mark.edge], [whole ? 2.8 : 1.5, HOLDER[o]]] as [number, string][]) { g.lineWidth = w / Math.sqrt(z); g.strokeStyle = c; g.stroke(line); }
+    }
+    g.globalAlpha = 1;
+    if (over.picked?.type === 'manor') {
+      g.globalAlpha = 0.3; g.fillStyle = '#ffffff'; g.fill(this.plot(l, over.picked.id)); g.globalAlpha = 1;
+    }
+    if (!whole) return;
+    const size = Math.min(26, 13 / z);
+    g.textAlign = 'center';
+    g.lineJoin = 'round';
+    for (const m of l.manors) {
+      const [x, y] = this.ground.at(m.at);
+      if (!seen(x, y, 60)) continue;
+      const o = owner[m.id];
+      const sale = s.realm!.sale.some(q => q.manor === m.id);
+      const who = o === 0 ? 'Yours' : o > 0 ? HOUSES.find(h => h.key === s.realm!.houses[o - 1].key)!.name : o === WASTE ? 'Waste' : sale ? 'For sale' : 'Freehold';
+      [[m.name, size, '700'], [who, size * 0.86, '500']].forEach(([text, px, weight], i) => {
+        g.font = `${weight} ${px}px "Alegreya Sans", sans-serif`;
+        g.lineWidth = size * 0.28;
+        g.strokeStyle = 'rgba(28,37,34,.85)';
+        g.strokeText(text as string, x, y + i * size * 1.05);
+        g.fillStyle = i ? '#f1e6b8' : '#fffdf2';
+        g.fillText(text as string, x, y + i * size * 1.05);
+      });
     }
   }
 

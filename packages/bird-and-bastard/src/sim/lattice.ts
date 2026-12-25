@@ -45,6 +45,19 @@ export function distance(g: Grid, a: number, b: number): number {
 
 /** Every node within `r` steps, nearest first, ties by number: the order the rules search in. */
 export function within(g: Grid, node: number, r: number): number[] {
+  // The long searches are all from a hall, over and over: those are kept. Nothing may change the list it is given.
+  if (r < 14) return search(g, node, r);
+  const key = `${g.w}/${g.h}/${node}/${r}`;
+  let l = found.get(key);
+  if (!l) {
+    l = search(g, node, r);
+    if (found.size > 40) found.clear();
+    found.set(key, l);
+  }
+  return l;
+}
+const found = new Map<string, number[]>();
+function search(g: Grid, node: number, r: number): number[] {
   const y = Math.floor(node / g.w);
   const x = node - y * g.w;
   const out: [number, number][] = [];

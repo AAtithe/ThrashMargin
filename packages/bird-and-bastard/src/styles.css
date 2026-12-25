@@ -164,6 +164,9 @@ body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--k
 .bb-table th:first-child, .bb-table td:first-child { text-align: left; }
 
 /* The manor. */
+.bb-house { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--slate-3); }
+.bb-house p { margin: 4px 0; }
+.bb-lines b[data-tone="bad"] { color: var(--rust-ink); }
 .bb-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .bb-row .kit-btn { min-height: 40px; }
 .bb-build h3 { font-family: var(--fell); font-weight: 400; font-size: 1.2rem; margin: 14px 0 5px; line-height: 1.1; }
@@ -240,7 +243,7 @@ body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--k
   .bb-dock { left: 8px; right: 8px; bottom: 8px; gap: 5px; }
   .bb-group { padding: 3px; }
   /* An open list has the whole map: the zoom buttons would sit on its last lines. */
-  .bb-map:has(.bb-build) .bb-zoom { display: none; }
+  .bb-map:has(.bb-build) .bb-zoom, .bb-map:has(.bb-build) .bb-views { display: none; }
   .bb-build { left: 8px; right: 8px; width: auto; max-width: none; bottom: 60px; max-height: calc(100% - 68px); }
 }
 @media (max-width: 520px) {

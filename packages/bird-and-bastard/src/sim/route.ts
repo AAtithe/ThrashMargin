@@ -50,7 +50,8 @@ export interface Net {
   laid(from: number, l: Load): Load;
 }
 
-const kept: { key: string; id: string; dists: Map<number, Map<number, number>> } = { key: '', id: '', dists: new Map() };
+/** One to a house: with one between four, each wiped the others' and every tick worked them all out again. */
+const kept = new Map<string, { key: string; dists: Map<number, Map<number, number>> }>();
 export function network(s: GameState): Net {
   const flags = new Map(s.flags.map(f => [f.id, f]));
   const buildings = new Map(s.buildings.map(b => [b.id, b]));
@@ -63,25 +64,24 @@ export function network(s: GameState): Net {
   // Distances depend on the paths alone, which only an order or a bridge changes, so they are kept from one call to the next.
   let key = '';
   for (const r of s.roads) key += `${r.id}:${r.len},`;
-  if (kept.key !== key || kept.id !== s.id) { kept.key = key; kept.id = s.id; kept.dists = new Map(); }
-  const dists = kept.dists;
+  let mine = kept.get(s.id);
+  if (!mine || mine.key !== key) {
+    if (!mine && kept.size > 7) kept.clear();
+    kept.set(s.id, (mine = { key, dists: new Map() }));
+  }
+  const dists = mine.dists;
   const to = (flag: number) => {
     let d = dists.get(flag);
     if (d) return d;
     d = new Map([[flag, 0]]);
-    const open = new Set([flag]);
-    while (open.size) {
-      let best = -1;
-      let bd = Infinity;
-      for (const f of open) {
-        const v = d.get(f)!;
-        if (v < bd || (v === bd && f < best)) { best = f; bd = v; }
-      }
-      open.delete(best);
-      for (const r of at.get(best) ?? []) {
-        const o = r.a === best ? r.b : r.a;
-        const v = bd + r.len;
-        if (v < (d.get(o) ?? Infinity)) { d.set(o, v); open.add(o); }
+    // Flags by the tick they are reached at: every path is a small whole number long.
+    const reached: number[][] = [[flag]];
+    for (let v = 0; v < reached.length; v++) for (const f of reached[v] ?? []) {
+      if (d.get(f) !== v) continue;
+      for (const r of at.get(f) ?? []) {
+        const o = r.a === f ? r.b : r.a;
+        const w = v + r.len;
+        if (w < (d.get(o) ?? Infinity)) { d.set(o, w); (reached[w] ??= []).push(o); }
       }
     }
     dists.set(flag, d);
@@ -154,6 +154,7 @@ export function walkByRoad(net: Net, from: number, to: number): number[] | null 
 /** Whether a flag may stand here: clear, dry enough, and not beside another. */
 export function flagProblem(m: DaleMap, o: Occupied, node: number): string | null {
   if (node < 0 || node >= m.w * m.h) return 'Off the edge of the dale.';
+  if (m.own && !m.own[node]) return 'That is not your land.';
   if (o.flag.has(node)) return 'There is a flag here already.';
   if (!passable(m, node)) return m.ground[node] === 'c' ? 'Too steep to stand on.' : 'The river is too deep here.';
   if (m.ground[node] === 'w') return 'Flags cannot stand in the ford.';
@@ -165,7 +166,7 @@ export function flagProblem(m: DaleMap, o: Occupied, node: number): string | nul
 
 /** Whether a road may run through this node between its two flags. */
 export const roadCanPass = (m: DaleMap, o: Occupied, n: number) =>
-  passable(m, n) && !o.flag.has(n) && !o.road.has(n) && !o.building.has(n) && !o.field.has(n);
+  passable(m, n) && (!m.own || m.own[n]) && !o.flag.has(n) && !o.road.has(n) && !o.building.has(n) && !o.field.has(n);
 
 /** Whether a road may end here: at a flag, or where one could be set (a road's middle included). */
 export const roadCanEnd = (m: DaleMap, o: Occupied, n: number) => o.flag.has(n) || flagProblem(m, o, n) === null;

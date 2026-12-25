@@ -10,6 +10,8 @@ import Dale, { type DaleHandle } from '../components/Dale';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
 import { BuildList, SidePanel, StockBar, goodsSeen, when } from '../components/Panels';
 import { AccountSheet, ManorPanel } from '../components/Manor';
+import { ValleyPanel } from '../components/Valley';
+import { manorsOf } from '../sim/land';
 import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
 import { landOf } from '../sim/growth';
@@ -59,6 +61,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   const [view, setView] = useState<View>('dale');
   const [building, setBuilding] = useState(false);
   const [manor, setManor] = useState(false);
+  const [valley, setValley] = useState(false);
   // The reeve's account opens by itself on the day it is made up, once, and by its button afterwards.
   const lastAccount = state.accounts.length ? state.accounts[state.accounts.length - 1].tick : 0;
   const readAccount = useRef(lastAccount);
@@ -170,7 +173,10 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
     }
     setBuilding(false);
     setManor(false);
-    setPicked(hit);
+    setValley(false);
+    // Where land is held by manors, open ground stands for its manor: in the land view all of it, else what is not yours.
+    const where = s.realm && (view === 'land' || !hit) ? manorsOf(s).of[node] : -1;
+    setPicked(where >= 0 && (view === 'land' || s.realm!.owner[where] !== 0) ? { type: 'manor', id: where } : hit);
   };
 
   const choose = (p: Picked, go = false) => {
@@ -187,19 +193,19 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
   useEffect(() => { if (spot >= 0) dale.current?.look(spot); }, [spot]);
   useEffect(() => {
     // A pulled-down building or a taken-up path is no longer chosen.
-    if (picked && !(picked.type === 'building' ? state.buildings : picked.type === 'road' ? state.roads : state.flags).some(x => x.id === picked.id)) setPicked(null);
+    if (picked && !picked.house && picked.type !== 'manor' && !(picked.type === 'building' ? state.buildings : picked.type === 'road' ? state.roads : state.flags).some(x => x.id === picked.id)) setPicked(null);
   }, [state.orders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, select, textarea')) return;
-      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (account) setAccount(false); else if (building || manor) { setBuilding(false); setManor(false); } else setPicked(null); }
+      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (account) setAccount(false); else if (building || manor || valley) { setBuilding(false); setManor(false); setValley(false); } else setPicked(null); }
       if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setSpeed(x => (x ? 0 : 1)); }
-      if (e.key.toLowerCase() === 'b') { stopAiming(); setManor(false); setBuilding(x => !x); }
+      if (e.key.toLowerCase() === 'b') { stopAiming(); setManor(false); setValley(false); setBuilding(x => !x); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, building, manor, account, stopAiming]);
+  }, [placing, from, building, manor, valley, account, stopAiming]);
 
   const overlay: Overlay = { view, picked, placing, from, way, hover };
   const free = totalHands(state) - busyHands(state);
@@ -238,13 +244,15 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
             </section>
           )}
           {manor && <section className="bb-build bb-slate" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
+          {valley && state.realm && <section className="bb-build bb-slate" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setValley(false); setView('land'); setPicked({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} /></section>}
           <div className="bb-dock">
             <div className="bb-group bb-slate">
-              <Button tone={building ? 'default' : 'primary'} aria-expanded={building} data-testid="build-open" onClick={() => { stopAiming(); setManor(false); setBuilding(x => !x); }}>{building ? 'Close' : 'Build'}</Button>
-              {state.setup.manor && <Button aria-expanded={manor} aria-pressed={manor} data-testid="manor-open" onClick={() => { stopAiming(); setBuilding(false); setManor(x => !x); }}>Manor</Button>}
+              <Button tone={building ? 'default' : 'primary'} aria-expanded={building} data-testid="build-open" onClick={() => { stopAiming(); setManor(false); setValley(false); setBuilding(x => !x); }}>{building ? 'Close' : 'Build'}</Button>
+              {state.setup.manor && <Button aria-expanded={manor} aria-pressed={manor} data-testid="manor-open" onClick={() => { stopAiming(); setBuilding(false); setValley(false); setManor(x => !x); }}>Manor</Button>}
+              {state.realm && <Button aria-expanded={valley} aria-pressed={valley} data-testid="valley-open" onClick={() => { stopAiming(); setBuilding(false); setManor(false); setValley(x => !x); }}>Valley</Button>}
             </div>
             <div className="bb-group bb-views bb-slate" role="group" aria-label="What to show">
-              {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground']] as [View, string][]).map(([v, label]) => (
+              {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
                 <Button key={v} aria-pressed={view === v} data-testid={`view-${v}`} onClick={() => setView(v)}>{label}</Button>
               ))}
             </div>
@@ -261,7 +269,7 @@ function Game({ state, dispatch, saveError, leave }: { state: GameState; dispatc
           {!picked && (
             <div className="bb-acts">
               {state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)} data-testid="account-open">The reeve’s account</Button>}
-              <Button size="small" onClick={() => { stopAiming(); setManor(false); setBuilding(false); setView('dale'); setPicked(null); setTour(0); }} data-testid="tour-open">Guided start</Button>
+              <Button size="small" onClick={() => { stopAiming(); setManor(false); setValley(false); setBuilding(false); setView('dale'); setPicked(null); setTour(0); }} data-testid="tour-open">Guided start</Button>
               <Button size="small" onClick={leave}>Your dales</Button>
             </div>
           )}

@@ -4,7 +4,7 @@
  */
 import { DIFFICULTY, ENTRY_FINE, GOODS, INCOMERS_AGAIN, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, seasonOf } from './rules';
 import { distance } from './lattice';
-import { mapFor } from './maps';
+import { landOf } from './growth';
 import { money } from './money';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
@@ -25,10 +25,11 @@ export function pay(s: GameState, line: PurseLine, pence: number): void {
   s.purse[line] += pence;
   s.silver += IN.includes(line) ? pence : -pence;
 }
-export const IN: readonly PurseLine[] = ['rents', 'sales', 'fines'];
-export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax'];
+export const IN: readonly PurseLine[] = ['rents', 'sales', 'fines', 'received'];
+export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax', 'land', 'law', 'gifts'];
 export const LINE_NAME: Record<PurseLine, string> = {
   rents: 'Rents of tenants', sales: 'Sold to the packmen', fines: 'Fines of new tenants', wages: 'Wages', tools: 'Tools, stones and gear', bought: 'Bought of the packmen', tax: 'The king’s tax',
+  received: 'Land and gifts, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -52,7 +53,7 @@ export function reasons(s: GameState, b: Building): Reason[] {
   if (b.tenure === 'husbandman') add('Works a strip of his own', 5);
   if (b.tenure === 'customary') add('Holds his land by right', 10);
   if (s.setup.growth) {
-    const m = mapFor(s.seed, s.setup.size);
+    const m = landOf(s);
     const church = s.buildings.filter(x => x.kind === 'chapel' && x.up && distance(m, x.node, b.node) <= 18).reduce((n, x) => Math.max(n, x.level), 0);
     if (church) add(church > 1 ? 'A church to be proud of' : 'A chapel within reach', 4 + church * 3);
     if (s.ale) add('Ale at the last feast', 10);

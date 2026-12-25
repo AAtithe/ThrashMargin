@@ -8,7 +8,8 @@ import { landOf, levelCap, spanFrom, tierName } from './growth';
 import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { inStore, isStore } from './logistics';
-import { advance, draft, tell } from './tick';
+import { draft, tell } from './tick';
+import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
 import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, noStock } from './rules';
@@ -35,6 +36,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
+  if (isLandOrder(a)) return landRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
   switch (a.type) {
@@ -153,10 +155,11 @@ export function refusal(s: GameState, a: GameAction): string | null {
 /** Order and clock alike: the next state, or the same object when the order is refused. */
 export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
-  if (a.type === 'ADVANCE') return advance(s, a.ticks);
+  if (a.type === 'ADVANCE') return advanceAll(s, a.ticks);
   const d = draft(s);
   const m = landOf(d);
   d.orders++;
+  if (isLandOrder(a)) { landOrder(d, a); return d; }
   switch (a.type) {
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));
@@ -282,7 +285,7 @@ export function spots(s: GameState, m: DaleMap, r: Road): number[] {
   return out;
 }
 
-function takeUp(d: GameState, r: Road): void {
+export function takeUp(d: GameState, r: Road): void {
   // What the carrier had on his back is left at the nearer flag, over the usual eight if need be.
   for (const l of [r.c?.load, r.c?.second]) if (l) d.flags.find(f => f.id === (r.c!.i * 2 < r.path.length ? r.a : r.b))!.goods.push(l);
   d.roads = d.roads.filter(x => x.id !== r.id);

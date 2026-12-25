@@ -24,7 +24,13 @@ export interface DaleMap extends Grid {
   trees: string;
   rocks: [number, number][];
   hall: number;
+  /** Where each house's hall stands, the player's first. One, but on the ground of four houses. */
+  seats: number[];
   sum: number;
+  /** Which nodes this house may build on and walk over. Only on the copy growth.ts makes, where land is held by manors. */
+  own?: readonly boolean[];
+  /** The manor of each node, beside `own`. */
+  part?: readonly number[];
   /** Water nodes carried by a bridge: walked dry. Only on the copy growth.ts makes (`landOf`). */
   bridge?: ReadonlySet<number>;
 }
@@ -62,7 +68,10 @@ export const isWet = (m: DaleMap, n: number) => (m.ground[n] === 's' || m.ford[n
 export const isScar = (m: DaleMap, n: number) => m.ground[n] === 'c' || ((m.ground[n] === 'f' || m.ground[n] === 'i') && slopeAt(m, n) >= 5);
 export const passable = (m: DaleMap, n: number) => m.ground[n] !== 'c' && (m.ground[n] !== 'w' || m.ford[n]);
 
-function make(seed: number, w: number, h: number): DaleMap {
+/** Columns of the four halls, before each finds level ground. */
+const SEATS_AT = [32, 96, 160, 224] as const;
+
+function make(seed: number, w: number, h: number, four = false): DaleMap {
   const n1 = noiseField(seed);
   const n2 = noiseField(seed ^ 0x5bd1e995);
   const n3 = noiseField(seed ^ 0x1b873593);
@@ -100,7 +109,7 @@ function make(seed: number, w: number, h: number): DaleMap {
     height[k] = Math.round((rough[k] * 3 + near.reduce((t, n) => t + rough[n], 0)) / (3 + near.length));
   }
 
-  const m: DaleMap = { w, h, height, ground, ford, beck, river, trees: '', rocks: [], hall: -1, sum: 0 };
+  const m: DaleMap = { w, h, height, ground, ford, beck, river, trees: '', rocks: [], hall: -1, seats: [], sum: 0 };
   // The river: an unbroken chain of water, so nothing slips across between two nodes.
   for (let x = 0; x < w; x++) {
     const from = x ? Math.min(river[x - 1], river[x]) : river[x];
@@ -124,21 +133,30 @@ function make(seed: number, w: number, h: number): DaleMap {
     else if (n3(x * 0.19, y * 0.24) > 0.73 && s <= 2) ground[k] = 's';
   }
   // The beck, from the fell to the river, a short walk west of where the hall will stand: the mill's place.
-  let bx = Math.floor(w * 0.56) - 7 - Math.round(n1(5.5, 5.5) * 4);
-  for (let y = 0; y < h; y++) {
-    const k = y * w + bx;
-    if (ground[k] === 'w') break;
-    if (ground[k] === 'c') ground[k] = 'f';
-    beck[k] = true;
-    const d = n2(y * 0.4, 30.5);
-    // The next row down has two neighbours of this node; take either, never a jump.
-    const right = y & 1 ? bx + 1 : bx;
-    const left = right - 1;
-    bx = Math.max(1, Math.min(w - 2, d > 0.5 ? right : left));
+  for (const at of four ? SEATS_AT : [Math.floor(w * 0.56)]) {
+    let bx = at - 7 - Math.round(n1(5.5 + (four ? at : 0), 5.5) * 4);
+    for (let y = 0; y < h; y++) {
+      const k = y * w + bx;
+      if (ground[k] === 'w') break;
+      if (ground[k] === 'c') ground[k] = 'f';
+      beck[k] = true;
+      const d = n2(y * 0.4, 30.5);
+      // The next row down has two neighbours of this node; take either, never a jump.
+      const right = y & 1 ? bx + 1 : bx;
+      const left = right - 1;
+      bx = Math.max(1, Math.min(w - 2, d > 0.5 ? right : left));
+    }
   }
   // Two fords, each the whole depth of the river at one column.
-  const spots = [Math.floor(w * 0.56) + Math.round(n2(2.5, 2.5) * 3), Math.floor(w * 0.2) + Math.round(n2(4.5, 4.5) * 3)];
+  const spots = four ? SEATS_AT.map((x, i) => x + Math.round(n2(2.5 + i * 9, 2.5) * 3)) : [Math.floor(w * 0.56) + Math.round(n2(2.5, 2.5) * 3), Math.floor(w * 0.2) + Math.round(n2(4.5, 4.5) * 3)];
   for (const x of spots) for (let y = 0; y < h; y++) if (ground[y * w + x] === 'w') ford[y * w + x] = true;
+
+  // On the ground of four houses, each has a moss of its own.
+  if (four) SEATS_AT.forEach((sx, i) => {
+    const x = sx + (n2(i * 7 + 1.5, 60.5) > 0.5 ? 8 : -6);
+    const y = river[x] - 6;
+    for (const n of within(m, y * w + x, 2)) if (ground[n] === 'g' && !beck[n] && slopeAt(m, n) <= 2) ground[n] = 's';
+  });
 
   // Trees: thick to the south, along the intake and by the water, thin on the floor, few on the fell.
   let s = seed ^ 0x2545f491;
@@ -163,7 +181,8 @@ function make(seed: number, w: number, h: number): DaleMap {
   for (let i = 0; i < Math.max(3, Math.floor(w / 18)); i++) {
     const r = roll(s, w - 10);
     s = r.seed;
-    const x = 5 + r.value;
+    // The first of four houses' outcrops are laid one to each.
+    const x = four && i < 8 ? SEATS_AT[i % 4] - 9 + (r.value % 19) : 5 + r.value;
     for (let y = 2; y < h; y++) {
       const k = y * w + x;
       if (ground[k] !== 'i' || beck[k]) continue;
@@ -175,9 +194,12 @@ function make(seed: number, w: number, h: number): DaleMap {
   for (const n of taken) chars[n] = '0';
 
   // The hall: level ground north of the river near the first ford.
-  const want = Math.max(0, river[spots[0]] - 5) * w + spots[0] + 1;
-  m.hall = within(m, want, 8).find(n => ground[n] === 'g' && !beck[n] && slopeAt(m, n) <= 1 && river[n % w] - Math.floor(n / w) >= 4) ?? -1;
-  if (m.hall >= 0) for (const n of within(m, m.hall, 4)) chars[n] = '0';
+  const seatBy = (x: number) => within(m, Math.max(0, river[x] - 5) * w + x + 1, 8).find(n => ground[n] === 'g' && !beck[n] && slopeAt(m, n) <= 1 && river[n % w] - Math.floor(n / w) >= 4) ?? -1;
+  // Of four, the player's is one of the two in the middle, so there is a neighbour on each side.
+  const first = seed & 1 ? 1 : 2;
+  m.seats = four ? [first, ...[0, 1, 2, 3].filter(i => i !== first)].map(i => seatBy(spots[i])) : [seatBy(spots[0])];
+  m.hall = m.seats[0];
+  for (const seat of m.seats) if (seat >= 0) for (const n of within(m, seat, 4)) chars[n] = '0';
   m.trees = chars.join('');
   let sum = 17;
   for (let k = 0; k < size; k++) sum = (Math.imul(sum, 31) + height[k] * 8 + ground[k].charCodeAt(0) + (ford[k] ? 2 : 0) + (beck[k] ? 4 : 0) + (chars[k] === '1' ? 1 : 0)) | 0;
@@ -210,9 +232,11 @@ export function buildMap(seed: string, size: MapSize): DaleMap {
   const { w, h } = MAP_DIMS[size];
   const first = seedFromString(`${seed}/${size}`);
   let last: DaleMap | null = null;
+  const four = size === 'houses';
   for (let i = 0; i < 60; i++) {
-    last = make((first + Math.imul(i, 7919)) | 0, w, h);
-    if (!mapProblem(last)) return last;
+    last = make((first + Math.imul(i, 7919)) | 0, w, h, four);
+    const at = last;
+    if (at.seats.every(hall => mapProblem({ ...at, hall }) === null)) return last;
   }
   return last!;
 }
