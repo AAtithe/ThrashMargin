@@ -776,6 +776,7 @@ export default function GameScreen({ game, online = null }: GameScreenProps) {
             onSelectVessel={handleSelectVessel}
             cityInfoAge={cityInfoAge}
             previewedCityId={previewCityId}
+            revealCityId={showGuidedTour && tourTarget?.startsWith('city-node-') ? tourTarget.slice('city-node-'.length) : null}
             inset={
               layout.sheet
                 ? { left: 0, right: 0, bottom: leftOpen || rightOpen ? Math.round((bodyRef.current?.clientHeight ?? window.innerHeight) * 0.58) : 0 }
