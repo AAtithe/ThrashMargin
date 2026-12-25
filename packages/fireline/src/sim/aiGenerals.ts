@@ -17,6 +17,7 @@ import { canQueue, doMove, doQueue } from './commands';
 import { squadById } from './formations';
 import { fieldGenerals, generalOf, generalQueueable } from './generals';
 import { fieldOrderPlan } from './aiGeneralOrders';
+import { generalRankPlan } from './aiGeneralRank';
 import { dist, nearestPassable, occupancy } from './grid';
 import { GENERAL_RETREAT_BELOW, GENERAL_RETURN_AT, UNITS, type Owner } from './rules';
 import { costFor, hasBuilding, maxHpOf, unlocked } from './state';
@@ -63,6 +64,8 @@ export function generalPost(s: GameState, owner: Owner, g: Unit, home: Pt, enemy
 
 export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units: Unit[]): void {
   if (!fieldGenerals(s)) return;
+  // heroes:F2/F3. Its pick at a rank, a wavering wave pulled back, an enemy General in reach focused (aiGeneralRank.ts).
+  generalRankPlan(s, owner, home, enemyHome, units);
   const mem = s.ai[owner];
   const g = units.find(u => u.kind === 'general' && u.hp > 0);
   if (!g) {

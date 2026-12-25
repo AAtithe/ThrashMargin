@@ -28,6 +28,7 @@ import {
   COVER_TILES,
   DIG_TAKEN,
   DIG_TICKS,
+  GENERAL_STEADY_DECAY,
   HOLD_DIG_TAKEN,
   HOLD_DIG_TICKS,
   INFANTRY_TAKEN_FLOOR,
@@ -177,7 +178,9 @@ export function infantryStep(s: GameState): void {
   if (!infantryCommandOn(s)) return;
   for (const u of s.units) {
     if (u.suppress === undefined) continue;
-    const left = u.suppress - (has(s, u.owner, 'assault') ? 2 * SUPPRESS_DECAY : SUPPRESS_DECAY);
+    // heroes:F3. Steady inside a General's aura: it wears off GENERAL_STEADY_DECAY times as fast (the mark exists only with Generals on).
+    const steadied = u.aura !== undefined && u.aura > s.tick ? GENERAL_STEADY_DECAY : 1;
+    const left = u.suppress - (has(s, u.owner, 'assault') ? 2 * SUPPRESS_DECAY : SUPPRESS_DECAY) * steadied;
     if (left > 0) u.suppress = left;
     else delete u.suppress;
   }

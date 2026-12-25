@@ -24,9 +24,15 @@ import {
   GENERAL_AURA_TICKS,
   GENERAL_FACTION,
   GENERAL_IDS,
+  GENERAL_INSPIRING_DAMAGE,
+  GENERAL_INSPIRING_RELOAD,
   GENERAL_REPLACE_TICKS,
+  GENERAL_WAVER_RANGE,
+  GENERAL_WAVER_TICKS,
+  GENERAL_WIDE_RANGE,
   GENERALS,
   UNITS,
+  type GeneralTalent,
   type BuildingKind,
   type GeneralId,
   type GeneralSpec,
@@ -36,7 +42,8 @@ import {
   type Weapon,
 } from './rules';
 import { next } from './rng';
-import { sidesOf } from './sides';
+import { isAlly, sidesOf } from './sides';
+import { tell } from './state';
 import { factionOf } from './specs';
 import type { GameState, Perks, Unit } from './types';
 
@@ -139,14 +146,71 @@ export function generalQueueable(s: GameState, owner: Owner): boolean {
 export const inAura = (s: GameState, u: Unit): boolean => u.aura !== undefined && u.aura > s.tick;
 
 const auraWeapons = new WeakMap<Weapon, Weapon>();
-/** The weapon as fired inside an aura: GENERAL_AURA_DAMAGE times the damage, GENERAL_AURA_RELOAD times the reload. Constant data, cached. */
-export function auraWeapon(w: Weapon): Weapon {
-  let a = auraWeapons.get(w);
+const inspiredWeapons = new WeakMap<Weapon, Weapon>();
+/**
+ * The weapon as fired inside an aura: GENERAL_AURA_DAMAGE times the damage, GENERAL_AURA_RELOAD times the
+ * reload; under an Inspiring General (heroes:F2) GENERAL_INSPIRING_DAMAGE and GENERAL_INSPIRING_RELOAD in
+ * their place. Constant data, cached.
+ */
+export function auraWeapon(w: Weapon, inspired = false): Weapon {
+  const cache = inspired ? inspiredWeapons : auraWeapons;
+  let a = cache.get(w);
   if (!a) {
-    a = { ...w, damage: w.damage * GENERAL_AURA_DAMAGE, cooldown: Math.max(1, Math.round(w.cooldown * GENERAL_AURA_RELOAD)) };
-    auraWeapons.set(w, a);
+    const dmg = inspired ? GENERAL_INSPIRING_DAMAGE : GENERAL_AURA_DAMAGE;
+    const rel = inspired ? GENERAL_INSPIRING_RELOAD : GENERAL_AURA_RELOAD;
+    a = { ...w, damage: w.damage * dmg, cooldown: Math.max(1, Math.round(w.cooldown * rel)) };
+    cache.set(w, a);
   }
   return a;
+}
+
+// heroes:F2 begin. The talents his rank has bought (generalRank.ts), read where they act.
+/** True when this side's field General has picked this talent (lost when he falls). */
+export const generalHas = (s: GameState, owner: Owner, t: GeneralTalent): boolean => {
+  const ts = s.players[owner]?.generalTalents;
+  return !!ts && ts.includes(t);
+};
+/** His aura's reach in tiles: GENERAL_WIDE_RANGE with Wide command, GENERAL_AURA_RANGE otherwise. */
+export const auraRangeOf = (s: GameState, owner: Owner): number => (generalHas(s, owner, 'wide') ? GENERAL_WIDE_RANGE : GENERAL_AURA_RANGE);
+// heroes:F2 end.
+
+/**
+ * heroes:F2/F3. **The field General falls**: the one place a side loses its General, whether he is
+ * killed (removeDead, tick.ts, with where he fell), found gone by the fall check below, or taken
+ * prisoner (the prisoners module calls this with where he was taken). Idempotent: a side whose General
+ * is already down is left alone. The aura goes with him, the doctrine counts at half until a
+ * replacement arrives, his merit and talents are lost (F2), and, given where he fell, his ground units
+ * within GENERAL_WAVER_RANGE waver for GENERAL_WAVER_TICKS (F3). Generals on only.
+ */
+export function generalFalls(s: GameState, owner: Owner, at?: { x: number; y: number }, how: 'fallen' | 'taken' = 'fallen'): void {
+  if (!fieldGenerals(s)) return;
+  const p = s.players[owner];
+  if (!p || p.generalUnit === undefined) return;
+  const id = p.generalUnit;
+  delete p.generalUnit;
+  p.generalLostAt = s.tick;
+  const d = doctrineOf(s, owner);
+  if (d) setPerks(s, owner, doctrinePerks(d.spec, 0.5));
+  if (p.generalMerit !== undefined) delete p.generalMerit;
+  if (p.generalTalents !== undefined) delete p.generalTalents;
+  let wavering = 0;
+  if (at) {
+    const r2 = GENERAL_WAVER_RANGE * GENERAL_WAVER_RANGE;
+    const until = s.tick + GENERAL_WAVER_TICKS;
+    for (const u of s.units) {
+      if (u.owner !== owner || u.hp <= 0 || u.id === id || UNITS[u.kind].category === 'air') continue;
+      if ((u.x - at.x) ** 2 + (u.y - at.y) ** 2 > r2) continue;
+      u.waver = until;
+      wavering++;
+    }
+  }
+  const verb = how === 'taken' ? 'has been taken prisoner' : 'has fallen';
+  const shaken = wavering ? ` ${wavering} unit${wavering === 1 ? '' : 's'} near him waver.` : '';
+  // The owner's own line (side 0's wording as before), and every other side hears of it.
+  for (const o of sidesOf(s)) {
+    if (o === owner) tell(s, o, `Your General ${verb}. The doctrine is at half strength until a replacement arrives (one may be trained in two minutes).${shaken}`, 'bad');
+    else tell(s, o, isAlly(s, o, owner) ? `An allied General ${verb}.` : `An enemy General ${verb}.`, isAlly(s, o, owner) ? 'bad' : 'good');
+  }
 }
 
 function say(s: GameState, text: string, tone: 'info' | 'good' | 'bad'): void {
@@ -175,14 +239,10 @@ function fieldStep(s: GameState): void {
   for (const o of sidesOf(s)) {
     const p = s.players[o];
     const g = standing.find(u => u.owner === o);
+    // Down before removeDead saw him (or gone some other way): fallen, wavering round him if his body is still there.
     if (p.generalUnit !== undefined && !standing.some(u => u.id === p.generalUnit && u.owner === o)) {
-      // Fallen: the aura goes with it and the doctrine counts at half until a replacement arrives.
-      delete p.generalUnit;
-      p.generalLostAt = s.tick;
-      const d = doctrineOf(s, o);
-      if (d) setPerks(s, o, doctrinePerks(d.spec, 0.5));
-      if (o === 0) say(s, 'Your General has fallen. The doctrine is at half strength until a replacement arrives (one may be trained in two minutes).', 'bad');
-      else say(s, 'An enemy General has fallen.', 'good');
+      const body = s.units.find(u => u.id === p.generalUnit && u.owner === o);
+      generalFalls(s, o, body ? { x: body.x, y: body.y } : undefined);
     }
     if (g && p.generalUnit === undefined) {
       p.generalUnit = g.id;
@@ -196,15 +256,17 @@ function fieldStep(s: GameState): void {
   }
   if (s.tick % GENERAL_AURA_TICKS !== 0) return;
   const until = s.tick + GENERAL_AURA_TICKS;
-  const r2 = GENERAL_AURA_RANGE * GENERAL_AURA_RANGE;
+  // heroes:F2: Wide command widens one General's reach; every other General's is GENERAL_AURA_RANGE as before.
+  const r2s = standing.map(g => auraRangeOf(s, g.owner) ** 2);
   for (const u of s.units) {
     if (u.hp <= 0) continue;
     let on = false;
-    for (const g of standing) {
+    for (let i = 0; i < standing.length; i++) {
+      const g = standing[i];
       if (g.owner !== u.owner) continue;
       const dx = u.x - g.x;
       const dy = u.y - g.y;
-      if (dx * dx + dy * dy <= r2) {
+      if (dx * dx + dy * dy <= r2s[i]) {
         on = true;
         break;
       }

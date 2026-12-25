@@ -84,6 +84,8 @@ import { heroesInPlay, reviveWait } from '../sim/heroes';
 import { GeneralButton, generalPress } from '../components/Generals';
 // heroes:F1. The field General's orders.
 import { generalOrderProblem } from '../sim/generalOrders';
+import { rankPickProblem } from '../sim/generalRank';
+import { GENERAL_TALENT_NAMES, type GeneralTalent } from '../sim/rules';
 import { fieldGenerals } from '../sim/generals';
 import { GENERAL_ORDER_NAMES, type GeneralOrderKind } from '../sim/rules';
 
@@ -2026,6 +2028,20 @@ export function Battle({
       refresh();
     }
   }
+  // heroes:F2. The General's pick at a rank, from his button or the selection panel.
+  function rankGeneral(pick: GeneralTalent) {
+    const why = rankPickProblem(cur.current, 0, pick);
+    if (why) {
+      sound.play('denied');
+      showToast(why);
+      return;
+    }
+    if (dispatch({ type: 'generalRank', pick })) {
+      sound.play('select');
+      showToast(`General: ${GENERAL_TALENT_NAMES[pick]}`, 1800, 'good');
+      refresh();
+    }
+  }
   const pressGeneral = () => {
     const press = generalPress(cur.current, overlay.current.selected);
     if (press && 'centre' in press) centreOn(press.centre.x, press.centre.y);
@@ -2512,7 +2528,7 @@ export function Battle({
                 ) : (
                   <PowerBar s={s} targeting={targeting} onPower={choosePower} compact />
                 )}
-                {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} onOrder={orderGeneral} />}
+                {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} onOrder={orderGeneral} onRank={rankGeneral} />}
               </div>
             </div>
           )}
@@ -2538,7 +2554,7 @@ export function Battle({
               )}
               <SkirmishPowerBar s={s} targeting={targeting} onPower={choosePower} />
               {/* round6:integration. C's General button, in the same row as B's hero bar. */}
-              <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} onOrder={orderGeneral} />
+              <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} onOrder={orderGeneral} onRank={rankGeneral} />
             </div>
           )}
           {/* round6:B end. */}

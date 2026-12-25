@@ -156,6 +156,9 @@ export interface Unit {
   /** Under Charge until this tick. */
   chargeUntil?: number;
   // heroes:F1 end.
+  // heroes:F3. Morale (generalRank.ts): wavering until this tick, after his own General fell within
+  // GENERAL_WAVER_RANGE. Absent: steady. A Rally clears it.
+  waver?: number;
   // round6:D begin. Formations and squads: optional Unit fields (a slot offset, for instance).
   /** In a squad: this unit's slot, in tiles from the squad's anchor (Squad.x, Squad.y). */
   slotX?: number;
@@ -443,6 +446,12 @@ export interface PlayerState {
    */
   fieldOrder?: { kind: import('./rules').GeneralOrderKind; tick: number; x: number; y: number; seen: number };
   // heroes:F1 end.
+  // heroes:F2 begin. The field General's rank (generalRank.ts). Both lost when he falls (generalFalls).
+  /** Merit: the price of enemy units killed by this side's units inside its General's aura. Absent: none. */
+  generalMerit?: number;
+  /** The talent picked at each rank reached, rank one first (GENERAL_TALENT_CHOICES). Absent: none yet. */
+  generalTalents?: import('./rules').GeneralTalent[];
+  // heroes:F2 end.
   /** Lines battles: the branch each line is committed to. Absent: none chosen. Permanent. */
   doctrines?: Partial<Record</* round7:fortification */ BattleLineId, UpgradeId>>;
   /** Lines battles: the loadout per vehicle kind. Absent or missing kind: no modules. */
@@ -1303,6 +1312,8 @@ export type GameAction =
   // round7:structures end.
   /** heroes:F1. The field General's order to his units within GENERAL_ORDER_RANGE (generalOrders.ts). */
   | { type: 'generalOrder'; order: import('./rules').GeneralOrderKind }
+  /** heroes:F2. The field General's pick at a rank he has reached (generalRank.ts). */
+  | { type: 'generalRank'; pick: import('./rules').GeneralTalent }
   ;
 
 /** Armour Command (round 11, armour.ts): an anti-tank mine. */

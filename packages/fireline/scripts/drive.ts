@@ -247,6 +247,8 @@ const HEAVY: Record<string, number> = {
   'Two armies: whole battles, Ashen against Meridian from each seat': 28,
   // The doctrine Generals' signature powers (scripts/drive-doctrine.ts): two whole computer battles.
   'Doctrine Generals: the computer': 28,
+  // The field General's rank and morale (scripts/drive-general.ts): three whole battles and a replay.
+  'General rank and morale: whole battles and replay': 40,
   'Variety: a computer battle': 22,
   'Adaptive commander: side 0 fields one category': 21,
   'Sharper commander: whole battles': 20,

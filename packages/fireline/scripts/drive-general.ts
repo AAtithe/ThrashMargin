@@ -11,14 +11,34 @@ import { processAction } from '../src/sim/actions';
 import { setAutopilotAi } from '../src/sim/ai';
 import { fieldOrderChoice } from '../src/sim/aiGeneralOrders';
 import { charging, doGeneralOrder, generalOrderCooldown, generalOrderProblem, holding, orderDamageMul, orderSpeedMul } from '../src/sim/generalOrders';
-import { fieldGenerals } from '../src/sim/generals';
-import { suppressHit } from '../src/sim/infantry';
+import { auraRangeOf, fieldGenerals, generalFalls, inAura } from '../src/sim/generals';
+import { generalKill, generalRankOf, generalRankStep, pendingPick, rankForMerit, rankPickProblem, wavering } from '../src/sim/generalRank';
+import { focusTargets, generalRankPlan, rankPickChoice, RANK_PICKS, waveWavers } from '../src/sim/aiGeneralRank';
+import { preyFor } from '../src/sim/aiHeroes';
+import { suppressed, suppressHit } from '../src/sim/infantry';
 import { damageTakenMul } from '../src/sim/research';
 import {
   CHARGE_DAMAGE,
   CHARGE_SPEED,
   CHARGE_TAKEN,
   CHARGE_TICKS,
+  GENERAL_AURA_DAMAGE,
+  GENERAL_AURA_RANGE,
+  GENERAL_INSPIRING_DAMAGE,
+  GENERAL_IRON_TAKEN,
+  GENERAL_DIG_TAKEN,
+  GENERAL_OLD_HEAL,
+  GENERAL_OLD_HEAL_TICKS,
+  GENERAL_RANK_MERIT,
+  GENERAL_STAFF_CD,
+  GENERAL_STEADY_DECAY,
+  GENERAL_TALENT_CHOICES,
+  GENERAL_WAVER_RANGE,
+  GENERAL_WAVER_RELOAD,
+  GENERAL_WAVER_TICKS,
+  GENERAL_WIDE_RANGE,
+  UNITS,
+  type GeneralTalent,
   GENERAL_ORDER_CD,
   GENERAL_ORDER_KINDS,
   GENERAL_ORDER_RANGE,
@@ -402,7 +422,408 @@ function grandSwitch(ok: Ok): void {
   ok(war.players[0].fieldOrder?.kind === 'rally', 'and the order survives a save');
 }
 
+// ---- heroes:F2 and F3: rank and a choice, and morale ----------------------------------------------
+
+/** The arena with side 0's General marked with his aura at once, and these units round him. */
+function ranked(kinds: UnitKind[] = ['rifleman', 'rifleman', 'tank'], setup: Partial<SkirmishSetup> = {}) {
+  const c = company(kinds, setup);
+  // One tick so the General is registered (generalUnit) and the aura scanned at the next multiple of ten.
+  let s = c.s;
+  while (s.tick % 10 !== 0 || s.players[0].generalUnit === undefined) s = processAction(s, { type: 'tick' });
+  return { ...c, s };
+}
+
+/** Kills `victim` in place by `killer` the way credit does: the merit path, tested directly. */
+function meritFor(s: GameState, killer: Unit, victimKind: UnitKind): GameState {
+  const x = copy(s);
+  const k = byId(x, killer.id);
+  const v = addUnit(x, 1, victimKind, k.x + 1, k.y);
+  generalKill(x, k, v);
+  return x;
+}
+
+function rankRules(ok: Ok): void {
+  ok(rankForMerit(0) === 0 && rankForMerit(GENERAL_RANK_MERIT[0] - 1) === 0 && rankForMerit(GENERAL_RANK_MERIT[0]) === 1, `rank one at ${GENERAL_RANK_MERIT[0]} merit`);
+  ok(rankForMerit(GENERAL_RANK_MERIT[1]) === 2 && rankForMerit(GENERAL_RANK_MERIT[2]) === 3 && rankForMerit(1e9) === 3, `ranks two and three at ${GENERAL_RANK_MERIT[1]} and ${GENERAL_RANK_MERIT[2]}, and no fourth`);
+  const { s, g, units, cx, cy } = ranked();
+  ok(inAura(s, byId(s, units[0].id)) && inAura(s, byId(s, g.id)), 'his units and he himself stand in his aura');
+  // Merit: the price of an enemy unit killed by a unit in his aura.
+  const m1 = meritFor(s, units[0], 'tank');
+  ok(m1.players[0].generalMerit === UNITS.tank.cost, `a tank killed in his aura is ${UNITS.tank.cost} merit`);
+  const m2 = meritFor(s, g, 'rifleman');
+  ok(m2.players[0].generalMerit === UNITS.rifleman.cost, 'his own kills count');
+  const outside = copy(s);
+  const far = addUnit(outside, 0, 'tank', cx + GENERAL_AURA_RANGE + 4, cy);
+  ok(meritFor(outside, far, 'tank').players[0].generalMerit === undefined, 'a kill outside his aura earns nothing');
+  const own = copy(s);
+  const friend = addUnit(own, 0, 'rifleman', cx + 1, cy + 1);
+  generalKill(own, byId(own, units[0].id), friend);
+  ok(own.players[0].generalMerit === undefined, 'nor one of his own side');
+  // Merit counted by the simulation: enemies killed in real fire.
+  {
+    let x = copy(s);
+    for (let i = 0; i < 3; i++) {
+      const v = addUnit(x, 1, 'rifleman', cx - 1 + i, cy + 4);
+      v.hp = 1;
+      v.stance = 'hold';
+    }
+    x = run(x, 120);
+    const dead = 3 - x.units.filter(u => u.owner === 1).length;
+    ok(dead === 3 && x.players[0].generalMerit === 3 * UNITS.rifleman.cost, `enemies shot dead by his units are counted by the battle itself (${x.players[0].generalMerit} merit)`);
+  }
+  // Picks.
+  ok(processAction(s, { type: 'generalRank', pick: 'wide' }) === s, 'no rank yet: a pick is refused (the same state)');
+  ok(rankPickProblem(s, 0, 'wide') === 'No rank to choose for' && pendingPick(s, 0) === null, 'and the reason says so');
+  const r1 = copy(s);
+  r1.players[0].generalMerit = GENERAL_RANK_MERIT[0];
+  ok(json(pendingPick(r1, 0)) === json(GENERAL_TALENT_CHOICES[0]), 'at rank one the choice is Wide command or Iron will');
+  ok(processAction(r1, { type: 'generalRank', pick: 'staff' }) === r1, 'a rank-two talent is refused at rank one');
+  ok(processAction(r1, { type: 'generalRank', pick: 'brave' as GeneralTalent }) === r1, 'an unknown talent is refused');
+  const p1 = processAction(r1, { type: 'generalRank', pick: 'wide' });
+  ok(p1 !== r1 && json(p1.players[0].generalTalents) === json(['wide']) && r1.players[0].generalTalents === undefined, 'Wide command is taken, the state given untouched');
+  ok(p1.log.some(l => l.text.includes('Wide command at rank 1')), 'and logged');
+  ok(processAction(p1, { type: 'generalRank', pick: 'iron' }) === p1, 'one pick per rank');
+  const r3 = copy(p1);
+  r3.players[0].generalMerit = GENERAL_RANK_MERIT[2];
+  const p2 = processAction(r3, { type: 'generalRank', pick: 'dig' });
+  ok(json(pendingPick(p2, 0)) === json(GENERAL_TALENT_CHOICES[2]), 'ranks are taken in order: after rank two, rank three waits');
+  const p3 = processAction(p2, { type: 'generalRank', pick: 'old' });
+  ok(json(p3.players[0].generalTalents) === json(['wide', 'dig', 'old']) && pendingPick(p3, 0) === null, 'three picks, then none waits');
+  // A new rank is announced with its choices.
+  const near = copy(s);
+  near.players[0].generalMerit = GENERAL_RANK_MERIT[0] - 1;
+  const up = meritFor(near, units[0], 'rifleman');
+  ok(up.log.some(l => l.text === 'Your General reaches rank 1: choose Wide command or Iron will.'), 'reaching a rank is announced with its two choices');
+  // Off, and in a mission: nothing.
+  const off = arena({ generals: false }).s;
+  const og = addUnit(off, 0, 'general', 10.5, 10.5);
+  og.aura = off.tick + 10;
+  off.players[0].generalMerit = 9999;
+  ok(processAction(off, { type: 'generalRank', pick: 'wide' }) === off, 'Generals off: a pick is refused');
+  const off2 = copy(off);
+  delete off2.players[0].generalMerit;
+  generalKill(off2, byId(off2, og.id), addUnit(off2, 1, 'tank', 11.5, 10.5));
+  ok(off2.players[0].generalMerit === undefined, 'and no merit is earned');
+  // Lost when he falls, through generalFalls, once.
+  const fall = copy(p3);
+  byId(fall, g.id).hp = 0;
+  const after = processAction(fall, { type: 'tick' });
+  ok(after.players[0].generalMerit === undefined && after.players[0].generalTalents === undefined, 'when he falls his merit and talents are lost');
+  ok(after.players[0].generalLostAt === after.tick && after.players[0].generalUnit === undefined, 'and the fall is booked the tick he dies');
+  ok(after.log.filter(l => l.text.startsWith('Your General has fallen')).length === 1, 'said once');
+  const again = copy(after);
+  generalFalls(again, 0, { x: cx, y: cy });
+  ok(json(again) === json(after), 'generalFalls on a side already without its General changes nothing');
+  const taken = copy(p3);
+  generalFalls(taken, 0, { x: cx, y: cy }, 'taken');
+  ok(taken.players[0].generalTalents === undefined && taken.log.some(l => l.text.startsWith('Your General has been taken prisoner')), 'taken prisoner through the same helper: rank lost, said so');
+  // A replacement starts again.
+  const repl = copy(after);
+  const g2 = addUnit(repl, 0, 'general', cx, cy);
+  const r = run(repl, 10);
+  ok(r.players[0].generalUnit === g2.id && r.players[0].generalMerit === undefined && generalRankOf(r, 0) === 0, 'a replacement starts at rank 0');
+}
+
+function talents(ok: Ok): void {
+  const base = ranked(['rifleman', 'tank']);
+  const withT = (ts: GeneralTalent[]): GameState => {
+    const x = copy(base.s);
+    x.players[0].generalMerit = GENERAL_RANK_MERIT[ts.length - 1];
+    x.players[0].generalTalents = ts;
+    return x;
+  };
+  const { g, units, cx, cy } = base;
+  // Wide command: the aura reaches GENERAL_WIDE_RANGE.
+  {
+    const plain = copy(base.s);
+    const u = addUnit(plain, 0, 'rifleman', cx + GENERAL_AURA_RANGE + 2, cy);
+    const wide = withT(['wide']);
+    addUnit(wide, 0, 'rifleman', cx + GENERAL_AURA_RANGE + 2, cy);
+    const a = run(plain, 10);
+    const b = run(wide, 10);
+    ok(!inAura(a, byId(a, u.id)) && inAura(b, byId(b, u.id)), `Wide command: a unit ${GENERAL_AURA_RANGE + 2} tiles off stands in his aura (${GENERAL_WIDE_RANGE} tiles)`);
+    ok(auraRangeOf(wide, 0) === GENERAL_WIDE_RANGE && auraRangeOf(plain, 0) === GENERAL_AURA_RANGE, 'and the reader gives the reach');
+  }
+  // Iron will: he takes less.
+  {
+    const x = withT(['iron']);
+    const plain = damageTakenMul(base.s, byId(base.s, g.id), 'bullet');
+    ok(Math.abs(damageTakenMul(x, byId(x, g.id), 'bullet') - plain * GENERAL_IRON_TAKEN) < 1e-12, `Iron will: he takes ${GENERAL_IRON_TAKEN} of a hit`);
+    ok(damageTakenMul(x, byId(x, units[1].id), 'shell') === damageTakenMul(base.s, byId(base.s, units[1].id), 'shell'), 'and his units take what they did');
+  }
+  // Staff officers: a shorter cooldown.
+  {
+    const x = processAction(withT(['wide', 'staff']), { type: 'generalOrder', order: 'rally' });
+    ok(generalOrderCooldown(x, 0) === GENERAL_STAFF_CD, `Staff officers: orders every ${GENERAL_STAFF_CD / 10} seconds`);
+    ok(generalOrderCooldown(processAction(base.s, { type: 'generalOrder', order: 'rally' }), 0) === GENERAL_ORDER_CD, 'without: GENERAL_ORDER_CD');
+  }
+  // Dig in: his units in his aura, not on the move, take less.
+  {
+    const x = withT(['iron', 'dig']);
+    const tank = byId(x, units[1].id);
+    ok(Math.abs(damageTakenMul(x, tank, 'shell') - damageTakenMul(base.s, byId(base.s, units[1].id), 'shell') * GENERAL_DIG_TAKEN) < 1e-12, `Dig in: a unit standing in his aura takes ${GENERAL_DIG_TAKEN} of a hit`);
+    const moving = processAction(x, { type: 'move', ids: [tank.id], x: cx + 4, y: cy + 4 });
+    ok(damageTakenMul(moving, byId(moving, tank.id), 'shell') === damageTakenMul(base.s, byId(base.s, units[1].id), 'shell'), 'not on the move');
+  }
+  // Inspiring: the aura's stronger copy, measured on the shot.
+  {
+    const shot = (ts: GeneralTalent[]) => {
+      const x = ts.length ? withT(ts) : copy(base.s);
+      const t = byId(x, units[1].id);
+      const target = addUnit(x, 1, 'tank', t.x + 3, t.y);
+      target.stance = 'hold';
+      let y = processAction(x, { type: 'attack', ids: [t.id], target: target.id });
+      for (let i = 0; i < 80 && !y.projectiles.some(p => p.shooter === t.id); i++) y = processAction(y, { type: 'tick' });
+      return { dmg: y.projectiles.find(p => p.shooter === t.id)?.damage ?? 0, cd: byId(y, t.id).cooldown };
+    };
+    const plain = shot([]);
+    const insp = shot(['wide', 'staff', 'inspiring']);
+    ok(plain.dmg > 0 && Math.abs(insp.dmg / plain.dmg - GENERAL_INSPIRING_DAMAGE / GENERAL_AURA_DAMAGE) < 1e-9, `Inspiring: ${GENERAL_INSPIRING_DAMAGE} times the damage in his aura, not ${GENERAL_AURA_DAMAGE} (${insp.dmg.toFixed(2)} against ${plain.dmg.toFixed(2)})`);
+    ok(insp.cd < plain.cd, `and a quicker reload (${insp.cd} against ${plain.cd} ticks)`);
+  }
+  // Old soldier: he mends, and kills count twice.
+  {
+    const x = withT(['wide', 'staff', 'old']);
+    const gg = byId(x, g.id);
+    gg.hp = Math.round(maxHpOf(gg) / 2);
+    const hurt = gg.hp;
+    const y = run(x, GENERAL_OLD_HEAL_TICKS * 5);
+    const mend = byId(y, g.id).hp - hurt;
+    ok(mend === 5 * Math.round(maxHpOf(gg) * GENERAL_OLD_HEAL), `Old soldier: he mends ${GENERAL_OLD_HEAL * 100}% every ${GENERAL_OLD_HEAL_TICKS / 10} seconds (${mend} in ten seconds)`);
+    const plainY = run(copy(base.s), GENERAL_OLD_HEAL_TICKS * 5);
+    ok(byId(plainY, g.id).hp === byId(base.s, g.id).hp, 'without it he does not');
+    const k = copy(x);
+    const killer = byId(k, units[0].id);
+    const before = killer.kills;
+    generalKill(k, killer, addUnit(k, 1, 'rifleman', cx, cy + 3));
+    ok(killer.kills === before + 1, 'and a kill in his aura counts once more toward veterancy');
+  }
+}
+
+function morale(ok: Ok): void {
+  // Steady: suppression wears off twice as fast in his aura.
+  {
+    const { s, units, cx, cy } = ranked(['rifleman'], { infantryCommand: true });
+    const inside = byId(s, units[0].id);
+    const out = addUnit(s, 0, 'rifleman', cx + GENERAL_AURA_RANGE + 4, cy);
+    inside.suppress = 80;
+    out.suppress = 80;
+    const x = run(s, 10);
+    const shedIn = 80 - byId(x, inside.id).suppress!;
+    const shedOut = 80 - byId(x, out.id).suppress!;
+    ok(shedIn === GENERAL_STEADY_DECAY * shedOut && shedOut > 0, `steady: inside his aura suppression wears off ${GENERAL_STEADY_DECAY} times as fast (${shedIn} against ${shedOut} in a second)`);
+  }
+  // Waver: when he falls, his ground units within GENERAL_WAVER_RANGE.
+  const { s, g, units, cx, cy } = ranked(['rifleman', 'tank']);
+  const edge = addUnit(s, 0, 'rifleman', cx + GENERAL_WAVER_RANGE - 0.2, cy);
+  const far = addUnit(s, 0, 'rifleman', cx + GENERAL_WAVER_RANGE + 1, cy);
+  const air = addUnit(s, 0, 'gunship', cx + 1, cy - 1);
+  const foe = addUnit(s, 1, 'rifleman', cx - 2, cy - 2);
+  foe.stance = 'hold';
+  const fall = copy(s);
+  byId(fall, g.id).hp = 0;
+  const w = processAction(fall, { type: 'tick' });
+  ok([...units, edge].every(u => byId(w, u.id).waver === w.tick + GENERAL_WAVER_TICKS), `when he falls his ground units within ${GENERAL_WAVER_RANGE} tiles waver for ${GENERAL_WAVER_TICKS / 10} seconds`);
+  ok(byId(w, far.id).waver === undefined && byId(w, air.id).waver === undefined && byId(w, foe.id).waver === undefined, 'not one further out, not aircraft, not the enemy');
+  ok(w.log.some(l => l.text.includes('units near him waver')), 'and the log says so');
+  ok(wavering(w, byId(w, units[0].id)) && !wavering(s, byId(s, units[0].id)), 'the reader');
+  const spent = run(w, GENERAL_WAVER_TICKS);
+  ok(spent.units.every(u => u.waver === undefined), 'the marks are taken off when they run out');
+  const last = run(w, GENERAL_WAVER_TICKS - 1);
+  ok(wavering(last, byId(last, units[1].id)), 'and last to the end');
+  // Reload measured: a wavering tank's cooldown after a shot.
+  {
+    const shot = (wav: boolean) => {
+      const { s: x, units: us } = ranked(['tank']);
+      const t = byId(x, us[0].id);
+      // Outside any aura, so the plain reload is compared.
+      x.units = x.units.filter(u => u.kind !== 'general');
+      delete x.players[0].generalUnit;
+      if (wav) t.waver = x.tick + GENERAL_WAVER_TICKS;
+      delete t.aura;
+      const target = addUnit(x, 1, 'tank', t.x + 3, t.y);
+      target.stance = 'hold';
+      let y = processAction(x, { type: 'attack', ids: [t.id], target: target.id });
+      for (let i = 0; i < 80 && !y.projectiles.some(p => p.shooter === t.id); i++) y = processAction(y, { type: 'tick' });
+      return byId(y, t.id).cooldown;
+    };
+    const plain = shot(false);
+    const slow = shot(true);
+    ok(plain > 0 && slow === Math.max(1, Math.round(plain * GENERAL_WAVER_RELOAD)), `wavering: ${GENERAL_WAVER_RELOAD} times the reload (${slow} against ${plain} ticks)`);
+  }
+  // Pinned with Infantry Command; not without.
+  {
+    const ic = copy(w);
+    ic.setup = { ...ic.setup!, infantryCommand: true };
+    // Pinned at the start of every tick (generalRankStep, before the units act); suppression's own wearing
+    // off later in the tick takes a point or two off until the next.
+    const pinned = copy(ic);
+    generalRankStep(pinned);
+    ok(suppressed(byId(pinned, units[0].id)), 'with Infantry Command his wavering infantry are pinned down');
+    const x = run(ic, 50);
+    ok((byId(x, units[0].id).suppress ?? 0) >= SUPPRESS_AT - 4, `and stay pinned while they waver (${byId(x, units[0].id).suppress} after five seconds)`);
+    ok(byId(x, units[1].id).suppress === undefined, 'vehicles only reload slower');
+    const later = run(ic, GENERAL_WAVER_TICKS + 60);
+    ok(!suppressed(byId(later, units[0].id)), 'once the wavering ends the suppression wears off');
+    ok(byId(processAction(w, { type: 'tick' }), units[0].id).suppress === undefined, 'without Infantry Command nobody is pinned');
+  }
+  // A replacement's Rally ends it.
+  {
+    const r = copy(w);
+    const g2 = addUnit(r, 0, 'general', cx + 1, cy);
+    const x = run(r, 2);
+    ok(x.players[0].generalUnit === g2.id && byId(x, units[0].id).waver !== undefined, 'a replacement arriving does not steady them by itself');
+    const y = processAction(x, { type: 'generalOrder', order: 'rally' });
+    ok([...units, edge].every(u => byId(y, u.id).waver === undefined), "his Rally ends the wavering in his reach");
+    const hold = processAction(x, { type: 'generalOrder', order: 'hold' });
+    ok(byId(hold, units[0].id).waver !== undefined, 'Hold the line does not');
+  }
+}
+
+function rankComputer(ok: Ok): void {
+  // Its picks by character.
+  const r1 = ranked();
+  const s = copy(r1.s);
+  const g1 = addUnit(s, 1, 'general', r1.cx, r1.cy - 10);
+  let x = run(s, 10);
+  x.players[1].generalMerit = GENERAL_RANK_MERIT[0];
+  ok(rankPickChoice(x, 1) === RANK_PICKS.steady[0], 'without a character it picks as Steady does (Wide command at rank one)');
+  const bul = copy(x);
+  bul.setup = { ...bul.setup!, characters: true, commanders: [null, 'bulwark'] };
+  ok(rankPickChoice(bul, 1) === 'iron', 'a Bulwark takes Iron will');
+  generalRankPlan(bul, 1, { x: 5, y: 5 }, { x: 50, y: 50 }, bul.units.filter(u => u.owner === 1));
+  ok(json(bul.players[1].generalTalents) === json(['iron']), 'and its plan takes it');
+  bul.players[1].generalMerit = GENERAL_RANK_MERIT[2];
+  generalRankPlan(bul, 1, { x: 5, y: 5 }, { x: 50, y: 50 }, bul.units.filter(u => u.owner === 1));
+  generalRankPlan(bul, 1, { x: 5, y: 5 }, { x: 50, y: 50 }, bul.units.filter(u => u.owner === 1));
+  ok(json(bul.players[1].generalTalents) === json(RANK_PICKS.bulwark), 'one rank a decision, all three by its character');
+  // A wavering wave is pulled back.
+  {
+    const w = copy(x);
+    const wave = [0, 1, 2].map(i => addUnit(w, 1, 'rifleman', r1.cx + i, r1.cy - 12));
+    w.ai[1].wavePhase = 2;
+    w.ai[1].waveIds = wave.map(u => u.id);
+    wave[0].waver = w.tick + 100;
+    ok(!waveWavers(w, 1), 'one of three wavering: the wave goes on');
+    wave[1].waver = w.tick + 100;
+    ok(waveWavers(w, 1), 'two of three: it wavers');
+    const next = w.ai[1].nextAttack;
+    generalRankPlan(w, 1, { x: 5, y: 5 }, { x: r1.cx, y: r1.cy }, w.units.filter(u => u.owner === 1));
+    ok(w.ai[1].wavePhase === 0 && w.ai[1].waveIds.length === 0, 'its plan pulls the wave back and stands it down');
+    ok(wave.every(u => byId(w, u.id).order.type === 'move') && w.ai[1].nextAttack <= Math.max(next, w.tick + GENERAL_WAVER_TICKS * 2), 'its members march back, and the next wave is not put off');
+  }
+  // It focuses an enemy General in reach.
+  {
+    const f = copy(x);
+    const near = addUnit(f, 1, 'rifleman', r1.cx + 1, r1.cy - 4);
+    const tooFar = addUnit(f, 1, 'rifleman', r1.cx + 1, r1.cy - 4 - UNITS.rifleman.weapon!.range - 5);
+    const t = focusTargets(f, 1, f.units.filter(u => u.owner === 1));
+    ok(t.get(near.id) === r1.g.id, 'a unit within reach of our General turns on him');
+    ok(!t.has(tooFar.id) && !t.has(g1.id), 'not one out of reach, nor its own General');
+    generalRankPlan(f, 1, { x: 5, y: 5 }, { x: r1.cx, y: r1.cy }, f.units.filter(u => u.owner === 1));
+    const o = byId(f, near.id).order;
+    ok(o.type === 'attack' && o.target === r1.g.id, 'its plan gives the order');
+    const easy = copy(x);
+    easy.difficulty = 'easy';
+    addUnit(easy, 1, 'rifleman', r1.cx + 1, r1.cy - 4);
+    ok(focusTargets(easy, 1, easy.units.filter(u => u.owner === 1)).size === 0, 'not on Easy');
+  }
+  // Its Spy goes for a General of rank two first.
+  {
+    const sp = copy(x);
+    const spy = addUnit(sp, 1, 'spy', r1.cx, r1.cy - 14);
+    spy.hero = { level: 1, xp: 0, abilityCd: 0 };
+    const commando = addUnit(sp, 0, 'commando', r1.cx, r1.cy - 10);
+    commando.hero = { level: 1, xp: 0, abilityCd: 0 };
+    ok(preyFor(sp, 1, byId(sp, spy.id))?.id === commando.id, 'with our General unranked its Spy takes the nearer hero');
+    sp.players[0].generalMerit = GENERAL_RANK_MERIT[1];
+    ok(preyFor(sp, 1, byId(sp, spy.id))?.id === r1.g.id, 'at rank two our General comes first, nearer prey or not');
+    sp.players[0].generalMerit = GENERAL_RANK_MERIT[0];
+    ok(preyFor(sp, 1, byId(sp, spy.id))?.id === commando.id, 'at rank one he does not');
+  }
+}
+
+function rankSaves(ok: Ok): void {
+  const { s, units } = ranked();
+  const a = copy(s);
+  a.players[0].generalMerit = GENERAL_RANK_MERIT[1] + 10;
+  a.players[0].generalTalents = ['iron', 'staff'];
+  byId(a, units[0].id).waver = a.tick + 100;
+  const m = migrateState(copy(a))!;
+  ok(m.players[0].generalMerit === GENERAL_RANK_MERIT[1] + 10 && json(m.players[0].generalTalents) === json(['iron', 'staff']) && byId(m, units[0].id).waver === a.tick + 100, 'a save keeps merit, talents and waver marks');
+  ok(json(migrateState(copy(m))) === json(m), 'and loads to itself');
+  const junk = copy(a) as unknown as { players: Record<string, unknown>[]; units: Record<string, unknown>[] };
+  junk.players[0].generalTalents = ['staff', 'iron'];
+  junk.players[1].generalMerit = -5;
+  junk.players[1].generalTalents = ['wide'];
+  junk.units[0].waver = 'later';
+  const j = migrateState(junk)!;
+  ok(j.players[0].generalTalents === undefined && j.players[0].generalMerit === GENERAL_RANK_MERIT[1] + 10, 'talents out of their order are dropped, the merit kept');
+  ok(j.players[1].generalMerit === undefined && j.players[1].generalTalents === undefined, 'negative merit is dropped, and talents it cannot pay for');
+  ok(j.units[0].waver === undefined, 'a malformed waver mark is dropped');
+  const over = copy(a);
+  over.players[0].generalMerit = GENERAL_RANK_MERIT[0];
+  ok(migrateState(over)!.players[0].generalTalents === undefined, 'two talents on rank-one merit are dropped');
+  const off = copy(a);
+  off.setup = { ...off.setup!, generals: false };
+  const mo = migrateState(off)!;
+  ok(mo.players.every(p => p.generalMerit === undefined && p.generalTalents === undefined) && mo.units.every(u => u.waver === undefined), 'without Generals on, all of it is dropped');
+}
+
+/** Whole computer battles with Generals on: merit earned, ranks picked, replayed byte-identically; and none of it without. */
+function rankBattles(ok: Ok): void {
+  const setup: Partial<SkirmishSetup> = { map: 'classic', tech: 'advanced', generals: true, credits: 10000, infantryCommand: true };
+  let merit = 0;
+  let picks = 0;
+  let wavered = 0;
+  const seeds = 3;
+  for (let i = 0; i < seeds; i++) {
+    const seed = `gr-battle-${i}`;
+    let s = createInitialState(seed, seed, { seed, createdAt: 0, autopilot: true, setup: { ...setup, map: i % 2 ? 'plains' : 'classic' } });
+    let best = 0;
+    let most = 0;
+    while (s.winner === null && s.tick < 24000) {
+      s = run(s, 100);
+      for (const p of s.players) {
+        best = Math.max(best, p.generalMerit ?? 0);
+        most = Math.max(most, p.generalTalents?.length ?? 0);
+      }
+      if (s.units.some(u => u.waver !== undefined)) wavered++;
+      for (const p of s.players) if (p.generalTalents && p.generalTalents.length > rankForMerit(p.generalMerit ?? 0)) ok(false, 'never more talents than the rank');
+    }
+    merit = Math.max(merit, best);
+    picks += most;
+  }
+  ok(merit > 0, `Generals earn merit in whole battles (best ${merit} over ${seeds} battles)`);
+  ok(picks > 0, `and the computer takes its picks (${picks} over ${seeds} battles)`);
+  ok(true, `units wavered in ${wavered} of the samples`);
+  const play = (n: number, saveAt = -1) => {
+    let x = createInitialState('gr-rp', 'rp', { seed: 'gr-rp', createdAt: 0, autopilot: true, setup });
+    for (let done = 0; done < n; done += 500) {
+      if (done === saveAt) x = migrateState(copy(x))!;
+      x = run(x, 500);
+    }
+    return x;
+  };
+  const a = play(14000);
+  ok(json(a) === json(play(14000)), 'a battle with ranks and morale replays byte-identically');
+  ok(json(a) === json(play(14000, 7000)), 'and a save halfway changes nothing');
+  let x = createInitialState('gr-off', 'off', { seed: 'gr-off', createdAt: 0, autopilot: true, setup: { map: 'classic', tech: 'advanced', infantryCommand: true } });
+  let clean = true;
+  for (let t = 0; t < 10000; t += 500) {
+    x = run(x, 500);
+    if (x.players.some(p => 'generalMerit' in p || 'generalTalents' in p) || x.units.some(u => 'waver' in u)) clean = false;
+  }
+  ok(clean, 'Generals off: no merit, talent or waver mark appears in a whole battle');
+}
+
 export const sections: [string, (ok: Ok) => void][] = [
+  ['General rank: merit, ranks and picks', quiet(rankRules)],
+  ['General rank: the six talents measured', quiet(talents)],
+  ['General morale: steady, waver and Rally', quiet(morale)],
+  ['General rank and morale: the computer', quiet(rankComputer)],
+  ['General rank and morale: saves', quiet(rankSaves)],
+  ['General rank and morale: whole battles and replay', rankBattles],
   ['General orders: the rules, the reach and the cooldown', quiet(rules)],
   ['General orders: Hold, Charge and Rally measured', quiet(effects)],
   ['General orders: who hears an order', quiet(heard)],

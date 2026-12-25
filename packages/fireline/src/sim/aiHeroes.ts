@@ -24,6 +24,8 @@
  * Every choice is deterministic (distances, then ids); nothing draws from the battle's stream.
  * Errands live in `s.ai[owner]` as replaced arrays, never edited in place.
  */
+// heroes:F2. Its Spy goes for a ranked General first.
+import { generalRankOf } from './generalRank';
 import { canQueue, doAttack, doMove, doQueue } from './commands';
 import { assassinTarget } from './spies';
 import { aceKnown } from './ace';
@@ -462,19 +464,32 @@ function loneStructure(s: GameState, owner: Owner, home: Pt, skip: Set<number>, 
 /** How far the computer's Spy looks for an enemy hero or General to kill. */
 const ASSASSIN_HUNT = 12;
 
-/** The nearest enemy hero or General within ASSASSIN_HUNT of this Spy, not under a working enemy Intelligence Centre; null if none. */
-function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
+/** heroes:F2. How far the computer's Spy looks for an enemy General of rank AI_SPY_RANK or more, whom it goes for first. */
+const ASSASSIN_HUNT_RANKED = 16;
+const AI_SPY_RANK = 2;
+
+/**
+ * The nearest enemy hero or General within ASSASSIN_HUNT of this Spy, not under a working enemy
+ * Intelligence Centre; null if none. heroes:F2: an enemy General of rank two or more within
+ * ASSASSIN_HUNT_RANKED comes first, nearer prey or not.
+ */
+export function preyFor(s: GameState, owner: Owner, u: Unit): Unit | null {
   let best: Unit | null = null;
   let bestD = ASSASSIN_HUNT;
+  let ranked = false;
   for (const v of s.units) {
     if (!assassinTarget(s, owner, v)) continue;
     // The Ace in plain colours is an ordinary Tank to it, until she is given away (ace.ts).
     if (!aceKnown(s, v, owner)) continue;
+    const big = v.kind === 'general' && generalRankOf(s, v.owner) >= AI_SPY_RANK;
+    if (ranked && !big) continue;
     const d = dist(u.x, u.y, v.x, v.y);
-    if (d > bestD) continue;
+    if (d > (big ? ASSASSIN_HUNT_RANKED : ASSASSIN_HUNT)) continue;
+    if (d > bestD && !(big && !ranked)) continue;
     if (workingIntel(s, v.owner).some(i => dist(buildingCentre(i).x, buildingCentre(i).y, v.x, v.y) <= INTEL_SWEEP_RADIUS + 2)) continue;
     bestD = d;
     best = v;
+    if (big) ranked = true;
   }
   return best;
 }

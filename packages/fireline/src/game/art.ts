@@ -1663,10 +1663,11 @@ import { GENERAL_AURA_RANGE } from '../sim/rules';
  * renderer drew, at GENERAL_AURA_RANGE tiles, with a faint wash inside. Called once by the renderer
  * after the units pass.
  */
-export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: Owner }; x: number; y: number }[], t: number) {
-  const r = GENERAL_AURA_RANGE * TILE;
+export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: Owner }; x: number; y: number }[], t: number, ranges?: number[]) {
   for (const { u, x, y } of drawn) {
     if (u.kind !== 'general') continue;
+    // heroes:F2: Wide command's reach, per side; GENERAL_AURA_RANGE otherwise.
+    const r = (ranges?.[u.owner] ?? GENERAL_AURA_RANGE) * TILE;
     const team = TEAM[u.owner];
     ctx.save();
     ctx.globalAlpha = 0.07;
@@ -1744,6 +1745,64 @@ export function drawGeneralOrders(
   }
 }
 // heroes:F1 end.
+
+// heroes:F2/F3 begin. The field General's rank badge, and the mark over a wavering unit (generalRank.ts).
+/**
+ * Over each General drawn whose side has reached a rank, a small plate with one star per rank above his
+ * health bar. Over each unit drawn still wavering since its General fell (`waver` past `tick`), a broken
+ * zigzag, fading as it runs out.
+ */
+export function drawGeneralRanks(
+  ctx: Ctx,
+  drawn: { u: { kind: UnitKind; owner: Owner; waver?: number }; x: number; y: number }[],
+  ranks: number[],
+  tick: number,
+  waverTicks: number,
+) {
+  for (const { u, x, y } of drawn) {
+    if (u.kind === 'general') {
+      const rank = ranks[u.owner] ?? 0;
+      if (rank > 0) {
+        const team = TEAM[u.owner];
+        const w = 8 * rank + 4;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(x - w / 2, y - 30, w, 10);
+        ctx.fillStyle = team.light;
+        for (let i = 0; i < rank; i++) star(ctx, x - w / 2 + 6 + i * 8, y - 25, 3.4);
+        ctx.restore();
+      }
+    }
+    const left = u.waver !== undefined ? u.waver - tick : 0;
+    if (left <= 0) continue;
+    ctx.save();
+    ctx.strokeStyle = '#e8c547';
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.35 + 0.55 * Math.min(1, left / waverTicks);
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y - 19);
+    ctx.lineTo(x - 3, y - 22);
+    ctx.lineTo(x, y - 19);
+    ctx.moveTo(x + 1, y - 22);
+    ctx.lineTo(x + 4, y - 19);
+    ctx.lineTo(x + 7, y - 22);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function star(ctx: Ctx, cx: number, cy: number, r: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? r * 0.45 : r;
+    if (i === 0) ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    else ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+// heroes:F2/F3 end.
 
 // ---- The naval war (2026-11-11) ----------------------------------------------------------------
 

@@ -64,6 +64,7 @@ import {
 // round7:structures end.
 // heroes:F1. The field General's orders.
 import { doGeneralOrder, generalOrderProblem } from './generalOrders';
+import { doRankPick, rankPickProblem } from './generalRank';
 import { step } from './tick';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
@@ -330,6 +331,13 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (generalOrderProblem(s, side, a.order) !== null) return s;
       const c = cloneState(s);
       doGeneralOrder(c, side, a.order);
+      return c;
+    }
+    // heroes:F2. The field General's pick at a rank (generalRank.ts).
+    case 'generalRank': {
+      if (rankPickProblem(s, side, a.pick) !== null) return s;
+      const c = cloneState(s);
+      doRankPick(c, side, a.pick);
       return c;
     }
     // round6:D begin. Formations and squads: the 'formation' case (until then refused by the
