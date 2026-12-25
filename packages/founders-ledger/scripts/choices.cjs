@@ -185,6 +185,7 @@ const ok = (c, m) => { if (c) passed++; else failures.push(m); };
       for (const g of c.rows) if (await page.isVisible(`.chips-row[data-group="${g}"]`)) await chip(g, 0).tap();
       for (const inp of await card.locator('input[type=number]:visible').all()) await inp.fill('100');
       for (const ta of await card.locator('textarea:visible').all()) if (!(await ta.inputValue())) await ta.fill('A line in my own words');
+      for (const tx of await card.locator('input[type=text]:visible').all()) if (!(await tx.inputValue())) await tx.fill('Sam Taylor');
       const v0 = version;
       await card.locator(`.btn[data-act="${c.submit}"]:not(.ghost)`).first().tap();
       await wait(1100);
