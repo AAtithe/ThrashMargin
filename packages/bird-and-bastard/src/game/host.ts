@@ -50,7 +50,7 @@ interface Fallen { x: number; y: number; id: number; arm: Arm; house: number; at
 interface Flight { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; at: number; long: number; stay: number; brand?: boolean }
 interface Runner extends Tread { x: number; y: number; to: P2; id: number; beast?: Beast; as?: Person['as']; a: number; wait: number }
 interface Field { x: number; y: number; ux: number; uy: number; seen: number }
-interface Camp { tents: { x: number; y: number; v: number; lord: boolean }[]; fires: P2[]; ring: P2[]; gear: P2; key: string }
+interface Camp { tents: { x: number; y: number; v: number; lord: boolean }[]; fires: P2[]; ring: P2[]; gear: P2 | null; key: string }
 
 export interface Stray { kind: Beast; x: number; y: number; d: number; id: number; roam?: number; flip?: boolean; go?: Animal['go']; t?: number; fade?: number }
 /** What a frame of the scene lends, and what it takes back. */
@@ -491,22 +491,31 @@ export class Hosts {
     let q = this.camps.get(x.node);
     if (q?.key === key) return q;
     const [bx, by] = this.ground.flat(x.node);
-    const taken: P2[] = c.dales.flatMap(d => d.buildings.map(b => this.ground.flat(b.node))).filter(p => Math.hypot(p[0] - bx, p[1] - by) < 380 && (p[0] !== bx || p[1] !== by));
+    /** Clear of every yard by so much. */
+    const open = (px: number, py: number, r: number) => this.walls.at.every(([wx, wy, w, h]) => Math.abs(wx - px) > w + r || Math.abs(wy - py) > h + r * 0.7);
     const roads: P2[] = c.dales.flatMap(d => d.flags.map(f => this.ways.spot(f.node))).filter(p => Math.hypot(p[0] - bx, p[1] - by) < 340);
     const corn: P2[] = c.dales.flatMap(d => d.buildings.flatMap(b => b.fields.map(k => this.ground.flat(k)))).filter(p => Math.hypot(p[0] - bx, p[1] - by) < 340);
-    const free = (px: number, py: number, r: number) => corn.every(p => Math.abs(p[0] - px) > 34 + r || Math.abs(p[1] - py) > 30 + r * 0.7) && this.ground.read(this.ground.moss, px, py) < 0.45 && !this.ground.isWater(px, py) && !this.ground.isWater(px + r, py) && !this.ground.isWater(px - r, py) && !this.ground.isWater(px, py + r * 0.6) && taken.every(p => Math.hypot((p[0] - px) * 0.8, p[1] - py) > r + 34) && roads.every(p => Math.hypot(p[0] - px, p[1] - py) > r * 0.9);
-    q = { tents: [], fires: [], ring: [], gear: [bx, by + 120], key };
+    const free = (px: number, py: number, r: number) => corn.every(p => Math.abs(p[0] - px) > 34 + r || Math.abs(p[1] - py) > 30 + r * 0.7) && this.ground.read(this.ground.moss, px, py) < 0.45 && !this.ground.isWater(px, py) && !this.ground.isWater(px + r, py) && !this.ground.isWater(px - r, py) && !this.ground.isWater(px, py + r * 0.6) && open(px, py, r) && roads.every(p => Math.hypot(p[0] - px, p[1] - py) > r * 0.9);
+    q = { tents: [], fires: [], ring: [], gear: null, key };
     const want = clamp(Math.ceil(n / 5) + 1, 2, 6);
-    for (let i = 0; i < 40 && q.tents.length < want; i++) {
+    for (let i = 0; i < 110 && q.tents.length < want; i++) {
       const a = 0.35 + i * 2.399;
-      const r = 172 + (i % 5) * 17;
+      // Near by for choice, and further off where the village leaves no room.
+      const r = 172 + (i % 5) * 17 + Math.floor(i / 22) * 34;
       const [px, py] = [bx + Math.cos(a) * r, by + Math.sin(a) * r * 0.72 + 8];
       if (!free(px, py, 26) || q.tents.some(p => Math.hypot(p.x - px, (p.y - py) * 1.3) < 52)) continue;
       q.tents.push({ x: px, y: py, v: i, lord: !q.tents.length });
     }
     for (const p of q.tents) { const [px, py] = [p.x + (p.x < bx ? 34 : -34), p.y + 15]; if (q.fires.length < 3 && free(px, py, 9) && q.fires.every(o => Math.hypot(o[0] - px, o[1] - py) > 60)) q.fires.push([px, py]); }
-    for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2; const [px, py] = [bx + Math.cos(a) * 146, by + Math.sin(a) * 104 + 6]; if (!this.ground.isWater(px, py) && corn.every(p => Math.abs(p[0] - px) > 34 || Math.abs(p[1] - py) > 30) && taken.every(p => Math.hypot(p[0] - px, p[1] - py) > 36)) q.ring.push([px, py]); }
-    for (const [i, j] of [[-92, 82], [96, 84], [-118, 40], [120, 36], [0, 122]]) if (free(bx + i, by + j, 24)) { q.gear = [bx + i, by + j]; break; }
+    // The ring: at each bearing the nearest dry place out of bowshot that is nobody's yard.
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2;
+      for (const r of [146, 164, 128, 184]) {
+        const [px, py] = [bx + Math.cos(a) * r, by + Math.sin(a) * r * 0.71 + 6];
+        if (!this.ground.isWater(px, py) && this.ground.read(this.ground.moss, px, py) < 0.6 && corn.every(p => Math.abs(p[0] - px) > 34 || Math.abs(p[1] - py) > 30) && open(px, py, 5)) { q.ring.push([px, py]); break; }
+      }
+    }
+    for (let i = 0; i < 48 && !q.gear; i++) { const a = 1.57 + (i % 2 ? 1 : -1) * Math.ceil((i % 16) / 2) * 0.37; const r = 128 + Math.floor(i / 16) * 32; const p: P2 = [bx + Math.cos(a) * r, by + Math.sin(a) * r * 0.76]; if (free(p[0], p[1], 27) && q.tents.every(o => Math.hypot(o.x - p[0], (o.y - p[1]) * 1.3) > 62)) q.gear = p; }
     this.camps.set(x.node, q);
     return q;
   }
@@ -538,14 +547,15 @@ export class Hosts {
       });
       c.smokes.push({ x: fx, y: y - 6, k: 0.75, id: id + i });
     });
-    const [gx, gy] = camp.gear;
+    // Where the village leaves no room for ladders and a ram, there are none.
+    const [gx, gy] = camp.gear ?? [bx, by];
     const yg = this.high(gx, gy);
     const kit = this.sprites.get(`gear/${id % 2}/${c.season}`, [46, 22, 24], 5, c.season, st => drawGear(st, id), { now: true });
-    if (kit && c.seen(gx, yg, 50)) { layShade(c.h, kit, gx, yg); c.add(gy, () => lay(g, kit, gx, yg)); }
+    if (kit && camp.gear && c.seen(gx, yg, 50)) { layShade(c.h, kit, gx, yg); c.add(gy, () => lay(g, kit, gx, yg)); }
 
     // After the first days there is a ram, brought up to the gate for a while and then drawn off to rest its crew.
     const gate: P2 = x.kind === 'hall' ? [bx + 6, by + 62] : [bx + 9, by + 40];
-    const ram = n0 >= 7 && since > 150;
+    const ram = camp.gear !== null && n0 >= 7 && since > 150;
     const at = ram && frac(since / 420) < 0.55;
     const [rx, ry] = at ? [gate[0] - 6, gate[1] + 23] : [gx + 30, gy + 4];
     if (ram) {
@@ -555,18 +565,21 @@ export class Hosts {
     }
     let n = -1;
     let ringed = 0;
+    const watchers = Math.max(3, Math.round(n0 * 0.5));
     this.place(c, h, h.men[0]?.id ?? 0, house, m => {
       n++;
       const lord = camp.tents.find(q => q.lord);
       if (n === 0) return { x: (lord?.x ?? bx) + (lord && lord.x < bx ? 25 : -25), y: (lord?.y ?? by + 130) + 14, dx: bx - (lord?.x ?? bx), dy: by - (lord?.y ?? by), act: 'guard', foot: true };
       if (ram && at && n <= 4) { const k = n % 2 ? -1 : 1; const u = 9 + Math.floor((n - 1) / 2) * 9; return { x: rx - u * 0.34 + k * 9.5, y: ry + u * 0.86 + k * 2 + 2, dx: 0.34, dy: -0.86, act: 'ram', foot: true }; }
-      if (m.arm === 'bow' && n % 3 === 0) { // From behind the hurdles, at whatever shows on the parapet.
+      if (camp.gear && m.arm === 'bow' && n % 3 === 0) { // From behind the hurdles, at whatever shows on the parapet.
         const p: Place = { x: gx + (n % 2 ? -26 : 26) + (hash(m.id, 6) - 0.5) * 12, y: gy + 5 + hash(m.id, 7) * 6, dx: bx - gx, dy: by - gy, act: 'loose', aim: 0.62 };
         this.loosed(c, m, p, [bx - 14 + hash(m.id, Math.floor(t)) * 26, by + 2], 34 + x.level * 9, 5);
         return p;
       }
       if (camp.fires.length && n % 3 === 1) { const f = camp.fires[n % camp.fires.length]; const a = 0.3 + n * 1.05; return { x: f[0] + Math.cos(a) * 15, y: f[1] + Math.sin(a) * 9, dx: -Math.cos(a), dy: -Math.sin(a) * 0.7, act: 'warm', foot: true }; }
-      const q = camp.ring[(ringed++ * 5 + 2) % Math.max(1, camp.ring.length)] ?? [bx + 120, by + 60];
+      // Spread evenly round as much of it as can be stood on; a second man beside the first where there is less.
+      const k = ringed++;
+      const q = camp.ring[Math.floor((k * camp.ring.length) / Math.max(1, watchers)) % Math.max(1, camp.ring.length)] ?? [bx + 120 + k * 12, by + 60];
       return { x: q[0] + (hash(m.id, 6) - 0.5) * 12, y: q[1] + (hash(m.id, 7) - 0.5) * 9, dx: bx - q[0], dy: by - q[1], act: 'guard', foot: m.arm === 'horse' };
     });
     const mounts = Math.min(6, h.men.filter(m => m.arm === 'horse' && !m.to).length);
