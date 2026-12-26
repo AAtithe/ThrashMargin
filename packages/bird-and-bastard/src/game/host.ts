@@ -467,7 +467,7 @@ export class Hosts {
       return ring();
     });
     // Ponies left standing while their riders are busy.
-    for (let i = 0; i < Math.min(6, down); i++) { const [x0, y0] = [bx + w + 26 + (i % 3) * 19, by + 6 + Math.floor(i / 3) * 21]; const y = this.high(x0, y0); if (c.seen(x0, y)) c.ponies.push({ d: y0 + 3, o: { x: x0, y, dx: i % 2 ? -1 : 1, dy: 0.3, walk: 0, loads: [], t: t + i * 3, id: b.id * 7 + i, season: c.season, pace: 0, k: c.size, near: c.near } }); }
+    for (let i = 0; i < Math.min(6, down); i++) { const [x0, y0] = [bx + w + 26 + (i % 3) * 19, by + 6 + Math.floor(i / 3) * 21]; const y = this.high(x0, y0); if (c.seen(x0, y)) c.beasts.push({ kind: 'pony', x: x0, y, d: y0 + 3, id: b.id * 7 + i, roam: 0.15, t: t + i * 3 }); }
     const out = goods.length ? Math.floor(Math.max(0, k - 0.2) * 9) : 0;
     if (out > 0) { const p = c.heap(Array.from({ length: out }, (_, i) => goods[i % goods.length])); const y = this.high(...heap); if (p && c.seen(heap[0], y)) { layShade(c.h, p, heap[0], y); c.add(heap[1] + 4, () => lay(c.g, p, heap[0], y)); } }
     for (let i = 0; i < herd; i++) {
