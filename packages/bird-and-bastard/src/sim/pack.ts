@@ -106,6 +106,7 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
     walkers: s.walkers.map((w): Row => [w.id, ROLES.indexOf(w.role), w.to, w.path[0], wayOf(m, w.path), w.i, w.t0 - now, w.t1 - now, w.act ? 1 : 0]),
     accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left]) })),
     realm: s.realm && { ...s.realm, houses: s.realm.houses.map(h => ({ ...h, dale: packState(h.dale) })) },
+    ...(s.war ? { war: { ...s.war, bands: s.war.bands.map(b => ({ ...b, path: [b.path[0], wayOf(m, b.path)] })) } } : {}),
   };
 }
 
@@ -136,6 +137,7 @@ function unpackSecond(p: Record<string, unknown>): unknown {
     walkers: (p.walkers as Row[]).map(([n, role, to, from, way, i, t0, t1, act]) => ({ id: n, role: ROLES[role as number], to, path: wayBack(m, from as number, way as string), i, t0: (t0 as number) + now, t1: (t1 as number) + now, act: act === 1 })),
     accounts: s.accounts.map(a => ({ ...a, stock: stockLines(a.stock as unknown as number[][]) })),
     realm: realm && { ...realm, houses: realm.houses.map(h => ({ ...h, dale: unpackState(h.dale) })) },
+    ...(s.war ? { war: { ...s.war, bands: s.war.bands.map(b => { const [from, way] = b.path as unknown as [number, string]; return { ...b, path: wayBack(m, from, way) }; }) } } : {}),
   };
 }
 

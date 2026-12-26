@@ -33,6 +33,10 @@ import { FREEHOLD, WASTE, manorsOf } from '../src/sim/land';
 import { LEASE_YEARS, WALL_STONE, askingPrice, borders, dales, dowryOf, leaseRent, priceOf, unwilling } from '../src/sim/realm';
 import { playRealm } from './realm';
 import { packState } from '../src/sim/pack';
+import { gearOf, allOut } from '../src/sim/warmen';
+import { handsOf } from '../src/sim/manor';
+import { RIDERS, WAR_LOOK, count, nodeOf } from '../src/sim/war';
+import type { Band } from '../src/sim/types';
 
 /** Whole games without growth, as they came out when D4 was finished (the third since D5 freed a two-season gridlock in it). Change them only on purpose (scripts/golden.ts). */
 const GOLDEN = ['135f6e5b', '79e9d591', '15c4ee0a', '18e16efc'];
@@ -87,8 +91,43 @@ function invariants(s: GameState, at: string): void {
     check(d.buildings.every(b => mine(b.node) && b.fields.every(n => l.of[n] === l.of[b.node]) && l.of[d.flags.find(f => f.id === b.flag)!.node] === l.of[b.node]), `${at}: house ${i} builds on its own land, and nothing stands in two manors`);
     check(d.roads.every(x => x.path.every(mine)) && d.saplings.every(x => mine(x[0])), `${at}: house ${i} walks and plants on its own land`);
   });
+  war(s, all, at);
   check(r.standing >= 0 && r.standing <= 100 && r.houses.every(h => h.favour >= 0 && h.favour <= 100 && h.deeds.length <= 8), `${at}: favour and standing are out of a hundred`);
   check(r.leases.every(x => r.owner[x.manor] === 0 && x.of > 0) && r.sale.every(x => r.owner[x.manor] === FREEHOLD) && r.walling.every(x => r.owner[x.manor] === WASTE) && r.suits.every(x => r.owner[x.manor] === x.against), `${at}: leases, sales, walls and suits are of what they say`);
+}
+/** Everything that must be true of a valley with men abroad in it: above all, that nobody is anywhere with nowhere to go. */
+function war(s: GameState, all: GameState[], at: string): void {
+  check((s.war !== null) === s.setup.conflict && all.slice(1).every(d => d.war === null), `${at}: the war is held once, and only where there is conflict`);
+  const w = s.war;
+  if (!w) return;
+  const m = mapFor(s.seed, s.setup.size);
+  const bridges = new Set(all.flatMap(d => d.buildings.filter(b => b.kind === 'bridge').flatMap(b => b.span)));
+  all.forEach((d, i) => {
+    const mine = w.bands.filter(b => b.side === i);
+    for (const a of ['bill', 'bow', 'horse'] as const) check(mine.reduce((n, b) => n + b.men[a], 0) === d.guard!.away[a], `${at}: house ${i} knows how many ${a} it has away`);
+    const rows = new Map<number, number>();
+    for (const b of mine) for (const [id, n] of b.from) rows.set(id, (rows.get(id) ?? 0) + n);
+    check(d.guard!.awayFrom.every(([id, n]) => rows.get(id) === n) && d.guard!.awayFrom.length === rows.size, `${at}: house ${i} knows whose they are`);
+  });
+  const going = (b: Band) => b.t1 > s.tick - 2 * WAR_LOOK && b.t1 <= s.tick + 700;
+  for (const b of w.bands) {
+    check(count(b.men) >= 0 && count(b.men) <= b.began && b.morale >= 0 && b.morale <= 100 && b.beasts >= 0 && b.loot.every(l => l[1] > 0), `${at}: a band is whole`);
+    check(b.side === RIDERS || b.from.reduce((n, r) => n + r[1], 0) === count(b.men), `${at}: a band is made of its men`);
+    check(b.path.length > 0 && b.i >= 0 && b.i < b.path.length && b.path.every((n, i) => !i || adjacent(m, b.path[i - 1], n)) && b.path.slice(1).every(n => passable(m, n) || bridges.has(n)), `${at}: a band goes a step at a time, and not through the river`);
+    const f = w.fights.some(x => x.a === b.id || x.b === b.id);
+    check(f === (b.stage === 'fight'), `${at}: a band fights when it is in a fight`);
+    check(b.stage === 'fight' || b.stage === 'sit' || going(b), `${at}: a band ${b.stage} is going somewhere (${b.aim}, ${b.t1 - s.tick})`);
+    check((b.stage === 'sit') <= w.sieges.some(x => x.band === b.id), `${at}: a band sits down only round a tower`);
+    check(s.tick - b.since < 3 * YEAR, `${at}: nobody is abroad for ever (${b.aim} ${b.stage})`);
+    check((b.stage !== 'gather' && b.stage !== 'out') || (!b.loot.length && !b.beasts), `${at}: nothing is lifted before they get there`);
+  }
+  check(w.bands.filter(b => b.against === 0 && b.aim !== 'chase' && b.aim !== 'relieve' && b.stage !== 'home').length <= 1, `${at}: never two on you at once`);
+  check(w.fights.every(f => w.bands.some(b => b.id === f.a) && (!f.b || w.bands.some(b => b.id === f.b)) && f.next > s.tick - WAR_LOOK), `${at}: a fight is between somebody`);
+  check(w.sieges.length <= 2 && w.sieges.every(x => w.bands.some(b => b.id === x.band) && x.food >= 0 && x.mouths >= 0), `${at}: a siege has somebody round it`);
+  check(new Set(w.feuds.map(f => f.house)).size === w.feuds.length && w.feuds.every(f => f.heat >= 0 && f.heat <= 100 && f.house > 0), `${at}: one feud to a house`);
+  check(w.reports.length <= 12 && w.reports.every(x => !/undefined|NaN|null/.test(x.text) && /[.]$/.test(x.text)), `${at}: what is reported makes sense`);
+  check(w.grudge.length === 4 && s.realm!.houses.every((h, k) => h.favour <= w.grudge[k + 1]), `${at}: nobody thinks better of you than they can`);
+  void nodeOf;
 }
 function one(s: GameState, at: string): void {
   const m = landOf(s);
@@ -99,6 +138,7 @@ function one(s: GameState, at: string): void {
     for (const f of s.flags) n += f.goods.filter(l => l.g === g).length;
     for (const r of s.roads) n += Number(r.c?.load?.g === g) + Number(r.c?.second?.g === g);
     for (const b of s.buildings) n += b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(x => x === g).length;
+    if (s.guard && (g === 'arms' || g === 'timber')) n += gearOf(allOut(s.guard))[g];
     check(s.book[g].open + s.book[g].made + s.book[g].in - s.book[g].used - s.book[g].sold === n, `${at}: ${g} balances (opened ${s.book[g].open}, made ${s.book[g].made}, used ${s.book[g].used}, found ${n})`);
   }
   const p = s.purse;
@@ -119,7 +159,7 @@ function one(s: GameState, at: string): void {
     check(flags.get(b.flag)?.node === step(m, b.node, 1), `${at}: a building's flag is at its door`);
     check(b.staff >= 0 && b.staff <= Math.max(1, RULES[b.kind].staff), `${at}: ${b.kind} has a right number of hands`);
     check(GOODS.every(g => b.stock[g] >= 0), `${at}: no stock below nought`);
-    check(b.kind !== 'cottage' || (b.adults >= 0 && b.adults <= 3 * Math.max(1, b.homes) && b.homes <= b.level && (b.homes > 0) === (b.adults > 0) && b.health >= 0 && b.health <= 100 && b.heart >= 0 && b.heart <= 100), `${at}: a household is whole`);
+    check(b.kind !== 'cottage' || (b.adults >= 0 && b.adults <= 3 * Math.max(1, b.homes) && b.homes <= b.level + Number(s.guard !== null) && (b.homes > 0) === (b.adults > 0) && b.health >= 0 && b.health <= 100 && b.heart >= 0 && b.heart <= 100), `${at}: a household is whole`);
     for (const n of b.fields) { check(!nodes.has(n), `${at}: a field has its node to itself`); nodes.add(n); }
   }
   for (const r of s.roads) {
@@ -137,6 +177,18 @@ function one(s: GameState, at: string): void {
   check(busyHands(s) - laden <= totalHands(s) || s.tick % 10 !== 0 || s.status !== 'active', `${at}: no more jobs than hands (${busyHands(s)} of ${totalHands(s)})`);
   for (const f of s.flags) for (const l of f.goods) if (l.via !== undefined) check(s.setup.growth, `${at}: a load chooses its road only in a grown dale`);
   check(s.trees.length === m.w * m.h, `${at}: the woods cover the map`);
+  check((s.guard !== null) === s.setup.conflict, `${at}: a guard where there is conflict, and nowhere else`);
+  if (s.guard) {
+    const g = s.guard;
+    for (const [men, rows, who] of [[g.men, g.from, 'at home'], [g.away, g.awayFrom, 'away']] as const) {
+      check(men.bill >= 0 && men.bow >= 0 && men.horse >= 0 && rows.reduce((n, r) => n + r[1], 0) === count(men) && rows.every(r => r[1] > 0), `${at}: every man ${who} is of some cottage`);
+    }
+    const out = new Map<number, number>();
+    for (const [id, n] of [...g.from, ...g.awayFrom]) out.set(id, (out.get(id) ?? 0) + n);
+    for (const [id, n] of out) { const b = buildings.get(id); check(b && b.kind === 'cottage' && n <= handsOf(b), `${at}: a cottage sends no more hands than it has`); }
+    check(g.practice >= 0 && g.practice <= 100 && g.pent >= 0 && g.served >= 0 && g.served <= YEAR && (count(g.men) > 0 || g.post === -1), `${at}: the guard is whole`);
+    check(!g.shut || busyHands(s) === 0 || s.tick % 10 !== 0, `${at}: nobody works while they are in the tower`);
+  }
 }
 
 /** Postgres returns an object's keys in its own order: nothing may depend on it. */

@@ -110,6 +110,7 @@ export interface Building {
   pile: Stock | null;
   /** A mason at work on it, and the tick he will be done. */
   mason: number;
+  /** On a site, with no mason: the tick raiders burnt what stood there, or 0. */
   masonAt: number;
   /** Which of its goods comes next, where it makes more than one. */
   turn: number;
@@ -119,8 +120,9 @@ export interface Building {
   homes: number;
   adults: number;
   health: number;
-  /** A household's next meal. In a workshop, the tick its work ran out, or 0. */
+  /** A household's next meal. In a workshop, the tick its work ran out, or 0. In a tower, the tick a siege of it began, or 0. */
   eat: number;
+  /** A household's next hearth. In a vaccary or fold, the tick it has beasts again after a raid, or 0. */
   fire: number;
   hungry: number;
   cold: boolean;
@@ -303,10 +305,17 @@ export type Men = Record<Arm, number>;
 /** What is done, without being told, when raiders are seen: shut up in the tower, stand at the hall, or neither. */
 export type Posture = 'hide' | 'stand' | 'none';
 export interface Guard {
-  /** Men called up, by how they are armed. They are hands the dale does not have until they are sent home. */
+  /** Men called up and at home, by how they are armed. They are hands the dale does not have until they are sent home. */
   men: Men;
   /** Of those, how many came from each cottage: [building, men]. Their dead are that household's dead. */
   from: [number, number][];
+  /** The same of those away in bands. Each band carries its own as well; these let a dale be run without looking at the war. */
+  away: Men;
+  awayFrom: [number, number][];
+  /** The tick those at home are mustered and standing where they were sent. */
+  ready: number;
+  /** Hands shut in a besieged tower, who cannot work while the rest of the dale can. */
+  pent: number;
   /** Where those at home stand, or -1 when none are out. Bands of yours abroad carry their own men. */
   post: number;
   /** The tick the levy was called, or 0. Forty days' service is owed in a year; past that hearts fall. */
@@ -351,6 +360,8 @@ export interface Band {
   beasts: number;
   /** The tick `against` first saw it, or 0 while it comes unseen. */
   seen: number;
+  /** The tick it was called together. */
+  since: number;
   /** The levied men in it, by cottage, as in Guard.from. Empty for riders. */
   from: [number, number][];
 }
@@ -370,6 +381,7 @@ export interface Fight {
 export interface Tally {
   dead: number;
   burnt: number;
+  /** Loads and beasts. */
   lifted: number;
 }
 export interface Feud {
@@ -407,6 +419,8 @@ export interface War {
   grudge: number[];
   /** The last things that happened, newest last, at most twelve: for the screen's account of a raid. */
   reports: Report[];
+  /** Manors taken by the sword that Percy may yet order given back: by whom, from whom, and when. */
+  taken: { manor: number; by: Side; from: Side; at: number }[];
 }
 export interface Report {
   tick: number;

@@ -11,6 +11,7 @@ import { place, layRoad } from './orders';
 import { settle } from './tick';
 import { openingSilver } from './manor';
 import { money } from './money';
+import { newGuard } from './warrules';
 import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
 import { seedFromString } from './rng';
 import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
@@ -77,7 +78,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
     since: { tick: 0, silver, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
     tier: 0, ponies: 0, ale: false,
     orders: 0,
-    holds, seat, realm: null, guard: null, war: null,
+    holds, seat, realm: null, guard: setup.conflict ? newGuard() : null, war: null,
   };
   const m = landOf(s);
   // The hamlet as the marriage found it: raised by the player's own rules, then finished at once.

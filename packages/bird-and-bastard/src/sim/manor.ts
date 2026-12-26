@@ -6,6 +6,7 @@ import { DIFFICULTY, ENTRY_FINE, GOODS, INCOMERS_AGAIN, KIND_RENT, LOADS_A_VISIT
 import { distance } from './lattice';
 import { landOf } from './growth';
 import { money } from './money';
+import { SERVICE } from './warrules';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
 export const TENURES: Record<Tenure, { name: string; many: string; terms: string }> = {
@@ -26,10 +27,10 @@ export function pay(s: GameState, line: PurseLine, pence: number): void {
   s.silver += IN.includes(line) ? pence : -pence;
 }
 export const IN: readonly PurseLine[] = ['rents', 'sales', 'fines', 'received'];
-export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax', 'land', 'law', 'gifts'];
+export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax', 'land', 'law', 'gifts', 'war'];
 export const LINE_NAME: Record<PurseLine, string> = {
   rents: 'Rents of tenants', sales: 'Sold to the packmen', fines: 'Fines of new tenants', wages: 'Wages', tools: 'Tools, stones and gear', bought: 'Bought of the packmen', tax: 'The king’s tax',
-  received: 'Land and gifts, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts', war: 'Men and war',
+  received: 'Land, gifts and settlements, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts', war: 'Men and war',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -59,6 +60,7 @@ export function reasons(s: GameState, b: Building): Reason[] {
     if (s.ale) add('Ale at the last feast', 10);
     if (b.level > 1) add('A sound house', (b.level - 1) * 3);
   }
+  if (s.guard && s.guard.served > SERVICE) add('Its men were kept too long at the levy', s.guard.served > SERVICE * 2 ? -20 : -12);
   if (b.tenure === 'cottar' && s.chapter.stage === 'after') add('Hands are scarce now, and he knows it', -12);
   return out;
 }

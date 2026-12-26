@@ -6,13 +6,13 @@
  * meal because the mill has no miller is a want of hands, not of meal.
  */
 import { GOES_OUT, errand, inSeason } from './work';
-import { hasWork, inStore, isStore, lacking, onTheWay, staffWanted } from './logistics';
+import { hasWork, inStore, isStore, lacking, onTheWay, robbed, staffWanted } from './logistics';
 import { homesIn as households } from './growth';
 import { landOf } from './growth';
 import { IN, OUT } from './manor';
 import { occupied, type Net } from './route';
 import { roadLoad } from './roads';
-import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RECIPES, RULES, WORK_TICKS, YEAR, makes, yearOf } from './rules';
+import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RECIPES, RULES, SEASON, WORK_TICKS, YEAR, makes, yearOf } from './rules';
 import type { Account, Building, GameState, Good, IdleLine, Road, Snapshot } from './types';
 
 export type CauseKind = IdleLine['kind'];
@@ -49,6 +49,7 @@ export function holdUp(s: GameState, net: Net, b: Building, depth = 0): Cause | 
     return worst ? onPath(s, net, worst) ?? cause('path', null, worst.id) : cause('path');
   }
   if (!inSeason(b, s.tick)) return null;
+  if (robbed(s, b)) return null;
   const recipe = !!RECIPES[b.kind];
   if (recipe && b.sown !== 1) {
     const g = lacking(b);
@@ -74,6 +75,7 @@ export function holdUp(s: GameState, net: Net, b: Building, depth = 0): Cause | 
     }
   }
   if (!hasWork(s, b)) return null;
+  if (s.guard?.shut) return cause('hands');
   if (b.staff < 1) return s.walkers.some(w => w.role === 'worker' && w.to === b.id) ? null : cause('hands');
   if (b.kind === 'farm') return b.staff < staffWanted(s, b) && !s.walkers.some(w => w.role === 'worker' && w.to === b.id) ? cause('hands') : null;
   if (GOES_OUT.has(b.kind) && !s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id) && errand(s, landOf(s), occupied(s), b) === null) return cause('spent', gives);
@@ -118,7 +120,7 @@ function found(s: GameState, l: IdleLine): { text: string; ask: string } {
   const cost = loads(l.lost);
   const stood = `${days(l.ticks)} days’ work stood idle`;
   switch (l.kind) {
-    case 'hands': return { text: `Want of hands. ${stood} with nobody to do it, and ${cost} went unmade.`, ask: 'There was work and nobody to put to it. What would you have me do?' };
+    case 'hands': return { text: `Want of hands. ${stood} with nobody to do it, and ${cost} went unmade.${s.guard && s.guard.served >= SEASON / 4 ? ' Some of them were at the levy.' : ''}`, ask: 'There was work and nobody to put to it. What would you have me do?' };
     case 'path': return { text: `${l.road ? roadName(s, l.road).replace(/^t/, 'T').replace(/^a/, 'A') : 'A door with no path'}. It could not carry what was asked of it: ${stood}, and ${cost} went unmade.`, ask: 'Goods lay at a flag while those who needed them sat still. What would you have me do?' };
     case 'none': return { text: `No ${GOOD_NAME[l.good!]}. Nobody in the dale makes it: ${stood}, and ${cost} went unmade.`, ask: `They sent to me for ${GOOD_NAME[l.good!]} and I had none to send. What would you have me do?` };
     case 'more': return { text: `Too little ${GOOD_NAME[l.good!]}. Those who make it made all they could: ${stood} for want of more, and ${cost} went unmade.`, ask: `All the ${GOOD_NAME[l.good!]} we made was used the day it came. What would you have me do?` };

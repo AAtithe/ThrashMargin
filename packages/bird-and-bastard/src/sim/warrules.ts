@@ -1,0 +1,117 @@
+/** The numbers of raids and feuds (dalegarth-design.md §10), in one place, and what the smallest of the rules read. */
+import { SEASON, YEAR } from './rules';
+import type { Arm, Building, Difficulty, Guard, Kind, Men, Side, War } from './types';
+
+/** Riders from over the border: they belong to no house. */
+export const RIDERS: Side = -3;
+export const ARMS_KINDS: readonly Arm[] = ['bill', 'bow', 'horse'];
+export const ARM_NAME: Record<Arm, string> = { bill: 'billmen', bow: 'archers', horse: 'border horse' };
+export const FIGHT_ROUND = 20;
+/** How often the world of arms is looked at while a band is abroad. Otherwise it keeps the court's pace (realm.ts). */
+export const WAR_LOOK = 10;
+export const noMen = (): Men => ({ bill: 0, bow: 0, horse: 0 });
+export const count = (m: Men): number => m.bill + m.bow + m.horse;
+export const plus = (a: Men, b: Men): Men => ({ bill: a.bill + b.bill, bow: a.bow + b.bow, horse: a.horse + b.horse });
+export const less = (a: Men, b: Men): Men => ({ bill: a.bill - b.bill, bow: a.bow - b.bow, horse: a.horse - b.horse });
+
+/** Nobody sets out before Lady Day 1351. */
+export const WAR_FROM = 6 * YEAR;
+/** The tier a house must be before it calls men, or is worth robbing. */
+export const WAR_TIER = 1;
+
+// ---- Men.
+/** So many men of an arm draw a load. */
+export const MEN_A_LOAD = 2;
+/** No more than two hands in three answer the call. */
+export const CALL_MOST = { of: 2, in: 3 } as const;
+/** Pence a man, on the day he is called and at each quarter day he is kept. */
+export const PAY = 1;
+/** Ticks for men to arm and come in to the hall. */
+export const MUSTER = 60;
+/** A season's service is owed in a year. Past it hearts fall. */
+export const SERVICE = SEASON;
+/** What a man is worth in the line. An archer is worth more with every ten years, or tens, of practice. */
+export const WORTH: Record<Arm, number> = { bill: 10, bow: 5, horse: 12 };
+export const BOW_PRACTICE = 10;
+/** Practice gained at each quarter day with butts, and lost without. */
+export const PRACTICE_UP = 2;
+export const PRACTICE_DOWN = 1;
+
+// ---- The road.
+export type Pace = 'foot' | 'ride' | 'drive';
+/** Ticks a step over open ground. Beasts are driven at a beast's pace. */
+export const PACE: Record<Pace, number> = { foot: 9, ride: 7, drive: 12 };
+export const CLIMB = 3;
+export const SOFT = 4;
+export const FORD = 24;
+
+// ---- Watching.
+export const SIGHT = 25;
+export const SIGHT_LEVEL = 5;
+export const SIGHT_HEIGHT_MOST = 12;
+
+// ---- Towers.
+/** Grown people a tower or a strong hall holds, for each level. */
+export const ROOM = 24;
+export const HALL_HOLDS = 3;
+export const isTower = (b: Building): boolean => b.up && (b.kind === 'pele' || (b.kind === 'hall' && b.level >= HALL_HOLDS));
+export const roomIn = (b: Building): number => (isTower(b) ? b.level * ROOM : 0);
+/** Nothing within so many steps of a tower with people in it can be touched. */
+export const reachOf = (b: Building): number => 8 + b.level * 2;
+/** Loads of food carried in when a siege begins, for each level. */
+export const LARDER = 10;
+/** People within so many steps make for a besieged tower. */
+export const FLEE = 14;
+
+// ---- Raids.
+/** Ticks at the work: driving out stock, or setting a fire. */
+export const LIFT_TICKS = 140;
+export const BURN_TICKS = 180;
+export const GATHER_TICKS = 60;
+/** Men it takes to carry a load off, or drive a beast. */
+export const MEN_A_BEAST = 2;
+/** What a beast is worth on the hoof, in ticks of a vaccary's work: what is lost there is what is gained elsewhere. */
+export const BEAST_TICKS = 170;
+/** Men at a post step out to meet whoever comes within so many steps. */
+export const MEET = 3;
+/** A raid that has not finished its business by now goes home. */
+export const RAID_MOST = 3 * SEASON;
+export const CHASE_MOST = 2 * SEASON;
+export const SIEGE_MOST = 3 * SEASON;
+/** Chance in a hundred that somebody caught in the open where raiders are at work is killed. */
+export const CAUGHT = 40;
+export const NEVER_BURNT: readonly Kind[] = ['hall', 'pele', 'bridge', 'store', 'quay'];
+/** A homeless household gives up after so long. */
+export const HOMELESS = 2 * SEASON;
+
+// ---- Trouble. A look every TROUBLE ticks; one raid on a quiet dale in 4, 3 and 2 years.
+export const TROUBLE = 200;
+export const ONE_IN: Record<Difficulty, number> = { gentle: 44, fair: 33, hard: 22 };
+export const STRONG: Record<Difficulty, number> = { gentle: 80, fair: 100, hard: 120 };
+export const BIGGEST = 30;
+
+// ---- Feuds.
+export const HEAT = { lift: 14, burn: 25, dead: 6, siege: 20, taken: 25 } as const;
+export const FAVOUR = { lift: -12, burn: -25, dead: -3, siege: -15, taken: -40 } as const;
+export const STANDING = { lift: -3, burn: -6, dead: -1, siege: -5, taken: -15 } as const;
+export const GRUDGE = 15;
+export const FEUD_FAVOUR = 15;
+export const RAID_HEAT = 25;
+export const SIEGE_HEAT = 75;
+export const PRICE_DEAD = 480;
+export const PRICE_BURNT = 120;
+/** What a lifted load or beast is put at when the tally is cast: the price of a load of meat. */
+export const PRICE_LIFTED = 24;
+export const TRUCE = 5 * YEAR;
+export const PERCY_FEE = 120;
+export const RANSOM = 240;
+
+export const newGuard = (): Guard => ({ men: noMen(), from: [], away: noMen(), awayFrom: [], ready: 0, pent: 0, post: -1, since: 0, served: 0, posture: 'stand', shut: false, practice: 0, dead: 0, burnt: 0 });
+export const newWar = (rng: number, houses: number): War => ({ rng, bands: [], fights: [], sieges: [], feuds: [], grudge: new Array(houses + 1).fill(100), reports: [], taken: [] });
+
+const rows = (l: readonly [number, number][]): [number, number][] => l.map(([b, n]) => [b, n]);
+export const copyGuard = (g: Guard): Guard => ({ ...g, men: { ...g.men }, from: rows(g.from), away: { ...g.away }, awayFrom: rows(g.awayFrom) });
+export const copyWar = (w: War): War => ({
+  ...w, bands: w.bands.map(b => ({ ...b, men: { ...b.men }, loot: b.loot.map(([g, n]) => [g, n] as [typeof g, number]), from: rows(b.from) })), fights: w.fights.map(f => ({ ...f })), sieges: w.sieges.map(x => ({ ...x })),
+  feuds: w.feuds.map(f => ({ ...f, done: { ...f.done }, had: { ...f.had } })), grudge: w.grudge.slice(), reports: w.reports.slice(), taken: w.taken.map(x => ({ ...x })),
+});

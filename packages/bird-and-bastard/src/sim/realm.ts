@@ -14,6 +14,9 @@ import { growTurn } from './plan';
 import { roll } from './rng';
 import { GOODS, GOOD_NAME, PRICE, SEASON, YEAR, noStock, seasonOf, yearOf } from './rules';
 import { settleDale } from './state';
+import { WAR_LOOK, newWar } from './warrules';
+import { abroad, landPasses, warTurn } from './warfare';
+import { seedFromString } from './rng';
 import { draft, foodInStore, run, tell } from './tick';
 import type { GameAction, GameState, Good, House, HouseKey, Lease, Realm, Suit, Way } from './types';
 
@@ -39,10 +42,12 @@ export const WED_PEACE = 10 * YEAR;
 export const FIRST_MANORS = 3;
 
 export const houseName = (s: GameState, i: number) => (i === 0 ? 'your house' : HOUSES.find(h => h.key === s.realm!.houses[i - 1].key)!.name);
-const the = (s: GameState, i: number) => (s.realm!.houses[i - 1].key === 'furness' ? 'the abbey' : houseName(s, i));
-const The = (s: GameState, i: number) => { const t = the(s, i); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const the = (s: GameState, i: number) => (s.realm!.houses[i - 1].key === 'furness' ? 'the abbey' : houseName(s, i));
+export const The = (s: GameState, i: number) => { const t = the(s, i); return t.charAt(0).toUpperCase() + t.slice(1); };
 const ofHouse = (s: GameState, i: number) => HOUSES.find(h => h.key === s.realm!.houses[i - 1].key)!;
 export const dales = (s: GameState): GameState[] => [s, ...(s.realm?.houses.map(h => h.dale) ?? [])];
+/** The manor a node lies in, by name. */
+export const placeName = (s: GameState, node: number): string => manorsOf(s).manors[manorsOf(s).of[node]].name;
 export const manorOf = (s: GameState, id: number): Manor | undefined => manorsOf(s).manors[id];
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 
@@ -58,10 +63,11 @@ export function foundRealm(s: GameState): void {
       dale: { ...settleDale({ id: `${s.id}/${h.key}`, name: h.seat, createdAt: s.createdAt, seed: s.seed, setup }, i + 1, null), news: [] },
     })),
   };
+  if (s.setup.conflict) s.war = newWar(seedFromString(`${s.seed}/war`), s.realm.houses.length);
   s.news.push({ tick: 0, text: 'Pennington, Hudleston and the abbey have halls along the valley. The rest is waste, or held by freeholders.', tone: 'plain' });
 }
 
-const draftRealm = (r: Realm): Realm => ({
+export const draftRealm = (r: Realm): Realm => ({
   ...r, owner: r.owner.slice(), sale: r.sale.map(x => ({ ...x })), leases: r.leases.map(x => ({ ...x })), suits: r.suits.map(x => ({ ...x })),
   walling: r.walling.map(x => ({ ...x })), gained: { ...r.gained }, houses: r.houses.map(h => ({ ...h, deeds: h.deeds.slice(), memo: { ...h.memo } })),
 });
@@ -226,9 +232,11 @@ export function giftWorth(s: GameState, a: Extract<GameAction, { type: 'GIFT' }>
   return PRICE[a.good] * a.n * (d && food && foodInStore(d) < homesIn(d) ? 2 : 1);
 }
 
-function deed(s: GameState, i: number, by: number, text: string): void {
+/** The most a house can think of you: a burning is remembered past all mending (War.grudge). */
+const favourMost = (s: GameState, i: number) => s.war?.grudge[i] ?? 100;
+export function deed(s: GameState, i: number, by: number, text: string): void {
   const h = s.realm!.houses[i - 1];
-  h.favour = clamp(h.favour + by);
+  h.favour = clamp(h.favour + by, 0, favourMost(s, i));
   h.deeds.push({ year: yearOf(s.tick), text, by });
   if (h.deeds.length > 8) h.deeds.shift();
 }
@@ -334,11 +342,11 @@ function gain(s: GameState, id: number, way: Way): void {
   passTo(s, id, 0);
 }
 /** A manor changes hands. */
-function passTo(s: GameState, id: number, to: number): void {
+export function passTo(s: GameState, id: number, to: number): void {
   const r = s.realm!;
   const from = r.owner[id];
   const d = open(s, to);
-  if (from >= 0) handOver(open(s, from), d, manorsOf(s), id);
+  if (from >= 0) { const f = open(s, from); landPasses(s, id, from); handOver(f, d, manorsOf(s), id); }
   d.holds = [...d.holds!, id].sort((a, b) => a - b);
   r.owner[id] = to;
   r.sale = r.sale.filter(x => x.manor !== id);
@@ -403,12 +411,15 @@ export function advanceAll(before: GameState, ticks: number): GameState {
   if (!before.realm) return run(before, ticks);
   let s = before;
   for (let left = ticks; left > 0 && s.status === 'active'; ) {
-    const n = Math.min(left, COURT - (s.tick % COURT));
+    // With bands abroad the valley is looked at five times as often; with none, only at the court's looks.
+    const every = abroad(s) ? WAR_LOOK : COURT;
+    const n = Math.min(left, every - (s.tick % every));
     const mine = run(s, n);
     const gone = mine.tick - s.tick;
     left -= n;
     s = { ...mine, realm: { ...s.realm!, houses: s.realm!.houses.map(h => (h.failed || h.dale.status !== 'active' ? h : { ...h, dale: run(h.dale, gone) })) } };
     if (s.tick % COURT === 0) { s.realm = draftRealm(s.realm!); court(s); }
+    if (s.war && s.tick % WAR_LOOK === 0 && s.status === 'active') warTurn(s);
   }
   return s;
 }
@@ -427,6 +438,7 @@ function court(s: GameState): void {
       return;
     }
     if (s.tick % every === (k * COURT) % every) {
+      if (s.war && (s.war.feuds.some(f => f.house === k + 1 && f.heat > 0) || s.war.bands.some(b => b.against === k + 1 && b.seen > 0))) h.memo.raided = s.tick;
       h.dale = growTurn(h.dale, h.memo, every);
       // Its own news and old accounts are nobody's business, and would only fill the save.
       h.dale = { ...h.dale, news: [], accounts: h.dale.accounts.slice(-1) };
@@ -486,14 +498,14 @@ function michaelmas(s: GameState): void {
     } else if (x.until - s.tick <= YEAR && h.favour < LEASE_FAVOUR(h)) tell(s, `The lease of ${name} has a year to run, and ${the(s, x.of)} does not mean to renew it.`, 'bad');
     pay(s, 'land', x.rent);
     pay(open(s, x.of), 'received', x.rent);
-    h.favour = clamp(h.favour + 1);
+    h.favour = clamp(h.favour + 1, 0, favourMost(s, x.of));
   }
   r.houses.forEach((h, k) => {
     if (h.failed) return;
     const i = k + 1;
     h.courted = 0;
     // Time heals, slowly; kinship warms; and nobody likes a neighbour who swallows the valley.
-    h.favour = clamp(h.favour + Math.sign(50 - h.favour) + (h.wed ? 2 : 0) - (s.holds!.length > h.dale.holds!.length + 4 ? 2 : 0));
+    h.favour = clamp(h.favour + Math.sign(50 - h.favour) + (h.wed ? 2 : 0) - (s.holds!.length > h.dale.holds!.length + 4 ? 2 : 0), 0, favourMost(s, i));
     landHungry(s, i, l);
   });
   // Freeholders die, marry and fall into debt: some of them sell each year.

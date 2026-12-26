@@ -1,0 +1,61 @@
+/**
+ * Three ways of living beside dangerous neighbours, for the ladder, the harness and the saves the pictures are looked at
+ * with. All three run their dale by the same planner and the same policy for land; they differ only about war.
+ *   careless: does nothing about it, before or during.
+ *   ready:    a tower, a beacon, butts and arms before 1351; answers by posture; settles its feuds.
+ *   raider:   ready, and rides out against a neighbour whenever the chance looks good.
+ */
+import { growTurn } from '../src/sim/plan';
+import { homesIn } from '../src/sim/growth';
+import { processAction, refusal } from '../src/sim/orders';
+import { YEAR, seasonOf } from '../src/sim/rules';
+import { count, feudWith, levyForecast, mostMen, noMen, raidForecast, raidTargets, termsOf } from '../src/sim/war';
+import type { GameAction, GameState, Memo, Men } from '../src/sim/types';
+import { landTurn } from './realm';
+
+export type Way = 'careless' | 'ready' | 'raider';
+/** So many men, bills before bows. */
+export function muster(s: GameState, n: number): Men {
+  const most = mostMen(s);
+  const men = noMen();
+  men.bill = Math.min(n, most.bill);
+  men.bow = Math.min(n - men.bill, most.bow);
+  return men;
+}
+export function warTurnOf(s: GameState, way: Way, memo: Memo): GameState {
+  const w = s.war;
+  if (!w || s.status !== 'active') return s;
+  const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
+  if (way === 'careless') { order({ type: 'POSTURE', posture: 'none' }); return s; }
+  // From the fifth year on, a house that means to be ready builds and arms as one that has been raided already.
+  if (s.tick > 4 * YEAR && homesIn(s) >= 12) memo.raided = s.tick;
+  for (const f of w.feuds) {
+    const t = termsOf(s, f.house);
+    if (way === 'ready' && t?.willing && (!t.youPay || s.silver > t.pence + 300)) order({ type: 'SETTLE', house: f.house });
+    else if (way === 'ready' && t && !t.youPay && t.pence > 0 && s.silver > 600) order({ type: 'ARBITRATE', house: f.house });
+  }
+  if (way !== 'raider' || seasonOf(s.tick) === 2) return s;
+  const busy = w.bands.some(b => b.side === 0 || b.against === 0) || s.guard!.shut;
+  if (busy || (memo.rode ?? -9999) > s.tick - YEAR) return s;
+  for (const house of [1, 2, 3]) {
+    if ((feudWith(s, house)?.truce ?? 0) > s.tick || s.realm!.houses[house - 1].failed) continue;
+    const men = count(s.guard!.men) ? s.guard!.men : muster(s, Math.min(14, 6 + Math.floor(homesIn(s) / 5)));
+    if (count(men) < 6) continue;
+    for (const x of raidTargets(s, house).slice(0, 4)) {
+      const f = raidForecast(s, house, x.id, men, 'lift');
+      if (!f || f.odds < 70 || f.beasts + f.loot.reduce((n, l) => n + l[1], 0) < 3) continue;
+      if (!count(s.guard!.men)) { if ((levyForecast(s, men, null)?.harvest ?? 0) > 6 || !order({ type: 'LEVY', men, manors: null })) return s; }
+      if (order({ type: 'RAID', house, target: x.id, men, aim: 'lift' })) { memo.rode = s.tick; return s; }
+    }
+  }
+  if (count(s.guard!.men)) order({ type: 'STAND_DOWN' });
+  return s;
+}
+export function playWar(s: GameState, until: number, way: Way, memo: Memo = {}, each?: (s: GameState) => boolean | void, every = 100): GameState {
+  while (s.status === 'active' && s.tick < until) {
+    if (s.tick % 100 === 0) s = warTurnOf(landTurn(growTurn(s, memo)), way, memo);
+    s = processAction(s, { type: 'ADVANCE', ticks: every });
+    if (each?.(s)) break;
+  }
+  return s;
+}
