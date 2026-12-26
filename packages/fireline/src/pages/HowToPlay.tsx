@@ -866,7 +866,7 @@ export default function HowToPlay() {
             air: the <strong>{UNITS.lifter.name}</strong> carries four vehicles or tanks (or eight infantry) and the{' '}
             <strong>{UNITS.blackhawk.name}</strong> eight infantry under its door guns. Right-click either with units selected to
             board, fly it over and press Unload (F) to set them down where it lands. The Expanse is drawn twice as wide as other maps
-            of its size, and its aircraft fly faster.
+            of its size, and its aircraft fly a little faster still.
           </p>
           <Grid kinds={AIR_MENU} />
         </Section>

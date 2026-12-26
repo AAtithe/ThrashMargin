@@ -3416,6 +3416,13 @@ export interface SkirmishSetup {
    */
   sharpCommander?: boolean;
   /**
+   * 2026-12-25: every aircraft but the Air strike's Sonic Jet flies SWIFT_AIR times as fast (air.ts,
+   * research.ts airSpeedOf). On only when exactly true, and then only is it written on a normalised
+   * setup: absent on older setups, saves, replays and matches, which fly exactly as before. Never in a
+   * mission. DEFAULT_SETUP and the Grand War presets turn it on; there is no lobby switch.
+   */
+  swiftAir?: boolean;
+  /**
    * 2026-12-12 (aiPlans.ts): long-game plans. From ten minutes in, each computer seat commits to one of
    * four hidden plans (Siege, Strangle, Skies, Hammer), reviews it every four minutes and changes it
    * when it is failing. On only when exactly true: absent on older setups, so they play exactly as
@@ -3651,6 +3658,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   // 2026-12-12: long-game plans, on for a new skirmish (aiPlans.ts).
   longPlans: true,
   foe: null,
+  // 2026-12-25: faster aircraft, on for a new skirmish.
+  swiftAir: true,
 };
 /**
  * A battle with no setup recorded: saves from before setups, and createInitialState called without
@@ -3705,6 +3714,7 @@ export const LEGACY_SETUP: SkirmishSetup = {
   // 2026-12-12: long-game plans, off (aiPlans.ts).
   longPlans: false,
   foe: null,
+  // swiftAir (2026-12-25) is written only when on, so the original game has no such key: off.
 };
 /**
  * Grand War's presets (fireline-grand-war-design.md, section 4). Each states every key of the setup
@@ -3762,6 +3772,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   // 2026-12-12: long-game plans, off (aiPlans.ts).
   longPlans: false,
   foe: null,
+  // 2026-12-25: faster aircraft, on in every Grand War preset.
+  swiftAir: true,
   grand,
 });
 export const GRAND_PRESETS: Record<GrandPreset, SkirmishSetup> = {
@@ -4898,6 +4910,15 @@ export const ARSENAL_SHIP_CAP = 4;
 export const ARSENAL_HOLD_TICKS = 4800;
 /** The Expanse map: every aircraft flies this much faster (research.ts airSpeedOf); exactly 1 elsewhere. */
 export const EXPANSE_AIR_SPEED = 1.6;
+/** `setup.swiftAir`: every aircraft but the Sonic Jet flies this much faster. The Expanse keeps its own, larger figure. */
+export const SWIFT_AIR = 1.5;
+/**
+ * With swift aircraft, a bomb falls for this many ticks and the bombs of a run come this many apart, in place
+ * of FLIGHT_TICKS.bomb (6) and BOMB_GAP (4): so a bomb lands as far ahead as it always did, and a run stays
+ * about as tight (1 tile between a Bomber's bombs, 0.9 before). Without them a run half missed its target.
+ */
+export const SWIFT_BOMB_FLIGHT = 4;
+export const SWIFT_BOMB_GAP = 3;
 /** Ticks of one team's infantry beside a site, alone, to take it: 10 seconds. */
 export const SITE_CAPTURE_TICKS = 100;
 /** How close infantry must stand to capture: tiles from the footprint's edge. */

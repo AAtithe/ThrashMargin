@@ -137,11 +137,12 @@ import {
   JAM_DAMAGE,
   JAM_RADIUS,
   RADAR_RANGE,
+  isAirKind,
 } from '../sim/rules';
 import { buildTicksFor, costFor, hasBuilding, hasProducer, lineCount, maxHpOf, powerOf, queueCap, readyStructure, researchMissing, researchModeOf, researchShort, techAllowed, unlocked } from '../sim/state';
 import { airCount, airRoom, padSpot } from '../sim/air';
 import { buildingSpecFor, buildingSpecOf, factionOf, menuOf, unitSpecFor } from '../sim/specs';
-import { doctrineOf, doctrineProblem, hasUpgrade, researchCostOf, researchProblem, researchTicksOf } from '../sim/research';
+import { airSpeedOf, doctrineOf, doctrineProblem, hasUpgrade, researchCostOf, researchProblem, researchTicksOf } from '../sim/research';
 import { cargoMaxOf, inModuleOrder, loadoutCost, loadoutOf, queueCostFor } from '../sim/loadout';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
 import { FONT, UI, money } from '../theme';
@@ -358,7 +359,8 @@ export function statsOf(
     rows.push({ label: 'Power', value: b.power > 0 ? `+${b.power}` : `${b.power}` });
     rows.push({ label: 'Size', value: `${b.w}×${b.h} tiles` });
   }
-  if (u) rows.push({ label: 'Speed', value: `${(u.speed * TICKS_PER_SECOND).toFixed(1)} tiles/s` });
+  // An aircraft's real speed in this battle: swift aircraft, Avionics and the Expanse (airSpeedOf).
+  if (u) rows.push({ label: 'Speed', value: `${(u.speed * (state && isAirKind(kind as UnitKind) ? airSpeedOf(state, owner, kind as UnitKind) : 1) * TICKS_PER_SECOND).toFixed(1)} tiles/s` });
   rows.push({ label: 'Sight', value: `${spec.sight} tiles` });
   const w = spec.weapon;
   if (w) {

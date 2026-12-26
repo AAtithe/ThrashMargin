@@ -261,6 +261,8 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   // round7:adaptive end.
   // Round 9: the sharper commander, on only when exactly true (absent on an older setup: off).
   const sharpCommander = r.sharpCommander === true;
+  // 2026-12-25: faster aircraft, on only when exactly true, and written only then (older setups stay as they were).
+  const swiftAir = r.swiftAir === true;
   // 2026-12-12: long-game plans (aiPlans.ts), on only when exactly true (absent on an older setup: off).
   const longPlans = r.longPlans === true;
   // 2026-12-12: the commander's memory of this player (aiMemory.ts): kept only when well formed.
@@ -309,7 +311,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
   // Naval Command (round 12; navalcommand.ts): likewise.
   const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
-  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, generalCommand, commandPost, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, generalCommand, commandPost, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(swiftAir ? { swiftAir } : {}), ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */

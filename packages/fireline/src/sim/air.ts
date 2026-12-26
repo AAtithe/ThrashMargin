@@ -5,6 +5,8 @@ import {
   AIR_AMMO,
   AIR_EDGE,
   BOMB_GAP,
+  SWIFT_BOMB_FLIGHT,
+  SWIFT_BOMB_GAP,
   BOMB_PATCH,
   FLIGHT_TICKS,
   FUEL_RESERVE,
@@ -34,7 +36,7 @@ import {
   type Weapon,
 } from './rules';
 import { migrateLoadouts } from './loadout';
-import { airDamageMulOf, airSpeedOf, damageMulOf, migratePaths, migrateResearch, rearmMulOf, researchTicksOf, splashMulOf } from './research';
+import { airDamageMulOf, airSpeedOf, damageMulOf, migratePaths, migrateResearch, rearmMulOf, researchTicksOf, splashMulOf, swiftAirOn } from './research';
 import { erasOn } from './eras';
 // round7:fortification: a save's research is checked against the lines its battle offers.
 import { linesFor } from './fortify';
@@ -164,7 +166,7 @@ export function padSpot(s: GameState, pad: Building, u: Unit): { x: number; y: n
 function fly(s: GameState, u: Unit, x: number, y: number): boolean {
   const tx = Math.max(AIR_EDGE, Math.min(s.mapW - AIR_EDGE, x));
   const ty = Math.max(AIR_EDGE, Math.min(s.mapH - AIR_EDGE, y));
-  const sp = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner);
+  const sp = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner, u.kind);
   const dx = tx - u.x;
   const dy = ty - u.y;
   const d = Math.sqrt(dx * dx + dy * dy);
@@ -271,7 +273,7 @@ export function updateAircraft(s: GameState, u: Unit, h: AirHooks): void {
   if (u.order.type === 'rearm' || u.bombRun || (s.tick + u.id) % 5 !== 0) return;
   const base = nearestBase(s, u);
   if (!base) return;
-  const sp = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner);
+  const sp = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner, u.kind);
   if (u.fuel > dist(u.x, u.y, base.x, base.y) + FUEL_TURN_MARGIN + sp * 6) return;
   if (base.deck) {
     u.deck = base.deck;
@@ -496,8 +498,10 @@ function bomberAttack(s: GameState, u: Unit, w: Weapon, t: Target): void {
  * that weapon's own (tick.ts lands them as it does every projectile).
  */
 function dropBomb(s: GameState, u: Unit, w: Weapon): void {
-  const flight = FLIGHT_TICKS.bomb;
-  const ahead = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner) * flight;
+  // Swift aircraft: a shorter fall and gap, so the bombs land where they always did (SWIFT_BOMB_FLIGHT).
+  const swift = swiftAirOn(s);
+  const flight = swift ? SWIFT_BOMB_FLIGHT : FLIGHT_TICKS.bomb;
+  const ahead = unitSpecOf(s, u).speed * airSpeedOf(s, u.owner, u.kind) * flight;
   const toX = Math.max(0, Math.min(s.mapW, u.x + u.fx * ahead));
   const toY = Math.max(0, Math.min(s.mapH, u.y + u.fy * ahead));
   const mul = vetMul(u) * damageMulOf(s, u.owner) * airDamageMulOf(s, u.owner);
@@ -539,7 +543,7 @@ function dropBomb(s: GameState, u: Unit, w: Weapon): void {
       });
   }
   u.ammo = (u.ammo ?? 0) - 1;
-  u.cooldown = BOMB_GAP;
+  u.cooldown = swift ? SWIFT_BOMB_GAP : BOMB_GAP;
 }
 
 /** Home to the Helipad, land, and take on a load every REARM_TICKS until full. */

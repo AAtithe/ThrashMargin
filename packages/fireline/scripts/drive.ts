@@ -140,6 +140,7 @@ import { sections as navalCommandSections } from './drive-navalcommand';
 import { sections as islandMapsSections } from './drive-islandmaps';
 // Island and Expanse, round two (fireline-maps-island-expanse-2.md): no way across on foot, the airlift, the carrier, fuel, the Sonic Jets.
 import { sections as islandMaps2Sections } from './drive-islandmaps2';
+import { sections as swiftAirSections } from './drive-swiftair';
 // Round 9: the sharper commander (setup.sharpCommander), from scripts/drive-commander9.ts.
 import { sections as commander9Sections } from './drive-commander9';
 // Long-game plans and the remembered foe (2026-12-12), from scripts/drive-plans.ts.
@@ -3122,7 +3123,7 @@ function missileTests(): void {
 
 function setupTests(): void {
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false, longPlans: false }), 'an empty setup is the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false, longPlans: false, swiftAir: undefined }), 'an empty setup is the default, bar the structure toggles, characters and events');
   const junk = normaliseSetup({ map: 'moon' as never, tech: 'x' as never, ore: 'y' as never, credits: 999999 });
   ok(junk.map === DEFAULT_SETUP.map && junk.tech === DEFAULT_SETUP.tech && junk.ore === DEFAULT_SETUP.ore, 'unknown choices fall back to the default');
   ok(junk.credits === SETUP_CREDITS_MAX && normaliseSetup({ credits: 5 }).credits === SETUP_CREDITS_MIN, 'credits are clamped');
@@ -3453,6 +3454,8 @@ if (!CAMPAIGN_ONLY) {
     ...navalCommandSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...islandMapsSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...islandMaps2Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
+    // Swift aircraft (2026-12-25), from scripts/drive-swiftair.ts.
+    ...swiftAirSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     // Round 9: the sharper commander, from scripts/drive-commander9.ts.
     ...commander9Sections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
     ...plansSections.map(([name, fn]): [string, () => void] => [name, () => fn(ok)]),
