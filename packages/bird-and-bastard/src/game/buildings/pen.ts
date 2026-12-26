@@ -11,6 +11,12 @@ export interface Anchors {
   smoke: { x: number; y: number; k: number; always: boolean }[];
   glow: { x: number; y: number; r: number }[];
   work: { x: number; y: number; act: Act }[];
+  /** Where people come out, on the ground before the door. */
+  door?: P2;
+  /** Where somebody stands to hoe the garden: at its open front. */
+  bed?: P2;
+  /** Open ground within the wall, where a few may gather. */
+  green?: P2;
 }
 /** Something that moves, drawn each frame by live.ts. */
 export type Live =
@@ -21,7 +27,7 @@ export type Live =
   | { t: 'hung'; p: P2; q: P2; drop: number; c: string[]; seed: number }
   | { t: 'awning'; x: number; y: number; w: number; d: number; h: number; c: string; seed: number }
   | { t: 'boat'; x: number; y: number; l: number; a: number; mast?: number; seed: number }
-  | { t: 'beast'; kind: 'cow' | 'sheep' | 'pony'; x: number; y: number; dir: 1 | -1; seed: number }
+  | { t: 'beast'; kind: 'cow' | 'sheep' | 'pony'; x: number; y: number; dir: 1 | -1; seed: number; tack?: boolean }
   | { t: 'steam'; x: number; y: number; s: number }
   | { t: 'ripple'; x: number; y: number; rx: number; ry: number };
 export interface Part { x: number; y: number; o: HouseShape }
@@ -31,7 +37,7 @@ export const CUT = '#c2a67a';
 export const PLANK = '#8d7152';
 
 /** Fractions of a building's things that are there yet; a finished one has them all. */
-export interface PenOptions { limit?: number; houses?: boolean }
+export interface PenOptions { limit?: number; houses?: boolean; /** Nobody lives there: no light, no beast, no cat. */ empty?: boolean }
 
 export class Pen {
   readonly parts: Part[] = [];
@@ -51,7 +57,7 @@ export class Pen {
   of(a: number, b: number): number { return a + this.r() * (b - a); }
   pick<T>(l: readonly T[]): T { return l[Math.floor(this.r() * l.length)]; }
   /** Whether the next thing is there yet. Its place in the stream of chance is kept either way. */
-  private there(): boolean { return this.count++ < (this.o.limit ?? Infinity); }
+  there(): boolean { return this.count++ < (this.o.limit ?? Infinity); }
 
   smoke(x: number, y: number, k = 1, always = false): void { this.anchors.smoke.push({ x, y, k, always }); }
   glow(x: number, y: number, r: number): void { this.anchors.glow.push({ x, y, r }); }
@@ -64,6 +70,24 @@ export class Pen {
     const m = this.o.houses === false && !o.base ? [] : this.st.house(x, y, o);
     if (smoke) m.slice(0, 2).forEach(([a, b], i) => { if (i === 0 || smoke === 'home') this.smoke(a, b, k * (i ? 0.7 : 1), smoke === 'home'); });
     return m;
+  }
+
+  /** A roof leaning against something taller. It is part of the yard to a building site: it comes when the house is up. */
+  lean(x: number, y: number, o: HouseShape): void { this.count++; this.st.lean(x, y, o); }
+  /** A louvre over a hearth in the middle of the floor. (u) is how far along the ridge it sits. */
+  louvre(x: number, y: number, o: HouseShape, u = 0.12, k = 1, smoke: 'home' | 'work' = 'home', big = 1): void {
+    const { l, d, h = 19, a = 0 } = o;
+    const [X, Y] = Stage.frame(x, y, a)(u * l, 0, 0);
+    const top = h + (o.r ?? d * 0.62);
+    const n = Math.abs(Math.sin(a));
+    const { st } = this;
+    if (this.o.houses !== false) {
+      st.at(Y + d * 0.3 + n * l * 0.5 + 5.9, () => { const [i, j] = up([X, Y, top - 1]); const g = st.g; const q = g.createRadialGradient(i, j + 2, 0, i, j + 2, 9); q.addColorStop(0, 'rgba(18,12,9,.5)'); q.addColorStop(1, 'rgba(18,12,9,0)'); g.fillStyle = q; g.fillRect(i - 9, j - 7, 18, 18); });
+      st.house(X, Y, { l: 5 * big, d: 4.2 * big, h: 2.6 * big, r: 2.4 * big, a, base: top - 2, wall: 'board', roof: o.roof === 'slate' ? 'slate' : 'shingle', door: null, win: [], gwin: [], sort: 6 + d * 0.2 + n * l * 0.5 });
+      // Slats, with the soot of years on them.
+      st.at(Y + d * 0.3 + n * l * 0.5 + 12, () => { const R = Stage.frame(X, Y, a); if (n < 0.75) for (const z of [0.4, 1.2, 2]) st.line(up(R(-1.9 * big, 2.2 * big, top - 1.8 + z * big)), up(R(1.9 * big, 2.2 * big, top - 1.8 + z * big)), '#130d0a', 0.5 * big); });
+    }
+    this.smoke(X, Y - (top + 5) * K, k, smoke === 'home');
   }
 
   // ---- The ground -------------------------------------------------------------------------------------------------
@@ -90,21 +114,42 @@ export class Pen {
     if (!this.there()) return;
     st.at(y, () => d.forEach(([i, h, z]) => st.line([x + i * 0.4 * s, y], [x + i * s, y - h * s], this.snow ? '#a9a48e' : z < 0.4 ? '#7f8a4c' : z < 0.8 ? '#5a6b38' : '#9a9a5c', 0.6)));
   }
-  /** A bed of worts and beans. */
+  /** A bed of worts, each row its own: coleworts, leeks, onions, beans on sticks, or herbs run to flower. */
   plot(x: number, y: number, w: number, h: number): void {
+    // Under everything that stands, but through the stage: nobody digs a garden before there is a house.
+    this.st.at(-900 + y, () => this.sown(x, y, w, h));
+  }
+  private sown(x: number, y: number, w: number, h: number): void {
     const { st } = this;
     const g = st.g;
     st.poly([[x - 1, y + 1], [x + w * 0.5, y - 0.6], [x + w + 1, y], [x + w + 0.4, y + h], [x + w * 0.4, y + h + 1], [x, y + h]], this.snow ? '#c3c8ca' : '#54422c');
+    if (!this.snow) for (let i = 0; i < (w * h) / 4; i++) st.disc(x + this.of(0.5, w - 0.5), y + this.of(0.6, h - 0.6), this.of(0.25, 0.7), this.r() < 0.5 ? 'rgba(28,18,10,.4)' : 'rgba(142,116,80,.4)');
+    let last = -1;
     for (let j = 3.4; j < h; j += 4.4) {
       st.line([x + 1, y + j + 1.6], [x + w - 1, y + j + 1.2], 'rgba(20,12,6,.4)', 1);
-      const kind = this.r();
-      for (let i = 2; i < w - 1; i += this.of(2.8, 4)) {
-        const [X, Y] = [x + i, y + j + this.of(-0.5, 0.5)];
-        if (this.season === 3) { if (this.r() < 0.5) st.line([X, Y], [X + 0.4, Y - 1.6], '#6c6a4c', 0.6); continue; }
-        const big = this.season === 0 ? 0.6 : 1;
-        const c = kind < 0.4 ? '#74905a' : kind < 0.75 ? '#5f7f3f' : '#88935a';
-        st.disc(X + 0.6, Y + 0.6, 1.4 * big, 'rgba(14,18,8,.5)');
-        for (let k = 0; k < 5; k++) st.disc(X + this.of(-1.1, 1.1) * big, Y - 0.4 + this.of(-0.9, 0.7) * big, this.of(0.4, 0.85) * big, lit(c, this.of(0.75, 1.25)));
+      st.line([x + 1, y + j - 0.4], [x + w - 1, y + j - 0.7], 'rgba(156,130,92,.22)', 0.8);
+      let kind = Math.floor(this.r() * 5);
+      if (kind === last) kind = (kind + 1) % 5;
+      last = kind;
+      const step = [3.6, 1.7, 2, 3.2, 2.6][kind];
+      for (let i = 2; i < w - 1; i += step * this.of(0.88, 1.12)) {
+        const [X, Y] = [x + i, y + j + this.of(-0.4, 0.4)];
+        const [z, z2] = [this.r(), this.r()];
+        if (this.season === 3) { if (z < 0.4) st.line([X, Y], [X + 0.4, Y - 1.6], '#6c6a4c', 0.6); if (kind === 0 && z > 0.5) { st.disc(X, Y - 0.6, 1.1, '#5f7350'); st.disc(X - 0.2, Y - 1, 0.7, '#dfe7ea'); } continue; }
+        // One in a while the slugs have had.
+        if (z < 0.05) continue;
+        const big = (this.season === 0 ? 0.6 : 1) * (0.85 + z2 * 0.3);
+        if (kind === 0) { // coleworts: outer leaves lying open, a pale heart
+          st.disc(X + 0.7, Y + 0.6, 1.7 * big, 'rgba(14,18,8,.45)');
+          for (let k = 0; k < 7; k++) { const t = k * 0.9 + z * 3; g.fillStyle = lit(z < 0.4 ? '#6d8a62' : '#7c9468', 0.8 + (Math.cos(t) < 0 ? 0.28 : 0)); g.beginPath(); g.ellipse(X + Math.cos(t) * 1.05 * big, Y - 0.5 + Math.sin(t) * 0.75 * big, 0.95 * big, 0.6 * big, t, 0, 7); g.fill(); }
+          st.disc(X - 0.1, Y - 0.8, 0.62 * big, '#b1bf8e');
+        } else if (kind === 1) { for (const k of [-1, 0, 1]) st.line([X, Y + 0.3], [X + k * 0.9 + (z - 0.5), Y - 2.7 * big + Math.abs(k) * 0.5], k ? '#5e7d66' : '#86a083', 0.55); st.line([X, Y + 0.4], [X, Y - 0.5], '#d8dcc2', 0.6); }
+        else if (kind === 2) { for (const k of [-1, 1]) st.line([X, Y], [X + k * 0.5 + z - 0.5, Y - 2.1 * big], '#7d964e', 0.4); st.disc(X, Y + 0.2, 0.55, '#c39a62'); }
+        else if (kind === 3) { // beans up their sticks
+          st.line([X + 0.8, Y + 0.6], [X + 3.4, Y + 1.4], 'rgba(14,14,8,.26)', 0.7); st.line([X, Y], [X + (z - 0.5) * 0.8, Y - 6], '#8d7654', 0.45);
+          for (let k = 0; k < 6 * big; k++) st.disc(X + (this.r() - 0.5) * 1.6, Y - 0.6 - k * 0.85, 0.35 + this.r() * 0.4, lit(this.season === 2 ? '#9a8a4a' : '#668344', this.of(0.75, 1.25)));
+          if (this.season === 1 && z > 0.5) st.disc(X + 0.4, Y - 2.6, 0.3, '#d8c8c4');
+        } else { for (let k = 0; k < 5; k++) st.disc(X + this.of(-1.1, 1.1) * big, Y - 0.4 + this.of(-1.1, 0.6) * big, this.of(0.35, 0.75) * big, lit('#74805a', this.of(0.75, 1.25))); if (this.season < 2 && z < 0.6) st.disc(X, Y - 1.5 * big, 0.42, z < 0.3 ? '#a190b4' : '#d0c078'); }
       }
     }
     g.lineWidth = 1;
@@ -198,24 +243,47 @@ export class Pen {
       });
     });
   }
-  /** Split oak pales, driven in side by side. */
-  pale(p: P2[], h = 15): void {
+  /** Split oak pales, driven in side by side, with a ledger pegged along them. `walk` lays planks behind, for a watchman. */
+  pale(p: P2[], h = 15, walk = false): void {
     const { st } = this;
     this.along(p, 3.3, (x, y) => {
       const z = h + this.of(-1.4, 1.8);
       const j = this.of(-0.5, 0.5);
       const c = mix('#7d6549', '#8b8272', this.r() * 0.8);
       const w = this.of(1.4, 1.9);
+      const [m, n] = [this.r(), this.r()];
       if (!this.there()) return;
       st.cast([[x - 1.7, y, 0], [x + 1.7, y, 0], [x + j, y, z]]);
       st.at(y, () => {
         const t = y - z * K;
         st.poly([[x - w, y + 0.8], [x - w + j, t + 2.4], [x + j, t - 0.6], [x + w + j, t + 2.6], [x + w, y + 0.8]], lit(c, 0.5));
         st.poly([[x - w, y + 0.8], [x - w + j, t + 2.4], [x + j, t - 0.6], [x + j * 0.6 + 0.3, y + 0.8]], lit(c, 0.92));
+        // Fresh axe work at the point, a shake down the grain, a knot, and green at the foot.
+        st.poly([[x - w + j, t + 2.4], [x + j, t - 0.6], [x + j * 0.9 + 0.2, t + 2.7]], lit(mix(c, '#b09468', 0.4), 1.06));
+        st.line([x + j * 0.5 + (m - 0.5) * 1.6, t + 3 + n * 3], [x + (m - 0.5) * 1.6, t + 6 + n * 5], 'rgba(20,12,8,.5)', 0.35);
+        st.line([x - w * 0.8 + j * 0.8, t + 3], [x - w * 0.8, y - 1], 'rgba(240,214,170,.2)', 0.35);
+        if (n < 0.35) st.disc(x - 0.5, t + 5 + m * 5, 0.45, 'rgba(32,20,12,.6)');
         if (this.snow) st.line([x - w + j, t + 1.6], [x + w + j, t + 1.8], SNOW, 1.2);
-        st.line([x, y - 1.5], [x + 0.2, y + 0.8], 'rgba(30,24,14,.4)', w * 1.7);
+        st.line([x, y - 1.5], [x + 0.2, y + 0.8], m < 0.6 ? 'rgba(44,50,22,.45)' : 'rgba(30,24,14,.4)', w * 1.7);
       });
     });
+    for (let i = 0; i < p.length - 1; i++) {
+      const [a, b] = [p[i], p[i + 1]];
+      const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 12));
+      if (Math.abs(b[0] - a[0]) < 8) continue;
+      for (let k = 0; k < n; k++) {
+        const at = (t: number, z: number, out = 1.2): P3 => [a[0] + ((b[0] - a[0]) * (k + t)) / n, a[1] + ((b[1] - a[1]) * (k + t)) / n + out, z];
+        st.at(Math.max(at(0, 0)[1], at(1, 0)[1]) + 0.6, () => {
+          st.line(up(at(0, h * 0.62 - 0.6)), up(at(1.02, h * 0.62 - 0.6)), 'rgba(16,10,6,.42)', 1.3); st.line(up(at(0, h * 0.62)), up(at(1.02, h * 0.62)), '#5c4833', 1.3); st.line(up(at(0, h * 0.62 + 0.4)), up(at(1.02, h * 0.62 + 0.4)), 'rgba(196,166,122,.6)', 0.4);
+          for (const t of [0.2, 0.5, 0.8]) st.disc(...up(at(t, h * 0.62)), 0.35, '#1d150f');
+          if (!walk) return;
+          for (const t of [0.1]) { st.line(up(at(t, 0, 6)), up(at(t, h * 0.44, 6)), '#5a4632', 1.2); st.line(up(at(t, h * 0.2, 6)), up(at(t + 0.25, h * 0.42, 6)), '#6d5740', 0.7); }
+          st.poly([at(0, h * 0.46, 1.4), at(1.02, h * 0.46, 1.4), at(1.02, h * 0.46, 7), at(0, h * 0.46, 7)].map(up), lit(this.snow ? '#ccd3d6' : '#8d7455', 0.95));
+          for (const v of [3.2, 5.2]) st.line(up(at(0, h * 0.46, v)), up(at(1.02, h * 0.46, v)), 'rgba(24,15,9,.5)', 0.4);
+          st.line(up(at(0, h * 0.46 - 0.6, 7)), up(at(1.02, h * 0.46 - 0.6, 7)), '#4a3826', 1);
+        });
+      }
+    }
   }
   /** Woven hazel hurdles between stakes. */
   hurdle(p: P2[], h = 7): void {
@@ -493,11 +561,22 @@ export class Pen {
     if (load) this.heap(x, y - 2, 3.6, 3.4, load, { size: 0.9, sort: 5 });
     st.at(y + 3.4, () => { st.disc(x + 6.4, y - 1.8, 2.3, '#2e2218'); st.disc(x + 6.2, y - 2, 1.5, '#806748'); });
   }
+  /** A trunk hollowed out with an adze, or a cist of stone. */
   trough(x: number, y: number, l = 14, a = 0, wall: 'board' | 'stone' = 'board', c = '#3b5055'): void {
     if (!this.there()) return;
-    this.st.block(x, y, l, 5.4, 4, { a, wall, top: lit(wall === 'stone' ? WALL.stone : PLANK, 1.02) });
+    const { st } = this;
+    const wood = wall === 'board';
     const R = Stage.frame(x, y, a);
-    this.st.at(y + 3.4 + Math.abs(Math.sin(a)) * l * 0.4, () => { this.st.poly([R(-l / 2 + 1, -1.7, 4), R(l / 2 - 1, -1.7, 4), R(l / 2 - 1, 1.7, 4), R(-l / 2 + 1, 1.7, 4)].map(up), lit(c, 0.8)); this.st.line(up(R(-l / 3, 0.6, 4)), up(R(l / 6, 0.6, 4)), 'rgba(214,230,232,.35)', 0.6); });
+    st.block(x, y, l, 5, 3.6, { a, wall, top: lit(wood ? '#7b6348' : WALL.stone, 1) });
+    st.at(y + 3.2 + Math.abs(Math.sin(a)) * l * 0.4, () => {
+      const ring = (k: number, z: number): P2[] => [[-l / 2 + 1.6, -1.8], [l / 2 - 1.6, -1.8], [l / 2 - 0.8, 0], [l / 2 - 1.6, 1.8], [-l / 2 + 1.6, 1.8], [-l / 2 + 0.8, 0]].map(([u, v]) => up(R(u, v * k, z)));
+      st.poly(ring(1, 3.6), '#21170f');
+      // The water lies a little down, so the far side shows its wet wall.
+      st.poly(ring(0.82, 2.9), lit(c, 0.72));
+      st.line(up(R(-l * 0.3, -0.2, 3)), up(R(l * 0.08, -0.2, 3)), 'rgba(206,224,228,.42)', 0.5); st.line(up(R(l * 0.12, 0.7, 3)), up(R(l * 0.3, 0.7, 3)), 'rgba(206,224,228,.26)', 0.4);
+      st.line(up(R(-l / 2 + 1, 2.2, 3.7)), up(R(l / 2 - 1, 2.2, 3.7)), wood ? 'rgba(222,192,142,.45)' : 'rgba(240,234,214,.4)', 0.45);
+      if (wood) for (const u of [-l * 0.34, l * 0.34]) st.line(up(R(u, 2.6, 3.4)), up(R(u, 2.6, 0.2)), '#33291f', 0.6);
+    });
   }
   /** A bench or table with what lies on it. */
   bench(x: number, y: number, l: number, d: number, h: number, a = 0, top = '#957a58'): void {
