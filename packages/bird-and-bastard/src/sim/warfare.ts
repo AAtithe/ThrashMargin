@@ -11,7 +11,7 @@ import { handsOf, pay } from './manor';
 import { money } from './money';
 import { draftRealm, passTo, placeName, the, The } from './realm';
 import { roll } from './rng';
-import { FOOD, GOODS, PRICE, RULES, seasonOf } from './rules';
+import { FOOD, GOODS, GOOD_NAME, PRICE, RULES, SEASON, seasonOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
 import { mapFor } from './maps';
 import { burnDown, bury, comeBack, covered, fall, grown, letGo, march, menOut, room, sendHome, underArms } from './warmen';
@@ -19,7 +19,7 @@ import { mind } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
 import { doorAt, fieldOf, overFell, sees, spread, stride, trace, wayFor } from './warroad';
 import {
-  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, MEN_A_BEAST, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, copyWar, count, isTower, noMen,
+  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, carries, copyWar, count, isTower, noMen,
   type Pace,
 } from './warrules';
 import type { Band, BandAim, Building, Fight, GameState, Good, Men, Side, Siege, Tone, War } from './types';
@@ -161,7 +161,7 @@ function remove(t: Turn, b: Band): void {
   }
 }
 
-const listGoods = (loot: readonly [Good, number][], beasts: number): string => [...(beasts ? [`${beasts} ${beasts === 1 ? 'beast' : 'beasts'}`] : []), ...loot.map(([g, n]) => `${n} ${g}`)].join(', ');
+const listGoods = (loot: readonly [Good, number][], beasts: number): string => [...(beasts ? [`${beasts} ${beasts === 1 ? 'beast' : 'beasts'}`] : []), ...loot.map(([g, n]) => (n === 1 ? `a load of ${GOOD_NAME[g]}` : `${n} ${GOOD_NAME[g]}`))].join(', ');
 /** Back at their own door: goods to the store and through the book, beasts to the slaughter, men to where they stood. */
 function reachHome(t: Turn, b: Band): void {
   const { s } = t;
@@ -232,7 +232,7 @@ export function prizes(d: GameState, aim: BandAim, men: number): { b: Building; 
 }
 /** What so many men could carry and drive off from a building: beasts first, then the dearest goods, and never more than half of any. */
 export function takings(d: GameState, b: Building, men: number): { loot: [Good, number][]; beasts: number } {
-  let most = Math.ceil(men / MEN_A_BEAST);
+  let most = carries(men);
   const beasts = (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
   most -= beasts;
   const loot: [Good, number][] = [];
@@ -289,20 +289,21 @@ function work(t: Turn, b: Band): void {
   const house = d.buildings.filter(k => k.adults > menOut(d, k.id) && k.kind === 'cottage' && distance(m, k.node, x.node) <= 10).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id)[0];
   const killed = house && die(w, 100) * Math.max(1, grown(d)) < CAUGHT * outside ? 1 : 0;
   if (killed) { bury(d, house); if (busyHands(d) > totalHands(d)) downTools(d, busyHands(d) - totalHands(d)); }
+  // What stands in the byre and on the shelves goes with them, whether they burn the place after or not.
+  const k = takings(d, x, count(b.men));
+  for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; }
+  if (k.beasts) x.fire = s.tick + k.beasts * BEAST_TICKS;
+  b.loot = k.loot;
+  b.beasts = k.beasts;
+  const n = k.beasts + k.loot.reduce((q, l) => q + l[1], 0);
+  const what = listGoods(k.loot, k.beasts);
   if (b.aim === 'burn') {
     burnDown(d, x);
-    wrong(t, b.side, b.against, 'burn', 1, place);
-    if (b.against === 0) report(s, x.node, `${bandName(s, b)} have burnt the ${kindName(x)} at ${place}${killed ? ', and killed a man who stood in the door' : ''}.`, 'bad');
-    if (b.side === 0) report(s, x.node, `Your men have burnt the ${kindName(x)} at ${place}.`, 'plain');
+    wrong(t, b.side, b.against, 'burn', 1, place, n);
+    if (b.against === 0) report(s, x.node, `${bandName(s, b)} have burnt the ${kindName(x)} at ${place}${what ? ` and driven off ${what}` : ''}${killed ? ', and killed a man who stood in the door' : ''}.`, 'bad');
+    if (b.side === 0) report(s, x.node, `Your men have burnt the ${kindName(x)} at ${place}${what ? `, and are bringing away ${what}` : ''}.`, 'plain');
   } else {
-    const k = takings(d, x, count(b.men));
-    for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; }
-    if (k.beasts) x.fire = s.tick + k.beasts * BEAST_TICKS;
-    b.loot = k.loot;
-    b.beasts = k.beasts;
-    const n = k.beasts + k.loot.reduce((q, l) => q + l[1], 0);
     if (n) wrong(t, b.side, b.against, 'lift', n, place);
-    const what = listGoods(k.loot, k.beasts);
     if (b.against === 0) report(s, x.node, `${bandName(s, b)} have ${what ? `taken ${what} from the ${kindName(x)} at ${place}` : `found the ${kindName(x)} at ${place} empty`}${killed ? ', and killed a man who would not give way' : ''}.`, 'bad');
     if (b.side === 0) report(s, x.node, what ? `Your men have ${what} from the ${kindName(x)} at ${place}, and are coming home.` : `The ${kindName(x)} at ${place} was empty.`, what ? 'good' : 'plain');
   }
@@ -409,6 +410,14 @@ function down(t: Turn, side: Side, b: Band | null): void {
   if (b) b.men[arm]--;
   if (side !== RIDERS) fall(t.dale(side), arm, b ? b.from : null, die(t.w, 997));
 }
+/** Who they were. The parish knew them, if nobody else does: the names are of the dale and of the day. */
+const FIRST = ['John', 'William', 'Adam', 'Robert', 'Thomas', 'Hugh', 'Wat', 'Gilbert', 'Richard', 'Simon', 'Roger', 'Alan'];
+const LAST = ['Tyson', 'Benson', 'Fisher', 'Dawson', 'Nicholson', 'of the Boot', 'Gunson', 'Porter', 'of Birker', 'Walker', 'Stainton', 'Hartley', 'Sharp', 'Mossop', 'Caddy', 'Wilson', 'Fleming'];
+export function theDead(tick: number, n: number): string {
+  const names = Array.from({ length: Math.min(n, 3) }, (_, k) => `${FIRST[(Math.floor(tick / 10) + k * 5) % FIRST.length]} ${LAST[(Math.floor(tick / 10) * 3 + k * 7) % LAST.length]}`);
+  if (n > 3) names.push(`${n - 3} more`);
+  return `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} ${n > 1 ? 'are' : 'is'} dead.`;
+}
 function end(t: Turn, f: Fight, A: Band, B: Band | null, lostA: boolean): void {
   const { s, w } = t;
   w.fights = w.fights.filter(x => x !== f);
@@ -424,8 +433,9 @@ function end(t: Turn, f: Fight, A: Band, B: Band | null, lostA: boolean): void {
     const good = mine !== lostA;
     const [lost, felled] = mine ? [f.fellA, f.fellB] : [f.fellB, f.fellA];
     const who = lower(bandName(s, { side: mine ? f.sideB : f.sideA }));
+    const named = lost ? ` ${theDead(s.tick, lost)}` : '';
     const men = (n: number) => (n === 0 ? 'none' : n === 1 ? 'one man' : `${n} men`);
-    report(s, f.node, good ? `Your men have beaten ${who}. They left ${men(felled)} on the ground, and you lost ${men(lost)}.` : `Your men have broken and run from ${who}. You lost ${men(lost)}, and they ${men(felled)}.`, good ? 'good' : 'bad');
+    report(s, f.node, good ? `Your men have beaten ${who}. They left ${men(felled)} on the ground, and you lost ${men(lost)}.${named}` : `Your men have broken and run from ${who}. You lost ${men(lost)}, and they ${men(felled)}.${named}`, !good ? 'bad' : lost ? 'plain' : 'good');
   }
   const loser = lostA ? A : B;
   const winner = lostA ? B : A;
@@ -504,8 +514,8 @@ function sieges(t: Turn): void {
     look(d, tower, x);
     const place = placeName(s, tower.node);
     if (x.food === 0 && s.tick - x.since >= 100) { yields(t, x, b, tower, place); continue; }
-    const hungry = foodInStore(t.peek(b.side)) * 2 < homesIn(t.peek(b.side));
-    if ((seasonOf(s.tick) === 2 && s.tick - x.since > 100) || s.tick - x.since > SIEGE_MOST || hungry) {
+    const hungry = foodInStore(t.peek(b.side)) * 4 < homesIn(t.peek(b.side));
+    if ((seasonOf(s.tick) === 2 && s.tick - x.since > SEASON) || s.tick - x.since > SIEGE_MOST || hungry) {
       rise(t, x);
       const why = hungry ? 'Their own food has failed' : seasonOf(s.tick) === 2 ? 'Their corn is ripe' : 'They have sat long enough';
       if (x.against === 0) report(s, tower.node, `${why}. ${bandName(s, b)} have gone from the tower at ${place}.`, 'good');

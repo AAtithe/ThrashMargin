@@ -10,7 +10,7 @@ import { busyHands, downTools, inStore, isStore, totalHands } from './logistics'
 import { handsOf, pay } from './manor';
 import { GOODS } from './rules';
 import { tell } from './tick';
-import { ARMS_KINDS, CALL_MOST, HOMELESS, MEN_A_LOAD, MUSTER, PAY, PRACTICE_DOWN, PRACTICE_UP, count, isTower, less, noMen, plus, reachOf, roomIn } from './warrules';
+import { ARMS_KINDS, CALL_MOST, FALSE_ALARM, HOMELESS, MEN_A_LOAD, MUSTER, PAY, PRACTICE_DOWN, PRACTICE_UP, count, isTower, less, noMen, plus, reachOf, roomIn } from './warrules';
 import type { Building, GameState, Good, Guard, Men } from './types';
 
 type Rows = [number, number][];
@@ -60,9 +60,9 @@ const allHands = (s: GameState) => s.buildings.reduce((n, b) => n + handsOf(b), 
 export const canCall = (s: GameState): number => (s.guard && s.tier >= 1 ? Math.max(0, Math.min(allHands(s) - underArms(s) - s.guard.pent, Math.floor((allHands(s) * CALL_MOST.of) / CALL_MOST.in) - underArms(s))) : 0);
 /** The most of one arm that so much gear would serve, beside those who have theirs already. */
 const served = (now: number, store: number) => store * MEN_A_LOAD + (now % MEN_A_LOAD);
-export function mostMen(s: GameState): Men {
+export function mostMen(s: GameState, manors: readonly number[] | null = null): Men {
   if (!s.guard) return noMen();
-  const n = canCall(s);
+  const n = Math.min(canCall(s), callable(s, manors).reduce((k, x) => k + x[1], 0));
   const o = allOut(s.guard);
   const armed = served(o.bill + o.horse, inStore(s, 'arms'));
   return { bill: Math.min(n, armed), bow: Math.min(n, served(o.bow, inStore(s, 'timber'))), horse: Math.min(n, armed, s.ponies) };
@@ -188,8 +188,9 @@ export function covered(s: GameState, node: number): boolean {
   const m = landOf(s);
   return towers(s).some(t => (g.shut || t.eat > 0) && distance(m, t.node, node) <= reachOf(t));
 }
-export function shutUp(s: GameState): void {
+export function shutUp(s: GameState, danger: boolean): void {
   s.guard!.shut = true;
+  s.guard!.alert = s.tick + (danger ? 0 : FALSE_ALARM);
   downTools(s, busyHands(s));
 }
 

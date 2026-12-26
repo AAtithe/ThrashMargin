@@ -133,11 +133,13 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const order = (a: GameAction) => { if (refusal(s, a) === null) { s = processAction(s, a); return true; } return false; };
   const h = homesIn(s);
   const wary = !!s.guard && (memo.raided ?? -99999) > s.tick - 4800;
+  // A tower is a great heap of stone: until it is begun, none goes on tracks or on raising what stands.
+  const saving = wary && s.tier > 0 && h >= 14 && !s.buildings.some(b => b.kind === 'pele') && (memo.pele ?? -9999) < s.tick - 1200;
   const arms = !s.guard || !s.tier ? 0 : wary ? Math.min(12, 2 + Math.floor(h / 10)) : Math.min(4, Math.floor(h / 14));
   if (s.setup.manor) for (const g of GOODS) {
     if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (wary ? 420 : 900) ? arms : 0 }); continue; }
     const sell = SELL[g] === undefined ? -1 : FOOD.includes(g) ? Math.floor(SELL[g]! / 3) + h : SELL[g]!;
-    const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > 300 && inStore(s, 'stone') < 10 ? 16 : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
+    const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > (saving ? 200 : 300) && inStore(s, 'stone') < (saving ? 20 : 10) ? (saving ? 22 : 16) : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
     const rich = s.silver > 1200 && (g === 'timber' || g === 'peat' || g === 'boards' || g === 'bread') ? Math.min(60, 8 + Math.floor(h / 3)) : 0;
     order({ type: 'TRADE', good: g, sell: sell < 0 ? -1 : Math.min(99, Math.max(sell, buy, rich)), buy: Math.max(buy, rich) });
   }
@@ -154,7 +156,7 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const farms = s.buildings.filter(b => b.kind === 'farm' && b.up);
   if (s.tier > 0) { const f = farms.filter(b => b.crop === 'barley').length; if (f < 1 + h / 70 && farms.length > 1) for (const b of farms) if (b.crop === 'oats' && order({ type: 'CROP', id: b.id, crop: 'barley' })) break; }
   for (const r of s.roads.filter(x => x.path.length > 4 && roadLoad(s, x).level === 'full').slice(0, 2)) order({ type: 'SPACE', road: r.id });
-  if (s.tier > 0 && inStore(s, 'stone') > 10) {
+  if (s.tier > 0 && inStore(s, 'stone') > 10 && !saving) {
     const net = network(s);
     const r = s.roads.filter(x => !x.track).map(x => ({ x, l: roadLoad(s, x, net) })).filter(x => x.l.level !== 'light').sort((p, q) => q.l.share + q.l.waiting * 10 - p.l.share - p.l.waiting * 10 || p.x.id - q.x.id)[0];
     if (r) order({ type: 'TRACK', road: r.x.id });
@@ -185,12 +187,13 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const raise = wantHomes ? s.buildings.filter(b => b.kind === 'cottage' && refusal(s, { type: 'RAISE', id: b.id }) === null && GOODS.every(g => (raiseCost(b, b.level + 1)[g] ?? 0) <= inStore(s, g))).sort((p, q) => p.level - q.level || p.id - q.id)[0] : undefined;
   if (raise) order({ type: 'RAISE', id: raise.id });
   else if (wantHomes && afford('cottage')) s = build(s, 'cottage', memo);
+  else if (saving && afford('pele')) s = build(s, 'pele', memo);
   else if (sites.length - homeSites < crews - 1) {
     // What is furthest behind its share comes first; with no hands to spare, only what is far behind.
     const behind = wanted(s, wary).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || x[2] < x[1] * 0.7 || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
     for (const [k] of behind) if (afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
   }
-  if (raising < 1 + s.tier) {
+  if (raising < 1 + s.tier && !saving) {
     const first = needsFor(s, s.tier + 1).some(n => n.now < n.need && /church|hall/.test(n.text));
     const rank = (k: Kind) => (first && (k === 'chapel' || (k === 'hall' && s.tier === 3)) ? 0 : k === 'pele' && wary ? 1 : k === 'cottage' ? 6 : k === 'mill' || k === 'bakehouse' || k === 'farm' ? 2 : k === 'hall' ? 5 : 4);
     if (inStore(s, 'stone') >= 6 && (s.tier < 2 || inStore(s, 'slate') >= 4)) for (const b of s.buildings.filter(x => x.up && !x.pile).sort((p, q) => rank(p.kind) - rank(q.kind) || p.level - q.level || p.id - q.id).slice(0, 12)) if (order({ type: 'RAISE', id: b.id })) break;

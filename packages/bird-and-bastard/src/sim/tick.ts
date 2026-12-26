@@ -11,13 +11,13 @@ import { drift, deal, meanHeart, michaelmasDues, payWages, roadOpen, takeUpHoldi
 import { lookRound, makeUpAccount } from './account';
 import { money } from './money';
 import { cropOf } from './farm';
-import { busyHands, findWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
+import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
-  ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
+  ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
   INCOMERS_AGAIN, INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
   WARNED_AT, YEAR, seasonOf,
 } from './rules';
-import { roll } from './rng';
+import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, HALL_HOLDS, isTower } from './warrules';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
@@ -218,7 +218,12 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
   }
   // What it has made goes out before anything more is begun.
   while (b.out.length) {
-    if (!setDown(s, net, b, b.out[0])) return again(5);
+    if (!setDown(s, net, b, b.out[0])) {
+      // Where there may be war, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
+      // for want of reapers and nothing else, and what a levy costs it can be told beforehand.
+      if (s.guard && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
+      return again(5);
+    }
     b.out.shift();
   }
   if (b.staff < 1) { b.due = -1; return; }
@@ -448,12 +453,14 @@ const TALE_AT = YEAR + 2 * SEASON + PACKMEN_AT;
 function packmen(s: GameState): void {
   if (!s.setup.manor || !roadOpen(s)) return;
   const d = deal(s);
-  const list = (x: [Good, number][]) => x.map(([g, n]) => `${n} ${g}`).join(', ');
+  const list = (x: [Good, number][]) => x.map(([g, n]) => `${n} ${GOOD_NAME[g]}`).join(', ');
   if (s.setup.mode === 'story' && s.tick === TALE_AT) tell(s, 'A packman has a tale from Lathom: a lord with no son, an eagle’s nest, and a child found crying under it. His lady believes it.');
   if (d.sold.length) tell(s, `The packmen took ${list(d.sold)} for ${money(d.got)}.`, 'good');
   if (d.bought.length) tell(s, `The packmen left ${list(d.bought)} for ${money(d.spent)}.`);
 }
 
+/** The year's harvest where there may be war: 3 poor, 4 fair, 5 good. */
+export const weatherOf = (s: Pick<GameState, 'seed' | 'setup'>, year: number): number => (s.setup.weather ? [3, 4, 4, 4, 5][roll(seedFromString(`${s.seed}/weather/${year}`), 5).value] : 4);
 function newSeason(s: GameState): void {
   const season = seasonOf(s.tick);
   quarterDay(s);
@@ -461,7 +468,8 @@ function newSeason(s: GameState): void {
   for (const b of s.buildings) { b.w0 = b.w1; b.w1 = 0; }
   if (season === 0) {
     guardYear(s);
-    s.harvest = s.setup.weather ? [3, 4, 4, 4, 5][dice(s, 5)] : 4;
+    // Where there may be war the weather is the year's own, the same for the whole valley, and no order can change it.
+    s.harvest = s.guard ? weatherOf(s, Math.floor(s.tick / YEAR)) : s.setup.weather ? [3, 4, 4, 4, 5][dice(s, 5)] : 4;
     for (const b of s.buildings) if (b.kind === 'farm' && b.up) { b.sown = 0; b.reaped = 0; }
   }
   if (season === 2) {

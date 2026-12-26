@@ -6,7 +6,7 @@ import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { MEN_A_LOAD, count, noMen } from './warrules';
+import { ALL_QUIET, MEN_A_LOAD, count, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
@@ -24,10 +24,11 @@ export function pickMen(d: GameState, n: number): Men {
   men.bow = Math.min(left, most.bow);
   return men;
 }
-/** Enough men to match a strength at a node, or as many as there are. */
+/** Enough men to match a strength at a node, or as many as there are. A house does not empty itself to do it. */
 export function enough(s: GameState, side: Side, d: GameState, need: number, node: number): Men {
   let men = noMen();
-  for (let n = 2; n <= canCall(d); n += 2) { men = pickMen(d, n); if (strengthOf(s, side, men, node) >= need) break; }
+  const most = side === 0 ? canCall(d) : Math.ceil(canCall(d) / 2);
+  for (let n = 2; n <= most; n += 2) { men = pickMen(d, n); if (strengthOf(s, side, men, node) >= need) break; }
   return men;
 }
 
@@ -38,6 +39,7 @@ export const ticksLeft = (s: GameState, b: Band): number =>
 export function mind(t: Turn): void {
   const { s, w } = t;
   for (const i of [0, 1, 2, 3]) {
+    watchGates(t, i);
     const seen = w.bands.filter(b => b.against === i && b.seen > 0 && b.stage !== 'gather');
     const siege = w.sieges.find(x => x.against === i);
     if (!seen.length && !siege) continue;
@@ -65,6 +67,18 @@ export function mind(t: Turn): void {
   }
 }
 
+/** Gates once shut do not stay so for want of a word: they open when there has been nobody to keep out for a while. */
+function watchGates(t: Turn, i: Side): void {
+  const { s, w } = t;
+  if (!t.peek(i).guard?.shut) return;
+  const g = t.dale(i).guard!;
+  const danger = w.bands.some(b => b.against === i && b.seen > 0 && b.stage !== 'home') || w.sieges.some(x => x.against === i);
+  if (danger) { g.alert = Math.max(g.alert, s.tick); return; }
+  if (s.tick - g.alert < ALL_QUIET) return;
+  g.shut = false;
+  if (i === 0) tell(s, 'Nobody is in sight. The gates are opened, and everybody goes back to work.', 'good');
+}
+
 function answer(t: Turn, i: Side, b: Band): void {
   const { s } = t;
   const d = t.peek(i);
@@ -76,7 +90,7 @@ function answer(t: Turn, i: Side, b: Band): void {
   const shut = () => {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 12) return;
-    shutUp(t.dale(i));
+    shutUp(t.dale(i), true);
     if (i === 0) tell(s, 'Everybody is in the tower, and the gates are shut.');
   };
   if (i === 0 && g.posture === 'hide') return shut();

@@ -1,13 +1,16 @@
 /** What the screens and the scripts ask of war. Every one is a pure reading of the state: nothing here changes it or rolls its dice. */
-import { homesIn } from './growth';
-import { busyHands, inStore, jobsHeld, totalHands } from './logistics';
+import { homesIn, landOf } from './growth';
+import { handsOf } from './manor';
+import { busyHands, inStore, jobsHeld, nearestStore, reapers, totalHands } from './logistics';
 import { money } from './money';
 import { The, placeName, the } from './realm';
 import { roll } from './rng';
-import { GOODS, OUT_TICKS, RECIPES, RULES, SEASON, seasonOf } from './rules';
+import { network, pathTicks, walkByRoad } from './route';
+import { GOODS, OUT_TICKS, RECIPES, RULES, SEASON, YEAR, seasonOf } from './rules';
 import { cropOf } from './farm';
+import { weatherOf } from './tick';
 import { GOES_OUT, inSeason } from './work';
-import { covered, wouldDraw } from './warmen';
+import { allOut, callable, canCall, covered, wouldDraw } from './warmen';
 import { bandName, breaks, fallen, heads, HEART_LOST, kindName, nodeOf, paceOf, prizes, strengthOf, takings } from './warfare';
 import { enough, ticksLeft } from './warmind';
 import { owedTo } from './warpeace';
@@ -35,9 +38,11 @@ export interface LevyForecast {
   /** Pence a season to keep them. */
   pay: number;
 }
-export function levyForecast(s: GameState, men: Men, _manors: number[] | null): LevyForecast | null {
+export function levyForecast(s: GameState, men: Men, manors: number[] | null): LevyForecast | null {
   if (!s.guard || !anyone(men)) return null;
   const n = count(men);
+  // It answers for the order as it stands: men who are not to be had in those manors cost nothing, because they cannot come.
+  if (n > canCall(s) || n > callable(s, manors).reduce((k, x) => k + x[1], 0)) return null;
   const total = totalHands(s);
   const free = Math.max(0, total - busyHands(s));
   const go = jobsHeld(s).slice(0, Math.max(0, n - free));
@@ -61,36 +66,60 @@ export function levyForecast(s: GameState, men: Men, _manors: number[] | null): 
   };
 }
 
-/** Corn the dale would get in by the end of the next harvest with so many hands fewer than now. */
-export function cornWith(s: GameState, fewer: number): number {
-  const total = totalHands(s) - fewer;
+/**
+ * What the harvest loses by so many hands fewer, kept until it is in. Harvest is everybody's work: a dale with a third of
+ * its hands at the levy has a third fewer in the corn (`reapers`, logistics.ts), and what they do not cut before winter
+ * stands and rots. Played through here farm by farm; scripts/war-ladder.ts holds it to what really happens.
+ */
+export function harvestCost(s: GameState, n: number): number {
+  // A household or so more will have come by then, as they do in a dale that is fed.
+  const all = s.buildings.reduce((k, b) => k + handsOf(b), 0) + (seasonOf(s.tick) === 2 ? 0 : 1);
+  const out = count(allOut(s.guard!));
+  return Math.max(0, reaped(s, all, out) - reaped(s, all, out + n));
+}
+/** Ticks before a hand is found and sets out, and the grain of the reckoning. */
+const CALLED = 15;
+const TURN = 5;
+function reaped(s: GameState, all: number, out: number): number {
+  const farms = s.buildings.filter(b => b.kind === 'farm' && b.up);
   const season = seasonOf(s.tick);
   const left = SEASON - (s.tick % SEASON);
-  // Hands no farm can have: carriers with the corn on their backs, the stones and the oven.
-  const kept = s.buildings.filter(b => b.up && (b.kind === 'mill' || b.kind === 'bakehouse' || b.kind === 'watch')).length + Math.min(Math.floor(total / 4), s.roads.filter(r => r.c).length);
-  const farms = s.buildings.filter(b => b.kind === 'farm' && b.up);
-  const hands = Math.max(0, total - kept);
-  const work = (time: number, want: (i: number) => number, one: number, two: number): number[] => {
-    // The farms are manned in their order, two to each, and whoever has done goes on to the next.
-    const done = farms.map(() => 0);
-    const at = farms.map((_, i) => ({ n: 0, free: 0, i }));
-    let pool = hands;
-    for (const f of at) { f.n = Math.min(2, pool); pool -= f.n; }
-    let spare = 0;
-    for (const f of at) {
-      const t = Math.max(0, time - 60);
-      if (f.n < 2 && spare > 0) { f.n++; spare--; }
-      done[f.i] = Math.min(want(f.i), f.n ? Math.floor(t / (f.n > 1 ? two : one)) : 0);
-      if (done[f.i] >= want(f.i)) spare += 0;
+  const net = network(s);
+  const walk = farms.map(b => { const st = nearestStore(s, net, b.flag); const way = st && walkByRoad(net, st.flag, b.flag); return way ? CALLED + pathTicks(landOf(s), way) : 9999; });
+  // So many pieces of work at each farm, `per` ticks of a hand to a piece and `over` more however many are at it.
+  const work = (want: number[], time: number, per: number, over: number, begun: boolean): number[] => {
+    const done = want.map(() => 0);
+    const spent = want.map(() => 0);
+    const idle = farms.map(b => !begun || b.staff < 1);
+    // When each of a farm's two hands gets there: those at it now are there already.
+    const there = farms.map(b => [begun && b.staff > 0 ? 0 : -1, begun && b.staff > 1 ? 0 : -1]);
+    for (let at = 0; at < time; at += TURN) {
+      const open = want.map((_, i) => i).filter(i => done[i] < want[i]);
+      if (!open.length) break;
+      const hands = reapers(open.length, all, out);
+      open.forEach((i, k) => {
+        const h = Number(k < hands) + Number(k + open.length < hands);
+        let now = 0;
+        for (const j of [0, 1]) {
+          if (j >= h) there[i][j] = -1;
+          else { if (there[i][j] < 0) there[i][j] = at + walk[i]; if (there[i][j] <= at) now++; }
+        }
+        if (!now) { idle[i] = true; return; }
+        const piece = Math.floor(per / now) + over;
+        // The first is done as soon as he is there.
+        spent[i] = idle[i] ? piece : spent[i] + TURN;
+        idle[i] = false;
+        while (spent[i] >= piece && done[i] < want[i]) { spent[i] -= piece; done[i]++; }
+      });
     }
     return done;
   };
-  if (season === 2) { const w = work(left, i => cropOf(farms[i], s.harvest) - farms[i].reaped, 50, 25); return w.reduce((n, x) => n + x, 0); }
-  const sown = season === 0 ? work(left, i => farms[i].fields.length - farms[i].sown, 80, 45).map((x, i) => x + farms[i].sown) : farms.map(b => (season === 3 ? b.fields.length : b.sown));
-  const next = farms.map((b, i) => cropOf({ sown: sown[i], level: b.level }, season === 3 ? 4 : s.harvest));
-  return work(SEASON, i => next[i], 50, 25).reduce((n, x) => n + x, 0);
+  const sum = (l: number[]) => l.reduce((k, x) => k + x, 0);
+  if (season === 2) return sum(work(farms.map(b => Math.max(0, cropOf(b, s.harvest) - b.reaped)), left, 50, 0, true));
+  // In winter this looks past the spring, where nobody knows the weather. It counts the year as it will be, so that what is told is true.
+  const sown = season === 3 ? work(farms.map(b => b.fields.length), SEASON, 70, 10, false) : season === 0 ? work(farms.map(b => b.fields.length - b.sown), left, 70, 10, true).map((x, i) => x + farms[i].sown) : farms.map(b => b.sown);
+  return sum(work(farms.map((b, i) => cropOf({ sown: sown[i], level: b.level }, season === 3 ? weatherOf(s, Math.floor(s.tick / YEAR) + 1) : s.harvest)), SEASON, 50, 0, false));
 }
-export const harvestCost = (s: GameState, n: number): number => Math.max(0, cornWith(s, 0) - cornWith(s, n));
 
 // ---------------------------------------------------------------------------------------------
 /** Trouble in sight. The nearest and the worst first. */
@@ -164,22 +193,30 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   const door = doorAt(s, b);
   const way = wayFor(s, hall, door, paceOf({ men, beasts: 0 }));
   if (!way) return null;
-  const k = aim === 'lift' && b.up ? takings(d, b, count(men)) : { loot: [], beasts: 0 };
-  // What they would do is what they do whenever they see a band: stand if they have the men for it, and if not, shut the gates.
+  const k = aim !== 'siege' && b.up ? takings(d, b, count(men)) : { loot: [], beasts: 0 };
+  // What they would do is what they do whenever they see a band: stand if they have the men and the arms for it, and if
+  // not, shut the gates or stay within doors. Nobody can be sure of it from here: a house short of bowstaves today may have
+  // them tomorrow, and one with plenty may be looking the other way. So neither is ever counted as certain.
   const at = strengthOf(s, 0, men, door);
-  const all = enough(s, house, d, Math.floor((at * 14) / 10), door);
-  const have = strengthOf(s, house, all, door);
   const tower = d.buildings.some(isTower);
-  const stands = count(d.guard.men) > 0 || (have * 100 >= at * (tower ? 110 : 75) && count(all) >= 2);
-  const guard = count(d.guard.men) ? d.guard.men : stands ? all : noMen();
-  const shut = { ...d, guard: { ...d.guard, shut: true } };
-  let odds = stands ? chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: guard, at: strengthOf(s, house, guard, door), bows: strengthOf(s, house, { ...noMen(), bow: guard.bow }, door) })
-    : tower && aim !== 'siege' && covered(shut, b.node) ? (prizes(shut, aim, count(men)).some(p => p.b.id !== b.id) ? 50 : 10) : 95;
-  if (stands && at * 100 < strengthOf(s, house, guard, door) * 60) odds = 5;
+  const would = (x: GameState): Men => {
+    if (count(x.guard!.men)) return x.guard!.men;
+    const all = enough(s, house, x, Math.floor((at * 14) / 10), door);
+    return strengthOf(s, house, all, door) * 100 >= at * (tower ? 110 : 75) && count(all) >= 2 ? all : noMen();
+  };
+  const against = (g: Men): number => {
+    const theirs = strengthOf(s, house, g, door);
+    if (!count(g)) return tower && aim !== 'siege' && covered({ ...d, guard: { ...d.guard!, shut: true } }, b.node) ? (prizes({ ...d, guard: { ...d.guard!, shut: true } }, aim, count(men)).length ? 45 : 10) : 95;
+    if (at * 100 < theirs * 60) return 0;
+    return chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) });
+  };
+  const guard = would(d);
+  const more = would({ ...d, buildings: d.buildings.map((x, i) => (i ? x : { ...x, stock: { ...x.stock, timber: x.stock.timber + 5, arms: x.stock.arms + 1 } })) });
+  let odds = count(guard) ? Math.floor((against(guard) * 80 + 95 * 20) / 100) : Math.floor((against(guard) * 60 + against(more) * 40) / 100);
   if (aim === 'siege') { const food = Math.min(10 * b.level, inStore(d, 'bread') + inStore(d, 'meal') + inStore(d, 'fish')); odds = Math.floor((odds * (food * 1200 > homesIn(d) * 0 + SEASON * 3 * Math.min(homesIn(d), b.level * 10) ? 15 : 60)) / 100); }
   if (aim === 'lift' && !k.beasts && !k.loot.length) odds = 0;
   return {
-    there: way.ticks + GATHER_TICKS, back: ticksOf(s, way.path.slice().reverse(), 0, k.beasts ? 'drive' : paceOf({ men, beasts: 0 })), guard: count(guard), odds: Math.max(0, Math.min(95, odds)), loot: k.loot, beasts: k.beasts,
+    there: way.ticks + GATHER_TICKS, back: ticksOf(s, way.path.slice().reverse(), 0, k.beasts ? 'drive' : paceOf({ men, beasts: 0 })), guard: count(guard), odds: Math.max(0, odds - Math.floor((odds * odds) / 600)), loot: k.loot, beasts: k.beasts,
     heat: HEAT[aim], favour: FAVOUR[aim], standing: STANDING[aim],
   };
 }

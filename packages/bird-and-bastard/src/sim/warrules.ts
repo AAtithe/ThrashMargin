@@ -31,7 +31,7 @@ export const MUSTER = 60;
 /** A season's service is owed in a year. Past it hearts fall. */
 export const SERVICE = SEASON;
 /** What a man is worth in the line. An archer is worth more with every ten years, or tens, of practice. */
-export const WORTH: Record<Arm, number> = { bill: 10, bow: 5, horse: 12 };
+export const WORTH: Record<Arm, number> = { bill: 10, bow: 3, horse: 12 };
 export const BOW_PRACTICE = 10;
 /** Practice gained at each quarter day with butts, and lost without. */
 export const PRACTICE_UP = 2;
@@ -58,6 +58,9 @@ export const isTower = (b: Building): boolean => b.up && (b.kind === 'pele' || (
 export const roomIn = (b: Building): number => (isTower(b) ? b.level * ROOM : 0);
 /** Nothing within so many steps of a tower with people in it can be touched. */
 export const reachOf = (b: Building): number => 8 + b.level * 2;
+/** Ticks the gates stay shut after the last raider was seen coming, and how long when nobody was in sight at all. */
+export const ALL_QUIET = 100;
+export const FALSE_ALARM = 400;
 /** Loads of food carried in when a siege begins, for each level. */
 export const LARDER = 10;
 /** People within so many steps make for a besieged tower. */
@@ -68,8 +71,8 @@ export const FLEE = 14;
 export const LIFT_TICKS = 140;
 export const BURN_TICKS = 180;
 export const GATHER_TICKS = 60;
-/** Men it takes to carry a load off, or drive a beast. */
-export const MEN_A_BEAST = 2;
+/** Loads carried off, or beasts driven, by so many men: three to every four. */
+export const carries = (men: number): number => Math.ceil((men * 3) / 4);
 /** What a beast is worth on the hoof, in ticks of a vaccary's work: what is lost there is what is gained elsewhere. */
 export const BEAST_TICKS = 170;
 /** Men at a post step out to meet whoever comes within so many steps. */
@@ -86,12 +89,12 @@ export const HOMELESS = 2 * SEASON;
 
 // ---- Trouble. A look every TROUBLE ticks; one raid on a quiet dale in 4, 3 and 2 years.
 export const TROUBLE = 200;
-export const ONE_IN: Record<Difficulty, number> = { gentle: 44, fair: 33, hard: 22 };
+export const ONE_IN: Record<Difficulty, number> = { gentle: 48, fair: 36, hard: 24 };
 export const STRONG: Record<Difficulty, number> = { gentle: 80, fair: 100, hard: 120 };
 export const BIGGEST = 30;
 
 // ---- Feuds.
-export const HEAT = { lift: 14, burn: 25, dead: 6, siege: 20, taken: 25 } as const;
+export const HEAT = { lift: 15, burn: 30, dead: 7, siege: 20, taken: 25 } as const;
 export const FAVOUR = { lift: -12, burn: -25, dead: -3, siege: -15, taken: -40 } as const;
 export const STANDING = { lift: -3, burn: -6, dead: -1, siege: -5, taken: -15 } as const;
 export const GRUDGE = 15;
@@ -106,7 +109,7 @@ export const TRUCE = 5 * YEAR;
 export const PERCY_FEE = 120;
 export const RANSOM = 240;
 
-export const newGuard = (): Guard => ({ men: noMen(), from: [], away: noMen(), awayFrom: [], ready: 0, pent: 0, post: -1, since: 0, served: 0, posture: 'stand', shut: false, practice: 0, dead: 0, burnt: 0 });
+export const newGuard = (): Guard => ({ men: noMen(), from: [], away: noMen(), awayFrom: [], ready: 0, alert: 0, pent: 0, post: -1, since: 0, served: 0, posture: 'stand', shut: false, practice: 0, dead: 0, burnt: 0 });
 export const newWar = (rng: number, houses: number): War => ({ rng, bands: [], fights: [], sieges: [], feuds: [], grudge: new Array(houses + 1).fill(100), reports: [], taken: [] });
 
 const rows = (l: readonly [number, number][]): [number, number][] => l.map(([b, n]) => [b, n]);

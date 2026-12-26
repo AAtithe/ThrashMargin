@@ -14,14 +14,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { adjacent, around, step, within } from '../src/sim/lattice';
 import { buildMap, mapFor, mapProblem, passable } from '../src/sim/maps';
 import { findRoad, network, occupied, pathTicks } from '../src/sim/route';
-import { busyHands, totalHands } from '../src/sim/logistics';
+import { busyHands, inStore, jobsHeld, totalHands } from '../src/sim/logistics';
 import { processAction, refusal, toolsFor, trackCost } from '../src/sim/orders';
 import { createInitialState, isCurrentShape, migrateState, setupFrom } from '../src/sim/state';
 import { IN, OUT, TENURE_IDS, openingSilver } from '../src/sim/manor';
 import { isWanted, lostIn } from '../src/sim/account';
 import { households } from '../src/sim/tick';
 import { bottlenecks, whyBuilding, whyRaise, whyRoad } from '../src/sim/why';
-import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, YEAR } from '../src/sim/rules';
+import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, WAR_BUILDINGS, YEAR } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
 import type { Account, Building, GameAction, GameState, Kind, MapSize } from '../src/sim/types';
 import { spotFor } from '../src/sim/suggest';
@@ -33,10 +33,13 @@ import { FREEHOLD, WASTE, manorsOf } from '../src/sim/land';
 import { LEASE_YEARS, WALL_STONE, askingPrice, borders, dales, dowryOf, leaseRent, priceOf, unwilling } from '../src/sim/realm';
 import { playRealm } from './realm';
 import { packState } from '../src/sim/pack';
-import { gearOf, allOut } from '../src/sim/warmen';
+import { gearOf, allOut, callUp } from '../src/sim/warmen';
+import { prizes, sendBand, turnOf } from '../src/sim/warfare';
+import { draft, run } from '../src/sim/tick';
+import { playWar } from './warplay';
 import { handsOf } from '../src/sim/manor';
-import { RIDERS, WAR_LOOK, count, nodeOf } from '../src/sim/war';
-import type { Band } from '../src/sim/types';
+import { RIDERS, WAR_LOOK, alarms, count, levyForecast, mostMen, noMen, nodeOf, raidForecast, raidTargets, sight, termsOf } from '../src/sim/war';
+import type { Band, BandAim, Feud, Men } from '../src/sim/types';
 
 /** Whole games without growth, as they came out when D4 was finished (the third since D5 freed a two-season gridlock in it). Change them only on purpose (scripts/golden.ts). */
 const GOLDEN = ['135f6e5b', '79e9d591', '15c4ee0a', '18e16efc'];
@@ -127,7 +130,6 @@ function war(s: GameState, all: GameState[], at: string): void {
   check(new Set(w.feuds.map(f => f.house)).size === w.feuds.length && w.feuds.every(f => f.heat >= 0 && f.heat <= 100 && f.house > 0), `${at}: one feud to a house`);
   check(w.reports.length <= 12 && w.reports.every(x => !/undefined|NaN|null/.test(x.text) && /[.]$/.test(x.text)), `${at}: what is reported makes sense`);
   check(w.grudge.length === 4 && s.realm!.houses.every((h, k) => h.favour <= w.grudge[k + 1]), `${at}: nobody thinks better of you than they can`);
-  void nodeOf;
 }
 function one(s: GameState, at: string): void {
   const m = landOf(s);
@@ -687,6 +689,323 @@ section('four houses: the neighbours thrive unaided', () => {
   console.log(`     ${yours} valleys: ${alive} of ${of} neighbours alive at twelve years, ${small} no bigger than they began, ${(homes / Math.max(1, alive)).toFixed(1)} households each; land gained ${JSON.stringify(gained)}`);
   check(alive >= of * (deep ? 0.95 : 0.8), `nineteen neighbours in twenty live (${alive} of ${of})`);
   check(homes / Math.max(1, alive) > 14, `and more than double (${(homes / Math.max(1, alive)).toFixed(1)} households)`);
+});
+
+/** A valley at war, or fit for it: seven years in, everybody a township, yours with a tower, a beacon, butts, ponies and arms. */
+const arms = new Map<string, GameState>();
+function armed(seed: string): GameState {
+  // Seven years take three seconds to play, so each valley is made once and handed out as it was.
+  const made = arms.get(seed) ?? freeze(arm(seed));
+  arms.set(seed, made);
+  return made;
+}
+function arm(seed: string): GameState {
+  const s = structuredClone(playWar(fresh(seed, PRESETS.houses.setup), 7 * YEAR, 'careless'));
+  for (const d of dales(s)) {
+    d.tier = Math.max(1, d.tier);
+    const hall = d.buildings[0];
+    for (const g of GOODS) { hall.stock[g] += 40; d.book[g].open += 40; d.since.book[g].open += 40; }
+    d.ponies += 8;
+  }
+  s.tier = 2;
+  s.silver += 9000;
+  s.purse.sales += 9000;
+  s.guard!.posture = 'stand';
+  s.guard!.practice = 40;
+  s.war!.bands = []; s.war!.fights = []; s.war!.sieges = []; s.war!.reports = []; s.war!.feuds = [];
+  for (const d of dales(s)) Object.assign(d.guard!, { men: noMen(), from: [], away: noMen(), awayFrom: [], shut: false, post: -1, pent: 0 });
+  for (const kind of ['pele', 'watch', 'butts'] as const) { const n = spotFor(s, kind, 60); const p = processAction(s, { type: 'PLACE', kind, node: n }); Object.assign(s, p === s ? s : joinUp(p, p.buildings[p.buildings.length - 1].flag, false)); }
+  for (const b of s.buildings) if (!b.up) { for (const g of GOODS) { s.book[g].used += b.stock[g]; b.stock[g] = 0; } b.up = true; b.staff = 0; b.due = -1; b.done = 0; b.sown = 0; }
+  const t = processAction(s, { type: 'ADVANCE', ticks: 200 });
+  invariants(t, `armed ${seed}`);
+  check(['pele', 'watch', 'butts'].every(k => t.buildings.some(b => b.kind === k && b.up)), `armed ${seed}: a tower, a beacon and butts stand`);
+  return t;
+}
+/** Somebody else's band, set out as the rules set one out: only the choice of whom and when is made here. */
+function against(s: GameState, side: number, to: number, aim: BandAim, men: Men, target?: number): GameState {
+  const d = structuredClone(s);
+  const t = turnOf(d);
+  const from = t.dale(side);
+  const x = t.peek(to).buildings.find(b => (target === undefined ? prizes(t.peek(to), aim, count(men))[0]?.b.id === b.id : b.id === target));
+  if (!x) return s;
+  callUp(from, men, null);
+  sendBand(t, side, to, aim, men, x.id);
+  return d;
+}
+const until = (s: GameState, done: (s: GameState) => boolean, most: number, at: string, step = 10): GameState => {
+  for (let k = 0; k < most && !done(s); k += step) { s = processAction(s, { type: 'ADVANCE', ticks: step }); invariants(s, at); }
+  return s;
+};
+/** What may never change hands without a book: every load there is, on the land or on a raider's back. */
+const loadsIn = (s: GameState) => dales(s).reduce((n, d) => n + GOODS.reduce((k, g) => k + d.book[g].open + d.book[g].made + d.book[g].in - d.book[g].used - d.book[g].sold, 0), 0) + s.war!.bands.reduce((n, b) => n + b.loot.reduce((k, l) => k + l[1], 0), 0);
+const ready = (s: GameState, men: Men): GameState => processAction(processAction(s, { type: 'LEVY', men, manors: null }), { type: 'ADVANCE', ticks: 80 });
+const TWELVE: Men = { bill: 8, bow: 2, horse: 2 };
+
+section('war: a refusal and a legal case for every order', () => {
+  const s = freeze(armed('war'));
+  const same = (a: GameAction, what: string, on = s) => { check(processAction(on, a) === on, `refused: ${what}`); check((refusal(on, a) ?? '').length > 5, `says why: ${what}`); };
+  const legal = (a: GameAction, what: string, on = s): GameState => {
+    check(refusal(on, a) === null, `allowed: ${what} (${refusal(on, a)})`);
+    const t = freeze(processAction(on, a));
+    check(t !== on && t.orders === on.orders + 1, `done: ${what}`);
+    invariants(t, what);
+    check(wholeNumbers(t, 'state'), `${what}: whole numbers`);
+    return t;
+  };
+  const quiet = freeze(processAction(fresh('quiet', { ...PRESETS.houses.setup, conflict: false }), { type: 'ADVANCE', ticks: 10 }));
+  const all: GameAction[] = [{ type: 'LEVY', men: TWELVE, manors: null }, { type: 'STAND_DOWN' }, { type: 'POST', node: -1 }, { type: 'POSTURE', posture: 'none' }, { type: 'SHUT', shut: true }, { type: 'RAID', house: 1, target: 1, men: TWELVE, aim: 'lift' }, { type: 'CHASE', band: 1, men: TWELVE }, { type: 'RELIEVE', siege: 0, men: TWELVE }, { type: 'RECALL', band: 1 }, { type: 'SETTLE', house: 1 }, { type: 'ARBITRATE', house: 1 }];
+  for (const a of all) same(a, `${a.type} where there is no war`, quiet);
+  for (const k of WAR_BUILDINGS) { same({ type: 'PLACE', kind: k, node: spotFor(quiet, 'cottage') }, `${k} where there is no war`, quiet); const n = spotFor(s, k, 60); if (n >= 0) legal({ type: 'PLACE', kind: k, node: n }, `place ${k}`); }
+  same({ type: 'RAISE', id: s.buildings.find(b => b.kind === 'butts')!.id }, 'raise the butts');
+  // Levies.
+  for (const men of [noMen(), { bill: -1, bow: 0, horse: 0 }, { bill: 1.5, bow: 0, horse: 0 }, { bill: 400, bow: 0, horse: 0 }, null as never, { bill: 'x' } as never]) same({ type: 'LEVY', men, manors: null }, `a levy of ${JSON.stringify(men)}`);
+  same({ type: 'LEVY', men: { bill: 0, bow: 0, horse: 9 }, manors: null }, 'more horse than ponies');
+  same({ type: 'LEVY', men: { bill: 2, bow: 0, horse: 0 }, manors: [] }, 'out of no manors');
+  same({ type: 'LEVY', men: { bill: 2, bow: 0, horse: 0 }, manors: [s.realm!.houses[0].dale.holds![0]] }, 'out of somebody else’s manor');
+  const bare = freeze({ ...s, buildings: s.buildings.map((b, i) => (i ? b : { ...b, stock: { ...b.stock, arms: 0 } })), book: { ...s.book, arms: { ...s.book.arms, used: s.book.arms.used + s.buildings[0].stock.arms } } });
+  same({ type: 'LEVY', men: { bill: 2, bow: 0, horse: 0 }, manors: null }, 'bills with no arms in store', bare);
+  same({ type: 'LEVY', men: TWELVE, manors: null }, 'a hamlet’s levy', freeze({ ...s, tier: 0 }));
+  const up = legal({ type: 'LEVY', men: TWELVE, manors: null }, 'a levy');
+  check(totalHands(up) === totalHands(s) - 12 && s.ponies - up.ponies === 2, 'twelve hands and two ponies fewer');
+  // Where they stand.
+  same({ type: 'STAND_DOWN' }, 'send nobody home');
+  same({ type: 'POST', node: s.buildings[0].node }, 'post nobody');
+  same({ type: 'POST', node: -1 }, 'to the hall, where they are', up);
+  same({ type: 'POST', node: 1e6 }, 'off the map', up);
+  same({ type: 'POST', node: mapFor(s.seed, 'houses').seats[1] }, 'on another’s land', up);
+  const posted = legal({ type: 'POST', node: s.flags[5].node }, 'post them', up);
+  legal({ type: 'POST', node: -1 }, 'and back', posted);
+  const home = legal({ type: 'STAND_DOWN' }, 'send them home', up);
+  check(home.ponies === s.ponies && home.book.arms.used === s.book.arms.used && inStore(home, 'arms') === inStore(s, 'arms') && inStore(home, 'timber') === inStore(s, 'timber') && count(home.guard!.men) === 0, 'and everything they carried is back');
+  // What is done unasked.
+  same({ type: 'POSTURE', posture: 'stand' }, 'the posture they have');
+  same({ type: 'POSTURE', posture: 'flee' as never }, 'no such posture');
+  legal({ type: 'POSTURE', posture: 'hide' }, 'hide');
+  legal({ type: 'POSTURE', posture: 'none' }, 'neither');
+  const open = freeze({ ...s, buildings: s.buildings.filter(b => b.kind !== 'pele') });
+  if (!s.buildings.some(b => b.kind === 'hall' && b.level > 2)) { same({ type: 'POSTURE', posture: 'hide' }, 'hide with no tower', open); same({ type: 'SHUT', shut: true }, 'shut up with no tower', open); }
+  const shut = legal({ type: 'SHUT', shut: true }, 'shut up');
+  check(busyHands(shut) === 0 && totalHands(shut) === 0, 'and nobody is at work');
+  check(shut.buildings.filter(b => b.up && RULES[b.kind].staff > 0).every(b => whyBuilding(shut, b).tone === 'stuck' && /tower/.test(whyBuilding(shut, b).text)), 'and every workplace says why');
+  same({ type: 'SHUT', shut: true }, 'shut twice', shut);
+  same({ type: 'SHUT', shut: false }, 'open what is open');
+  same({ type: 'LEVY', men: TWELVE, manors: null }, 'a levy out of a shut tower', shut);
+  legal({ type: 'SHUT', shut: false }, 'open again', shut);
+  // Raids.
+  const house = [1, 2].find(k => raidTargets(s, k).length > 0)!;
+  const target = raidTargets(s, house)[0].id;
+  const raid = (x: Partial<Extract<GameAction, { type: 'RAID' }>>): GameAction => ({ type: 'RAID', house, target, men: TWELVE, aim: 'lift', ...x });
+  same(raid({}), 'a raid with nobody under arms');
+  same(raid({ house: 7 }), 'a raid on nobody', up); same(raid({ target: -1 }), 'a raid on nothing', up); same(raid({ men: noMen() }), 'a raid by nobody', up); same(raid({ men: { ...TWELVE, bill: 9 } }), 'by more than there are', up);
+  same(raid({ aim: 'chase' as never }), 'to do what is no raid', up); same(raid({ aim: 'burn', target: dales(s)[house].buildings[0].id }), 'to burn a hall', up); same(raid({ aim: 'siege', target: dales(s)[house].buildings.find(b => b.kind === 'cottage')!.id }), 'to besiege a cottage', up);
+  same(raid({}), 'before 1351', freeze({ ...up, tick: 5 * YEAR }));
+  const as = (h: Partial<GameState['realm'] extends infer R ? (R extends { houses: (infer H)[] } ? H : never) : never>) => freeze({ ...up, realm: { ...up.realm!, houses: up.realm!.houses.map((x, k) => (k === house - 1 ? { ...x, ...h } : x)) } });
+  same(raid({}), 'against your own kin', as({ wed: 100 })); same(raid({}), 'against a house that is gone', as({ failed: true })); same(raid({}), 'against a hamlet', as({ dale: { ...dales(up)[house], tier: 0 } }));
+  const out = legal(raid({}), 'a raid', up);
+  same(raid({ men: { bill: 1, bow: 0, horse: 0 } }), 'two raids at once', processAction(up, raid({ men: { ...TWELVE, bill: 6 } })));
+  const id = out.war!.bands[0].id;
+  same({ type: 'RECALL', band: -4 }, 'call back nobody', out);
+  const back = legal({ type: 'RECALL', band: id }, 'call them back', out);
+  check(back.war!.bands.length === 0 && count(back.guard!.away) === 0, 'those still in the yard are home at once');
+  const far = until(out, x => x.war!.bands[0]?.stage === 'out' && x.war!.bands[0].i > 4, 600, 'on the road');
+  same({ type: 'RECALL', band: id }, 'call them back twice', freeze(processAction(far, { type: 'RECALL', band: id })));
+  // Chases and reliefs.
+  const men4: Men = { bill: 6, bow: 0, horse: 0 };
+  const hunted = until(against(up, 3 - house, 0, 'lift', men4), x => x.war!.bands.some(b => b.seen > 0), 2000, 'they come');
+  const foe = hunted.war!.bands.find(b => b.side > 0);
+  check(!!foe, 'a band is seen coming');
+  if (foe) {
+    freeze(hunted);
+    same({ type: 'CHASE', band: 999999, men: hunted.guard!.men }, 'ride after nobody', hunted); same({ type: 'CHASE', band: foe.id, men: noMen() }, 'ride with nobody', hunted);
+    const chase = legal({ type: 'CHASE', band: foe.id, men: hunted.guard!.men }, 'ride after them', hunted);
+    check(chase.war!.bands.some(b => b.side === 0 && b.aim === 'chase'), 'and they are after them');
+  }
+  same({ type: 'RELIEVE', siege: 0, men: TWELVE }, 'relieve what is not besieged', up); same({ type: 'RELIEVE', siege: 0.5, men: TWELVE }, 'half a siege', up);
+  const pele = s.buildings.find(b => b.kind === 'pele')!;
+  const held = freeze(until(against({ ...s, guard: { ...s.guard!, posture: 'none' } }, house, 0, 'siege', { bill: 10, bow: 4, horse: 0 }, pele.id), x => x.war!.sieges.length > 0 && x.war!.bands[0].stage === 'sit', 4000, 'they sit down'));
+  check(held.war!.sieges.length === 1, 'the tower is besieged');
+  if (held.war!.sieges.length) {
+    same({ type: 'DEMOLISH', id: pele.id }, 'pull down a besieged tower', held);
+    const called = freeze(ready(held, TWELVE));
+    const gone = legal({ type: 'RELIEVE', siege: 0, men: called.guard!.men }, 'march to its relief', called);
+    const after = until(gone, x => !x.war!.fights.length && !x.war!.bands.some(b => b.side === 0), 3000, 'the relief');
+    check(after.war!.reports.some(r => /Your men have (beaten|broken)/.test(r.text)), 'and it comes to blows');
+  }
+  // Peace.
+  same({ type: 'SETTLE', house: 1 }, 'settle no feud'); same({ type: 'ARBITRATE', house: 1 }, 'judge no feud'); same({ type: 'SETTLE', house: 9 }, 'settle with nobody');
+  const feud = (f: Partial<Feud>) => freeze({ ...s, war: { ...s.war!, feuds: [{ house: 1, cause: 'They burnt you out at Boot in 1350', since: 100, heat: 40, done: { dead: 1, burnt: 1, lifted: 2 }, had: { dead: 0, burnt: 0, lifted: 0 }, truce: 0, judged: 0, ...f }] } });
+  const owing = feud({});
+  check(termsOf(owing, 1)!.pence === 480 + 120 + 48 && termsOf(owing, 1)!.youPay, 'a dead man is £2, a burnt building 10s, a lifted beast 2s');
+  const settled = legal({ type: 'SETTLE', house: 1 }, 'pay for peace', owing);
+  check(settled.silver === owing.silver - 648 && dales(settled)[1].silver === dales(owing)[1].silver + 648 && settled.war!.feuds[0].truce > s.tick, 'and it is paid, and kept');
+  same({ type: 'SETTLE', house: 1 }, 'settle it twice', settled); same({ type: 'ARBITRATE', house: 1 }, 'judge what is settled', settled); same({ type: 'SETTLE', house: 1 }, 'settle in hot blood', feud({ heat: 95 }));
+  same({ type: 'SETTLE', house: 1 }, 'settle with an empty box', freeze({ ...owing, silver: 5 }));
+  same(raid({ house: 1, target: raidTargets(s, 1)[0]?.id ?? 1 }), 'a raid in a truce', freeze({ ...up, war: { ...up.war!, feuds: settled.war!.feuds } }));
+  const asked = legal({ type: 'ARBITRATE', house: 1 }, 'ask Percy', owing);
+  same({ type: 'ARBITRATE', house: 1 }, 'ask him twice', asked); same({ type: 'SETTLE', house: 1 }, 'settle what is before him', asked); same({ type: 'ARBITRATE', house: 1 }, 'ask him with an ill name', freeze({ ...owing, realm: { ...s.realm!, standing: 3 } }));
+  const judged = until(asked, x => !x.war!.feuds[0]?.judged, 1300, 'Percy thinks', 50);
+  check(judged.war!.reports.some(r => /Percy has given his word/.test(r.text)), 'and in two quarter days at most he has given his word');
+});
+
+section('war: a levy is what was said of it', () => {
+  let close = 0; let of = 0;
+  for (let i = 0; i < (deep ? 10 : 2); i++) {
+    const s = armed(['war', 'arms'][i] ?? `levy${i}`);
+    const l = manorsOf(s);
+    for (const manors of [null, s.holds!.filter(id => s.buildings.some(b => b.adults > 0 && l.of[b.node] === id)).slice(0, 1)]) {
+      const most = mostMen(s, manors);
+      for (const a of ['bill', 'bow', 'horse'] as const) {
+        check(most[a] === 0 || refusal(s, { type: 'LEVY', men: { ...noMen(), [a]: most[a] }, manors }) === null, `levy${i}: the most ${a} there are said to be can be called`);
+        check(refusal(s, { type: 'LEVY', men: { ...noMen(), [a]: most[a] + 1 }, manors }) !== null, `levy${i}: and not one more`);
+      }
+      for (const n of [2, 5, 9, 16]) {
+        const men = { bill: Math.min(n, most.bill), bow: 0, horse: 0 };
+        if (!men.bill) continue;
+        const f = levyForecast(s, men, manors);
+        const t = processAction(s, { type: 'LEVY', men, manors });
+        check((f !== null) === (t !== s), `levy${i}: a cost is told of an order that can be given, and of no other`);
+        if (!f || t === s) continue;
+        const was = jobsHeld(s).length; const now = jobsHeld(t).length;
+        check(was - now === f.leaves.reduce((k, x) => k + x.hands, 0) && f.free + was - now === men.bill, `levy${i}: as many leave their work as was said`);
+        for (const x of f.leaves) check(jobsHeld(s).filter(j => j.kind === x.kind).length - jobsHeld(t).filter(j => j.kind === x.kind).length === x.hands, `levy${i}: and the same ones (${x.kind})`);
+        for (const x of f.needs) check(inStore(s, x.good) - inStore(t, x.good) === x.n && inStore(s, x.good) === x.have, `levy${i}: they draw what was said`);
+        check(s.silver - t.silver === f.pay, `levy${i}: and are paid what was said`);
+        if (manors) check(t.guard!.from.every(([id]) => manors.includes(l.of[t.buildings.find(b => b.id === id)!.node])), `levy${i}: and come out of the manors named`);
+      }
+      check(levyForecast(s, { bill: 900, bow: 0, horse: 0 }, manors) === null && levyForecast(s, noMen(), manors) === null, `levy${i}: nothing is told of what cannot be`);
+    }
+    // The harvest, on the dale alone.
+    const d = { ...s, realm: null, war: null };
+    const to = Math.floor(s.tick / YEAR) * YEAR + 3 * SEASON - 1;
+    const corn = (x: GameState) => x.book.oats.made + x.book.barley.made;
+    for (const n of [6, 14, 24]) {
+      const f = levyForecast(s, { bill: n, bow: 0, horse: 0 }, null);
+      if (!f) continue;
+      const e = draft(d);
+      callUp(e, { bill: n, bow: 0, horse: 0 }, null);
+      const lost = corn(run(d, to - d.tick)) - corn(run(e, to - d.tick));
+      of++;
+      if (Math.abs(lost - f.harvest) <= Math.max(2, f.harvest / 10)) close++;
+    }
+  }
+  check(close >= of - 1, `what the harvest loses is what was said, but for one at most (${close} of ${of})`);
+});
+
+section('war: gates once shut are not shut for ever', () => {
+  const s = armed('arms');
+  for (const posture of ['none', 'stand', 'hide'] as const) {
+    const p = posture === 'stand' ? s : processAction(s, { type: 'POSTURE', posture });
+    const alone = until(processAction(p, { type: 'SHUT', shut: true }), x => !x.guard!.shut, 2400, `shut for nothing, ${posture}`);
+    check(!alone.guard!.shut, `${posture}: shut with nobody in sight, they open again`);
+    check(alone.news.some(n => /gates are opened/.test(n.text)), `${posture}: and it is told`);
+    let t = until(against(p, 1, 0, 'lift', { bill: 6, bow: 0, horse: 0 }), x => x.war!.bands.some(b => b.seen > 0), 2500, `they come, ${posture}`);
+    const by = processAction(t, { type: 'SHUT', shut: true });
+    t = by === t ? t : by;
+    t = until(t, x => !x.war!.bands.some(b => b.against === 0), 4000, `they go, ${posture}`, 50);
+    t = processAction(t, { type: 'ADVANCE', ticks: 200 });
+    check(!t.guard!.shut && busyHands(t) > 0, `${posture}: when they are gone the gates open and there is work done`);
+  }
+});
+
+section('war: raids played out', () => {
+  let n = 0; let home = 0;
+  for (let i = 0; i < (deep ? 8 : 2); i++) {
+    const s = armed(['war', 'arms'][i] ?? `raids${i}`);
+    for (const house of [1, 2, 3]) for (const [k, aim] of (['lift', 'burn', 'siege'] as const).entries()) {
+      const u = ready(s, { bill: 8 + k * 2, bow: 2, horse: 2 });
+      const x = raidTargets(u, house)[k];
+      if (aim === 'siege') {
+        // Give them a tower to be shut up in, and for one house in two nothing to eat in it.
+        const d = dales(u)[house];
+        const hall = d.buildings[0];
+        hall.level = 3;
+        if (house % 2) for (const b of d.buildings) for (const g of GOODS) { d.book[g].used += b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(y => y === g).length; b.stock[g] = 0; if (b.pile) b.pile[g] = 0; b.out = b.out.filter(y => y !== g); }
+      }
+      const target = aim === 'siege' ? dales(u)[house].buildings[0].id : x?.id ?? -1;
+      const a: GameAction = { type: 'RAID', house, target, men: u.guard!.men, aim };
+      if (refusal(u, a) !== null) continue;
+      const before = loadsIn(u);
+      let t = processAction(u, a);
+      check(loadsIn(t) === before, 'nothing is made or lost by setting out');
+      t = until(t, y => !y.war!.bands.some(b => b.side === 0), 5000, `raids${i} ${house} ${aim}`, 50);
+      n++;
+      if (!t.war!.bands.some(b => b.side === 0)) home++;
+      check(count(t.guard!.away) === 0, `raids${i}: everybody who lived is home`);
+      check(t.war!.reports.length > 0, `raids${i}: and it is told`);
+    }
+  }
+  check(n > 5 && home === n, `every band comes home or is buried (${home} of ${n})`);
+});
+
+section('war: in any steps, and through a save', () => {
+  for (const [name, s] of [['raided', until(against(armed('arms'), 1, 0, 'lift', { bill: 8, bow: 4, horse: 2 }), x => x.war!.bands[0]?.i > 3, 900, 'steps')], ['raiding', processAction(ready(armed('war'), TWELVE), { type: 'RAID', house: 2, target: raidTargets(armed('war'), 2)[0].id, men: TWELVE, aim: 'lift' })]] as const) {
+    const packed = JSON.stringify(packState(s));
+    const back = migrateState(JSON.parse(packed));
+    check(isCurrentShape(back) && isDeepStrictEqual(back, JSON.parse(JSON.stringify(s))), `${name}: a packed war opens as it was`);
+    const go = (from: GameState, chunk: number) => { let t = from; for (let k = 0; k < 2600; k += chunk) t = processAction(t, { type: 'ADVANCE', ticks: chunk }); return t; };
+    const a = go(s, 100);
+    check(isDeepStrictEqual(a, go(shuffle(back) as GameState, 100)), `${name}: reloaded with its keys in another order, it goes on the same`);
+    check(isDeepStrictEqual(a, go(s, 13)) && isDeepStrictEqual(a, go(s, 1)), `${name}: and in any steps`);
+    const { war: w, ...rest } = packState(s) as unknown as GameState;
+    const extra = JSON.stringify(w).length + dales(s).reduce((k, d) => k + JSON.stringify(d.guard).length, 0);
+    check(extra < 6144, `${name}: war adds under 6 KB to a save (${extra})`);
+    void rest;
+  }
+});
+
+section('war: anything ordered, and nobody lost', () => {
+  for (let i = 0; i < (deep ? 12 : 2); i++) {
+    let s = armed(['war', 'arms'][i] ?? `mw${i}`);
+    let r = { seed: 501 + i, value: 0 };
+    const die = (n: number) => { r = roll(r.seed, n); return r.value; };
+    const some = (): Men => ({ bill: die(8), bow: die(6), horse: die(3) });
+    for (let k = 0; k < 140; k++) {
+      const house = 1 + die(3);
+      const w = s.war!;
+      const target = dales(s)[house].buildings[die(dales(s)[house].buildings.length)]?.id ?? 0;
+      const men = die(2) ? s.guard!.men : some();
+      const a = ([
+        { type: 'LEVY', men: some(), manors: die(3) ? null : [s.holds![die(s.holds!.length)]] }, { type: 'LEVY', men: some(), manors: null }, { type: 'STAND_DOWN' }, { type: 'POST', node: die(2) ? -1 : s.flags[die(s.flags.length)].node }, { type: 'POSTURE', posture: (['hide', 'stand', 'none'] as const)[die(3)] },
+        { type: 'SHUT', shut: die(2) === 1 }, { type: 'RAID', house, target, men, aim: (['lift', 'burn', 'siege'] as const)[die(3)] }, { type: 'RAID', house, target: raidTargets(s, house)[0]?.id ?? 0, men: s.guard!.men, aim: 'lift' }, { type: 'CHASE', band: w.bands[die(w.bands.length || 1)]?.id ?? 0, men }, { type: 'RELIEVE', siege: 0, men },
+        { type: 'RECALL', band: w.bands[die(w.bands.length || 1)]?.id ?? 0 }, { type: 'SETTLE', house }, { type: 'ARBITRATE', house }, { type: 'DEMOLISH', id: s.buildings[die(s.buildings.length)].id }, { type: 'TENURE', id: s.buildings[die(s.buildings.length)].id, tenure: TENURE_IDS[die(3)] },
+        { type: 'BUY', manor: die(36) }, { type: 'LEASE', manor: die(36) }, { type: 'QUIT', manor: s.realm!.leases[0]?.manor ?? 0 },
+      ] as GameAction[])[die(18)];
+      s = processAction(s, a);
+      // Trouble finds them as well: the rules' own bands, out of the houses' own hands.
+      if (k % 23 === 11 && !s.war!.bands.some(b => b.against === 0) && !dales(s)[1 + (k % 2)].guard!.shut && mostMen(dales(s)[1 + (k % 2)]).bill >= 5 && prizes(s, 'burn', 5).length) s = against(s, 1 + (k % 2), 0, k % 2 ? 'burn' : 'lift', { bill: 5, bow: 0, horse: 0 });
+      invariants(s, `mw${i} after ${a.type}`);
+      for (let q = 0; q < 1 + die(4); q++) { s = processAction(s, { type: 'ADVANCE', ticks: 1 + die(70) }); invariants(s, `mw${i} on from ${a.type}`); }
+      if (k % 10 === 0) {
+        for (const b of s.buildings) { const x = whyBuilding(s, b); check(x.text.length >= 8 && /[.]$/.test(x.text) && !/undefined|NaN/.test(x.text), `mw${i}: ${b.kind} gives a sentence`); }
+        for (const x of alarms(s)) check(x.who.length > 4 && x.about >= 5 && !/undefined/.test(x.who + x.toward), `mw${i}: an alarm makes sense`);
+        const seen = sight(s)!;
+        check(alarms(s).every(x => x.band.seen > 0 || seen[nodeOf(x.band)]), `mw${i}: nobody is told of whom nobody has seen`);
+        const was = JSON.stringify(s);
+        for (const h of [1, 2, 3]) { termsOf(s, h); const x = raidTargets(s, h)[0]; if (x) { const f = raidForecast(s, h, x.id, TWELVE, 'lift'); check(!f || (f.odds >= 0 && f.odds <= 100 && f.there > 0 && f.back > 0), `mw${i}: a raid’s forecast is a forecast`); } }
+        levyForecast(s, TWELVE, null);
+        check(JSON.stringify(s) === was, `mw${i}: asking changes nothing`);
+      }
+    }
+    check(wholeNumbers(s, 'state'), `mw${i}: whole numbers`);
+  }
+});
+
+section('war: a save from before it stays at peace', () => {
+  const now = playRealm(fresh('old4', { ...PRESETS.houses.setup, conflict: false }), 3 * YEAR, {});
+  const lines = (p: Record<string, number>) => { const { war: _, ...q } = p; return q; };
+  const older = (d: GameState): unknown => {
+    const { guard: _g, war: _w, ...rest } = d;
+    const { conflict: _c, ...setup } = rest.setup;
+    return { ...rest, schema: 4, setup, purse: lines(d.purse), since: { ...d.since, purse: lines(d.since.purse) }, accounts: d.accounts.map(a => ({ ...a, purse: lines(a.purse) })),
+      realm: d.realm && { ...d.realm, gained: (({ taken: _t, ...g }) => g)(d.realm.gained), houses: d.realm.houses.map(h => ({ ...h, dale: older(h.dale) })) } };
+  };
+  const old = JSON.parse(JSON.stringify(older(now)));
+  check(!isCurrentShape(old), 'an old valley is not taken as it stands');
+  const s = migrateState(old);
+  check(isCurrentShape(s) && isDeepStrictEqual(s, JSON.parse(JSON.stringify(now))), 'it opens, and is the same valley at peace');
+  const later = (x: GameState) => { for (let k = 0; k < 24; k++) x = processAction(x, { type: 'ADVANCE', ticks: 100 }); return x; };
+  check(isDeepStrictEqual(later(s), JSON.parse(JSON.stringify(later(now)))), 'and plays on as it would have');
+  invariants(s, 'migrated from 4');
 });
 
 if (deep) section('four houses: a generation, and every way to land', () => {

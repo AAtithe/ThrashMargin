@@ -171,13 +171,27 @@ export function hasWork(s: GameState, b: Building): boolean {
 }
 
 /**
+ * Hands for so many farms with seed to sow or corn to cut, two to each when everybody is at home. With men at the levy
+ * there are fewer in the corn in the same measure: harvest is the whole dale's work, and they are the ones not there.
+ */
+export const reapers = (farms: number, all: number, out: number): number => Math.max(1, Math.ceil((farms * 2 * Math.max(0, all - out)) / Math.max(1, all)));
+function farmHands(s: GameState, b: Building): number {
+  const out = s.guard ? count(s.guard.men) + count(s.guard.away) : 0;
+  if (!out) return RULES.farm.staff;
+  const open = s.buildings.filter(x => x.kind === 'farm' && x.up && x.on && hasWork(s, x));
+  const n = reapers(open.length, s.buildings.reduce((k, x) => k + handsOf(x), 0), out);
+  const k = open.indexOf(b);
+  return Number(k < n) + Number(k + open.length < n);
+}
+
+/**
  * Hands a building should have: a builder while it goes up, its staff while there is work. Nobody is kept
  * standing: farm hands are free in summer and winter, and a mill without oats calls no miller.
  */
 export function staffWanted(s: GameState, b: Building): number {
   if (!b.up) return GOODS.some(g => b.stock[g] > 0) || b.done > 0 ? 1 : 0;
   if (!b.on) return 0;
-  if (hasWork(s, b)) return RULES[b.kind].staff;
+  if (hasWork(s, b)) return b.kind === 'farm' ? farmHands(s, b) : RULES[b.kind].staff;
   // Those already there wait a little before they go (`eat` is the tick the work ran out).
   return WORK_TICKS[b.kind] && b.eat > 0 && s.tick - b.eat < IDLE_REST ? b.staff : 0;
 }

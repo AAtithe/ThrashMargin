@@ -34,6 +34,8 @@ export const isWarOrder = (a: GameAction): a is WarOrder => WAR_ORDERS.includes(
 export const feudWith = (s: GameState, house: number): Feud | undefined => s.war?.feuds.find(f => f.house === house);
 export const siegeOf = (s: GameState, building: number): Siege | undefined => s.war?.sieges.find(x => x.building === building && x.against === 0);
 
+/** Whether anybody is in sight and coming. */
+const w0 = (s: GameState): boolean => s.war!.bands.some(b => b.against === 0 && b.seen > 0 && b.stage !== 'home');
 /** Your men at home are at grips with somebody. */
 const engaged = (s: GameState): boolean => s.war!.fights.some(f => f.sideB === 0 && !f.b);
 /** Why these men could not go out of those at home, or null. */
@@ -174,7 +176,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
     }
     case 'POSTURE': g.posture = a.posture; return;
     case 'SHUT':
-      if (a.shut) { shutUp(s); tell(s, 'Everybody is called into the tower, and the gates are shut. Nothing is worked until they open.'); } else { g.shut = false; tell(s, 'The gates are opened, and everybody goes back to work.'); }
+      if (a.shut) { shutUp(s, w0(s)); tell(s, 'Everybody is called into the tower, and the gates are shut. Nothing is worked until they open.'); } else { g.shut = false; tell(s, 'The gates are opened, and everybody goes back to work.'); }
       return;
     case 'RAID': sendBand(t, 0, a.house, a.aim, a.men, a.target); tell(s, `${count(a.men)} men gather at the hall, to go against ${the(s, a.house)}.`); return;
     case 'CHASE': { const b = t.w.bands.find(x => x.id === a.band)!; sendBand(t, 0, b.side, 'chase', a.men, b.id); tell(s, `${count(a.men)} men go after them.`); return; }

@@ -5,6 +5,7 @@ import { inStore } from './logistics';
 import { pay } from './manor';
 import { money } from './money';
 import { The, deed, passTo, the } from './realm';
+import { foodInStore } from './tick';
 import { FOOD, SEASON, YEAR, seasonOf, yearOf } from './rules';
 import { mostMen, underArms } from './warmen';
 import { die, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
@@ -25,8 +26,8 @@ const WRONG: Record<Wrong, { you: (p: string) => string; they: (p: string) => st
   taken: { you: p => `You took ${p} from them`, they: p => `They took ${p} from you` },
 };
 
-/** A wrong done by one house to another. Only what touches yours is remembered: riders have no house to be at feud with. */
-export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place: string): void {
+/** A wrong done by one house to another. `driven` is what was taken away from a place before it was burnt. Only what touches yours is remembered: riders have no house to be at feud with. */
+export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place: string, driven = 0): void {
   const { s, w } = t;
   const house = by === 0 ? to : to === 0 ? by : -1;
   if (house < 1) return;
@@ -38,7 +39,7 @@ export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place
   }
   const tally = by === 0 ? f.done : f.had;
   if (what === 'dead') tally.dead += n;
-  if (what === 'burn') tally.burnt += n;
+  if (what === 'burn') { tally.burnt += n; tally.lifted += driven; }
   if (what === 'lift') tally.lifted += n;
   f.heat = clamp(f.heat + HEAT[what] * (what === 'dead' ? Math.min(n, 4) : 1));
   if (by !== 0) return;
@@ -144,7 +145,7 @@ function quarter(t: Turn): void {
 /** Whether a house would ride out at all: laymen of a township or better, with nobody of theirs abroad already. */
 const rides = (t: Turn, i: Side): boolean => {
   const h = t.s.realm!.houses[i - 1];
-  return h.key !== 'furness' && !h.failed && h.dale.tier >= WAR_TIER && !h.dale.guard!.shut && underArms(h.dale) === 0 && !t.w.bands.some(b => b.against === i);
+  return h.key !== 'furness' && !h.failed && h.dale.tier >= WAR_TIER && !h.dale.guard!.shut && underArms(h.dale) === 0;
 };
 /** What a house has worth the taking, against what guards it. */
 const richness = (d: GameState): number => d.silver + (FOOD.reduce((n, g) => n + inStore(d, g), 0) + inStore(d, 'cloth') * 3 + inStore(d, 'iron') * 3) * 20 - count(mostMen(d)) * 60 - d.buildings.filter(isTower).length * 400;
@@ -161,7 +162,7 @@ function trouble(t: Turn): void {
   const feuds = w.feuds.filter(f => f.truce <= s.tick && !r.houses[f.house - 1].wed && f.heat >= RAID_HEAT);
   const hottest = Math.max(0, ...feuds.map(f => f.heat));
   const quiet = !w.bands.some(b => b.against === 0) && !w.sieges.some(x => x.against === 0);
-  if (quiet && s.tier >= WAR_TIER && die(w, ONE_IN[s.setup.difficulty] * 100) < 100 + hottest * 2) {
+  if (quiet && s.tier >= WAR_TIER && die(w, ONE_IN[s.setup.difficulty] * 100) < 100 + hottest) {
     const from: [Side, number][] = [[-3, s.harvest === 3 ? 60 : 30]];
     r.houses.forEach((h, k) => {
       const f = feuds.find(x => x.house === k + 1);
@@ -200,7 +201,7 @@ function sally(t: Turn, by: Side, to: Side, heat: number): boolean {
   const from = t.peek(by);
   const season = seasonOf(s.tick);
   const towers = prizes(d, 'siege', 0);
-  const aim: BandAim = to === 0 && heat >= SIEGE_HEAT && (season === 3 || season === 0) && towers.length && !w.sieges.length && die(w, 100) < 60 ? 'siege' : heat >= 40 && die(w, 100) < 35 ? 'burn' : 'lift';
+  const aim: BandAim = to === 0 && heat >= SIEGE_HEAT && (season === 3 || (season === 2 && s.tick % SEASON > 400)) && foodInStore(from) > homesIn(from) && towers.length && !w.sieges.length ? 'siege' : heat >= 40 && die(w, 100) < 35 ? 'burn' : 'lift';
   const n = raidSize(d, to === 0 ? STRONG[s.setup.difficulty] : STRONG.gentle) + (aim === 'siege' ? 4 : 0);
   // No more than a quarter of what the house has, whatever the quarrel.
   const men = pickMen(from, Math.min(n, Math.floor(from.buildings.reduce((k, b) => k + b.adults, 0) / 4)));

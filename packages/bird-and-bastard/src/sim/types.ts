@@ -314,6 +314,8 @@ export interface Guard {
   awayFrom: [number, number][];
   /** The tick those at home are mustered and standing where they were sent. */
   ready: number;
+  /** When the gates are shut: the last tick there was a reason for it. They open a while after, whoever shut them. */
+  alert: number;
   /** Hands shut in a besieged tower, who cannot work while the rest of the dale can. */
   pent: number;
   /** Where those at home stand, or -1 when none are out. Bands of yours abroad carry their own men. */
