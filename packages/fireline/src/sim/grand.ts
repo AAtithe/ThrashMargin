@@ -56,6 +56,7 @@ import { next, seedFromString } from './rng';
 import { allCities, blocOf, centreOf, cityCounts, cityLevel, citiesOf, grandOn, nearestCity, ownCities, populationOf, townCentre, townName, townsOf } from './cities';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { startDiplomacy } from './grandDiplomacy';
+import { migrateRenown, startRenown } from './renown';
 import type { Building, GameState, Site, Unit } from './types';
 
 export { cityCounts, grandOn } from './cities';
@@ -78,6 +79,8 @@ export function startGrand(s: GameState): void {
   placeTowns(s);
   s.grand = { dominion: null };
   startDiplomacy(s);
+  // heroes:D5. Renown, with field Generals on (renown.ts).
+  startRenown(s);
 }
 
 const TOWN_SALT = 'grand-towns';
@@ -446,5 +449,10 @@ export function migrateGrand(raw: unknown, s: GameState): GameState['grand'] | n
   // The diplomacy fields are copied as they are and checked by migrateDiplomacy (grandDiplomacy.ts).
   const out: NonNullable<GameState['grand']> = { dominion };
   for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes', 'met', 'builds', 'turned'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
+  // heroes:D5. Renown: kept only when sound, and only with field Generals (renown.ts).
+  if (r.renown !== undefined) {
+    const renown = migrateRenown(r.renown, s);
+    if (renown) out.renown = renown;
+  }
   return out;
 }

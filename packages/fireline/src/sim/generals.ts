@@ -24,9 +24,18 @@ import {
   GENERAL_AURA_TICKS,
   GENERAL_FACTION,
   GENERAL_IDS,
+  ORIGINAL_GENERAL_IDS,
+  GENERAL_INSPIRING_DAMAGE,
+  GENERAL_INSPIRING_RELOAD,
+  GENERAL_POST_AURA_DAMAGE,
+  GENERAL_POST_AURA_RELOAD,
   GENERAL_REPLACE_TICKS,
+  GENERAL_WAVER_RANGE,
+  GENERAL_WAVER_TICKS,
+  GENERAL_WIDE_RANGE,
   GENERALS,
   UNITS,
+  type GeneralTalent,
   type BuildingKind,
   type GeneralId,
   type GeneralSpec,
@@ -35,8 +44,11 @@ import {
   type UnitKind,
   type Weapon,
 } from './rules';
+import { talentSpec } from './doctrineTalents';
+import { postAura } from './commandPost';
 import { next } from './rng';
-import { sidesOf } from './sides';
+import { isAlly, sidesOf } from './sides';
+import { tell } from './state';
 import { factionOf } from './specs';
 import type { GameState, Perks, Unit } from './types';
 
@@ -55,7 +67,8 @@ export function fieldGenerals(s: GameState): boolean {
 export function doctrineOf(s: GameState, owner: Owner): { spec: GeneralSpec; scale: number } | null {
   const id = s.players[owner]?.general;
   if (!id || !isGeneralId(id)) return null;
-  return { spec: GENERALS[id], scale: s.players[owner].generalLostAt !== undefined ? 0.5 : 1 };
+  // heroes:D2. The side's doctrine talents (doctrineTalents.ts); GENERALS[id] itself without any.
+  return { spec: talentSpec(s, owner, GENERALS[id]), scale: s.players[owner].generalLostAt !== undefined ? 0.5 : 1 };
 }
 
 /** A multiplier at a share of its strength: 0.8 at half is 0.9. */
@@ -79,6 +92,12 @@ function setPerks(s: GameState, owner: Owner, perks: Perks): void {
   else s.sidePerks = { ...(s.sidePerks ?? {}), [owner]: perks };
 }
 
+/** heroes:D2. After a doctrine talent is taken: the side's perks re-set from its doctrine as it now stands (at half while its General is down). */
+export function refreshDoctrinePerks(s: GameState, owner: Owner): void {
+  const d = doctrineOf(s, owner);
+  if (d) setPerks(s, owner, doctrinePerks(d.spec, d.scale));
+}
+
 /**
  * At createInitialState, on a skirmish: each seat's pick becomes its doctrine. With Generals on, a
  * computer seat left without one gets one of its army's two at random (seeded). Nothing at all is
@@ -89,8 +108,12 @@ export function applyDoctrines(s: GameState, setup: SkirmishSetup): void {
   for (const o of sidesOf(s)) {
     let pick: GeneralId | null = setup.generalPicks?.[o] ?? null;
     if (pick && GENERAL_FACTION[pick] !== factionOf(s, o)) pick = null;
-    if (!pick && setup.generals && o !== 0) {
-      const own = GENERAL_IDS.filter(g => GENERAL_FACTION[g] === factionOf(s, o));
+    // heroes:F7. Not in a Grand War: its Generals switch brings the field General alone, and no seat has a pick there.
+    if (!pick && setup.generals && o !== 0 && !setup.grand) {
+      // heroes:D6. Marlow and Reyes join the draw only with the command on: without it a battle draws from
+      // the original four exactly as it did before them.
+      const pool = setup.generalCommand ? GENERAL_IDS : ORIGINAL_GENERAL_IDS;
+      const own = pool.filter(g => GENERAL_FACTION[g] === factionOf(s, o));
       const r = next(seed);
       seed = r.seed;
       pick = own.length ? own[Math.floor(r.value * own.length)] : null;
@@ -138,14 +161,73 @@ export function generalQueueable(s: GameState, owner: Owner): boolean {
 export const inAura = (s: GameState, u: Unit): boolean => u.aura !== undefined && u.aura > s.tick;
 
 const auraWeapons = new WeakMap<Weapon, Weapon>();
-/** The weapon as fired inside an aura: GENERAL_AURA_DAMAGE times the damage, GENERAL_AURA_RELOAD times the reload. Constant data, cached. */
-export function auraWeapon(w: Weapon): Weapon {
-  let a = auraWeapons.get(w);
+const inspiredWeapons = new WeakMap<Weapon, Weapon>();
+const postWeapons = new WeakMap<Weapon, Weapon>();
+/**
+ * The weapon as fired inside an aura: GENERAL_AURA_DAMAGE times the damage, GENERAL_AURA_RELOAD times the
+ * reload; under an Inspiring General (heroes:F2) GENERAL_INSPIRING_DAMAGE and GENERAL_INSPIRING_RELOAD in
+ * their place. Constant data, cached.
+ */
+export function auraWeapon(w: Weapon, inspired = false, posted = false): Weapon {
+  // heroes:F5. From a command post the aura is lighter (GENERAL_POST_AURA_DAMAGE, GENERAL_POST_AURA_RELOAD), Inspiring or not.
+  const cache = posted ? postWeapons : inspired ? inspiredWeapons : auraWeapons;
+  let a = cache.get(w);
   if (!a) {
-    a = { ...w, damage: w.damage * GENERAL_AURA_DAMAGE, cooldown: Math.max(1, Math.round(w.cooldown * GENERAL_AURA_RELOAD)) };
-    auraWeapons.set(w, a);
+    const dmg = posted ? GENERAL_POST_AURA_DAMAGE : inspired ? GENERAL_INSPIRING_DAMAGE : GENERAL_AURA_DAMAGE;
+    const rel = posted ? GENERAL_POST_AURA_RELOAD : inspired ? GENERAL_INSPIRING_RELOAD : GENERAL_AURA_RELOAD;
+    a = { ...w, damage: w.damage * dmg, cooldown: Math.max(1, Math.round(w.cooldown * rel)) };
+    cache.set(w, a);
   }
   return a;
+}
+
+// heroes:F2 begin. The talents his rank has bought (generalRank.ts), read where they act.
+/** True when this side's field General has picked this talent (lost when he falls). */
+export const generalHas = (s: GameState, owner: Owner, t: GeneralTalent): boolean => {
+  const ts = s.players[owner]?.generalTalents;
+  return !!ts && ts.includes(t);
+};
+/** His aura's reach in tiles: GENERAL_WIDE_RANGE with Wide command, GENERAL_AURA_RANGE otherwise. */
+export const auraRangeOf = (s: GameState, owner: Owner): number => (generalHas(s, owner, 'wide') ? GENERAL_WIDE_RANGE : GENERAL_AURA_RANGE);
+// heroes:F2 end.
+
+/**
+ * heroes:F2/F3. **The field General falls**: the one place a side loses its General, whether he is
+ * killed (removeDead, tick.ts, with where he fell), found gone by the fall check below, or taken
+ * prisoner (the prisoners module calls this with where he was taken). Idempotent: a side whose General
+ * is already down is left alone. The aura goes with him, the doctrine counts at half until a
+ * replacement arrives, his merit and talents are lost (F2), and, given where he fell, his ground units
+ * within GENERAL_WAVER_RANGE waver for GENERAL_WAVER_TICKS (F3). Generals on only.
+ */
+export function generalFalls(s: GameState, owner: Owner, at?: { x: number; y: number }, how: 'fallen' | 'taken' = 'fallen'): void {
+  if (!fieldGenerals(s)) return;
+  const p = s.players[owner];
+  if (!p || p.generalUnit === undefined) return;
+  const id = p.generalUnit;
+  delete p.generalUnit;
+  p.generalLostAt = s.tick;
+  const d = doctrineOf(s, owner);
+  if (d) setPerks(s, owner, doctrinePerks(d.spec, 0.5));
+  if (p.generalMerit !== undefined) delete p.generalMerit;
+  if (p.generalTalents !== undefined) delete p.generalTalents;
+  let wavering = 0;
+  if (at) {
+    const r2 = GENERAL_WAVER_RANGE * GENERAL_WAVER_RANGE;
+    const until = s.tick + GENERAL_WAVER_TICKS;
+    for (const u of s.units) {
+      if (u.owner !== owner || u.hp <= 0 || u.id === id || UNITS[u.kind].category === 'air') continue;
+      if ((u.x - at.x) ** 2 + (u.y - at.y) ** 2 > r2) continue;
+      u.waver = until;
+      wavering++;
+    }
+  }
+  const verb = how === 'taken' ? 'has been taken prisoner' : 'has fallen';
+  const shaken = wavering ? ` ${wavering} unit${wavering === 1 ? '' : 's'} near him waver.` : '';
+  // The owner's own line (side 0's wording as before), and every other side hears of it.
+  for (const o of sidesOf(s)) {
+    if (o === owner) tell(s, o, `Your General ${verb}. The doctrine is at half strength until a replacement arrives (one may be trained in two minutes).${shaken}`, 'bad');
+    else tell(s, o, isAlly(s, o, owner) ? `An allied General ${verb}.` : `An enemy General ${verb}.`, isAlly(s, o, owner) ? 'bad' : 'good');
+  }
 }
 
 function say(s: GameState, text: string, tone: 'info' | 'good' | 'bad'): void {
@@ -174,36 +256,40 @@ function fieldStep(s: GameState): void {
   for (const o of sidesOf(s)) {
     const p = s.players[o];
     const g = standing.find(u => u.owner === o);
+    // Down before removeDead saw him (or gone some other way): fallen, wavering round him if his body is still there.
     if (p.generalUnit !== undefined && !standing.some(u => u.id === p.generalUnit && u.owner === o)) {
-      // Fallen: the aura goes with it and the doctrine counts at half until a replacement arrives.
-      delete p.generalUnit;
-      p.generalLostAt = s.tick;
-      const d = doctrineOf(s, o);
-      if (d) setPerks(s, o, doctrinePerks(d.spec, 0.5));
-      if (o === 0) say(s, 'Your General has fallen. The doctrine is at half strength until a replacement arrives (one may be trained in two minutes).', 'bad');
-      else say(s, 'An enemy General has fallen.', 'good');
+      const body = s.units.find(u => u.id === p.generalUnit && u.owner === o);
+      generalFalls(s, o, body ? { x: body.x, y: body.y } : undefined);
     }
     if (g && p.generalUnit === undefined) {
-      p.generalUnit = g.id;
-      if (p.generalLostAt !== undefined) {
-        delete p.generalLostAt;
-        const d = doctrineOf(s, o);
-        if (d) setPerks(s, o, doctrinePerks(d.spec));
-        if (o === 0) say(s, 'A new General has taken command. The doctrine is back at full strength.', 'good');
-      }
+      const back = p.generalLostAt !== undefined;
+      generalUp(s, o, g);
+      if (back && o === 0) say(s, 'A new General has taken command. The doctrine is back at full strength.', 'good');
     }
   }
   if (s.tick % GENERAL_AURA_TICKS !== 0) return;
   const until = s.tick + GENERAL_AURA_TICKS;
-  const r2 = GENERAL_AURA_RANGE * GENERAL_AURA_RANGE;
+  // heroes:F2: Wide command widens one General's reach; every other General's is GENERAL_AURA_RANGE as before.
+  const r2s = standing.map(g => auraRangeOf(s, g.owner) ** 2);
+  // heroes:F5. A posted General's aura reaches from his post, wider (commandPost.ts); none while it is shut.
+  const centres: { x: number; y: number }[] = standing.slice();
+  if (s.setup?.commandPost) {
+    for (let i = 0; i < standing.length; i++) {
+      if (standing[i].posted === undefined) continue;
+      const pa = postAura(s, standing[i]);
+      centres[i] = pa ?? standing[i];
+      r2s[i] = pa ? pa.range ** 2 : -1;
+    }
+  }
   for (const u of s.units) {
     if (u.hp <= 0) continue;
     let on = false;
-    for (const g of standing) {
+    for (let i = 0; i < standing.length; i++) {
+      const g = standing[i];
       if (g.owner !== u.owner) continue;
-      const dx = u.x - g.x;
-      const dy = u.y - g.y;
-      if (dx * dx + dy * dy <= r2) {
+      const dx = u.x - centres[i].x;
+      const dy = u.y - centres[i].y;
+      if (dx * dx + dy * dy <= r2s[i]) {
         on = true;
         break;
       }
@@ -211,6 +297,20 @@ function fieldStep(s: GameState): void {
     if (on) u.aura = until;
     else if (u.aura !== undefined) delete u.aura;
   }
+}
+
+/**
+ * `g` takes command of this side (a replacement, or a General freed from prison: prisoners.ts), in place:
+ * the doctrine back at full strength. Says nothing. Rank and merit start again from nothing (generalFalls
+ * dropped them), freed or new alike.
+ */
+export function generalUp(s: GameState, o: Owner, g: Unit): void {
+  const p = s.players[o];
+  p.generalUnit = g.id;
+  if (p.generalLostAt === undefined) return;
+  delete p.generalLostAt;
+  const d = doctrineOf(s, o);
+  if (d) setPerks(s, o, doctrinePerks(d.spec));
 }
 
 /**
@@ -258,13 +358,20 @@ export function migrateGenerals(out: GameState): void {
   const badMem = (m: GameState['ai'][number]) =>
     !!m &&
     ((m.generalBack !== undefined && typeof m.generalBack !== 'boolean') ||
-      (m.generalFund !== undefined && !(Number.isFinite(m.generalFund) && (m.generalFund as number) >= 0)));
+      (m.generalFund !== undefined && !(Number.isFinite(m.generalFund) && (m.generalFund as number) >= 0)) ||
+      (m.rescueAt !== undefined && !intOk(m.rescueAt, 0)) ||
+      (m.spySeenAt !== undefined && !intOk(m.spySeenAt, 0)) ||
+      (m.boxAt !== undefined && !intOk(m.boxAt, 0)));
   if (Array.isArray(out.ai) && out.ai.some(badMem)) {
     out.ai = out.ai.map(m => {
       if (!badMem(m)) return m;
       const c = { ...m };
       if (c.generalBack !== undefined && typeof c.generalBack !== 'boolean') delete c.generalBack;
       if (c.generalFund !== undefined && !(Number.isFinite(c.generalFund) && (c.generalFund as number) >= 0)) delete c.generalFund;
+      if (c.rescueAt !== undefined && !intOk(c.rescueAt, 0)) delete c.rescueAt;
+      // heroes:F4. The bodyguard's memory (aiGenerals.ts).
+      if (c.spySeenAt !== undefined && !intOk(c.spySeenAt, 0)) delete c.spySeenAt;
+      if (c.boxAt !== undefined && !intOk(c.boxAt, 0)) delete c.boxAt;
       return c;
     });
   }

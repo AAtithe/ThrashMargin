@@ -50,9 +50,12 @@ import { goodsPart, hasGoods, oreInReach, payGoods, refundGoods, type Goods } fr
 import { buildingSpec, buildingSpecOf, kindSpec, unitSpecOf } from './specs';
 // round5:D. Tier three: the Stealth Tank is targetable only when seen (fireline-round5-design.md).
 import { stealthSeen } from './sites';
+import { aceAfoot } from './ace';
 import { highTierQueueable } from './hightiers';
 // round6:B. Heroes in free play: recruit limits (fireline-round6-design.md).
 import { heroesInPlay, heroRecruitProblem } from './heroes';
+import { engineerErrandFits } from './engineers';
+import { defuseFits } from './commandos';
 import type { HeroKind } from './rules';
 import { SIDE_NAMES } from './rules';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
@@ -565,7 +568,7 @@ export function doFormation(s: GameState, owner: Owner, ids: number[], shape: Fo
 
 /** The enemy unit or structure with this id, or null. */
 function enemyTarget(s: GameState, owner: Owner, target: number): Target | null {
-  const u = s.units.find(v => v.id === target && isEnemy(s, owner, v.owner) && (!(canHide(v.kind) || (s.smokes !== undefined && veiled(s, v))) || stealthSeen(s, v, owner)));
+  const u = s.units.find(v => v.id === target && isEnemy(s, owner, v.owner) && (!(canHide(v.kind) || aceAfoot(v) || (s.smokes !== undefined && veiled(s, v))) || stealthSeen(s, v, owner)));
   if (u) return { unit: u };
   const b = s.buildings.find(v => v.id === target && isEnemy(s, owner, v.owner));
   return b ? { building: b } : null;
@@ -574,6 +577,10 @@ function enemyTarget(s: GameState, owner: Owner, target: number): Target | null 
 /** Legal when at least one of the units named has a weapon that can reach the target (air or ground). */
 export function canAttack(s: GameState, owner: Owner, ids: number[], target: number, queue = false): boolean {
   const t = enemyTarget(s, owner, target);
+  // The Engineer hero's errand (engineers.ts): an enemy structure to capture or his own to mend, though he carries no weapon.
+  if (ownUnits(s, owner, ids).some(u => engineerErrandFits(s, u, target) && (!queue || acceptsQueued(u)))) return true;
+  // Defusing (commandos.ts, C1): soldiers told to their own structure, where their side has seen a charge.
+  if (ownUnits(s, owner, ids).some(u => defuseFits(s, u, target) && (!queue || acceptsQueued(u)))) return true;
   if (!t) return false;
   return ownUnits(s, owner, ids).some(u => {
     const w = unitSpecOf(s, u).weapon;
@@ -587,6 +594,13 @@ export function canAttack(s: GameState, owner: Owner, ids: number[], target: num
 export function doAttack(s: GameState, owner: Owner, ids: number[], target: number, queue = false): void {
   const t = enemyTarget(s, owner, target);
   for (const u of ownUnits(s, owner, ids)) {
+    if (engineerErrandFits(s, u, target) || defuseFits(s, u, target)) {
+      give(u, { type: 'attack', target }, queue);
+      // Not a target to shoot: the errand walks him there (tick.ts).
+      if (u.order.type === 'attack' && u.order.target === target) u.engage = 0;
+      continue;
+    }
+    if (!t) continue;
     const w = unitSpecOf(s, u).weapon;
     const w2 = unitSpecOf(s, u).weapon2;
     if (!w || (t && !canHit(w, t) && !(w2 && canHit(w2, t)))) continue;
@@ -673,7 +687,8 @@ export function doHome(s: GameState, owner: Owner, ids: number[]): void {
  * Units Disband can dismiss: not a hero or a General (a mission or the battle may hang on them), and
  * not a carrier with anyone aboard (they would go with it).
  */
-const disbandable = (u: Unit) => u.hp > 0 && !u.hero && u.kind !== 'general' && !u.carried?.length;
+// heroes:C4: a hijacked vehicle carries the Commando, so it is never disbanded with him.
+const disbandable = (u: Unit) => u.hp > 0 && !u.hero && u.kind !== 'general' && !u.carried?.length && !u.crewOf;
 
 /** Legal when at least one of the units named can be dismissed. */
 export function canDisband(s: GameState, owner: Owner, ids: number[]): boolean {

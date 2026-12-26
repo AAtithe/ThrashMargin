@@ -23,7 +23,7 @@
  * clock, and no draw from the battle's own stream (the pick comes from the seed text and a salt).
  */
 import { next, seedFromString } from './rng';
-import { SIDE_NAMES, type DifficultySpec, type Owner, type UnitKind } from './rules';
+import { DOCTRINE_MIX_LEAN, GENERAL_IDS, GENERALS, SIDE_NAMES, UNITS, type DifficultySpec, type GeneralId, type Owner, type UnitKind } from './rules';
 import type { GameState } from './types';
 
 export type CharacterId = 'steady' | 'striker' | 'bulwark' | 'hunter' | 'builder';
@@ -89,13 +89,31 @@ export function characterForSeed(seedText: string, owner: Owner): CharacterId {
   return CHARACTER_IDS[Math.min(CHARACTER_IDS.length - 1, Math.floor(v * CHARACTER_IDS.length))];
 }
 
+/**
+ * heroes:D3 (fireline-heroes-design.md §5). With the doctrine Generals' command, a computer General
+ * fights in its doctrine's style: Hale a Bulwark, Voss Steady, Kade a Striker, Ilse a Hunter.
+ */
+export const DOCTRINE_LEAN: Record<GeneralId, CharacterId> = { hale: 'bulwark', voss: 'steady', kade: 'striker', ilse: 'hunter', /* heroes:D6 */ marlow: 'builder', reyes: 'bulwark' };
+
+/** The General a computer side fights under with the command on (never a side a person plays); else null. */
+export function doctrineLeanGeneral(s: GameState, owner: Owner): GeneralId | null {
+  if (s.mission || s.planet || s.setup?.generalCommand !== true) return null;
+  if (owner === 0 ? !s.autopilot : !!s.humans?.includes(owner)) return null;
+  const g = s.players[owner]?.general;
+  return typeof g === 'string' && (GENERAL_IDS as string[]).includes(g) ? g : null;
+}
+
 /** This side's character, or null when characters are not in play. Side 0 has one only under the harness's autopilot. */
 export function characterOf(s: GameState, owner: Owner): CharacterId | null {
-  if (!charactersOn(s)) return null;
   if (owner === 0 && !s.autopilot) return null;
   // Chosen in the lobby (2026-12-10): the seat's pick, else the seed's draw as before.
-  const pick = s.setup?.commanders?.[owner];
+  const on = charactersOn(s);
+  const pick = on ? s.setup?.commanders?.[owner] : undefined;
   if (pick && CHARACTER_IDS.includes(pick)) return pick;
+  // heroes:D3. With no pick, a General's doctrine sets the character (only with the command on).
+  const g = doctrineLeanGeneral(s, owner);
+  if (g) return DOCTRINE_LEAN[g];
+  if (!on) return null;
   return characterForSeed(s.seedText, owner);
 }
 
@@ -193,12 +211,20 @@ const TASTE: Record<Exclude<CharacterId, 'steady'>, Partial<Record<UnitKind, num
   builder: {},
 };
 
-/** Unit weights with the side's taste applied. Steady, or no character: the same array. */
+/** heroes:D3. The kinds a General's doctrine makes cheaper (its price list, and every aircraft for a cheaper air arm). */
+export function doctrineCheaper(g: GeneralId, k: UnitKind): boolean {
+  const spec = GENERALS[g];
+  const own = spec.costs[k];
+  return (own !== undefined && own < 1) || (spec.airCostMul < 1 && !!UNITS[k].airRole);
+}
+
+/** Unit weights with the side's taste applied, and (D3) its General's cheaper kinds weighted by DOCTRINE_MIX_LEAN. Steady with no General, or no character: the same array. */
 export function characterMix(s: GameState, owner: Owner, choices: [UnitKind, number][]): [UnitKind, number][] {
   const c = characterOf(s, owner);
-  if (!c || c === 'steady') return choices;
-  const taste = TASTE[c];
-  return choices.map(([k, w]) => [k, w * (taste[k] ?? 1)]);
+  const g = doctrineLeanGeneral(s, owner);
+  if ((!c || c === 'steady') && !g) return choices;
+  const taste = c && c !== 'steady' ? TASTE[c] : {};
+  return choices.map(([k, w]) => [k, w * (taste[k] ?? 1) * (g && doctrineCheaper(g, k) ? DOCTRINE_MIX_LEAN : 1)]);
 }
 
 /** The log line telling the player what a commander is, once they have met it. */

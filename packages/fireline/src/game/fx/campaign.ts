@@ -393,7 +393,8 @@ export function drawCaptureRing(ctx: Ctx, ux: number, uy: number, bx: number, by
 /**
  * A demolition charge planted on a structure: a satchel with a red light blinking faster as the
  * fuse runs down, and a ring around it emptying with the time left (`left`, 1 just planted, 0 at
- * the blast).
+ * the blast). The Commando's remote charges (commandos.ts) draw with a full ring while they wait,
+ * centred on the charge itself (w and h 0).
  */
 export function drawChargeOnBuilding(ctx: Ctx, px: number, py: number, w: number, h: number, left: number, t: number): void {
   const cx = px + w / 2;

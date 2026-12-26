@@ -21,7 +21,7 @@ import { AIR_LIFT, TILE } from '../game/art';
 import { useBarFit, useLayout } from '../game/layout';
 import Minimap, { ALERT_MS, type Alert } from '../game/Minimap';
 import { Renderer, type Camera, type Overlay } from '../game/renderer';
-import { BUILD_KEYS, BuildPanel, ForcesPanel, SelectionPanel, menuFor, pressBuild, tabsFor, type Tab } from '../game/Sidebar';
+import { BUILD_KEYS, menuFor, pressBuild, tabsFor, type Tab } from '../game/Sidebar';
 // round7:review begin. The after-action review: its button, on the end card, the paused card and the menu.
 import { ReviewButton } from '../components/Review';
 import GrandPanel from '../components/GrandPanel';
@@ -30,8 +30,11 @@ import BuildWindow, { BuildRail, RAIL_W } from '../game/BuildWindow';
 // Round 8: the build window's groups, unlock watch, planning numbers and quick bar (fireline-round8-build-window.md).
 import QuickBar from '../game/QuickBar';
 import { buildingSpecFor, factionOf as armyOf, unitSpecFor } from '../sim/specs';
-import { keyedList, nextStop, openKinds, standingKey, type Group, type Kind } from '../game/buildPlan';
-import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins } from '../game/buildStores';
+import { advise, groupOf, keyedList, nextStop, openKinds, standingKey, type Advice, type Group, type Kind } from '../game/buildPlan';
+import { QUICK_KEYS, clearFresh, markFresh, noteIncome, noteScouting, pins, scouted, techNews, updateNews } from '../game/buildStores';
+// fireline-heroes-design.md section 6: the right bar that never scrolls, and the Tech tree button's news.
+import { RightBar } from '../game/RightBar';
+import { NO_NEWS, addFlag, addUnlocks, clearNews, newestNews, newsQueued, researchNews, researchSeen, researchStarted, type NewsItem, type NewsTab, type ResearchSeen } from '../game/techNews';
 import { airRoom, rebaseProblem } from '../sim/air';
 import { researchProblem } from '../sim/research';
 import { MUSIC_LABEL, MUSIC_LEVELS, sound } from '../game/sound';
@@ -45,12 +48,18 @@ import { easeOut, paced, usePace } from '../lib/motion';
 import { clearToken, getStoredUser } from '../lib/portalAuth';
 import { processAction } from '../sim/actions';
 import { seatView } from '../sim/seatView';
+import { asSeen, paintProblem } from '../sim/ace';
 import type { LockstepLink } from '../online/lockstepClient';
 import { placementProblem } from '../sim/commands';
 import { citiesFullProblem } from '../sim/cities';
 import { occupancy } from '../sim/grid';
-import { abilityProblem, heroUnit, powerProblem } from '../sim/mission';
+import { abilityProblem, baseCentre, heroUnit, powerProblem } from '../sim/mission';
+import { radarJammed } from '../sim/doctrine';
+import { ambushRadius, jammingRadius } from '../sim/doctrineTalents';
 import { assassinTarget } from '../sim/spies';
+import { defuseFits, hijackable, hijackGuarded, markProblem, satchelsOf, snatchable } from '../sim/commandos';
+import { engineerErrandFits, fieldworksProblem, ownJob } from '../sim/engineers';
+import { taskFor } from '../sim/bridges';
 import { unitSpecOf } from '../sim/specs';
 import {
   BUILDINGS,
@@ -59,6 +68,11 @@ import {
   MAX_QUEUE,
   POWERS,
   TICKS_PER_SECOND,
+  DEFUSE_TICKS,
+  BRIDGE_REPAIR_TICKS,
+  PAINT_RANGE,
+  PAINT_TICKS,
+  TRAP_MAX,
   UNITS,
   type BuildingKind,
   type HeroKind,
@@ -67,7 +81,7 @@ import {
 } from '../sim/rules';
 import { isAlly, isEnemy, sidesOf, wonBy } from '../sim/sides';
 import { categoryOf, costFor, difficultyLabel, isStructure, lineCount, powerOf, queueCap, readyStructure, unlocked } from '../sim/state';
-import type { GameAction, GameState } from '../sim/types';
+import type { GameAction, GameState, Unit } from '../sim/types';
 import { FONT, UI } from '../theme';
 import { disbandQuestion, isSupport, selectionActions } from '../game/selectionActions';
 import { ConfirmContext, ConfirmDialog, type Ask } from '../game/Confirm';
@@ -76,6 +90,13 @@ import { canDisband } from '../sim/commands';
 import { heroesInPlay, reviveWait } from '../sim/heroes';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { GeneralButton, generalPress } from '../components/Generals';
+import { DoctrineTalentPicker } from '../components/DoctrineTalents';
+// heroes:F1. The field General's orders.
+import { generalOrderProblem } from '../sim/generalOrders';
+import { rankPickProblem } from '../sim/generalRank';
+import { GENERAL_TALENT_NAMES, type GeneralTalent } from '../sim/rules';
+import { fieldGenerals } from '../sim/generals';
+import { GENERAL_ORDER_NAMES, type GeneralOrderKind } from '../sim/rules';
 
 const TICK_MS = 1000 / TICKS_PER_SECOND;
 const SAVE_EVERY_MS = 15000;
@@ -263,7 +284,7 @@ export interface CampaignBattle {
 
 // round6:D. Formations and squads: the period key and control groups kept per battle (fireline-round6-design.md).
 import { cycleFormation, GROUPS_SYNC_CODE, rememberGroup, restoreGroups } from '../game/Formations';
-import { FORMATION_NAMES } from '../sim/rules';
+import { DOCTRINE_INSTANT, FORMATION_NAMES } from '../sim/rules';
 
 export function Battle({
   initial,
@@ -347,7 +368,6 @@ export function Battle({
   const boxRef = useRef(boxMode);
   boxRef.current = boxMode;
   /** A building-target ability ordered out of range: the hero walks there and uses it on arrival. */
-  const pendingAbility = useRef<{ heroId: number; target: number; since: number } | null>(null);
   // Combat alerts: every recent ping (drawn by the minimap) and the latest hit, which Space jumps to.
   const alerts = useRef<Alert[]>([]);
   const lastAlert = useRef<Alert | null>(null);
@@ -366,6 +386,17 @@ export function Battle({
   // it comes back on the same tab once the structure is placed or placement is cancelled.
   const [buildOpen, setBuildOpenState] = useState(false);
   const buildOpenRef = useRef(false);
+  // fireline-heroes-design.md U2.3: the same window, docked on the left by Build and the rail, or on
+  // the right against the bar by the Tech tree button. One window at a time.
+  const [buildSide, setBuildSideState] = useState<'left' | 'right'>('left');
+  const buildSideRef = useRef<'left' | 'right'>('left');
+  const setBuildSide = useCallback((side: 'left' | 'right') => {
+    buildSideRef.current = side;
+    setBuildSideState(side);
+  }, []);
+  // What the Tech tree button opened on: the advisor's suggestion (or the newest news) and the news
+  // it was showing, for the window's header. Cleared when the window moves left or closes.
+  const [techOpening, setTechOpening] = useState<{ suggest: Advice | null; target: { kind: string; tab: Tab } | null; news: NewsItem[]; n: number } | null>(null);
   const reopenAfterPlacing = useRef(false);
   const [help, setHelp] = useState(false);
   // The Save and load panel (components/SaveLoadPanel.tsx), and a Save now waiting on the server.
@@ -435,15 +466,24 @@ export function Battle({
     if (buildOpenRef.current === open) return;
     buildOpenRef.current = open;
     setBuildOpenState(open);
-    if (!open && refocus) window.setTimeout(() => document.getElementById('fl-build-open')?.focus({ preventScroll: true }), 0);
+    const back = buildSideRef.current === 'right' ? 'fl-tech-open' : 'fl-build-open';
+    if (!open && refocus) window.setTimeout(() => document.getElementById(back)?.focus({ preventScroll: true }), 0);
   }, []);
 
   /** The Build button and the backquote key. Opening while placing puts the structure back to Ready. */
   const toggleBuild = useCallback(() => {
     reopenAfterPlacing.current = false;
+    // The tech tree's window on the right moves left, staying open (U2.5: "Build moves it left").
+    if (buildOpenRef.current && buildSideRef.current === 'right') {
+      setBuildSide('left');
+      setTechOpening(null);
+      return;
+    }
     if (!buildOpenRef.current && placingRef.current) setPlacing(null);
+    setBuildSide('left');
+    setTechOpening(null);
     setBuildOpen(!buildOpenRef.current);
-  }, [setBuildOpen, setPlacing]);
+  }, [setBuildOpen, setPlacing, setBuildSide]);
 
   /**
    * A button on the build rail: the window slides out on that list, or goes away if that list is
@@ -452,16 +492,46 @@ export function Battle({
   const pickRail = useCallback(
     (t: Tab) => {
       reopenAfterPlacing.current = false;
-      if (buildOpenRef.current && tabRef.current === t) {
+      if (buildOpenRef.current && tabRef.current === t && buildSideRef.current === 'left') {
         setBuildOpen(false, false);
         return;
       }
       if (placingRef.current) setPlacing(null);
+      setBuildSide('left');
+      setTechOpening(null);
       setTab(t);
       setBuildOpen(true);
     },
-    [setBuildOpen, setPlacing],
+    [setBuildOpen, setPlacing, setBuildSide],
   );
+
+  /**
+   * The Tech tree button and V (U2.3): the window docked on the right, in tree view, on the tab of the
+   * advisor's suggestion (whether or not the advisor's rings are on), or of the newest news. Opening
+   * it clears the news; the window's header keeps what it said. Pressed again, it closes.
+   */
+  const openTech = useCallback(() => {
+    reopenAfterPlacing.current = false;
+    if (buildOpenRef.current && buildSideRef.current === 'right') {
+      setBuildOpen(false);
+      setTechOpening(null);
+      return;
+    }
+    if (placingRef.current) setPlacing(null);
+    const st = cur.current;
+    const news = techNews.get();
+    const suggest = advise(st, scouted(st));
+    const newest = newestNews(news);
+    const target = suggest ? { kind: suggest.kind as string, tab: suggest.tab as Tab } : newest ? { kind: newest.kind ?? '', tab: newest.tab as Tab } : null;
+    if (target && (tabsFor(st).includes(target.tab) || target.tab === 'research')) {
+      setTab(target.tab);
+      if (target.tab === 'building' && target.kind) setGroup(groupOf(target.kind));
+    }
+    setTechOpening(o => ({ suggest, target, news: [...news.items], n: (o?.n ?? 0) + 1 }));
+    updateNews(clearNews);
+    setBuildSide('right');
+    setBuildOpen(true);
+  }, [setBuildOpen, setPlacing, setBuildSide]);
 
   // Placing a structure closes the window, so the placement cursor is never under it; it comes back
   // on the same tab when the structure is placed or placement is cancelled.
@@ -507,13 +577,34 @@ export function Battle({
         markFresh(added.map(k => ({ kind: k, tab: categoryOf(k) })));
         const f = armyOf(st, 0);
         const nameOf = (k: string) => (k in BUILDINGS ? buildingSpecFor(f, k as BuildingKind).name : unitSpecFor(f, k as UnitKind).name);
+        // The Tech tree button lights with the same news (U2.2).
+        updateNews(n => addUnlocks(n, added.map(k => ({ kind: k, tab: categoryOf(k) as NewsTab, name: nameOf(k) }))));
         const built = [...kinds].filter(k => !prev.kinds.has(k)).map(nameOf);
         const names = added.map(nameOf);
         const list = names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
         showToast(`${built.length ? `${built.join(' and ')} ready` : 'Research done'}: ${list} unlocked`, 4200, 'good');
       }
-    } else clearFresh();
+    } else {
+      clearFresh();
+      techNews.set(NO_NEWS);
+    }
     unlockSeen.current = { id: st.id, key, kinds, open };
+  });
+  // U2.2: research on offer, diffed the same way. "Research ready" when a Lab first stands or an
+  // upgrade opens; "Lab idle" when research ends with more on offer. Nothing for what a battle loads with.
+  const researchSeenRef = useRef<{ id: string; key: string; seen: ResearchSeen } | null>(null);
+  useEffect(() => {
+    const st = cur.current;
+    const p0 = st.players[0];
+    const key = `${standingKey(st)}|${p0.research?.id ?? ''}|${(p0.paths ?? []).join(',')}|${JSON.stringify(p0.doctrines ?? {})}`;
+    const prev = researchSeenRef.current;
+    if (prev && prev.id === st.id && prev.key === key) return;
+    const seen = researchSeen(st);
+    if (prev && prev.id === st.id) {
+      const flag = researchNews(prev.seen, seen);
+      if (flag) updateNews(n => addFlag(n, flag));
+    }
+    researchSeenRef.current = { id: st.id, key, seen };
   });
 
   // Battle replays: where in the log the watched battle is.
@@ -555,9 +646,12 @@ export function Battle({
           return false;
         }
       } else cur.current = next;
+      // Queuing an item clears its news; starting research clears the research notes (U2.2).
+      if (a.type === 'queue') updateNews(n => newsQueued(n, a.kind));
+      else if (a.type === 'research') updateNews(n => researchStarted(newsQueued(n, a.upgrade)));
       if (a.type === 'queue' || a.type === 'cancel' || a.type === 'research' || a.type === 'cancelResearch') sound.play('queue');
       else if (a.type === 'place') sound.play('place');
-      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto')
+      else if (a.type === 'move' || a.type === 'attack' || a.type === 'harvest' || a.type === 'rally' || a.type === 'stop' || a.type === 'ability' || a.type === 'power' || a.type === 'auto' || a.type === 'paint')
         sound.play('order');
       refresh();
       return true;
@@ -703,8 +797,21 @@ export function Battle({
       setPlacing(null);
       setAttackMode(false);
       const t = targetingRef.current;
+      // Doctrine Generals (doctrine.ts): Last Stand and Iron Column need no point; they go at once, from the base.
+      if (DOCTRINE_INSTANT.includes(p)) {
+        const s = cur.current;
+        const at = baseCentre(s, 0);
+        const problem = powerProblem(s, 0, p, at.x, at.y);
+        if (problem || !dispatch({ type: 'power', power: p, x: at.x, y: at.y })) {
+          sound.play('denied');
+          showToast(problem ?? 'Not now');
+        }
+        setTargeting(null);
+        return;
+      }
       setTargeting(t?.kind === 'power' && t.power === p ? null : { kind: 'power', power: p });
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [setPlacing, setTargeting],
   );
 
@@ -727,6 +834,19 @@ export function Battle({
       setTargeting(null);
       return;
     }
+    // heroes:C3. The Commando's Paint: the point clicked, within his reach.
+    if (t.kind === 'paint') {
+      const problem = markProblem(s, 0, t.heroId, wx, wy);
+      if (problem || !dispatch({ type: 'mark', id: t.heroId, x: wx, y: wy })) {
+        sound.play('denied');
+        showToast(problem ?? 'Not now');
+        return;
+      }
+      showToast(`Painting the target: shells in ${Math.round(PAINT_TICKS / TICKS_PER_SECOND)} seconds if he holds still`);
+      overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
+      setTargeting(null);
+      return;
+    }
     const id = pick(wx, wy);
     const b = s.buildings.find(x => x.id === id);
     if (!b || b.owner === 0) {
@@ -735,23 +855,22 @@ export function Battle({
       return;
     }
     const problem = abilityProblem(s, 0, t.heroId, b.id);
-    // Spies (fireline-spies-design.md): the Spy's own order walks him there and in, in the game itself.
-    if (t.hero === 'spy' && (problem === 'Move closer first' || problem?.endsWith('is not ready')) && dispatch({ type: 'attack', ids: [t.heroId], target: b.id })) {
-      showToast(problem === 'Move closer first' ? 'The Spy is going in' : 'The Spy will go in once Infiltrate is ready');
+    // The hero errand (fireline-heroes-design.md G0.4): the hero's own order walks him there and uses
+    // the ability on arrival, in the game itself, so a reload keeps it. The Spy and the Engineer wait
+    // beside it for a recharge. (The Commando's Detonate needs no click: commandos.ts.)
+    const waits = t.hero === 'spy' || t.hero === 'engineer';
+    if ((problem === 'Move closer first' || (waits && problem?.endsWith('is not ready'))) && dispatch({ type: 'attack', ids: [t.heroId], target: b.id })) {
+      const later = problem !== 'Move closer first';
+      showToast(
+        t.hero === 'spy'
+          ? later ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in'
+          : t.hero === 'engineer'
+            ? later ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it'
+            : 'The Commando is going to plant a charge',
+      );
       overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
       setTargeting(null);
       return;
-    }
-    if (problem === 'Move closer first') {
-      // Walk there and use it on arrival (checked every tick in the loop below).
-      const spec = BUILDINGS[b.kind];
-      if (dispatch({ type: 'move', ids: [t.heroId], x: b.x + spec.w / 2, y: b.y + spec.h / 2 })) {
-        pendingAbility.current = { heroId: t.heroId, target: b.id, since: s.tick };
-        showToast('Moving into position');
-        overlay.current.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
-        setTargeting(null);
-        return;
-      }
     }
     if (problem || !dispatch({ type: 'ability', id: t.heroId, target: b.id })) {
       sound.play('denied');
@@ -795,7 +914,9 @@ export function Battle({
       // Support (Medics, Repair Trucks and the like) sent to a fight alongside fighting units stays
       // behind it: it halts SUPPORT_STANDOFF tiles short of the target, on the side the force comes
       // from, and mends from there. A squad in formation keeps its shape instead (support sits inside).
-      const support = mine.some(u => u.squad !== undefined) || !mine.some(u => !isSupport(u) && UNITS[u.kind].weapon) ? [] : mine.filter(isSupport);
+      // The Engineer hero given a structure to take or mend is on his own errand (engineers.ts), never held back.
+      const onErrand = (u: Unit) => targetBuilding !== undefined && engineerErrandFits(s, u, targetBuilding.id);
+      const support = mine.some(u => u.squad !== undefined) || !mine.some(u => !isSupport(u) && UNITS[u.kind].weapon) ? [] : mine.filter(u => isSupport(u) && !onErrand(u));
       const holdBack = () => {
         const fighters = mine.filter(u => !isSupport(u));
         const cx = fighters.reduce((a, u) => a + u.x, 0) / fighters.length;
@@ -806,6 +927,46 @@ export function Battle({
         const k = (d - SUPPORT_STANDOFF) / d;
         dispatch({ type: 'move', ids: support.map(u => u.id), x: cx + (wx - cx) * k, y: cy + (wy - cy) * k, queue });
       };
+      // heroes:C5. Ctrl + right-click with the Commando: a tripwire laid there. A right-click on an enemy
+      // tripwire we have seen, with infantry: they defuse it (commandos.ts).
+      if (!targetUnit && !targetBuilding) {
+        const ctrl = keys.current.has('Control') || keys.current.has('Meta');
+        const jobs = mine.filter(u => {
+          const j = taskFor(s, u, wx, wy, 'trap');
+          return j === 'defuse' || (j === 'trap' && ctrl);
+        });
+        if (jobs.length && dispatch({ type: 'task', ids: jobs.map(u => u.id), x: wx, y: wy, act: 'trap' })) {
+          const laying = taskFor(s, jobs[0], wx, wy, 'trap') === 'trap';
+          showToast(laying ? 'The Commando is going to lay a tripwire there' : jobs.some(u => u.kind === 'engineer') ? 'The Engineer is going to defuse the tripwire' : `Defusing the tripwire: ${Math.round(DEFUSE_TICKS / TICKS_PER_SECOND)} seconds beside it`);
+          const rest = mine.filter(u => !jobs.includes(u)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          return;
+        }
+        if (ctrl && mine.some(u => u.kind === 'commando' && u.hero)) showToast(mine.find(u => u.kind === 'commando')!.hero!.satchels === 0 ? 'The Commando has no satchel left' : `The Commando has ${TRAP_MAX} tripwires laid already`);
+      }
+      // heroes:C2/E4. A bridge (vast maps, bridges.ts): the Commando on his own blows it, an Engineer hero or
+      // Pioneers rebuild a blown one, and soldiers defuse an enemy charge we have seen on it.
+      if (!targetUnit && !targetBuilding && s.tiles[Math.floor(wy) * s.mapW + Math.floor(wx)] === 'b') {
+        const jobs = mine.filter(u => {
+          const j = taskFor(s, u, wx, wy, 'bridge');
+          return j !== null && (j !== 'blow' || mine.length === 1);
+        });
+        if (jobs.length && dispatch({ type: 'task', ids: jobs.map(u => u.id), x: wx, y: wy, act: 'bridge' })) {
+          const j = taskFor(s, jobs[0], wx, wy, 'bridge');
+          showToast(
+            j === 'blow'
+              ? 'The Commando is going to plant a charge on the bridge: Detonate to blow it'
+              : j === 'rebuild'
+                ? `Rebuilding the bridge: ${Math.round(BRIDGE_REPAIR_TICKS / TICKS_PER_SECOND)} seconds beside it`
+                : 'Defusing the charge on the bridge',
+          );
+          const rest = mine.filter(u => !jobs.includes(u)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: j === 'blow' ? 'attack' : 'move' });
+          return;
+        }
+      }
       if (enemy) {
         // Spies (fireline-spies-design.md): the Spy given an enemy structure walks there and goes in.
         const spy = targetBuilding ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
@@ -815,11 +976,30 @@ export function Battle({
           else if (mine.length === 1) showToast(why?.endsWith('is not ready') ? 'The Spy will go in once Infiltrate is ready' : 'The Spy is going in');
         }
         // Assassinate (§11): the Spy given an enemy hero or General follows him and kills him.
-        const killer = targetUnit && assassinTarget(s, 0, targetUnit) ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
-        if (killer && targetUnit && mine.length === 1)
-          showToast(killer.hero!.abilityCd > 0 ? `The Spy will follow the ${unitSpecOf(s, targetUnit).name} and strike once Infiltrate is ready` : `The Spy is going after the ${unitSpecOf(s, targetUnit).name}`);
+        // The Ace in plain colours (ace.ts) is a Tank to us here as on the map: no toast names her.
+        const seenTarget = targetUnit ? asSeen(s, targetUnit, 0) : undefined;
+        const killer = seenTarget && assassinTarget(s, 0, seenTarget) ? mine.find(u => u.kind === 'spy' && u.hero) : undefined;
+        if (killer && seenTarget && mine.length === 1)
+          showToast(killer.hero!.abilityCd > 0 ? `The Spy will follow the ${unitSpecOf(s, seenTarget).name} and strike once Infiltrate is ready` : `The Spy is going after the ${unitSpecOf(s, seenTarget).name}`);
+        // The hero errand (G0.4): the Engineer given an enemy structure walks there and takes it; the
+        // Commando, his charge ready, walks there and plants it. Both in the game itself.
+        const errand = targetBuilding ? mine.filter(u => engineerErrandFits(s, u, targetBuilding.id)) : [];
+        if (targetBuilding && mine.length === 1) {
+          const eng = errand[0];
+          const com = mine[0].kind === 'commando' && mine[0].hero ? mine[0] : undefined;
+          if (eng) showToast(eng.hero!.abilityCd > 0 ? 'The Engineer will take it once Capture is ready' : 'The Engineer is going to take it');
+          else if (mine[0].kind === 'engineer' && mine[0].hero && targetBuilding.kind === 'hq') showToast('The Engineer: a Command Yard cannot be captured');
+          else if (com) showToast(satchelsOf(com) > 0 ? 'The Commando is going to plant a charge' : 'The Commando has no satchel left: he will shoot at it');
+        }
+        // heroes:C6. The Commando given an enemy General or hero below a quarter of his health: he snatches him.
+        if (seenTarget && mine.length === 1 && mine[0].kind === 'commando' && mine[0].hero && snatchable(s, mine[0], seenTarget))
+          showToast('The Commando is going to snatch him and carry him to our Command Yard');
+        // heroes:C4. The Commando given an enemy vehicle he may take: he walks to it and gets in.
+        if (targetUnit && mine.length === 1 && mine[0].kind === 'commando' && mine[0].hero && hijackable(s, mine[0], targetUnit)) {
+          showToast(hijackGuarded(s, 0, targetUnit) ? 'Their infantry guard it: the Commando will shoot at it' : 'The Commando is going to take it: it must stand still while he gets in');
+        }
         dispatch({ type: 'attack', ids, target, queue });
-        const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u)).map(u => u.id);
+        const haulers = mine.filter(u => !UNITS[u.kind].weapon && !support.includes(u) && !errand.includes(u)).map(u => u.id);
         if (haulers.length) dispatch({ type: 'move', ids: haulers, x: wx, y: wy, queue });
         if (support.length) holdBack();
         ov.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
@@ -832,6 +1012,31 @@ export function Battle({
           ov.pings.push({ x: wx, y: wy, at: now, kind: 'attack' });
         }
         return;
+      }
+      // A Commando's charge we have spotted on one of our structures (commandos.ts, C1): soldiers walk to it and defuse it.
+      if (targetBuilding && targetBuilding.owner === 0) {
+        const defusers = mine.filter(u => defuseFits(s, u, targetBuilding.id)).map(u => u.id);
+        if (defusers.length && dispatch({ type: 'attack', ids: defusers, target: targetBuilding.id, queue })) {
+          showToast(mine.some(u => u.kind === 'engineer' && defusers.includes(u.id)) ? 'The Engineer is going to defuse the charge' : `Defusing the charge: ${Math.round(DEFUSE_TICKS / TICKS_PER_SECOND)} seconds beside it`);
+          const rest = mine.filter(u => !defusers.includes(u.id)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          return;
+        }
+      }
+      // The Engineer hero on one of our own damaged structures: he walks there and mends it (engineers.ts, E1).
+      if (targetBuilding && targetBuilding.owner === 0) {
+        const menders = mine.filter(onErrand).map(u => u.id);
+        if (menders.length && dispatch({ type: 'attack', ids: menders, target: targetBuilding.id, queue })) {
+          // heroes:E3. Or rig it, when it is whole (engineers.ts).
+          const job = ownJob(s, mine[0], targetBuilding);
+          if (mine.length === 1 && job === 'reverse') showToast(`The Engineer is going to take the captured ${BUILDINGS[targetBuilding.kind].name} apart`);
+          else if (mine.length === 1) showToast(job === 'rig' ? (mine[0].hero!.abilityCd > 0 ? `The Engineer will rig the ${BUILDINGS[targetBuilding.kind].name} once Capture is ready` : `The Engineer is going to rig the ${BUILDINGS[targetBuilding.kind].name}`) : `The Engineer is going to mend the ${BUILDINGS[targetBuilding.kind].name}`);
+          const rest = mine.filter(u => !menders.includes(u.id)).map(u => u.id);
+          if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+          return;
+        }
       }
       // round7:structures begin. Infantry on one of our own Fortified Bunkers: they walk to it and go in.
       if (targetBuilding && targetBuilding.owner === 0 && targetBuilding.kind === 'bunker') {
@@ -869,6 +1074,15 @@ export function Battle({
           if (rest.length) dispatch({ type: 'move', ids: rest, x: wx, y: wy, queue });
           return;
         }
+      }
+      // heroes:E4. Ctrl + right-click open ground with the Engineer alone selected: a sandbag line there (engineers.ts).
+      if (!targetUnit && !targetBuilding && mine.length === 1 && mine[0].kind === 'engineer' && mine[0].hero && (keys.current.has('Control') || keys.current.has('Meta'))) {
+        const why = fieldworksProblem(s, 0, mine[0].id, wx, wy);
+        if (why === null && dispatch({ type: 'fieldworks', id: mine[0].id, x: wx, y: wy })) {
+          showToast('The Engineer is going to raise sandbags');
+          ov.pings.push({ x: wx, y: wy, at: now, kind: 'move' });
+        } else showToast(`The Engineer: ${why ?? 'cannot raise sandbags there'}`);
+        return;
       }
       const haulerIds = mine.filter(u => u.kind === 'hauler').map(u => u.id);
       const others = mine.filter(u => u.kind !== 'hauler').map(u => u.id);
@@ -954,6 +1168,11 @@ export function Battle({
     sound.play('select');
     refresh();
   };
+  // Development builds only: the sidebar check (scripts/tours/fireline-sidebar.cjs) selects by id,
+  // as a structure has no control group to press. Never in a production bundle.
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as { __flSelect?: (ids: number[]) => void }).__flSelect = replaceSelection;
+  });
 
   /** Every fighting unit you own: the touch stand-in for a box drawn round the whole army. */
   const selectArmy = () => {
@@ -1014,6 +1233,10 @@ export function Battle({
     } else if (building && building.owner === 0) {
       // Haulers selected and a refinery tapped: send them to unload there.
       if (building.kind === 'refinery' && mine.some(u => u.kind === 'hauler')) command(w.x, w.y, false);
+      // The Engineer hero selected and a damaged structure of ours tapped: he goes to mend it.
+      else if (mine.some(u => engineerErrandFits(s, u, building.id))) command(w.x, w.y, false);
+      // Soldiers selected and a structure of ours tapped where a charge has been spotted: they defuse it (commandos.ts).
+      else if (mine.some(u => defuseFits(s, u, building.id))) command(w.x, w.y, false);
       else selectOne(id);
     } else if (id) {
       // An enemy: attack it with what is selected, or look at it when nothing of yours is.
@@ -1203,7 +1426,8 @@ export function Battle({
     const el = ringRef.current;
     const t = targetingRef.current;
     if (!el) return;
-    const r = t?.kind === 'power' ? POWERS[t.power].radius : 0;
+    // heroes:D2. Ilse's Wide jamming widens her ring (doctrineTalents.ts).
+    const r = t?.kind === 'power' ? (t.power === 'jamming' ? jammingRadius(cur.current, 0) : /* heroes:D6 */ t.power === 'ambush' ? ambushRadius(cur.current, 0) : POWERS[t.power].radius) : 0;
     if (!r || !mouse.current.inside) {
       el.style.display = 'none';
       return;
@@ -1323,8 +1547,23 @@ export function Battle({
       // round6:B begin. Heroes in free play (fireline-round6-design.md): Z X C V and F in a skirmish
       // with heroes on (F runs the ability only when the selection is exactly one hero). B may change
       // the two blocks from here to "round6:B end".
-      const heroKey = (HERO_KEYS as readonly string[]).indexOf(k);
       const freeHeroes = !cur.current.mission && heroesInPlay(cur.current);
+      // V: the tech tree (U2.1), rebindable as 'techtree'. Where heroes are in play V is also the
+      // fourth hero: the hero keeps it while one stands in that place, and V opens the tree otherwise.
+      // A key the player moved the tree to always opens it.
+      const raw = e.key.toLowerCase();
+      if (k === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const st = cur.current;
+        const fourth = st.mission || st.planet ? heroOrder()[3] : freeHeroes ? skirmishHeroes(st)[3] : undefined;
+        const heroThere = !!fourth && (freeHeroes || fielded.current.has(fourth));
+        if (raw !== 'v' || !heroThere) {
+          e.preventDefault();
+          openTech();
+          return;
+        }
+      }
+      // A hero key keeps its hero when the command on it was moved elsewhere (remapKey reads it as nothing).
+      const heroKey = (HERO_KEYS as readonly string[]).indexOf(k || raw);
       if ((cur.current.mission || cur.current.planet || freeHeroes) && heroKey >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // Z X C V: heroes 1 to 4 in bar order; twice to jump to the hero. A skirmish's bar holds the
         // heroes standing, in the campaign's order (a planet battle's is the campaign's bar).
@@ -1369,6 +1608,11 @@ export function Battle({
         return;
       }
       // round6:C end.
+      // heroes:F1. The field General's orders: [ Hold the line, ] Charge, \ Rally (rebindable; Generals on).
+      if (!cur.current.mission && !e.ctrlKey && !e.metaKey && !e.altKey && (k === '[' || k === ']' || k === '\\') && fieldGenerals(cur.current)) {
+        orderGeneral(k === '[' ? 'hold' : k === ']' ? 'charge' : 'rally');
+        return;
+      }
       // round6:D begin. Formations and squads: the period key (e.code 'Period') sets the selection's
       // formation, cycling line, column, wedge, box and none.
       // Control groups are kept per battle in this browser (game/Formations.tsx): filled in from
@@ -1457,7 +1701,22 @@ export function Battle({
         }
       } else if (k === 'g' && !e.ctrlKey && !e.metaKey) {
         const b = cur.current.buildings.find(x => ov.selected.has(x.id) && x.owner === 0);
+        // heroes:C3. The Commando alone selected: Paint, which wants a click on the point.
+        const sel = ownSelectedUnits();
+        const com = !b && sel.length === 1 && sel[0].kind === 'commando' && sel[0].hero ? sel[0] : undefined;
         if (b) dispatch({ type: 'repair', id: b.id });
+        else if (com) {
+          const cd = com.hero!.paintCd;
+          if (com.hero!.paint || cd) {
+            sound.play('denied');
+            showToast(com.hero!.paint ? 'Already painting' : `Paint is ready in ${Math.ceil(cd! / TICKS_PER_SECOND)}s`);
+          } else {
+            setPlacing(null);
+            setAttackMode(false);
+            const t = targetingRef.current;
+            setTargeting(t?.kind === 'paint' ? null : { kind: 'paint', heroId: com.id });
+          }
+        }
       } else if (e.key === '?') {
         setHelp(h => !h);
       } else if (k === 'm' && !e.ctrlKey && !e.metaKey) {
@@ -1475,7 +1734,7 @@ export function Battle({
       window.removeEventListener('blur', blur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch, refresh, setPlacing, centreOn, help, grandOpen, changeSound, choosePlacing, jumpToAlert, selectHero, triggerAbility, setTargeting, toggleBuild, setBuildOpen, saveNow]);
+  }, [dispatch, refresh, setPlacing, centreOn, help, grandOpen, changeSound, choosePlacing, jumpToAlert, selectHero, triggerAbility, setTargeting, toggleBuild, setBuildOpen, saveNow, openTech]);
 
   // Browsers only allow audio after the player has touched the page.
   useEffect(() => {
@@ -1620,24 +1879,6 @@ export function Battle({
         }
         if (targetingRef.current?.kind === 'power') placeRing(m.x, m.y);
         if (cur.current.tick !== lastTick) {
-          const pa = pendingAbility.current;
-          if (pa) {
-            const st = cur.current;
-            const hero = st.units.find(u => u.id === pa.heroId);
-            const target = st.buildings.find(b => b.id === pa.target);
-            const walking = hero && (hero.order.type === 'move' || hero.order.type === 'idle');
-            if (!hero || !target || target.owner === 0 || !walking || st.tick - pa.since > 600) pendingAbility.current = null;
-            else {
-              const why = abilityProblem(st, 0, pa.heroId, pa.target);
-              if (!why) {
-                pendingAbility.current = null;
-                dispatch({ type: 'ability', id: pa.heroId, target: pa.target });
-              } else if (why !== 'Move closer first') {
-                pendingAbility.current = null;
-                showToast(why);
-              }
-            }
-          }
           lastTick = cur.current.tick;
           // Drop selections of things that have died.
           const sel = overlay.current.selected;
@@ -1718,7 +1959,8 @@ export function Battle({
   noteIncome(s);
   noteScouting(s, vis);
   const power = powerOf(s, 0);
-  const uplinkOnline = s.buildings.some(b => b.owner === 0 && b.kind === 'uplink') && !power.low;
+  // Doctrine Generals (doctrine.ts): an enemy's Radar Jamming takes the radar down while it lasts.
+  const uplinkOnline = s.buildings.some(b => b.owner === 0 && b.kind === 'uplink') && !power.low && !(s.doctrineFx && radarJammed(s, 0) > 0);
   const alert = lastAlert.current && performance.now() - lastAlert.current.at < ALERT_CHIP_MS ? lastAlert.current : null;
   const secs = Math.floor(s.tick / TICKS_PER_SECOND);
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
@@ -1882,6 +2124,34 @@ export function Battle({
     setHeroDrawer(false);
     if (refocus) heroesButtonRef.current?.focus({ preventScroll: true });
   };
+  // heroes:F1. The field General's orders, from his buttons and keys; a refused one says why.
+  function orderGeneral(order: GeneralOrderKind) {
+    const why = generalOrderProblem(cur.current, 0, order);
+    if (why) {
+      sound.play('denied');
+      showToast(why);
+      return;
+    }
+    if (dispatch({ type: 'generalOrder', order })) {
+      sound.play('select');
+      showToast(`General: ${GENERAL_ORDER_NAMES[order]}`, 1800, 'good');
+      refresh();
+    }
+  }
+  // heroes:F2. The General's pick at a rank, from his button or the selection panel.
+  function rankGeneral(pick: GeneralTalent) {
+    const why = rankPickProblem(cur.current, 0, pick);
+    if (why) {
+      sound.play('denied');
+      showToast(why);
+      return;
+    }
+    if (dispatch({ type: 'generalRank', pick })) {
+      sound.play('select');
+      showToast(`General: ${GENERAL_TALENT_NAMES[pick]}`, 1800, 'good');
+      refresh();
+    }
+  }
   const pressGeneral = () => {
     const press = generalPress(cur.current, overlay.current.selected);
     if (press && 'centre' in press) centreOn(press.centre.x, press.centre.y);
@@ -1905,6 +2175,10 @@ export function Battle({
         triggerAbility(k);
         if (phoneDock) closeHeroDrawer(true);
       }}
+      // The Ace's kill marks (ace.ts): repaint her, marks painted on or plain colours.
+      onPaint={id => {
+        if (!dispatch({ type: 'paint', id })) showToast(paintProblem(cur.current, 0, id) ?? 'Not now');
+      }}
     />
   );
   // The centred banners (a hint, an incoming missile, low power). On a phone they head the dock, in
@@ -1919,6 +2193,8 @@ export function Battle({
             ? `${HERO_ABILITY[targeting.hero].name}: ${verb} an enemy structure for ${heroName(targeting.hero)}. ${stopHint}`
             : targeting?.kind === 'power'
               ? `${POWERS[targeting.power].name}: ${verb} the map to call it in. ${stopHint}`
+              : targeting?.kind === 'paint'
+                ? `Paint: ${verb} a point within ${PAINT_RANGE} tiles of the Commando. He must hold still. ${stopHint}`
               : `Attack-move: ${verb} where to go. Units fight anything they meet on the way.`}
       </div>
     )}
@@ -2364,7 +2640,8 @@ export function Battle({
                 ) : (
                   <PowerBar s={s} targeting={targeting} onPower={choosePower} compact />
                 )}
-                {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} />}
+                {skirmishPowers && <GeneralButton s={s} selected={overlay.current.selected} compact onPress={pressGeneral} onOrder={orderGeneral} onRank={rankGeneral} />}
+                {skirmishPowers && <DoctrineTalentPicker s={s} dispatch={dispatch} compact />}
               </div>
             </div>
           )}
@@ -2390,7 +2667,9 @@ export function Battle({
               )}
               <SkirmishPowerBar s={s} targeting={targeting} onPower={choosePower} />
               {/* round6:integration. C's General button, in the same row as B's hero bar. */}
-              <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} />
+              <GeneralButton s={s} selected={overlay.current.selected} inline onPress={pressGeneral} onOrder={orderGeneral} onRank={rankGeneral} />
+              {/* heroes:D2. The doctrine talent on offer (doctrineTalents.ts). */}
+              <DoctrineTalentPicker s={s} dispatch={dispatch} />
             </div>
           )}
           {/* round6:B end. */}
@@ -2406,6 +2685,7 @@ export function Battle({
           )}
           {buildOpen && !help && !ended && (
             <BuildWindow
+              key={buildSide}
               state={s}
               tab={tab}
               setTab={setTab}
@@ -2416,10 +2696,13 @@ export function Battle({
               setPlacing={choosePlacing}
               touch={layout.touch}
               sheet={sheet}
+              side={buildSide}
+              opening={buildSide === 'right' ? techOpening : null}
               onLocate={centreOn}
               onClose={() => {
                 reopenAfterPlacing.current = false;
                 setBuildOpen(false);
+                setTechOpening(null);
               }}
             />
           )}
@@ -2498,59 +2781,44 @@ export function Battle({
           />
         )}
 
-        <aside
+        {/* The right bar (fireline-heroes-design.md section 6): a fixed column that never scrolls. */}
+        <RightBar
+          form={layout.stacked ? 'stacked' : layout.short ? 'short' : 'column'}
           style={
             layout.stacked
-              ? { ...sidebar, width: '100%', flex: '0 0 auto', maxHeight: '44%', borderLeft: 'none', borderTop: `1px solid ${UI.ruleStrong}` }
+              ? { ...sidebar, width: '100%', flex: '0 0 44%', height: '44%', borderLeft: 'none', borderTop: `1px solid ${UI.ruleStrong}`, padding: 8 }
               : layout.short
-                ? { ...sidebar, width: 228, flex: '0 0 228px', padding: 8 }
+                ? { ...sidebar, width: SHORT_BAR_W, flex: `0 0 ${SHORT_BAR_W}px`, padding: 8 }
                 : sidebar
           }
-          className="fl-scroll fl-d-side"
-          data-short={layout.short ? '1' : '0'}
-        >
-          {layout.stacked && overlay.current.selected.size > 0 && (
-            <section className="fl-d-sel" aria-label="Selection">
-              <h3 className="fl-d-sect">Selection</h3>
-              <SelectionPanel state={s} selected={overlay.current.selected} dispatch={dispatch} touch={layout.touch} onSelect={replaceSelection} />
-            </section>
-          )}
-          <BuildPanel
-            compact={layout.stacked || layout.short}
-            touch={layout.touch}
-            state={s}
-            tab={tabsFor(s).includes(tab) ? tab : 'building'}
-            group={group}
-            dispatch={dispatch}
-            placing={placing}
-            setPlacing={choosePlacing}
-            buildOpen={buildOpen}
-            onToggleBuild={toggleBuild}
-            onOpenTab={t => {
-              setTab(t);
-              setBuildOpen(true);
-            }}
-            onOpenGrand={() => {
-              // The build window lies above everything else; it would cover the panel.
-              reopenAfterPlacing.current = false;
-              setBuildOpen(false);
-              setGrandOpen(true);
-            }}
-            minimap={<Minimap state={s} vis={vis} online={uplinkOnline} cam={cam.current} onJump={centreOn} alerts={alerts.current} selected={overlay.current.selected} />}
-          />
-          {s.units.some(u => u.owner === 0) && (
-            <section className="fl-d-sel" aria-label="Forces">
-              <h3 className="fl-d-sect">Forces</h3>
-              <ForcesPanel state={s} selected={overlay.current.selected} onSelect={replaceSelection} onCentre={centreOn} />
-            </section>
-          )}
-          {!(layout.stacked && overlay.current.selected.size > 0) && (
-            <section className="fl-d-sel" aria-label="Selection">
-              <h3 className="fl-d-sect">{overlay.current.selected.size > 0 ? 'Selection' : 'Orders'}</h3>
-              <SelectionPanel state={s} selected={overlay.current.selected} dispatch={dispatch} touch={layout.touch} onSelect={replaceSelection} />
-            </section>
-          )}
-        </aside>
+          state={s}
+          touch={layout.touch}
+          selected={overlay.current.selected}
+          dispatch={dispatch}
+          onSelect={replaceSelection}
+          onCentre={centreOn}
+          tab={tabsFor(s).includes(tab) ? tab : 'building'}
+          group={group}
+          placing={placing}
+          setPlacing={choosePlacing}
+          buildOpen={buildOpen && buildSide === 'left'}
+          techOpen={buildOpen && buildSide === 'right'}
+          onToggleBuild={toggleBuild}
+          onOpenTech={openTech}
+          onOpenTab={t => {
+            setBuildSide('left');
+            setTechOpening(null);
+            setTab(t);
+            setBuildOpen(true);
+          }}
+          onOpenGrand={() => {
+            // The build window lies above everything else; it would cover the panel.
+            reopenAfterPlacing.current = false;
+            setBuildOpen(false);
+            setGrandOpen(true);
+          }}
+          minimap={<Minimap state={s} vis={vis} online={uplinkOnline} cam={cam.current} onJump={centreOn} alerts={alerts.current} selected={overlay.current.selected} />}
+        />
       </div>
       {ask && <ConfirmDialog ask={ask} onClose={closeAsk} />}
     </div>
@@ -2603,8 +2871,9 @@ export function Controls({ campaign = false, skirmish = !campaign, touch = false
     ],
     ['Shift + click or key', 'Queue five infantry or vehicles at once'],
     ['Tab', 'Next build list: Structures, Infantry, Vehicles, then Air and Research when you have them (Shift + Tab goes back)'],
+    ['V', "The tech tree, docked on the right on the advisor's suggestion; the Tech tree button at the top of the right bar lights and names what is new (where a fourth hero stands, V selects him instead)"],
     ['Production strip', 'Under the Build button: click an item to cancel the last one queued; click a ready structure to place it'],
-    ['G', 'Toggle repair on the selected structure'],
+    ['G', 'Toggle repair on the selected structure; with the Commando alone selected, Paint (then click the point)'],
     // round6:B begin. Heroes in free play: the Z X C V row for a skirmish with heroes on.
     ...(skirmish
       ? ([
@@ -2660,7 +2929,7 @@ export function Controls({ campaign = false, skirmish = !campaign, touch = false
       ]
     : [
     ['Z X C V', 'Campaign: select hero 1 to 4 in the hero bar; twice to jump to it'],
-    ['F', "Campaign: the selected hero's ability (Infiltrate, Demolition charge and Capture then want a click on an enemy structure)"],
+    ['F', "Campaign: the selected hero's ability (Infiltrate and Capture then want a click on an enemy structure; the Commando's Detonate goes at once)"],
     ['Power button, then click', 'Campaign: call a support power (Recon sweep, Artillery barrage, Reinforcements) on that spot'],
       ];
   const skirmishRows: [string, string][] = [
@@ -2940,17 +3209,19 @@ const body: CSSProperties = {
   flexWrap: 'wrap',
 };
 
-/** Width and scroll only: the console face (background, edge, bevel) is .fl-d-side in styles.css. */
+/**
+ * Width and padding only: the bar never scrolls (overflow hidden, its layout in .fl-d-side in
+ * styles.css, fireline-heroes-design.md U1.2), and the console face is there too.
+ */
 const sidebar: CSSProperties = {
   width: 268,
   flex: '0 0 268px',
-  maxHeight: '100%',
-  overflowY: 'auto',
+  height: '100%',
+  overflow: 'hidden',
   padding: 10,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 12,
 };
+/** A phone on its side: the bar is wide enough for the radar beside credits, power and Build. */
+const SHORT_BAR_W = 280;
 
 /** Finger-sized: 40px tall, the smallest target that is reliable on a phone. */
 const touchBtn: CSSProperties = { minHeight: 40, padding: '6px 12px', fontSize: '0.85rem' };

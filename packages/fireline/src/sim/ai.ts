@@ -1,3 +1,6 @@
+import { aiDefuse, aiDefuseTraps, aiDodgePaint, aiHijackDodge, aiSnatchCounter } from './commandos';
+import { aiRebuild } from './bridges';
+import { doctrinePlan } from './aiDoctrine';
 import { grandHasPrey, grandTradePlan, grandWaveHeld, grandWaveTarget } from './aiGrand';
 import { CHAIN_BUILDINGS } from './chains';
 import { cityWithRoom, grandOn, isDistrict } from './cities';
@@ -316,6 +319,8 @@ export function aiDifficulty(s: GameState, owner: Owner): Difficulty {
   return owner === 0 && s.autopilotDifficulty ? s.autopilotDifficulty : s.difficulty;
 }
 
+import { aceAi } from './ace';
+
 export function runAi(s: GameState, owner: Owner): void {
   // A passive mission enemy makes no decisions at all: its outpost and scripted units still fight
   // whatever comes in range, through the engine's own targeting.
@@ -328,7 +333,23 @@ export function runAi(s: GameState, owner: Owner): void {
     if (spot) doPlace(s, owner, ready!, spot.x, spot.y);
   }
   if (hook) hook(s, owner);
-  else commander(s, owner);
+  else {
+    commander(s, owner);
+    // The Ace's kill marks (ace.ts): its own Ace painted for an attack, its units on an enemy Ace they know. A no-op without an Ace.
+    aceAi(s, owner);
+    // The Commando's charges (commandos.ts, C1): a soldier sent to defuse one it has seen. A no-op without charges.
+    aiDefuse(s, owner);
+    // heroes:E4. A blown bridge near home: its Engineer or Pioneers rebuild it (bridges.ts). A no-op until one is blown.
+    aiRebuild(s, owner);
+    // heroes:C3. A painted target it sees: out from under it, and fire on the Commando. A no-op without a beam.
+    aiDodgePaint(s, owner);
+    // heroes:C4. A vehicle of its own being taken: it drives off (a moving vehicle is safe). A no-op otherwise.
+    aiHijackDodge(s, owner);
+    // heroes:C5. A tripwire it has seen: the nearest soldier defuses it. A no-op without one.
+    aiDefuseTraps(s, owner);
+    // heroes:C6. Its General or hero being carried off: everything armed near goes for the Commando. A no-op otherwise.
+    aiSnatchCounter(s, owner);
+  }
   // The scripted-opening test (aiOpening.ts, harness only): a side on a fixed opening keeps to it.
   openingGuard(s, owner);
 }
@@ -1158,6 +1179,8 @@ function commander(s: GameState, owner: Owner): void {
     const follow = units.filter(u => UNITS[u.kind].medic && u.order.type === 'idle' && dist(u.x, u.y, meet.x, meet.y) > near).map(u => u.id);
     if (follow.length) doMove(s, owner, follow, meet.x, meet.y, false);
     useStrikes(s, owner, t, home, enemy, foes, mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : []);
+    // Doctrine Generals' signature power (aiDoctrine.ts): a no-op without the Generals' command.
+    if (s.setup?.generalCommand) doctrinePlan(s, owner, home, enemy, foes, mem.wavePhase === 2 ? waveIds.map(id => alive.get(id)!) : [], threat);
   }
 
   // round4:B. Allies (fireline-round4-design.md, workstream B): one call into aiSides.ts goes on the

@@ -1,3 +1,4 @@
+import { brokenSet, brokenSig } from './bridges';
 import { coverOf, danger, fund, queueStructure } from './aiAir';
 import { airRoom, canDeck, deckLoad, doRebase, fuelMaxOf, fuelOn, isAir, parkAircraft } from './air';
 import { airSlotsOf } from './rules';
@@ -38,16 +39,19 @@ const LOAD_SPREAD = 12;
 const FERRY_PATIENCE = 1800;
 
 /** Walkable ground labelled by body, four ways (0 off the ground), for the last few maps. */
-const lands: { tiles: string; w: number; label: Int32Array }[] = [];
-export function landLabels(s: Pick<GameState, 'tiles' | 'mapW' | 'mapH'>): Int32Array {
-  for (const l of lands) if (l.tiles === s.tiles && l.w === s.mapW) return l.label;
+const lands: { tiles: string; w: number; broken: string; label: Int32Array }[] = [];
+export function landLabels(s: Pick<GameState, 'tiles' | 'mapW' | 'mapH' | 'brokenBridges'>): Int32Array {
+  // heroes:C2. A blown bridge (bridges.ts) is no way across: its tiles are off the ground.
+  const broken = brokenSig(s);
+  const gone = brokenSet(s);
+  for (const l of lands) if (l.tiles === s.tiles && l.w === s.mapW && l.broken === broken) return l.label;
   const W = s.mapW;
   const N = W * s.mapH;
   const label = new Int32Array(N);
   let next = 0;
   const q: number[] = [];
   for (let k = 0; k < N; k++) {
-    if (label[k] || !isWalkable(s.tiles[k])) continue;
+    if (label[k] || !isWalkable(s.tiles[k]) || gone?.has(k)) continue;
     next++;
     label[k] = next;
     q.push(k);
@@ -55,13 +59,13 @@ export function landLabels(s: Pick<GameState, 'tiles' | 'mapW' | 'mapH'>): Int32
       const c = q.pop()!;
       const x = c % W;
       for (const n of [x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1, c - W, c + W]) {
-        if (n < 0 || n >= N || label[n] || !isWalkable(s.tiles[n])) continue;
+        if (n < 0 || n >= N || label[n] || !isWalkable(s.tiles[n]) || gone?.has(n)) continue;
         label[n] = next;
         q.push(n);
       }
     }
   }
-  lands.push({ tiles: s.tiles, w: W, label });
+  lands.push({ tiles: s.tiles, w: W, broken, label });
   if (lands.length > 3) lands.shift();
   return label;
 }

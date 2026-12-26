@@ -133,6 +133,12 @@ export interface Unit {
   lastShot?: number;
   /** Spies only (spies.ts): the tick until which his cover is blown and every enemy sees him. Absent: covered. */
   blown?: number;
+  /** The Ace's dread (ace.ts): this unit wavers until this tick. Absent: steady. */
+  dread?: number;
+  /** The Ace's platoon (ace.ts, A3): the id of the Ace this tank follows. Absent: none. */
+  platoon?: number;
+  /** Rammed by the Ace (ace.ts, A5): stunned, neither moving nor firing, until this tick. Absent: not stunned. */
+  stun?: number;
   // round5:D end.
   /**
    * Round 6, workstream D: the squad (GameState.squads) this unit moves in, by the squad's id.
@@ -148,6 +154,17 @@ export interface Unit {
    */
   aura?: number;
   // round6:C end.
+  // heroes:F1 begin. The field General's orders (generalOrders.ts): the tick each runs to. Absent: none.
+  /** Under Hold the line until this tick. Never set with chargeUntil: a new order replaces the old. */
+  holdUntil?: number;
+  /** Under Charge until this tick. */
+  chargeUntil?: number;
+  // heroes:F1 end.
+  // heroes:F3. Morale (generalRank.ts): wavering until this tick, after his own General fell within
+  // GENERAL_WAVER_RANGE. Absent: steady. A Rally clears it.
+  waver?: number;
+  /** heroes:F5. The field General posted in this structure of his (a Command Yard or a Comms Uplink, commandPost.ts): out of every fight, never targeted. Absent: in the field. */
+  posted?: number;
   // round6:D begin. Formations and squads: optional Unit fields (a slot offset, for instance).
   /** In a squad: this unit's slot, in tiles from the squad's anchor (Squad.x, Squad.y). */
   slotX?: number;
@@ -184,6 +201,109 @@ export interface Unit {
   struck?: number;
   /** High tiers, Rotary Cannons only: shots in the current run, to SPIN_MAX (hightiers.ts). */
   spin?: number;
+  /**
+   * The Engineer hero's sweep (engineers.ts, fireline-heroes-design.md E2): the tick he began standing
+   * still beside one of his side's structures. Absent: walking, or nowhere near one.
+   */
+  sweep?: number;
+  /** The Engineer hero only: the tick he began standing still beside an enemy structure, not capturing; after RIG_SEARCH_TICKS he sees a rig on it (engineers.ts). Absent: not searching. */
+  search?: number;
+  /**
+   * Prisoners (prisoners.ts): taken prisoner this tick. Set only by takePrisoner, with hp 0, and read by
+   * removeDead in the same tick (no boom, no fallen hero): it never reaches a save.
+   */
+  taken?: true;
+  /**
+   * Defusing a Commando's charge (commandos.ts, C1): ticks spent beside it toward DEFUSE_TICKS, on an
+   * order to attack his own side's structure. Absent: not defusing.
+   */
+  defuse?: number;
+  /**
+   * heroes:C2/E4/C5. A job at a point (bridges.ts, taskStep): the unit's order is a move to (x, y) while it
+   * lasts, and any other order drops it. `act` 'blow' plants a charge on a bridge (the Commando), 'rebuild'
+   * mends a blown span (an Engineer hero or Pioneers), 'trap' lays a tripwire (the Commando), 'defuse'
+   * defuses an enemy charge on a bridge or a tripwire (infantry). `n` ticks of work done, `hp` the health
+   * he began at (any loss stops a plant). Replaced whole, never changed in place.
+   */
+  task?: { act: 'blow' | 'rebuild' | 'trap' | 'defuse'; x: number; y: number; n?: number; hp?: number };
+  /**
+   * heroes:C4. A hijacked vehicle (commandos.ts): the Commando inside it, as he was when he got in, off the
+   * map until he ejects. Replaced whole, never changed in place.
+   */
+  crewOf?: Unit;
+  /** heroes:C6. Carried off by this enemy Commando (by unit id): he neither moves nor fights of his own accord. */
+  heldBy?: number;
+}
+
+/**
+ * A prisoner (prisoners.ts, fireline-heroes-design.md G0.5): a field General or a hero of side `of`,
+ * held by side `by` in its structure `prison` (a Barracks or Command Yard), whose middle is (x, y):
+ * where he walks out if it is destroyed. Replaced whole, never edited in place.
+ */
+export interface Prisoner {
+  /** A fresh id (s.nextId) of its own. */
+  id: number;
+  /** 'general', or a hero's kind. */
+  kind: UnitKind;
+  of: Owner;
+  by: Owner;
+  prison: number;
+  x: number;
+  y: number;
+  /** The tick he was taken. */
+  at: number;
+  /** A hero's record, what he takes home (level, xp, talents, the Ace's marks). Absent for a General. */
+  hero?: { level: number; xp: number; talents?: string; marks?: number };
+}
+
+/** A Commando's remote charge on a structure (commandos.ts, C1). */
+export interface Charge {
+  id: number;
+  /** The structure it is on; 0 for a charge on a bridge (`span`). */
+  b: number;
+  /** heroes:C2. A charge on a bridge (bridges.ts): one tile of the span it brings down. Absent: on a structure. */
+  span?: number;
+  /** The side that planted it. */
+  side: Owner;
+  /** The Commando who planted it (credited with the kill); 0 for an old save's charge with none named. */
+  by: number;
+  /** Where on the structure's footprint it sits: what a unit must stand near to see it. */
+  x: number;
+  y: number;
+  /** The tick it was planted. */
+  at: number;
+  /** Goes off at this tick: set by Detonate (the next tick), or an old save's fuse. Absent: waiting. */
+  fire?: number;
+}
+
+// heroes:E3 begin.
+/**
+ * A structure booby-trapped by its own side's Engineer (engineers.ts, fireline-heroes-design.md E3). One
+ * per structure, so it is keyed by the structure and takes no id. Replaced whole, never edited in place.
+ */
+export interface Rig {
+  /** The structure rigged (its side's own). */
+  b: number;
+  /** The side that rigged it. */
+  side: Owner;
+  /** The Engineer who rigged it; 0 for one laid by a mission (no Engineer to set it off by hand). */
+  by: number;
+  /** The tick it was rigged. */
+  at: number;
+  /** Set off: it goes at this tick. Absent: waiting. */
+  fire?: number;
+  /** Set off by hand (E6), the bigger blast. Absent: tripped by a capture or a Spy. */
+  big?: true;
+}
+// heroes:E3 end.
+/** heroes:C5. A Commando's tripwire (commandos.ts): side `side`'s, laid by unit `by` at (x, y) on tick `at`. */
+export interface Trap {
+  id: number;
+  side: Owner;
+  by: number;
+  x: number;
+  y: number;
+  at: number;
 }
 
 /** A hero's progress and ability state. Level and xp carry between campaign missions. */
@@ -200,7 +320,103 @@ export interface HeroState {
    */
   active?:
     | { kind: 'overdrive'; until: number }
-    | { kind: 'capture'; target: number; progress: number };
+    | {
+        kind: 'capture';
+        target: number;
+        progress: number;
+        /**
+         * The Engineer's health when the capture began, raised if he is healed: any loss below it
+         * interrupts the capture (fireline-heroes-design.md G0.1). Absent in older saves: not checked.
+         */
+        hp?: number;
+      }
+    | {
+        /**
+         * heroes:C6. The Commando overpowering an enemy General or hero (`progress` ticks toward SNATCH_TICKS),
+         * then carrying him (`carry`); his health when he began (a wound makes him drop him).
+         */
+        kind: 'snatch' | 'carry';
+        target: number;
+        progress: number;
+        hp: number;
+      }
+    | {
+        /**
+         * heroes:C4. The Commando getting into an enemy vehicle (commandos.ts): `progress` ticks of `need`,
+         * the vehicle's place when he began (it moving stops him), his health then (a wound stops him).
+         */
+        kind: 'hijack';
+        target: number;
+        progress: number;
+        need: number;
+        hp: number;
+        x: number;
+        y: number;
+      }
+    | {
+        /** The Commando planting a remote charge (commandos.ts, C1): progress 0 to 1, set at 1. */
+        kind: 'plant';
+        target: number;
+        progress: number;
+        /** His health when he began, raised if he is healed: any loss below it stops him. */
+        hp: number;
+      }
+    // heroes:E3. The Engineer rigging his own structure, or defusing an enemy's rig before a capture
+    // (engineers.ts): progress 0 to 1, done at 1; any loss below `hp` stops him.
+    | { kind: 'rig' | 'unrig' | /* heroes:E5, dismantling a captured structure */ 'reverse'; target: number; progress: number; hp: number };
+  /**
+   * The Commando only (commandos.ts, C1): satchels carried, 0 to his most. Absent: full. While he
+   * carries fewer than his most, `abilityCd` counts down to the next one.
+   */
+  satchels?: number;
+  /**
+   * heroes:E4. The Engineer only (engineers.ts): a sandbag line he is raising. Its middle tile (x, y), the
+   * way it runs (v: 1 down the map, 0 across), the next of its FIELDWORKS_LENGTH tiles (i), ticks spent on
+   * that one (n), and where he stands to work (sx, sy). Replaced whole, never edited in place. Absent: none.
+   */
+  works?: { x: number; y: number; v: 0 | 1; i: number; n: number; sx: number; sy: number };
+  /**
+   * heroes:C3. The Commando painting a target (commandos.ts): [x, y, the tick he began, his health then].
+   * Absent: not painting. Replaced whole, never changed in place.
+   */
+  paint?: [number, number, number, number];
+  /** heroes:C3. Ticks until the Commando may paint again. Absent: ready. */
+  paintCd?: number;
+  /** The Ace only (ace.ts): kill marks, 1 to ACE_MARKS_MAX. Absent: none. */
+  marks?: number;
+  /** The Ace only: her kill marks are painted on (dread). Absent: plain colours, the default. */
+  painted?: true;
+  /** The Ace only: ticks spent repainting, standing still, toward ACE_REPAINT_TICKS. Absent: not repainting. */
+  repaint?: number;
+  /** The Ace only, plain: the ticks of the last hits taken from an enemy (at most ACE_GIVEAWAY_HITS - 1). Absent: none. */
+  hits?: number[];
+  /** The Ace only: given away until this tick, so every enemy knows her for the Ace. Absent: not given away. */
+  shown?: number;
+  /**
+   * The Ace only (ace.ts, A2): bailed out of her tank and on foot (unitSpecOf reads ACE_AFOOT_UNIT). Absent:
+   * in her tank.
+   */
+  afoot?: true;
+  /** The Ace only, on foot: ticks spent beside her War Factory or Command Yard toward ACE_REMOUNT_TICKS. Absent: none. */
+  remount?: number;
+  /** The Ace only, on foot: ticks enemy infantry have stood beside her toward ACE_CAPTURE_TICKS. Absent: none. */
+  caught?: number;
+  /** The Ace only (A4): ids of the rival Aces she senses now, so each is announced once as it comes in range. Absent: none. */
+  sensed?: number[];
+  /** The Ace only (A4): the id of the rival Ace who knocked her out. Absent: none. */
+  grudge?: number;
+  /** The Ace only (A4): the campaign's Major Kessel of the Combine. Absent: any other Ace. */
+  nemesis?: 'kessel';
+  /** The Ace only (A5): the enemy vehicle she is ramming this tick. Absent: none. */
+  ram?: number;
+  /** The Ace only (A5): she has rammed in this Overdrive. Absent: not yet. */
+  rammed?: true;
+  /** The Ace only (A5): her last stand is spent for this life (in this tank). Absent: not yet. */
+  stood?: true;
+  /** The Ace only (A5): her last stand lasts until this tick. Absent: none. */
+  stand?: number;
+  /** The Ace only (A6): the kind of her own side's tank she has taken the wheel of (unitSpecOf reads it). Absent: her prototype. */
+  wheel?: UnitKind;
 }
 
 /** Grand War's own state (grand.ts). */
@@ -232,6 +448,9 @@ export interface GrandState {
   routes?: TradeRoute[];
   // ---- Construction by workers (construction.ts): absent without setup.grand.construction -------
   builds?: import('./construction').ConstructionSite[];
+  // ---- Renown (fireline-heroes-design.md §5 D5, renown.ts): absent without field Generals, and in a war begun before it ----
+  /** Each side's renown, 0 to RENOWN_MAX, by side. */
+  renown?: number[];
 }
 
 /** A trade route between two of a side's cities (or towns), or to a trading partner's city. */
@@ -281,10 +500,6 @@ export interface Building {
   /** Turret facing, for buildings with a weapon. */
   tx: number;
   ty: number;
-  /** A demolition charge planted on it: explodes at this tick. */
-  chargeAt?: number;
-  /** Id of the Commando who planted the charge, credited with the kill. */
-  chargedBy?: number;
   /** Production stopped (spy on a factory or barracks) until this tick. */
   sabotagedUntil?: number;
   /** Spies (fireline-spies-design.md): on guard after an infiltration, until this tick; no Spy gets in meanwhile. */
@@ -296,6 +511,8 @@ export interface Building {
    * finishes before tick `until` come out on `side`. Replaced, never changed in place. Absent: none.
    */
   forged?: [number, number, number];
+  /** heroes:E5. The side it was captured from by an Engineer (engineers.ts reverse engineering). Absent: built, or never captured. */
+  takenFrom?: Owner;
   // round5:C begin. Engineering vehicles: optional Building fields.
   // round5:C end.
   // round6:B begin. Heroes in free play: optional Building fields.
@@ -372,6 +589,8 @@ export interface PlayerState {
   stats: { built: number; trained: number; lost: number; killed: number; harvested: number };
   /** Upgrades researched, in the order they were finished. Absent: none. */
   upgrades?: UpgradeId[];
+  /** heroes:E5. Units the side's Engineer has reverse-engineered: on its build list for the battle (engineers.ts). Absent: none. */
+  reversed?: UnitKind[];
   /** The upgrade being researched, already paid for; ticks of work done. Absent or null: none. */
   research?: { id: UpgradeId; progress: number; /** The era tree: credits paid, refunded on cancelling. Absent: its price now. */ paid?: number } | null;
   /**
@@ -390,7 +609,7 @@ export interface PlayerState {
    * the tick it may be recruited again and the experience it had. Present: the next one costs
    * HERO_REVIVE_SHARE of the price and arrives wounded. Removed once the hero stands again. Absent: none.
    */
-  heroFallen?: Partial<Record<HeroKind, { at: number; xp: number }>>;
+  heroFallen?: Partial<Record<HeroKind, { at: number; xp: number; /** The Ace's kill marks, kept for her return (ace.ts). */ marks?: number }>>;
   // round6:B end.
   // round6:C begin. Generals: optional PlayerState fields (the doctrine General, the field General's replacement cooldown).
   /** The doctrine General this side fights under (GENERALS in rules.ts). Absent: none. */
@@ -403,6 +622,33 @@ export interface PlayerState {
    */
   generalLostAt?: number;
   // round6:C end.
+  // heroes:F1 begin.
+  /**
+   * The field General's last order (generalOrders.ts): which, the tick, where he stood, and a bit
+   * per side that saw it (the owner's always set). The next may be given GENERAL_ORDER_CD after
+   * `tick`. Replaced whole, never edited. Absent: no order yet.
+   */
+  fieldOrder?: { kind: import('./rules').GeneralOrderKind; tick: number; x: number; y: number; seen: number };
+  // heroes:F1 end.
+  // heroes:D2 begin. Doctrine talents (doctrineTalents.ts, setup.generalCommand).
+  /** The doctrine talents taken, in milestone order (at most two). Replaced whole, never edited. Absent: none. */
+  doctrineTalents?: import('./doctrineTalents').DoctrineTalentId[];
+  /**
+   * heroes:D4. The computer's committed signature power (rivals.ts): which, where, the tick it will be
+   * called, and a bit per side whose working Intelligence Centre read it. Absent: none committed.
+   */
+  sigPlan?: { power: import('./rules').SupportPower; x: number; y: number; at: number; read: number };
+  /** The tick the next milestone's offer opened; its first talent is taken TALENT_CHOOSE_TICKS later. Absent: no offer open. */
+  doctrineOffer?: number;
+  // heroes:D2 end.
+  // heroes:F2 begin. The field General's rank (generalRank.ts). Both lost when he falls (generalFalls).
+  /** Merit: the price of enemy units killed by this side's units inside its General's aura. Absent: none. */
+  generalMerit?: number;
+  /** The talent picked at each rank reached, rank one first (GENERAL_TALENT_CHOICES). Absent: none yet. */
+  generalTalents?: import('./rules').GeneralTalent[];
+  /** heroes:F5. The command post's line is cut until this tick (a Spy in his Command Yard or an Uplink, commandPost.ts). Absent: never cut. */
+  lineCut?: number;
+  // heroes:F2 end.
   /** Lines battles: the branch each line is committed to. Absent: none chosen. Permanent. */
   doctrines?: Partial<Record</* round7:fortification */ BattleLineId, UpgradeId>>;
   /** Lines battles: the loadout per vehicle kind. Absent or missing kind: no modules. */
@@ -653,6 +899,12 @@ export interface AiMemory {
   generalBack?: boolean;
   /** Credits put by for its next General, out of reach of its other spending (aiGenerals.ts). */
   generalFund?: number;
+  /** heroes:F6. No raid on the prison holding its General before this tick (aiPrisoners.ts). */
+  rescueAt?: number;
+  /** heroes:F4. The last tick it saw an enemy Spy: for GENERAL_AI_BOX_MEMORY after, it keeps its General boxed (aiGenerals.ts). */
+  spySeenAt?: number;
+  /** heroes:F4. The last tick it formed a box round its General, so it does not re-form one every decision. */
+  boxAt?: number;
   // round6:C end.
   // round6:D begin. Formations and squads: optional AiMemory fields (its wave's squad).
   // round6:D end.
@@ -855,6 +1107,40 @@ export interface GameState {
    * (AiMemory.wave's count when it forms), until]. Absent until a Spy is taken.
    */
   debriefs?: [number, number, number, number][];
+  /** Prisoners held (prisoners.ts). Absent until someone is taken; replaced whole, never edited in place. */
+  prisoners?: Prisoner[];
+  /**
+   * The Commando's remote charges (commandos.ts, fireline-heroes-design.md §1 C1). Absent until one is
+   * planted; once there it stays (empty or not), so defusing orders keep their meaning. Each charge is
+   * replaced, never changed in place.
+   */
+  charges?: Charge[];
+  /**
+   * heroes:E3. Structures booby-trapped by their own side's Engineer (engineers.ts). Absent until one is
+   * rigged; each replaced, never changed in place.
+   */
+  rigs?: Rig[];
+  /**
+   * heroes:C2. Blown bridges (bridges.ts): the tile index of every bridge tile ('b') blown, ascending.
+   * Read as ravine by occupancy and the route maps; the `tiles` string never changes. Absent until a
+   * bridge is blown; replaced whole, never edited in place.
+   */
+  brokenBridges?: number[];
+  /**
+   * heroes:C5. The Commando's tripwires (commandos.ts). Absent until one is laid; replaced whole, never edited
+   * in place.
+   */
+  traps?: Trap[];
+  /**
+   * Doctrine Generals' signature powers (doctrine.ts, setup.generalCommand): Last Stand, Iron Column
+   * and Radar Jamming in force. Absent until one is called; replaced whole, never edited in place.
+   */
+  doctrineFx?: import('./doctrine').DoctrineFx[];
+  /**
+   * The Feint's phantom tanks (doctrine.ts): not units, so nothing counts them or fires at them.
+   * Absent until a Feint is called. Copied one object deep by cloneState.
+   */
+  phantoms?: import('./doctrine').Phantom[];
 
   // ---- Round 5 (all optional: absent on older saves, missions and setups without them) ----------
   /** Neutral sites on the map (workstream D). Absent: none. Never present in a mission. */
@@ -1095,6 +1381,8 @@ export interface MissionSpec {
   bonus: ObjectiveSpec[];
   /** Lose if the primary objectives are not done by this tick. */
   timeLimit?: number;
+  /** Major Kessel of the Combine (ace.ts, A4): when and where he arrives in this mission, and what he does. Absent: not here. */
+  kessel?: { at: number; x: number; y: number; tx?: number; ty?: number; say: string };
   triggers: TriggerSpec[];
   rewards: { xp: number; unlockHeroes?: HeroKind[]; unlockTech?: (BuildingKind | UnitKind)[] };
   /** Side 0's convoy for an escort objective: placed at (x, y) and sent along `route` (queued moves). */
@@ -1104,6 +1392,8 @@ export interface MissionSpec {
    * (SKIRMISH_POWERS), for both sides; the computer side calls its barrage and missile when charged.
    */
   structurePowers?: boolean;
+  /** heroes:E3. The enemy has rigged its first structure of this kind to blow (engineers.ts). */
+  rigged?: BuildingKind;
 }
 
 export interface MissionRuntime {
@@ -1131,6 +1421,27 @@ export interface MissionRuntime {
   level?: Difficulty;
   /** Spies (fireline-spies-design.md): kinds whose plans the Spy copied from an enemy Tech Centre. Absent: none. */
   stolen?: UnitKind[];
+  /**
+   * Major Kessel (ace.ts, A4): where and when he comes, how strong, and what has become of him in this battle.
+   * Replaced whole, never edited in place (cloneState copies the mission shallowly). Absent: not in this mission.
+   */
+  kessel?: KesselRuntime;
+}
+
+/** Major Kessel in one mission (ace.ts, A4). */
+export interface KesselRuntime {
+  /** When he arrives, where, and (absent: he stands guard) where he attack-moves to. */
+  at: number;
+  x: number;
+  y: number;
+  tx?: number;
+  ty?: number;
+  say: string;
+  level: number;
+  marks: number;
+  /** 'waiting' to arrive; on the 'field' as unit `id`; 'escaped' on foot; 'destroyed' on foot (killed or taken). */
+  state: 'waiting' | 'field' | 'escaped' | 'destroyed';
+  id?: number;
 }
 
 /** What the campaign layer is told when a mission ends. */
@@ -1143,9 +1454,11 @@ export interface MissionOutcome {
   kills: number;
   losses: number;
   /** Experience each hero ended the battle with (level is derived), and whether it survived. */
-  heroes: Partial<Record<HeroKind, { xp: number; alive: boolean }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; alive: boolean; /** The Ace's kill marks, when she ended the battle standing with any. */ marks?: number }>>;
   /** Spies: kinds whose plans the Spy copied in this battle; the campaign keeps them on a win. */
   stolen?: UnitKind[];
+  /** Major Kessel (A4): never beaten here, beaten in his tank (he got away), or destroyed on foot. Absent: not in this mission. */
+  kessel?: 'unbeaten' | 'beaten' | 'destroyed';
 }
 
 /** Commander perks turned into numbers the simulation applies to side 0. */
@@ -1166,12 +1479,14 @@ export interface MissionContext {
   createdAt: number;
   perks: Perks;
   /** Heroes brought into this mission and their carried-over xp. Wounded heroes start at half health. */
-  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string }>>;
+  heroes: Partial<Record<HeroKind, { xp: number; wounded: boolean; /** Hero talents (rules.ts), 'a'/'b'/'-' per tier. */ talents?: string; /** The Ace's kill marks (ace.ts). */ marks?: number }>>;
   /** Tech the campaign has unlocked so far, added to the mission's own list. */
   extraTech: (BuildingKind | UnitKind)[];
   extraPowers: SupportPower[];
   /** The campaign difficulty the spec was scaled to (campaign/difficulty.ts), kept on the battle. */
   level?: Difficulty;
+  /** Major Kessel (A4): the missions he has got away from so far; null once he is destroyed. Absent: none yet. */
+  kessel?: number | null;
 }
 
 export type GameAction =
@@ -1210,6 +1525,18 @@ export type GameAction =
   | { type: 'repair'; id: number }
   | { type: 'rally'; id: number; x: number; y: number }
   | { type: 'ability'; id: number; target?: number }
+  // heroes:E4. The Engineer raises a sandbag line on his own ground at (x, y) (engineers.ts).
+  | { type: 'fieldworks'; id: number; x: number; y: number }
+  // heroes:E6. Sets off this side's rig on structure `id` while its Engineer lives (engineers.ts).
+  | { type: 'detonateRig'; id: number }
+  /** The Ace (ace.ts): start repainting her in the other colours (painted marks or plain), or stop a repaint under way. */
+  | { type: 'paint'; id: number }
+  /** The Ace's platoon (ace.ts, A3): these tanks (at most ACE_PLATOON_MAX) follow her; none breaks her platoon up. */
+  | { type: 'platoon'; id: number; ids: number[] }
+  /** The Ace in Overdrive (ace.ts, A5): ram the nearest enemy ground vehicle beside her, once per Overdrive. */
+  | { type: 'ram'; id: number }
+  /** The Ace on foot (ace.ts, A6): climb into the nearest of her side's tanks beside her. */
+  | { type: 'wheel'; id: number }
   | { type: 'power'; power: SupportPower; x: number; y: number }
   | { type: 'research'; upgrade: UpgradeId }
   | { type: 'cancelResearch' }
@@ -1249,6 +1576,22 @@ export type GameAction =
   /** What a Decoy looks like to enemies. */
   | { type: 'disguise'; id: number; as: BuildingKind }
   // round7:structures end.
+  /** heroes:F1. The field General's order to his units within GENERAL_ORDER_RANGE (generalOrders.ts). */
+  | { type: 'generalOrder'; order: import('./rules').GeneralOrderKind }
+  /** heroes:F5. The field General takes his post (in this structure, or his nearest Command Yard or Uplink in reach), or with building 0 leaves it. */
+  | { type: 'generalPost'; building?: number }
+  /** heroes:D2. Takes one of the two doctrine talents on offer (doctrineTalents.ts). */
+  | { type: 'doctrineTalent'; talent: import('./doctrineTalents').DoctrineTalentId }
+  /** heroes:F2. The field General's pick at a rank he has reached (generalRank.ts). */
+  | { type: 'generalRank'; pick: import('./rules').GeneralTalent }
+  /**
+   * heroes:C2/E4/C5. A job at a map point (bridges.ts): 'bridge' blows an intact bridge (a Commando),
+   * rebuilds a blown span (an Engineer hero or Pioneers) or defuses an enemy charge seen on it (infantry);
+   * 'trap' lays a tripwire there (a Commando) or defuses an enemy one seen there (infantry).
+   */
+  | { type: 'task'; ids: number[]; x: number; y: number; act: 'bridge' | 'trap' }
+  /** heroes:C3. The Commando paints a target at a point within PAINT_RANGE (commandos.ts). */
+  | { type: 'mark'; id: number; x: number; y: number }
   ;
 
 /** Armour Command (round 11, armour.ts): an anti-tank mine. */

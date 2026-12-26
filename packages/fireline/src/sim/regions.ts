@@ -23,6 +23,7 @@ export const LONG_ROUTE = 48;
 
 interface Coarse {
   tiles: string;
+  broken: string;
   sea: boolean;
   w: number;
   h: number;
@@ -39,8 +40,9 @@ interface Coarse {
 const cache: Coarse[] = [];
 
 /** The coarse map for a ground and a walkable mask (1 where a unit, or a ship with `sea`, may go). */
-export function coarseFor(tiles: string, w: number, h: number, mask: Uint8Array, sea: boolean): Coarse {
-  for (const c of cache) if (c.sea === sea && c.tiles === tiles) return c;
+export function coarseFor(tiles: string, w: number, h: number, mask: Uint8Array, sea: boolean, broken = ''): Coarse {
+  // heroes:C2. `broken`: the blown bridge tiles left out of `mask` (bridges.ts brokenSig), '' for none.
+  for (const c of cache) if (c.sea === sea && c.tiles === tiles && c.broken === broken) return c;
   const piece = new Int32Array(w * h).fill(-1);
   const reps: number[] = [];
   const cxs: number[] = [];
@@ -122,6 +124,7 @@ export function coarseFor(tiles: string, w: number, h: number, mask: Uint8Array,
     }
   const c: Coarse = {
     tiles,
+    broken,
     sea,
     w,
     h,

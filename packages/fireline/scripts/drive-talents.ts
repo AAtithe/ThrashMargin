@@ -4,8 +4,9 @@
  * it was before; each pick does what its card says and nothing else.
  */
 import { abilityCooldown, hasTalent, heroDamageMul, placeHeroes } from '../src/sim/mission';
-import { HERO_KINDS, HERO_LEVEL_XP, HERO_TALENTS, TALENT_COOLDOWN_MUL, TALENT_DAMAGE_MUL, TALENT_HP_MUL, TALENT_LEVELS, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND, talentEffects, type HeroKind, DEFAULT_SETUP } from '../src/sim/rules';
+import { HERO_KINDS, HERO_LEVEL_XP, HERO_TALENTS, TALENT_COOLDOWN_MUL, TALENT_DAMAGE_MUL, TALENT_HP_MUL, TALENT_LEVELS, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND, COMMANDO_SATCHELS, talentEffects, type HeroKind, DEFAULT_SETUP } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
+import { satchelsMax } from '../src/sim/commandos';
 import { step } from '../src/sim/tick';
 import { chooseTalent, missionContext, newCampaign, talentProblem } from '../src/campaign/progression';
 import { migrateCampaignSave, newCampaignSave } from '../src/campaign/save';
@@ -43,7 +44,11 @@ function engine(ok: Ok): void {
     ok(abilityCooldown(kind, level, 'b-') === Math.round(abilityCooldown(kind, level) * TALENT_COOLDOWN_MUL) || Math.abs(abilityCooldown(kind, level, 'b-') - abilityCooldown(kind, level) * TALENT_COOLDOWN_MUL) <= 1, `${kind}: cooldown talent shortens the ability`);
     ok(abilityCooldown(kind, level, 'a-') === abilityCooldown(kind, level), `${kind}: hp talent leaves the cooldown`);
     const dmg = one(kind, '-a');
-    ok(Math.abs(heroDamageMul(dmg.u) - heroDamageMul(base.u) * TALENT_DAMAGE_MUL) < 1e-9, `${kind}: damage talent adds damage`);
+    // The Commando's second tier is Extra satchel (commandos.ts, C7): one more satchel, no more damage.
+    if (kind === 'commando') {
+      ok(heroDamageMul(dmg.u) === heroDamageMul(base.u) && satchelsMax(dmg.u) === COMMANDO_SATCHELS + 1 && satchelsMax(base.u) === COMMANDO_SATCHELS, `commando: Extra satchel carries ${COMMANDO_SATCHELS + 1}, no more damage`);
+      ok(HERO_TALENTS.commando[0][1].name === 'Short fuse' && HERO_TALENTS.commando[0][1].effect === 'cooldown', 'commando: Short fuse is the refill x0.8');
+    } else ok(Math.abs(heroDamageMul(dmg.u) - heroDamageMul(base.u) * TALENT_DAMAGE_MUL) < 1e-9, `${kind}: damage talent adds damage`);
     ok(heroDamageMul(hp.u) === heroDamageMul(base.u), `${kind}: hp talent leaves damage`);
   }
   // Regeneration: a wounded hero with Field kit recovers; one without does not.

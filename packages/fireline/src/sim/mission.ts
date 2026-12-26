@@ -1,3 +1,5 @@
+import { doDoctrinePower, doctrinePowerProblem, isDoctrinePower } from './doctrine';
+import { kesselFate, kesselFor, kesselStep } from './ace';
 import { buildingCentre, dist, distToBuilding, dockTile, frontRow, laneRow, occupancy, onMap, passable, tileAt } from './grid';
 import { generateMap, isWalkable } from './map';
 import { next, seedFromString } from './rng';
@@ -35,7 +37,6 @@ import {
   UNITS,
   ORDER_QUEUE_MAX,
   heroLevelFor,
-  CHARGE_FUSE,
   CRUISE_DAMAGE,
   IRON_DOME_SHOTS,
   IRON_DOME_TICKS,
@@ -53,7 +54,7 @@ import {
 import { computerSides, isAlly, isEnemy, peopleOf, playedByPerson, sidesOf, startOf } from './sides';
 import { addBuilding, addUnit, exploredOf, isStructure, log, newAiMemory, setupOf, updateExplored } from './state';
 // round6:B. Heroes in free play: the revive cooldown for a skirmish hero that falls.
-import { HERO_REVIVE_TICKS, TICKS_PER_SECOND } from './rules';
+import { ACE_MARKS_MAX, HERO_REVIVE_TICKS, TICKS_PER_SECOND } from './rules';
 // round7:planet begin
 import { spendSupport } from './planetLinks';
 // round7:planet end
@@ -81,11 +82,15 @@ import { rangerKinds } from './infantry';
 import { bombardShip } from './navalcommand';
 import { BOMBARD_DAMAGE, BOMBARD_REACH, BOMBARD_SHELLS, BOMBARD_SPLASH, BOMBARD_TICKS } from './rules';
 import { tell } from './state';
+import { cutLine } from './commandPost';
 import { grantUpgrade, stealableUpgrade, upgradeNewUnit } from './research';
 // Spies (fireline-spies-design.md): an Intelligence Centre's analysts, and the Research Lab's secrets.
 import { intelActive } from './structures';
 import { turnCommander, turnProblem } from './grandDiplomacy';
 import { INTEL_SPY_BOOST, SPY_RESEARCH_SETBACK, SPY_WARY_TICKS, UPGRADES } from './rules';
+import { commandoProblem, doCommando } from './commandos';
+// heroes:E3.
+import { rigTrip, startUnrig } from './engineers';
 // round7:review end.
 
 /**
@@ -257,7 +262,7 @@ export function setMaxHp(u: Unit, v: number): void {
  * side 0's Armour perk), half of it for a wounded hero. Unknown kinds and repeats are skipped.
  * Returns the heroes that found room. Used by missions and planet battles alike.
  */
-export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind; xp: number; wounded: boolean; talents?: string }[], x: number, y: number): Unit[] {
+export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind; xp: number; wounded: boolean; talents?: string; marks?: number }[], x: number, y: number): Unit[] {
   const list = heroes.filter((h, i, all) => UNITS[h.kind]?.hero && all.findIndex(o => o.kind === h.kind) === i);
   const placed = placeUnits(s, owner, list.map(h => h.kind), x, y);
   for (const u of placed) {
@@ -268,6 +273,9 @@ export function placeHeroes(s: GameState, owner: Owner, heroes: { kind: HeroKind
     // Hero talents: only when the career has chosen any, so a hero without them is the same object as before.
     const t = typeof carried.talents === 'string' && /^[ab-]{1,2}$/.test(carried.talents) && /[ab]/.test(carried.talents) ? carried.talents : undefined;
     if (t) u.hero.talents = t;
+    // The Ace's kill marks, carried from her last mission (ace.ts): only when she has any.
+    const marks = Math.min(ACE_MARKS_MAX, Math.floor(Number.isFinite(carried.marks) ? carried.marks! : 0));
+    if (u.kind === 'ace' && marks > 0) u.hero.marks = marks;
     const max = heroMaxHp(s, u, level);
     setMaxHp(u, max);
     u.hp = carried.wounded ? Math.max(1, Math.round(max / 2)) : max;
@@ -326,6 +334,8 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
       triggers: spec.triggers.map(t => ({ ...t, ...('spawn' in t && t.spawn ? { spawn: { ...t.spawn } } : {}) })),
       ...(spec.structurePowers ? { structurePowers: [[], []] } : {}),
       ...(ctx.level && ctx.level !== 'normal' ? { level: ctx.level } : {}),
+      // Major Kessel (ace.ts, A4): in the missions that name him, until he is destroyed.
+      ...(kesselFor(spec, ctx.kessel) ? { kessel: kesselFor(spec, ctx.kessel)! } : {}),
     },
     perks,
     powers: [powers0, {}],
@@ -353,12 +363,15 @@ export function createMissionState(spec: MissionSpec, ctx: MissionContext): Game
   placeHeroes(
     s,
     0,
-    heroes.map(kind => ({ kind, xp: ctx.heroes[kind]!.xp, wounded: ctx.heroes[kind]!.wounded, talents: ctx.heroes[kind]!.talents })),
+    heroes.map(kind => ({ kind, xp: ctx.heroes[kind]!.xp, wounded: ctx.heroes[kind]!.wounded, talents: ctx.heroes[kind]!.talents, marks: ctx.heroes[kind]!.marks })),
     muster0.x,
     muster0.y,
   );
   placeUnits(s, 1, spec.enemy.units, muster1.x, muster1.y);
   if (spec.convoy) placeConvoy(s, spec.convoy);
+  // heroes:E3. The enemy's rigged structure, laid before the battle by no Engineer (engineers.ts).
+  const rigged = spec.rigged ? s.buildings.find(b => b.owner === 1 && b.kind === spec.rigged) : undefined;
+  if (rigged) s.rigs = [{ b: rigged.id, side: 1, by: 0, at: 0 }];
   if (spec.structurePowers) syncStructurePowers(s);
   updateExplored(s);
   // round7:review begin. The after-action review: a mission records its history too (src/sim/history.ts).
@@ -470,7 +483,16 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   if (!u || u.owner !== owner || u.hp <= 0 || !u.hero) return 'No such hero';
   const kind = u.kind as HeroKind;
   const spec = HERO_ABILITY[kind];
+  // The Commando (commandos.ts, C1): Detonate with no target, a charge planted with one.
+  if (kind === 'commando') return commandoProblem(s, u, target);
+  // The Ace on foot (ace.ts, A2): no tank, no Overdrive.
+  if (kind === 'ace' && u.hero.afoot) return 'On foot, the Ace has no tank to overdrive';
   if (u.hero.active?.kind === 'capture') return 'Already capturing';
+  // heroes:E3. Rigging or defusing a rig (engineers.ts).
+  if (u.hero.active?.kind === 'rig') return 'Busy rigging';
+  if (u.hero.active?.kind === 'unrig') return 'Busy defusing';
+  // heroes:E5.
+  if (u.hero.active?.kind === 'reverse') return 'Busy dismantling';
   if (u.hero.abilityCd > 0) return `${spec.name} is not ready`;
   if (spec.target === 'none') return null;
   const b = Number.isInteger(target) ? s.buildings.find(v => v.id === target && v.hp > 0) : undefined;
@@ -478,7 +500,6 @@ export function abilityProblem(s: GameState, owner: Owner, heroId: number, targe
   if (kind === 'engineer' && b.kind === 'hq') return 'A Command Yard cannot be captured';
   if (kind === 'spy' && b.kind === 'turret') return 'Nothing to learn in a Gun Turret';
   if (kind === 'spy' && b.wary !== undefined && s.tick < b.wary) return `They are on guard there for ${Math.ceil((b.wary - s.tick) / TICKS_PER_SECOND)}s`;
-  if (kind === 'commando' && b.chargeAt !== undefined) return 'A charge is already set there';
   if (distToBuilding(u.x, u.y, b) > spec.range) return 'Move closer first';
   return null;
 }
@@ -513,6 +534,11 @@ export function powerProblem(s: GameState, owner: Owner, power: SupportPower, x:
   if (cd === undefined) return `${POWERS[power].name} is not available`;
   if (cd > 0) return `${POWERS[power].name} is not ready`;
   if (!Number.isFinite(x) || !Number.isFinite(y) || !onMap(s, Math.floor(x), Math.floor(y))) return 'Choose a point on the map';
+  // Doctrine Generals' signature powers, and recon under Radar Jamming (doctrine.ts). Only with the command.
+  if (s.setup?.generalCommand) {
+    const why = doctrinePowerProblem(s, owner, power, x, y);
+    if (why !== null) return why;
+  }
   // Ground this side has not scouted: never for a computer side, which sees the whole map (exploredOf null).
   const seenBy = exploredOf(s, owner);
   const unscouted = (k: number): boolean => seenBy !== null && seenBy[k] !== '1';
@@ -545,7 +571,10 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
   const won = m.result === 'won';
   const heroes: MissionOutcome['heroes'] = {};
   for (const [kind, xp] of Object.entries(m.fallen ?? {})) heroes[kind as HeroKind] = { xp: xp ?? 0, alive: false };
-  for (const u of s.units) if (u.owner === 0 && u.hero && u.hp > 0) heroes[u.kind as HeroKind] = { xp: u.hero.xp, alive: true };
+  // The Ace standing at the end brings her kill marks home (ace.ts).
+  for (const u of s.units) if (u.owner === 0 && u.hero && u.hp > 0) heroes[u.kind as HeroKind] = { xp: u.hero.xp, alive: true, ...(u.hero.marks ? { marks: u.hero.marks } : {}) };
+  // heroes:C4. The Commando inside a hijacked vehicle at the end comes home too.
+  for (const v of s.units) if (v.owner === 0 && v.crewOf?.hero && v.hp > 0) heroes[v.crewOf.kind as HeroKind] = { xp: v.crewOf.hero.xp, alive: true };
   return {
     missionId: m.id,
     won,
@@ -555,6 +584,7 @@ export function missionOutcome(s: GameState): MissionOutcome | null {
     losses: s.players[0].stats.lost,
     heroes,
     ...(m.stolen?.length ? { stolen: m.stolen.slice() } : {}),
+    ...(m.kessel ? { kessel: kesselFate(s) } : {}),
   };
 }
 
@@ -605,6 +635,10 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const h = u.hero!;
   const kind = u.kind as HeroKind;
   const say = (text: string, tone: 'info' | 'good' | 'bad' = 'good') => tell(s, owner, text, tone);
+  if (kind === 'commando') {
+    doCommando(s, u, target);
+    return;
+  }
   if (kind === 'ace') {
     h.active = { kind: 'overdrive', until: s.tick + OVERDRIVE_TICKS };
     h.abilityCd = abilityCooldown(kind, h.level, h.talents);
@@ -615,8 +649,11 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
   const c = buildingCentre(b);
   const name = buildingSpecOf(s, b).name;
   if (kind === 'engineer') {
+    // heroes:E3. A rig his side can see on it is defused first (engineers.ts); then Capture again.
+    if (startUnrig(s, u, b)) return;
     // The cooldown starts when the capture succeeds; an interrupted one can be tried again at once.
-    h.active = { kind: 'capture', target: b.id, progress: 0 };
+    // Its health now: any loss below it interrupts the capture (tick.ts, fireline-heroes-design.md G0.1).
+    h.active = { kind: 'capture', target: b.id, progress: 0, hp: u.hp };
     u.order = { type: 'idle' };
     u.engage = 0;
     u.path = [];
@@ -626,15 +663,13 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     return;
   }
   h.abilityCd = abilityCooldown(kind, h.level, h.talents);
-  // round6:B. Heroes in free play: the player hears of an enemy hero at work on their base.
-  if (!s.mission && owner !== 0 && b.owner === 0) log(s, kind === 'commando' ? `Enemy charge set on our ${name}.` : `An enemy Spy got into our ${name}.`, 'bad');
-  if (kind === 'commando') {
-    b.chargeAt = s.tick + CHARGE_FUSE;
-    b.chargedBy = u.id;
-    s.effects.push({ id: s.nextId++, kind: 'charge', x: c.x, y: c.y, at: s.tick, size: 0 });
-    say(`Charge set on the enemy ${name}.`);
+  // heroes:E3. A rigged structure (engineers.ts): it goes up with the Spy inside, and nothing is learned.
+  if (rigTrip(s, b, u)) {
+    u.hp = 0;
     return;
   }
+  // round6:B. Heroes in free play: the player hears of an enemy hero at work on their base.
+  if (!s.mission && owner !== 0 && b.owner === 0) log(s, `An enemy Spy got into our ${name}.`, 'bad');
   // The Spy. A working Intelligence Centre of his own side makes each of these half as strong again.
   const enemy = b.owner;
   const boost = intelActive(s, owner) ? INTEL_SPY_BOOST : 1;
@@ -721,6 +756,8 @@ export function doAbility(s: GameState, owner: Owner, heroId: number, target?: n
     default:
       break;
   }
+  // heroes:F5. In a Command Yard or an Uplink he also cuts the enemy General's line (commandPost.ts).
+  if ((b.kind === 'hq' || b.kind === 'uplink') && s.setup?.commandPost) cutLine(s, enemy, say);
   // The listening post (spies.ts): his side's bug stays inside until they find it.
   if (b.hp > 0 && b.owner === enemy) {
     b.bug = owner;
@@ -751,6 +788,11 @@ export function stealableBlueprint(s: GameState, enemy: Owner): UnitKind | null 
 
 /** Finishes an Engineer's capture: the structure changes sides. */
 export function completeCapture(s: GameState, u: Unit, b: Building): void {
+  // heroes:E3. A rig of theirs he did not see: it goes up instead (engineers.ts).
+  if (rigTrip(s, b, u)) {
+    delete u.hero!.active;
+    return;
+  }
   const from = b.owner;
   b.owner = u.owner;
   b.engage = 0;
@@ -760,6 +802,8 @@ export function completeCapture(s: GameState, u: Unit, b: Building): void {
   b.ty = -b.ty;
   delete b.sabotagedUntil;
   delete b.forged;
+  // heroes:E5. Where it came from, for reverse engineering (engineers.ts); taken back, it is plain again.
+  if (from !== u.owner) b.takenFrom = from;
   const c = buildingCentre(b);
   s.effects.push({ id: s.nextId++, kind: 'captured', x: c.x, y: c.y, at: s.tick, size: Math.max(BUILDINGS[b.kind].w, BUILDINGS[b.kind].h) });
   tell(s, u.owner, `The Engineer captured the enemy ${buildingSpecOf(s, b).name}.`, 'good');
@@ -836,6 +880,8 @@ export function doPower(s: GameState, owner: Owner, power: SupportPower, x: numb
   spendSupport(s, owner, power);
   // round7:planet end
   const say = (text: string) => tell(s, owner, text, 'good');
+  // Doctrine Generals' signature powers (doctrine.ts), each announced under its General's name.
+  if (isDoctrinePower(power)) return doDoctrinePower(s, owner, power, x, y);
   if (power === 'recon') {
     // s.recon is what the people see: side 0's sweeps carry no side, an online player's carry theirs.
     // The computer already sees the whole map, so its sweep reveals nothing to anyone and leaves no mark.
@@ -1327,6 +1373,8 @@ const satisfied = (o: ObjectiveRuntime) => o.done || (o.spec.kind === 'keepAlive
 export function evaluateMission(s: GameState): void {
   const m = s.mission;
   if (!m || m.result) return;
+  // Major Kessel arrives when his time comes (ace.ts, A4). A no-op without him.
+  if (m.kessel) kesselStep(s);
   for (const o of m.objectives) evalObjective(s, o);
   for (const o of m.bonus) evalObjective(s, o);
   if (m.structurePowers) {

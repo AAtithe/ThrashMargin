@@ -16,7 +16,7 @@
 import { canAdvance, eraOf, erasOn, isEraTech } from '../sim/eras';
 import { EraPanel } from './EraPanel';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BATTLE_LINES, BUILDINGS, PRODUCER, STRUCTURE_LEVELS, maxLevelOf, type BattleLineId, type BuildingKind, type Category, type UnitKind } from '../sim/rules';
+import { BATTLE_LINES, BUILDINGS, PRODUCER, STRUCTURE_LEVELS, UPGRADES, maxLevelOf, upgradeLineOf, type BattleLineId, type BuildingKind, type Category, type UnitKind, type UpgradeId } from '../sim/rules';
 import { buildTicksFor, costFor, hasBuilding, hasProducer, powerOf, readyStructure, researchModeOf, techAllowed } from '../sim/state';
 import { linesFor } from '../sim/fortify';
 import { doctrineOf, hasUpgrade, researchTicksOf } from '../sim/research';
@@ -26,7 +26,8 @@ import { airCount, airRoom, jetRoom } from '../sim/air';
 import type { GameAction, GameState } from '../sim/types';
 import { BUILD_KEYS, BuildButton, BuildTipFooter, LineRow, LoadoutPanel, ResearchBlock, StatTip, isPanelTab, menuFor, pressBuild, researchOpen, tabLabel, tabsFor, useTip, type Tab } from './Sidebar';
 import { advise, groupLabel, groupOf, groupsFor, keyedList, planList, type Advice, type Group, type Kind } from './buildPlan';
-import { advisorOn, advisorPref, buildView, fresh, scouted, seenTab, setAdvisor, setBuildView, useStore } from './buildStores';
+import { advisorOn, advisorPref, buildView, fresh, scouted, seenTab, setAdvisor, setBuildView, updateNews, useStore, type BuildView } from './buildStores';
+import { seeNewsTab, type NewsItem } from './techNews';
 import { rulesCatalogue, layoutTree, withExtras, type Catalogue, type ExtraItem } from './techTree';
 import { factionOf } from '../sim/specs';
 import { iconFor } from './icons';
@@ -177,9 +178,17 @@ export interface BuildWindowProps {
   onClose: () => void;
   /** Centre the map on a tile (the Upgrades panel's Show). */
   onLocate?: (x: number, y: number) => void;
+  /**
+   * Docked against the rail on the left (Build), or against the bar on the right (the Tech tree
+   * button, fireline-heroes-design.md U2.3). A sheet ignores it.
+   */
+  side?: 'left' | 'right';
+  /** What the Tech tree button opened on: the advisor's suggestion, the item to ring, and the news. */
+  opening?: { suggest: Advice | null; target: { kind: string; tab: Tab } | null; news: NewsItem[]; n: number } | null;
 }
 
-export default function BuildWindow({ state, tab, setTab, group, setGroup, dispatch, placing, setPlacing, touch, sheet, onClose, onLocate }: BuildWindowProps) {
+export default function BuildWindow({ state, tab, setTab, group, setGroup, dispatch, placing, setPlacing, touch, sheet, onClose, onLocate, side = 'left', opening = null }: BuildWindowProps) {
+  const right = side === 'right' && !sheet;
   const ref = useRef<HTMLDivElement>(null);
   const tabs = tabsFor(state);
   // A tab this battle does not offer (Research with its Lab sold) shows the first one instead. Docked,
@@ -207,6 +216,8 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
   useEffect(() => {
     if (!visible || focused.current) return;
     focused.current = true;
+    // The Tech tree button's item has taken focus already (below).
+    if (ref.current?.querySelector('[data-suggest="1"]')) return;
     // On a sheet the list's tab; docked, the window's first control (the rail's buttons stay where
     // they are, outside it).
     const el = sheet ? (document.getElementById(`fl-tab-${shown}`) ?? ref.current) : (ref.current?.querySelector<HTMLElement>('[aria-pressed="true"].fl-bw-grp') ?? ref.current);
@@ -215,14 +226,19 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
   }, [visible]);
 
   const pw = powerOf(state, 0);
-  const view = useStore(buildView);
+  const savedView = useStore(buildView);
+  // Opened by the Tech tree button: tree view, without touching the saved preference (U2.3).
+  const [ownView, setOwnView] = useState<BuildView | null>(opening ? 'tree' : null);
+  const view = ownView ?? savedView;
+  const chooseView = (v: BuildView) => (opening ? setOwnView(v) : setBuildView(v));
   const advisorChoice = useStore(advisorPref);
   const advising = advisorOn(advisorChoice, state);
   const advice = advising ? advise(state, scouted(state)) : null;
   const newTabs = useStore(fresh).tabs;
-  // Looking at a tab clears its new-unlock dot.
+  // Looking at a tab clears its new-unlock dot, and the Tech tree button's news for it (U2.2).
   useEffect(() => {
     seenTab(shown);
+    updateNews(n => seeNewsTab(n, shown));
   }, [shown, newTabs]);
   // Docked: the full height of the battlefield, as wide as the view needs. The tech tree wants six
   // tiers side by side; the Build view of Structures a group column and a grid of cards; any other
@@ -231,7 +247,7 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
   const structures = shown === 'building' && view === 'build';
   const want = shown === 'research' ? 640 : shown === 'upgrades' ? 680 : view === 'tree' ? Math.max(660, Math.round(free * 0.72)) : structures ? 720 : 560;
   const width = Math.max(0, Math.min(free, want));
-  const style = sheet ? undefined : room ? { left: RAIL_W, width } : { visibility: 'hidden' as const };
+  const style = sheet ? undefined : room ? (right ? { right: 0, width } : { left: RAIL_W, width }) : { visibility: 'hidden' as const };
   // Structures' groups, for the column that pops out beside the rail: what each can build now.
   const groups = structures && !sheet ? groupsFor(state) : [];
   const nowPlan = groups.length ? planList(state, menuFor('building', state)) : null;
@@ -251,6 +267,27 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
   // Each list, view and group gets its own key, so a change crossfades in rather than snapping.
   const swapKey = `${shown}|${view}|${groups.length ? group : ''}`;
 
+  // ---- The Tech tree button's item: focused, scrolled into view and ringed (U2.3) ---------------
+  const target = opening?.target ?? null;
+  useEffect(() => {
+    if (!target || target.tab !== 'research' || !target.kind) return;
+    const pos = upgradeLineOf(target.kind as UpgradeId);
+    if (pos) setLine(pos.line);
+  }, [opening?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ringed = useRef(0);
+  useLayoutEffect(() => {
+    if (!visible || !opening || !target?.kind || ringed.current === opening.n) return;
+    const el = document.getElementById(`fl-build-${target.kind}`) ?? ref.current?.querySelector<HTMLElement>(`[data-testid="research-${target.kind}"]`);
+    if (!el) return;
+    ringed.current = opening.n;
+    ref.current?.querySelectorAll('[data-suggest="1"]').forEach(x => x.removeAttribute('data-suggest'));
+    el.setAttribute('data-suggest', '1');
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const focusable = el.matches('button:not([disabled]), [tabindex]') ? el : el.querySelector<HTMLElement>('button:not([disabled]), [tabindex]');
+    (focusable ?? el).focus({ preventScroll: true });
+  });
+  const nameOf = (k: string): string => (k in UPGRADES ? UPGRADES[k as UpgradeId].name : (rulesCatalogue(factionOf(state, 0)).spec(k)?.name ?? k));
+
   return (
     <div
       ref={ref}
@@ -261,6 +298,7 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
       data-testid="build-window"
       data-sheet={sheet ? '1' : '0'}
       data-docked={sheet ? '0' : '1'}
+      data-side={right ? 'right' : 'left'}
       data-tip-host="1"
       tabIndex={-1}
       style={style}
@@ -268,10 +306,10 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
       <div className="fl-bw-head" data-testid="build-window-head">
         <strong className="fl-bw-title">{sheet ? 'Build' : tabLabel(shown)}</strong>
         <div className="fl-bw-views" role="group" aria-label="View" hidden={isPanelTab(shown)}>
-          <button type="button" id="fl-view-build" data-testid="view-build" aria-pressed={view === 'build'} onClick={() => setBuildView('build')}>
+          <button type="button" id="fl-view-build" data-testid="view-build" aria-pressed={view === 'build'} onClick={() => chooseView('build')}>
             Build
           </button>
-          <button type="button" id="fl-view-tree" data-testid="view-tree" aria-pressed={view === 'tree'} onClick={() => setBuildView('tree')}>
+          <button type="button" id="fl-view-tree" data-testid="view-tree" aria-pressed={view === 'tree'} onClick={() => chooseView('tree')}>
             Tech tree
           </button>
         </div>
@@ -302,6 +340,25 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
           ×
         </button>
       </div>
+      {opening && (opening.suggest || opening.news.length > 0) && (
+        // The Tech tree button's header (U2.3): the advisor's next item and why, and what was new.
+        <div className="fl-bw-suggest" data-testid="tech-suggest">
+          {opening.suggest && (
+            <p className="fl-bw-suggest-line">
+              <strong>Suggested next: {nameOf(opening.suggest.kind)}</strong>. {opening.suggest.reason}
+            </p>
+          )}
+          {opening.news.length > 0 && (
+            <div className="fl-bw-news" role="group" aria-label="New since you last looked">
+              {opening.news.map(n => (
+                <button key={n.id} type="button" className="fl-bw-news-chip" data-testid={`tech-news-${n.id}`} onClick={() => setTab(n.tab as Tab)}>
+                  {n.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {sheet && (
       <div role="tablist" className="fl-bw-tabs" aria-label="Build lists">
         {tabs.map(t => {
@@ -403,7 +460,7 @@ export default function BuildWindow({ state, tab, setTab, group, setGroup, dispa
             lowPower={pw.low}
             advice={advice}
             only={groups.length ? group : undefined}
-            onTree={() => setBuildView('tree')}
+            onTree={() => chooseView('tree')}
           />
         ) : (
           <BuildTab state={state} tab={shown as Category} group={group} dispatch={dispatch} placing={placing} setPlacing={setPlacing} touch={touch} orient={sheet ? 'down' : 'across'} lowPower={pw.low} advice={advice} />

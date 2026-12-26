@@ -9,6 +9,8 @@ import { doLayMine, layMineProblem } from './armour';
 // Naval Command (round 12): laying sea mines.
 import { doLaySeaMine, laySeaMineProblem } from './navalcommand';
 import { cancelProject, doProject, projectProblem } from './production';
+// The Ace's kill marks: repainting.
+import { doPaint, doPlatoon, doRam, doWheel, paintProblem, platoonProblem, ramProblem, wheelProblem } from './ace';
 import {
   canAttack,
   canCancel,
@@ -43,6 +45,10 @@ import {
 } from './commands';
 import { deployProblem, doDeploy, doUndeploy, undeployProblem } from './engineering';
 import { abilityProblem, doAbility, doPower, powerProblem } from './mission';
+// heroes:E4.
+import { doFieldworks, fieldworksProblem } from './engineers';
+// heroes:E6.
+import { doDetonateRig, rigDetonateProblem } from './engineers';
 import { canCancelResearch, canResearch, doCancelResearch, doDoctrine, doPath, doResearch, doctrineProblem, pathProblem } from './research';
 import { doLoadout, loadoutProblem } from './loadout';
 import { cloneState, log } from './state';
@@ -60,7 +66,15 @@ import {
   upgradeProblem,
 } from './structures';
 // round7:structures end.
+// heroes:F1. The field General's orders.
+import { doGeneralOrder, generalOrderProblem } from './generalOrders';
+import { doPost, postProblem } from './commandPost';
+import { takeTalent, talentProblem } from './doctrineTalents';
+import { refreshDoctrinePerks } from './generals';
+import { doRankPick, rankPickProblem } from './generalRank';
 import { step } from './tick';
+import { doTask, taskProblem } from './bridges';
+import { doMark, ejectCrew, markProblem } from './commandos';
 import { recordOrder } from './replay';
 import type { GameAction, GameState } from './types';
 import type { Owner } from './rules';
@@ -217,6 +231,48 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       doAbility(c, side, a.id, target);
       return c;
     }
+    // heroes:E4. The Engineer's sandbag line (engineers.ts).
+    case 'fieldworks': {
+      if (fieldworksProblem(s, side, a.id, a.x, a.y) !== null) return s;
+      const c = cloneState(s);
+      doFieldworks(c, side, a.id, a.x, a.y);
+      return c;
+    }
+    // heroes:E6. A rig set off by hand (engineers.ts).
+    case 'detonateRig': {
+      if (rigDetonateProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doDetonateRig(c, side, a.id);
+      return c;
+    }
+    // The Ace (ace.ts): repaint her, painted marks or plain colours.
+    case 'paint': {
+      if (!Number.isInteger(a.id) || paintProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doPaint(c, side, a.id);
+      return c;
+    }
+    // The Ace's platoon (ace.ts, A3): up to three tanks follow her, or none breaks it up.
+    case 'platoon': {
+      if (!Number.isInteger(a.id) || platoonProblem(s, side, a.id, a.ids) !== null) return s;
+      const c = cloneState(s);
+      doPlatoon(c, side, a.id, a.ids);
+      return c;
+    }
+    // The Ace's ram (ace.ts, A5): in Overdrive, the nearest enemy vehicle beside her.
+    case 'ram': {
+      if (!Number.isInteger(a.id) || ramProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doRam(c, side, a.id);
+      return c;
+    }
+    // The Ace on foot takes the wheel of one of her side's tanks (ace.ts, A6).
+    case 'wheel': {
+      if (!Number.isInteger(a.id) || wheelProblem(s, side, a.id) !== null) return s;
+      const c = cloneState(s);
+      doWheel(c, side, a.id);
+      return c;
+    }
     case 'power': {
       if (typeof a.power !== 'string' || powerProblem(s, side, a.power, a.x, a.y) !== null) return s;
       const c = cloneState(s);
@@ -314,6 +370,34 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
     // round6:B end.
     // round6:C begin. Generals: any case of its own (recruiting goes through 'queue').
     // round6:C end.
+    // heroes:F1. The field General's orders (generalOrders.ts).
+    case 'generalOrder': {
+      if (generalOrderProblem(s, side, a.order) !== null) return s;
+      const c = cloneState(s);
+      doGeneralOrder(c, side, a.order);
+      return c;
+    }
+    // heroes:F5. The field General's command post (commandPost.ts).
+    case 'generalPost': {
+      if (postProblem(s, side, a.building) !== null) return s;
+      const c = cloneState(s);
+      doPost(c, side, a.building);
+      return c;
+    }
+    // heroes:D2. A doctrine talent from the offer open (doctrineTalents.ts).
+    case 'doctrineTalent': {
+      if (talentProblem(s, side, a.talent) !== null) return s;
+      const c = cloneState(s);
+      takeTalent(c, side, a.talent, refreshDoctrinePerks);
+      return c;
+    }
+    // heroes:F2. The field General's pick at a rank (generalRank.ts).
+    case 'generalRank': {
+      if (rankPickProblem(s, side, a.pick) !== null) return s;
+      const c = cloneState(s);
+      doRankPick(c, side, a.pick);
+      return c;
+    }
     // round6:D begin. Formations and squads: the 'formation' case (until then refused by the
     // default below: the same state back).
     case 'formation': {
@@ -338,6 +422,12 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       return c;
     }
     case 'unload': {
+      // heroes:C4. Unload on a hijacked vehicle: the Commando gets out, the vehicle stays ours (commandos.ts).
+      if (Number.isInteger(a.id) && s.units.some(u => u.id === a.id && u.owner === side && u.hp > 0 && u.crewOf)) {
+        const c = cloneState(s);
+        ejectCrew(c, c.units.find(u => u.id === a.id)!, false);
+        return c;
+      }
       if (!Number.isInteger(a.id) || unloadProblem(s, side, a.id) !== null) return s;
       const c = cloneState(s);
       doUnload(c, side, a.id);
@@ -387,6 +477,20 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (laySeaMineProblem(s, side, ids(a.ids)) !== null) return s;
       const c = cloneState(s);
       doLaySeaMine(c, side, ids(a.ids));
+      return c;
+    }
+    // heroes:C2/E4/C5. A job at a map point: a bridge blown, rebuilt or cleared, a tripwire laid or cleared (bridges.ts).
+    case 'task': {
+      if (taskProblem(s, side, ids(a.ids), a.x, a.y, a.act) !== null) return s;
+      const c = cloneState(s);
+      doTask(c, side, ids(a.ids), a.x, a.y, a.act);
+      return c;
+    }
+    // heroes:C3. The Commando paints a target (commandos.ts).
+    case 'mark': {
+      if (!Number.isInteger(a.id) || markProblem(s, side, a.id, a.x, a.y) !== null) return s;
+      const c = cloneState(s);
+      doMark(c, side, a.id, a.x, a.y);
       return c;
     }
     // Online battles: giving up, applied at one tick in every browser (lockstep), so all agree on it.

@@ -76,3 +76,14 @@ A CEO coaching game for Tom Stanley.
   when he taps Apply. Standing facts (`S.facts`, at most 30) are sent with every coach request and
   placed in every prompt by `roleBlock`, so the coach keeps adapting afterwards. With the coach off he can
   still keep facts. Applied changes are logged in `S.adaptLog`. Rules in `scripts/drive.ts`.
+- Adaptive rules and pressure cards (portal). Rules: each shows how often it was chosen on a reset, when
+  last and mostly for which pull (`ruleStats`); once he chooses rules on five resets in 90 days, the two
+  quietest (45 days unchosen) ask Still true? (`ruleStatsShown`); the reset leads its rule choices with the
+  rule he has chosen most for that pull (`ruleFor`); Review my rules with the coach (task `rules`) proposes
+  rewordings, retirements and additions through the What has changed page (`reword_rule` added to
+  `ADAPT_OPS`). Pressure cards: a personal deck (`S.myCards`, at most 60); a card the coach writes in a
+  reset joins it, and Write cards for where I am now (task `deck`) adds a pack from his recent resets,
+  missed judgements, rules, team and facts. `pressureFor` deals by spaced repetition over the bank and his
+  deck: unmet first, then trap answers (due after 2 days), then workable (7); world-class rests 21 days,
+  60 once made twice; his own cards first among equals. No longer fits retires a card (`S.cardsOff`).
+  Rules in `scripts/drive.ts`.

@@ -167,7 +167,7 @@ function climb(s: GameState, line: LineId, branch?: UpgradeId): GameState {
 }
 
 /** The setup fields of the armies' round 6, in order, after the pace (fireline-round6-design.md, section 10). */
-const ROUND6_ARMY_FIELDS = ['factions', 'heroes', 'generals', 'generalPicks', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'chains', 'structureUpgrades', 'strategicBuildings'];
+const ROUND6_ARMY_FIELDS = ['factions', 'heroes', 'generals', 'generalPicks', /* fireline-heroes-design.md §5 */ 'generalCommand', /* §4 F5 */ 'commandPost', 'industry', 'supply', 'territory', 'production', 'upkeep', 'seasons', 'chains', 'structureUpgrades', 'strategicBuildings'];
 
 const PERKS0 = { harvestMul: 1, buildSpeedMul: 1, costMul: 1, unitHpMul: 1, powerCooldownMul: 1, extraStartCredits: 0 };
 const mctx = (): MissionContext => ({ id: 'm1', name: 'Mission', createdAt: 0, perks: { ...PERKS0 }, heroes: {}, extraTech: [], extraPowers: [] });
@@ -188,11 +188,12 @@ function rulesAndPresets(ok: Ok): void {
   ok(JSON.stringify(keys.slice(keys.indexOf('pace') + 1)) === JSON.stringify([...ROUND6_ARMY_FIELDS, 'adaptive', 'characters', 'events', 'highTiers', 'rank', 'eras', 'airCommand', 'infantryCommand', 'armourCommand', 'navalCommand', 'sharpCommander', 'longPlans', 'foe']), "after the pace come round 6's armies, heroes and Generals fields, then round 7's adaptive, then characters and events");
   // round7:adaptive end.
   for (const [name, preset] of [['DEFAULT_SETUP', DEFAULT_SETUP], ['LEGACY_SETUP', LEGACY_SETUP]] as const) {
-    ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(keys), `${name} states every setup field, research included`);
+    // swiftAir (2026-12-25) is written only when on: each preset against its own normal form.
+    ok(JSON.stringify(Object.keys(preset)) === JSON.stringify(Object.keys(normaliseSetup(preset))), `${name} states every setup field, research included`);
     for (const k of keys) ok((preset as unknown as Record<string, unknown>)[k] !== undefined, `${name}.${k} is stated`);
   }
   // round7:structures: the two structure toggles read absent as off, whatever the base.
-  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false, longPlans: false }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
+  ok(JSON.stringify(normaliseSetup({})) === JSON.stringify({ ...DEFAULT_SETUP, structureUpgrades: false, strategicBuildings: false, characters: false, events: false, highTiers: false, eras: false, airCommand: false, infantryCommand: false, armourCommand: false, navalCommand: false, sharpCommander: false, longPlans: false, swiftAir: undefined }), 'an empty setup normalises to the default, bar the structure toggles, characters and events');
   ok(normaliseSetup({ research: 'junk' as never }).research === DEFAULT_SETUP.research, 'junk research takes the default\'s value');
   ok(normaliseSetup({ research: 'junk' as never }, LEGACY_SETUP).research === LEGACY_SETUP.research, 'junk research takes the legacy base\'s value');
   ok(normaliseSetup({ tech: 'standard', research: 'lines' }).research === 'classic', 'standard tech is always classic');

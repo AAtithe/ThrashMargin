@@ -7,6 +7,7 @@
  * Imports rules.ts and types only, so anything in src/sim/ can use it without a cycle.
  */
 import {
+  ACE_AFOOT_UNIT,
   BUILDINGS,
   FACTION_MENUS,
   FACTION_OVERLAY,
@@ -58,7 +59,23 @@ export const unitSpec = (s: GameState, owner: Owner, kind: UnitKind): UnitSpec =
 /** This side's spec for a structure kind. */
 export const buildingSpec = (s: GameState, owner: Owner, kind: BuildingKind): BuildingSpec => buildingSpecFor(factionOf(s, owner), kind);
 /** A unit's own spec, by its owner's army. */
-export const unitSpecOf = (s: GameState, u: Unit): UnitSpec => unitSpecFor(factionOf(s, u.owner), u.kind);
+export const unitSpecOf = (s: GameState, u: Unit): UnitSpec =>
+  // The Ace on foot (ace.ts, fireline-heroes-design.md §3 A2) fights as ACE_AFOOT_UNIT; at the wheel of one of
+  // her side's tanks (A6), as that tank.
+  u.hero !== undefined && u.kind === 'ace' && (u.hero.afoot === true || u.hero.wheel !== undefined)
+    ? u.hero.afoot
+      ? ACE_AFOOT_UNIT
+      : wheelSpec(factionOf(s, u.owner), u.hero.wheel!)
+    : unitSpecFor(factionOf(s, u.owner), u.kind);
+
+// The Ace at the wheel (A6): a tank's spec under her name, made once per army and kind from constant data.
+const wheelCache: Record<Faction, Partial<Record<UnitKind, UnitSpec>>> = { meridian: {}, ashen: {} };
+function wheelSpec(faction: Faction, kind: UnitKind): UnitSpec {
+  const hit = wheelCache[faction][kind];
+  if (hit) return hit;
+  const base = unitSpecFor(faction, kind);
+  return (wheelCache[faction][kind] = { ...base, name: `The Ace in a ${base.name}`, cost: 0, buildTicks: 0, requires: [], hero: true });
+}
 /** A structure's own spec, by its owner's army (and, round 7, its level: levelledSpec). */
 export const buildingSpecOf = (s: GameState, b: Building): BuildingSpec =>
   // round7:structures begin. A structure raised a level reads its levelled spec; level 1 exactly as before.

@@ -4464,3 +4464,29 @@ Under the map of a 320 by 568 iPhone SE there are about 227px, and the guided to
 short the card now takes a tighter form there, its text scrolling if it must (`tight`, `GuidedTour.tsx`).
 The touch driver plays that phone through, and fails if a card covers more than a third of the battlefield
 on a step played there.
+
+### 2026-12-25: Swift aircraft
+
+Aircraft felt slow. In new skirmishes, Grand Wars and online battles every aircraft but the Sonic Jet now
+flies 1.5 times as fast (`setup.swiftAir`, read only through `airSpeedOf`). Saved battles, replays, matches
+already begun, the campaign, War for the Planet and the Expanse (its own 1.6) are unchanged, and the daily
+challenge changes on 1 January 2027. The key is written only when on, so older setups stay byte-identical.
+
+A faster bomber outran its own bombs: a run lost about 35% of its damage. With swift aircraft a bomb falls in
+4 ticks and the gap between bombs is 3, which puts runs back on target (`drive-swiftair.ts` fails without it).
+The Expanse's faster bombers still use the old fall and gap and may overshoot too; not measured, not changed.
+
+Measured with `scripts/air-share.ts`, computer against computer, the same seeds off and on:
+
+| Battles | Aircraft share of credits | Share of kills | Aircraft lost | Median length |
+|---|---|---|---|---|
+| Hard, quick, 150 seeds | 4.7% to 4.1% | 1.8% to 2.3% | 29.5% to 23.9% | 15.4 to 15.5 min |
+| Hard, long, 60 seeds | 3.1% to 2.4% | 0.9% to 0.9% | 51.4% to 41.1% | 17.7 to 17.9 min |
+| Grand War frontier, Normal, 16 seeds | 2.1% to 2.4% | 0.3% to 0.5% | 54.4% to 59.5% | 68 to 52 min |
+
+Sixteen Grand Wars are a sanity check, too few to read the shorter median as real. Kills per 1,000 credits rose
+for aircraft (0.76 to 1.14 on quick) but stay well under ground and sea (2.02). With it on, Hard beats Normal
+278 of 300 and Normal beats Easy 299 of 300. Massed raids of eight against Flak Cannons and SAM Sites lose about
+as many as before, except Heavy Bombers against Flak Cannons, which lose 30% to 44% fewer; SAM Sites still stop
+them. So anti-air was left alone. The computer builds few aircraft, so none of this shows what a person who
+masses them can do: if that proves too strong, strengthen the Flak Cannon first.

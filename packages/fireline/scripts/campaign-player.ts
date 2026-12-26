@@ -11,6 +11,7 @@
  * Not a substitute for playing. A scripted player that loses proves little (it does not micro, and
  * its heroes go in on a timer); one that wins proves the mission can be won.
  */
+import { satchelsOf } from '../src/sim/commandos';
 import { campaignLevel, campaignMission, heroesFor, missionContext, applyOutcome, newCampaign } from '../src/campaign/progression';
 import { engagementSpec } from '../src/campaign/territory';
 import { missionById, MISSIONS } from '../src/campaign/missions';
@@ -121,6 +122,23 @@ function playBattle(start: GameState, id: string, level: Difficulty, plan: BaseP
       if (t) break;
     }
     if (!t) return;
+    // The Commando's remote charges (commandos.ts, C1): plant, then blow it at once; out of satchels, home.
+    if (kind === 'commando') {
+      if (u.hero!.active) return;
+      if (!abilityProblem(s, 0, u.id)) {
+        s = processAction(s, { type: 'ability', id: u.id });
+        return;
+      }
+      const satchels = satchelsOf(u);
+      if (distToBuilding(u.x, u.y, t) <= 1) {
+        if (!abilityProblem(s, 0, u.id, t.id)) s = processAction(s, { type: 'ability', id: u.id, target: t.id });
+        else if (satchels === 0) s = processAction(s, { type: 'move', ids: [u.id], x: home.x, y: home.y });
+      } else if (satchels > 0) {
+        const c = centre(t);
+        s = processAction(s, { type: 'move', ids: [u.id], x: c.x, y: c.y });
+      }
+      return;
+    }
     if (distToBuilding(u.x, u.y, t) <= 1) {
       if (u.hero!.abilityCd === 0 && !abilityProblem(s, 0, u.id, t.id)) s = processAction(s, { type: 'ability', id: u.id, target: t.id });
       else if (u.hero!.abilityCd > 0) s = processAction(s, { type: 'move', ids: [u.id], x: home.x, y: home.y });

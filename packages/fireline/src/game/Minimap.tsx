@@ -13,6 +13,8 @@ import { stealthSeen } from '../sim/sites';
 import { radarSees } from '../sim/aircommand';
 import { drawEventMarks } from './fx/events';
 import { isDetected } from '../sim/mission';
+import { radarJammed } from '../sim/doctrine';
+import { isAlly } from '../sim/sides';
 
 const SCALE = 3;
 
@@ -65,6 +67,8 @@ export default function Minimap({
   selected?: Set<number>;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Doctrine Generals (doctrine.ts): ticks left on an enemy's Radar Jamming of side 0 (the screen passes online false meanwhile).
+  const jammed = radarJammed(state, 0);
   const pingRef = useRef<HTMLCanvasElement>(null);
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
@@ -273,6 +277,29 @@ export default function Minimap({
       }
       if (u.ammo !== undefined) ctx.fillRect(ux - 3, uy, 6.5, 0.9); // An aircraft: a wing bar.
     }
+    // Doctrine Generals (doctrine.ts): the Feint's phantoms. An enemy's are diamonds like any other unit
+    // where side 0 watches; side 0's own (and its allies') are hollow squares.
+    for (const ph of state.phantoms ?? []) {
+      const k = Math.floor(ph.y) * MAP_W + Math.floor(ph.x);
+      const own = ph.owner === 0 || isAlly(state, ph.owner, 0);
+      if (!own && !vis[k]) continue;
+      const ux = Math.floor(ph.x * SCALE);
+      const uy = Math.floor(ph.y * SCALE);
+      ctx.fillStyle = TEAM[ph.owner].light;
+      ctx.strokeStyle = TEAM[ph.owner].light;
+      if (own) {
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ux - 1.5, uy - 1.5, 3, 3);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(ux, uy - 2);
+        ctx.lineTo(ux + 2, uy);
+        ctx.lineTo(ux, uy + 2);
+        ctx.lineTo(ux - 2, uy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     // Fog: one pixel per tile in a small canvas, drawn over the radar at its scale in one call
     // (round 5: a 160-tile map has 25,600 tiles, too many to fill one at a time on every tick).
     let fog = fogRef.current;
@@ -357,9 +384,9 @@ export default function Minimap({
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1 }}
       />
       {!online && (
-        <div className="fl-radar-offline">
-          <strong>Radar offline</strong>
-          <span>Build a powered Comms Uplink</span>
+        <div className="fl-radar-offline" data-testid={jammed ? 'radar-jammed' : undefined}>
+          <strong>{jammed ? 'Radar jammed' : 'Radar offline'}</strong>
+          <span>{jammed ? `Enemy jamming: clear in ${Math.ceil(jammed / 10)}s` : 'Build a powered Comms Uplink'}</span>
         </div>
       )}
     </div>

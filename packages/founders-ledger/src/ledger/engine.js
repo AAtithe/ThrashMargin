@@ -521,7 +521,7 @@ const hoursChip=h=>{const n=Number(h)||0;const opts=PICK.hours.map(x=>parseInt(x
 const wc=s=>(String(s||'').trim().match(/\S+/g)||[]).length;
 
 const blankFuture=()=>({game:'',gameWords:'',targetHours:45,daysOff:30,income:0,hourly:200,letter:'',pillars:Object.fromEntries(PILLARS.map(([k])=>[k,{now:5,ten:''}]))});
-const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),team:[],facts:[],adaptLog:[],handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
+const blank=()=>({v:2,baseline:null,baselineTs:0,todos:[],reviews:[],notes:[],answers:{},calls:[],pendingCall:false,wildMonth:null,wildLog:[],future:blankFuture(),letterQ:{answers:{},step:0},letterDraft:'',letterReads:[],letterCoach:null,practiceRuns:[],resets:[],rules:DEFAULT_RULES.slice(),coachNotes:[],habits:DEFAULT_HABITS.map(h=>({...h})),habitSeeds:DEFAULT_HABITS.map(h=>h.id),habitLog:[],sessions:[],away:[],mornings:[],evenings:[],pulse:[],people:DEFAULT_PEOPLE.slice(),team:[],facts:[],adaptLog:[],myCards:[],cardsOff:[],ruleAdded:{},ruleKept:{},handovers:[],monthCloses:[],honourAt:{},journal:[],reminderDay:'',wts:{objective:{},principles:[],procs:[],started:0},line:[],shifts:DEFAULT_SHIFTS.slice(),deli:{weeks:[],targets:{cogs:32,labour:30}},offDays:[],sysLog:[],deck:{drawn:[],redraws:2},view:'today',callId:null,updatedAt:0});
 
 function seedHabits(s,seen){
   const hs=Array.isArray(s.habits)?s.habits.slice():[];
@@ -688,12 +688,66 @@ function finishReset(r){
   S.resets=(S.resets||[]).concat(entry);if(S.resets.length>600)S.resets=S.resets.slice(-600);
   return entry;
 }
-function pressureFor(loud){
-  const recent=new Set((S.resets||[]).slice(-12).map(r=>r.call&&r.call.id).filter(Boolean));
-  const mine=PRESSURE.filter(c=>c.k===loud);const fresh=mine.filter(c=>!recent.has(c.id));
-  const pool=fresh.length?fresh:(mine.length?mine:PRESSURE);
-  return pool[(S.resets||[]).length%pool.length];
+/* ---------- The pressure deck adapts: his own cards, spaced by how he answered ----------
+   The built-in bank plus cards written for him (in a reset, or a fresh pack from the coach), which join his
+   deck and come back. The reset deals the card he most needs for what is loud: one he has not met, then one
+   he took the trap on (due again after 2 days), then a workable answer (7 days); a world-class answer rests a
+   card for 21 days, and 60 once he has made it twice. Cards he says no longer fit are retired. */
+const CARD_REST={trap:2,ok:7,best:21};
+const myCards=()=>(Array.isArray(S.myCards)?S.myCards:[]);
+const cardsOff=()=>(Array.isArray(S.cardsOff)?S.cardsOff:[]);
+const findCard=id=>myCards().find(c=>c.id===id)||PRESSURE.find(c=>c.id===id)||null;
+const loudName=k=>((LOUD.find(x=>x.k===k)||{}).name||k||'');
+function saveCard(c,k,src,now=Date.now()){
+  if(!validPressure(c))return null;const t=oneLine(c.title,80);if(!t)return null;
+  const ex=myCards().find(x=>x.title.toLowerCase()===t.toLowerCase());if(ex)return ex;
+  const pc={id:'pc'+uid(),k:LOUD.some(x=>x.k===k)?k:'heavy',title:t,scene:oneLine(c.scene,400),opts:c.opts.slice(0,3).map(o=>({t:oneLine(o.t,220),v:o.v,n:oneLine(o.n,300)})),coach:c.coach.slice(0,3).map(x=>oneLine(x,500)),src:src||'coach',ts:now};
+  S.myCards=myCards().concat(pc).slice(-60);return pc;
 }
+function cardLog(){const by={};(S.resets||[]).forEach(r=>{if(r.call&&r.call.id)(by[r.call.id]=by[r.call.id]||[]).push({ts:r.ts,v:r.call.v});});return by;}
+function cardState(id,log,now=Date.now()){
+  const h=log[id]||[];if(!h.length)return {due:true,rank:0,last:0,seen:0,lastV:''};
+  const l=h[h.length-1];const bests=h.filter(x=>x.v==='best').length;
+  const rest=(l.v==='best'&&bests>=2?60:CARD_REST[l.v]||7)*DAY;
+  return {due:now-l.ts>=rest,rank:l.v==='trap'?1:l.v==='ok'?2:3,last:l.ts,seen:h.length,lastV:l.v||''};
+}
+function pressureFor(loud,now=Date.now()){
+  const off=new Set(cardsOff());const log=cardLog();const live=c=>!off.has(c.id)&&!coveredBy(c);
+  let pool=myCards().filter(c=>c.k===loud&&live(c)).concat(PRESSURE.filter(c=>c.k===loud&&live(c)));
+  if(!pool.length)pool=myCards().filter(live).concat(PRESSURE.filter(live));
+  if(!pool.length)return PRESSURE[0];
+  const ranked=pool.map((c,i)=>({c,i,mine:c.id.startsWith('pc'),...cardState(c.id,log,now)}));
+  const due=ranked.filter(x=>x.due);
+  const order=due.length?(a,b)=>(a.rank-b.rank)||((b.mine?1:0)-(a.mine?1:0))||(a.last-b.last)||(a.i-b.i):(a,b)=>(a.last-b.last)||(a.i-b.i);
+  return (due.length?due:ranked).sort(order)[0].c;
+}
+function loudCounts(days=60,now=Date.now()){const by={};(S.resets||[]).filter(r=>r.ts>now-days*DAY).forEach(r=>{by[r.loud]=(by[r.loud]||0)+1;});return by;}
+function readDeck(r){
+  if(!r||typeof r!=='object')return null;if(r.concern===true)return {concern:true};if(!Array.isArray(r.cards))return null;
+  return {cards:r.cards.filter(c=>c&&validPressure(c)&&LOUD.some(x=>x.k===c.k)).slice(0,6)};
+}
+/* ---------- Rules adapt: which ones he reaches for, and which have gone quiet ---------- */
+const RULE_QUIET=45;
+function ruleStats(now=Date.now()){
+  const rs=(S.resets||[]).filter(r=>r.rule);
+  return rules().map(text=>{const mine=rs.filter(r=>r.rule===text);const last=mine.length?mine[mine.length-1].ts:0;
+    const by={};mine.forEach(r=>{by[r.loud]=(by[r.loud]||0)+1;});const top=Object.entries(by).sort((a,b)=>b[1]-a[1])[0];
+    const since=Math.max(last,(S.ruleAdded||{})[text]||S.baselineTs||0,(S.ruleKept||{})[text]||0);
+    return {text,count:mine.length,last,top:top?top[0]:'',since,quiet:since>0&&now-since>RULE_QUIET*DAY};});
+}
+/* Quiet only means something once he is choosing rules: five resets with a rule in 90 days. At most the two quietest are asked about. */
+function ruleStatsShown(now=Date.now()){
+  const st=ruleStats(now);const using=(S.resets||[]).filter(r=>r.rule&&r.ts>now-90*DAY).length>=5;
+  const ask=new Set(using?st.filter(x=>x.quiet).sort((a,b)=>a.since-b.since).slice(0,2).map(x=>x.text):[]);
+  return st.map(x=>({...x,quiet:ask.has(x.text)}));
+}
+/* The rule shown first on a reset: the one he has chosen most for this kind of moment, else the rotation. */
+function ruleFor(loud){
+  const rl=rules();const by={};(S.resets||[]).filter(r=>r.rule&&r.loud===loud&&rl.includes(r.rule)).forEach(r=>{by[r.rule]=(by[r.rule]||0)+1;});
+  const best=Object.entries(by).sort((a,b)=>b[1]-a[1])[0];return best?best[0]:rl[(S.resets||[]).length%rl.length];
+}
+const rulesFor=loud=>{const f=ruleFor(loud);return [f].concat(rules().filter(r=>r!==f));};
+const stampRule=(t,now=Date.now())=>{S.ruleAdded=Object.assign({},S.ruleAdded,{[t]:now});};
 
 /* ---------- Daily system calls: derived ---------- */
 const dayNum=ts=>{const d=new Date(ts);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/DAY);};
@@ -1120,8 +1174,8 @@ function teamSummary(now=Date.now()){
    each mapped to a function the ledger already has. Nothing changes until he taps Apply, and every change
    is checked again here. What should stay true becomes a standing fact, sent with every coach request, so
    the coach keeps adapting long after the conversation. With the coach off he can still keep facts. */
-const ADAPT_OPS=['add_leader','add_habit','set_habit_target','remove_habit','add_rule','remove_rule','add_person','add_action','add_procedure','add_fact'];
-const ADAPT_NEEDS={add_leader:['name','role'],add_habit:['name'],set_habit_target:['name'],remove_habit:['name'],add_rule:['text'],remove_rule:['text'],add_person:['name'],add_action:['text'],add_procedure:['name'],add_fact:['text']};
+const ADAPT_OPS=['add_leader','add_habit','set_habit_target','remove_habit','add_rule','remove_rule','reword_rule','add_person','add_action','add_procedure','add_fact'];
+const ADAPT_NEEDS={add_leader:['name','role'],add_habit:['name'],set_habit_target:['name'],remove_habit:['name'],add_rule:['text'],remove_rule:['text'],reword_rule:['from','text'],add_person:['name'],add_action:['text'],add_procedure:['name'],add_fact:['text']};
 const facts=()=>(Array.isArray(S.facts)?S.facts:[]);
 const oneLine=(v,n)=>String(v==null?'':v).replace(/\s+/g,' ').replace(/\s*[\u2014\u2013]\s*/g,', ').trim().slice(0,n);
 function addFact(text,now=Date.now()){const v=oneLine(text,200);if(!v)return null;if(facts().some(f=>f.text.toLowerCase()===v.toLowerCase()))return null;const f={id:'f'+uid(),text:v,ts:now};S.facts=facts().concat(f).slice(-30);return f;}
@@ -1137,6 +1191,7 @@ function describeChange(c){
     case 'remove_habit':return `Stop tracking ${n}`;
     case 'add_rule':return `New rule: ${t}`;
     case 'remove_rule':return `Retire the rule: ${t}`;
+    case 'reword_rule':return `Reword "${oneLine(c.from,200)}" as: ${t}`;
     case 'add_person':return `Add ${n} to the people you hand work to`;
     case 'add_action':return `On your list, this ${HORIZONS[c.h]?c.h:'week'}: ${t}`;
     case 'add_procedure':return `New procedure in Systems: ${n}${oneLine(c.owner,60)?`, owned by ${oneLine(c.owner,60)}`:''}`;
@@ -1153,7 +1208,8 @@ function applyChange(c,now=Date.now()){
     case 'add_habit':{if(!n||habitByName(n))return null;S.habits=habits().concat({id:'h'+uid(),name:n,target:targetOf(c.target)});return describeChange(c);}
     case 'set_habit_target':{const h=habitByName(n);if(!h||h.target===targetOf(c.target))return null;S.habits=habits().map(x=>x.id===h.id?{...x,target:targetOf(c.target)}:x);return describeChange(c);}
     case 'remove_habit':{const h=habitByName(n);if(!h)return null;S.habits=habits().filter(x=>x.id!==h.id);return describeChange(c);}
-    case 'add_rule':{if(!t||ruleByText(t))return null;S.rules=rules().slice().concat(/[.?]$/.test(t)?t:t+'.');return describeChange(c);}
+    case 'add_rule':{if(!t||ruleByText(t))return null;const nr=/[.?]$/.test(t)?t:t+'.';S.rules=rules().slice().concat(nr);stampRule(nr,now);return describeChange(c);}
+    case 'reword_rule':{const r=ruleByText(c.from);if(!r||!t||ruleByText(t))return null;const nr=/[.?]$/.test(t)?t:t+'.';S.rules=rules().map(x=>x===r?nr:x);stampRule(nr,now);return describeChange(c);}
     case 'remove_rule':{const r=ruleByText(t);if(!r)return null;S.rules=rules().filter(x=>x!==r);return describeChange(c);}
     case 'add_person':{if(!n||(S.people||[]).includes(n))return null;S.people=(S.people||DEFAULT_PEOPLE.slice()).concat(n);return describeChange(c);}
     case 'add_action':{if(!t||S.todos.some(x=>!x.done&&x.text.toLowerCase()===t.toLowerCase()))return null;addTodo({text:t,type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week',hours:0,source:'adapt-'+uid()});return describeChange(c);}
@@ -1175,7 +1231,7 @@ function readAdapt(r){
   if(!r||typeof r!=='object')return null;if(r.concern===true)return {concern:true};
   if(!Array.isArray(r.changes))return null;
   const seen=new Set();
-  const changes=r.changes.filter(c=>c&&ADAPT_OPS.includes(c.op)).map(c=>({op:c.op,why:oneLine(c.why,240),text:oneLine(c.text,200),name:oneLine(c.name,80),role:oneLine(c.role,60),owner:oneLine(c.owner,60),target:targetOf(c.target),type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week'}))
+  const changes=r.changes.filter(c=>c&&ADAPT_OPS.includes(c.op)).map(c=>({op:c.op,why:oneLine(c.why,240),text:oneLine(c.text,200),from:oneLine(c.from,200),name:oneLine(c.name,80),role:oneLine(c.role,60),owner:oneLine(c.owner,60),target:targetOf(c.target),type:['Start','Stop','Keep'].includes(c.type)?c.type:'Start',h:HORIZONS[c.h]?c.h:'week'}))
     .filter(c=>ADAPT_NEEDS[c.op].every(k=>c[k])).filter(c=>{const k=describeChange(c).toLowerCase();if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
   const call=r.call&&validCall({...r.call,todo:r.call.todo||{text:'x'}})&&r.call.todo?{title:clean(r.call.title),scene:clean(r.call.scene),opts:r.call.opts.slice(0,3).map(o=>({t:clean(o.t),v:o.v,n:clean(o.n)})),coach:r.call.coach.slice(0,3).map(clean),
     todo:{text:clean(r.call.todo.text),type:['Start','Stop','Keep'].includes(r.call.todo.type)?r.call.todo.type:'Start',h:HORIZONS[r.call.todo.h]?r.call.todo.h:'week',hours:Math.max(0,Math.min(20,Number(r.call.todo.hours)||0))}}:null;
@@ -1602,7 +1658,7 @@ function vReset(){
     RD={step:'loud'};
   }
   let body='';
-  const rl=rules();const anchor=`<div class="anchor"><div class="eyebrow">Your rule</div><p>${esc(rl[(S.resets||[]).length%rl.length])}</p></div>`;
+  const anchor=`<div class="anchor"><div class="eyebrow">Your rule</div><p>${esc(ruleFor(RD&&RD.loud))}</p></div>`;
   if(RD.step==='loud')body=`${anchor}<div class="card">${head(1,'What is loud right now?')}
     <p class="muted">One tap. Naming it is the first thing that makes it smaller.</p>
     <div class="row"><button class="btn small ghost" data-act="resetTalk">Talk it through instead</button></div>
@@ -1632,7 +1688,7 @@ function vReset(){
     ${RD.loud==='deli'&&deliStatus()?`<div class="receipt"><div class="eyebrow">The deli, in numbers</div><p>${esc(`${deliStatus().profit>=0?'Making':'Losing'} ${gbp(Math.abs(deliStatus().profit))} in the last week logged, cash ${gbp(deliStatus().cash)}${deliStatus().run?`, in profit ${plural(deliStatus().run,'week')} running`:''}.`)}</p></div>`:''}
     ${RD.concern?SUPPORT:RD.reading?'<p class="small muted ai-wait">Claude is reading your ledger...</p>':RD.read?`<div class="coach ai-read"><div class="eyebrow">Claude’s read</div><p>${esc(RD.read.read)}</p></div>`:''}
     <p class="small muted">Enough is not a feeling you wait for. It is a balance you can trace, and this is one line of it. You do not control how this turns out. You are in charge of the next move, and that part was always yours.</p>
-    <div class="lbl small">Say it back: which of your rules are you choosing now?</div>${chipRow('rs-rule',rules(),{act:'reset-rule',selected:RD.rule||''})}
+    <div class="lbl small">Say it back: which of your rules are you choosing now?</div>${chipRow('rs-rule',rulesFor(RD.loud||(RD.entry&&RD.entry.loud)),{act:'reset-rule',selected:RD.rule||''})}
     <div class="row"><button class="btn" data-act="resetNext">Pick the move</button><button class="btn small ghost" data-act="resetBack">Back</button></div></div>`;}
   else if(RD.step==='move'){
     const moves=MOVES[RD.sort==='not'?'not':RD.loud]||MOVES.heavy;
@@ -1651,13 +1707,13 @@ function vReset(){
     <p class="muted">Close this and start. The ledger will be here. Tick it in Actions or on the next reset when it is done.</p>
     <div class="row"><button class="btn" data-act="resetDone" data-id="${e.todo}">Done it already</button><button class="btn small ghost" data-act="resetCall">One pressure call first</button></div></div>`;}
   else if(RD.step==='call'&&(RD.aiLoading||RD.concern&&!RD.aiCall&&!RD.call)){body=`<div class="card"><div class="eyebrow">Pressure call</div>${RD.concern?SUPPORT:'<p class="muted ai-wait">Claude is writing a call for your situation...</p>'}${RD.concern?`<div class="big3"><div class="eyebrow">Your move</div><p>${esc(RD.entry.move)}</p></div><div class="row"><button class="btn" data-tab="today">Close</button></div>`:''}</div>`;}
-  else if(RD.step==='call'){const c=RD.aiCall||PRESSURE.find(x=>x.id===RD.call);const a=RD.pick;
+  else if(RD.step==='call'){const c=RD.aiCall||findCard(RD.call)||PRESSURE[0];const a=RD.pick;
     body=`<div class="card"><div class="eyebrow">Pressure call &middot; ${esc(c.title)}${RD.aiCall?' &middot; written for your situation':''}</div><div class="scene">${esc(c.scene)}</div>
     <div class="opts">${c.opts.map((o,i)=>`<button class="opt ${a===i?'picked':a!=null?'dim':''}" data-act="resetPick" data-i="${i}"><span class="k">${'ABC'[i]}</span><span>${esc(o.t)}</span></button>`).join('')}</div>
     ${a!=null?(()=>{const o=c.opts[a];const best=c.opts.find(x=>x.v==='best');return `<div class="row"><span class="verdict v-${o.v}">${{best:'World-class call',ok:'Workable',trap:'The trap'}[o.v]}</span></div><p>${esc(o.n)}</p>
      <div class="coach"><div class="eyebrow">The coaching</div>${c.coach.map(p=>`<p>${esc(p)}</p>`).join('')}${o.v!=='best'?`<p class="muted">The world-class call: ${esc(best.t)}</p>`:''}</div>
      <div class="big3"><div class="eyebrow">Now your move</div><p>${esc(RD.entry.move)}</p></div>
-     <div class="row"><button class="btn" data-tab="today">Close and go</button></div>`;})():''}</div>`;}
+     <div class="row"><button class="btn" data-tab="today">Close and go</button>${cardsOff().includes(c.id)?'<span class="small muted">Retired from your deck.</span>':`<button class="btn small ghost" data-act="cardOff" data-id="${c.id}">This card no longer fits me</button>`}</div>`;})():''}</div>`;}
   const dots=RD.step==='done'||RD.step==='call'?'':`<div class="dots">${steps.map((s,i)=>`<span class="dot ${steps.indexOf(RD.step)>i?'done':''} ${RD.step===s?'cur':''}">${i+1}</span>`).join('')}</div>`;
   return `<section>${dots}${body}</section>`;
 }
@@ -1877,7 +1933,8 @@ function vRemindersCard(){
    ${chipRow('rem',REMINDERS.map(r=>r.name),{multi:true,max:REMINDERS.length,selected:REMINDERS.filter(r=>r.on).map(r=>r.name)})}
    <div class="row"><button class="btn small" data-act="remindersIcs">Add to my calendar</button></div></div>`;
 }
-let AD={text:'',asking:false,res:null,done:{},err:''};
+let AD={text:'',asking:false,res:null,done:{},err:'',kind:'',said:''};
+let DK={asking:false,err:'',added:0,concern:false};
 function vAdapt(){
   const r=AD.res;const log=(Array.isArray(S.adaptLog)?S.adaptLog:[]).slice(-6).reverse();
   return `<section>
@@ -1887,20 +1944,52 @@ function vAdapt(){
    <div class="row">${AI?`<button class="btn" data-act="adaptAsk"${AD.asking?' disabled':''}>${AD.asking?'Reading your ledger...':'Adapt my ledger'}</button>`:''}<button class="btn small${AI?' ghost':''}" data-act="adaptFact">Keep it as a fact</button></div>
    ${AD.err?`<p class="small delta-down">${esc(AD.err)}</p>`:''}</div>
   ${r&&r.concern?SUPPORT:''}
-  ${r&&!r.concern?`<div class="card" id="adapt-result"><div class="eyebrow">The coach&rsquo;s read</div>${r.read?`<p>${esc(r.read)}</p>`:''}
+  ${AD.asking&&AD.kind==='rules'?'<div class="card"><p class="muted ai-wait">The coach is reading how you use your rules...</p></div>':''}
+  ${r&&!r.concern?`<div class="card" id="adapt-result"><div class="eyebrow">${AD.kind==='rules'?'The coach&rsquo;s read of your rules':'The coach&rsquo;s read'}</div>${r.read?`<p>${esc(r.read)}</p>`:''}
    ${r.changes.length?`<div class="lbl small">Suggested changes</div>${r.changes.map((c,i)=>`<div class="habit"><div><div class="lbl">${esc(describeChange(c))}</div>${c.why?`<div class="small muted">${esc(c.why)}</div>`:''}</div>${AD.done[i]?`<span class="small ${AD.done[i]==='applied'?'delta-up':'muted'}">${AD.done[i]==='applied'?'Applied':AD.done[i]==='dropped'?'Not this':'Already there'}</span>`:`<div class="row"><button class="btn small" data-act="adaptApply" data-i="${i}">Apply</button><button class="btn small ghost" data-act="adaptDrop" data-i="${i}">Not this</button></div>`}</div>`).join('')}
     ${r.changes.some((_,i)=>!AD.done[i])?`<div class="row"><button class="btn" data-act="adaptApplyAll">Apply all</button></div>`:''}`:'<p class="small muted">Nothing in the ledger needs to change for this.</p>'}
    ${r.call?`<div class="row"><button class="btn small ghost" data-act="adaptCall">Practise the hard part: ${esc(r.call.title)}</button></div>`:''}</div>`:''}
   <div class="card" id="facts"><div class="eyebrow">What the ledger knows about you now</div><h3>${facts().length?'Standing facts the coach always reads':'No standing facts yet'}</h3>
    <p class="small muted">Things that stay true until you remove them: a decision, a goal, how the firm works now. Every coach request carries them.</p>
    ${facts().map(f=>`<div class="note"><span class="kd">${esc(fmtDate(f.ts))}</span><span>${esc(f.text)} <button class="icon-btn" data-act="factDel" data-id="${f.id}">Remove</button></span></div>`).join('')}</div>
+  ${vDeckCard()}
   ${log.length?`<div class="card"><div class="eyebrow">How it has adapted</div>${log.map(x=>`<div class="note"><span class="kd">${esc(fmtDate(x.ts))}</span><span>${esc(x.summary)}</span></div>`).join('')}</div>`:''}
   </section>`;
+}
+function vDeckCard(){
+  const off=new Set(cardsOff());const log=cardLog();const mine=myCards().filter(c=>!off.has(c.id));
+  const due=mine.filter(c=>cardState(c.id,log).due).length;
+  return `<div class="card" id="deck"><div class="eyebrow">Your pressure cards</div><h3>${mine.length?`${plural(mine.length,'card')} written for you${due?`, ${due} due`:''}`:'The deck adapts to you'}</h3>
+   <p class="small muted">A reset deals the card you most need for what is loud: one you have not met, then one you took the trap on (back in 2 days), then a workable answer (7 days). A world-class answer rests a card for three weeks, and two months once you have made it twice. Cards the coach writes for your situation join the deck and come back.</p>
+   ${AI?`<div class="row"><button class="btn small" data-act="deckAsk"${DK.asking?' disabled':''}>${DK.asking?'Writing your cards...':'Write cards for where I am now'}</button></div>`:''}
+   ${DK.concern?SUPPORT:''}${DK.err?`<p class="small delta-down">${esc(DK.err)}</p>`:''}${DK.added?`<p class="small delta-up">${plural(DK.added,'card')} added to your deck.</p>`:''}
+   ${mine.slice(-12).reverse().map(c=>{const st=cardState(c.id,log);return `<div class="habit"><div><div class="lbl">${esc(c.title)}</div><div class="small muted">${esc(loudName(c.k))} &middot; ${st.seen?`met ${plural(st.seen,'time')}, last ${({best:'world-class',ok:'workable',trap:'the trap'})[st.lastV]||'answered'}`:'not met yet'}</div></div><button class="icon-btn" data-act="cardOff" data-id="${c.id}">No longer fits</button></div>`;}).join('')}
+   ${off.size?`<p class="small muted">${plural(off.size,'card')} retired. <button class="icon-btn" data-act="cardsBack">Bring them back</button></p>`:''}</div>`;
+}
+async function deckAsk(){
+  DK={asking:true,err:'',added:0,concern:false};render();
+  const since=Date.now()-60*DAY;const rs=(S.resets||[]).filter(r=>r.ts>since);
+  const r=readDeck(await askCoach('deck',{loud:Object.entries(loudCounts(60)).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${loudName(k)}: ${n}`),lines:rs.filter(x=>x.line).slice(-8).map(x=>x.line),
+    missed:(S.resets||[]).filter(x=>x.call&&x.call.v&&x.call.v!=='best').slice(-10).map(x=>x.call.title).filter(Boolean),rules:rules(),titles:myCards().map(c=>c.title).concat(PRESSURE.map(c=>c.title)).slice(-80)}));
+  DK.asking=false;
+  if(r&&r.concern)DK.concern=true;
+  else if(r&&r.cards.length){DK.added=r.cards.map(c=>saveCard(c,c.k,'coach')).filter(Boolean).length;if(DK.added){logAdapt('Write cards for where I am now',`${plural(DK.added,'pressure card')} added to the deck`);save();}else DK.err='Those cards are already in your deck.';}
+  else DK.err='The coach could not write cards just now. Try again in a minute.';
+  render();
+}
+async function rulesAsk(){
+  AD={text:'',asking:true,res:null,done:{},err:'',kind:'rules',said:'A review of my rules'};S.view='adapt';S.lastPage=Object.assign({},S.lastPage,{future:'adapt'});render();toTop();
+  const since=Date.now()-60*DAY;
+  const r=readAdapt(await askCoach('rules',{rules:ruleStats().map(st=>`${st.text} (chosen ${st.count} times${st.last?`, last ${fmtDate(st.last)}`:''}${st.top?`, mostly when ${loudName(st.top).toLowerCase()} was loud`:''}${st.quiet?', not reached for in '+RULE_QUIET+' days':''})`),
+    loud:Object.entries(loudCounts(60)).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${loudName(k)}: ${n}`),lines:(S.resets||[]).filter(x=>x.ts>since&&x.line).slice(-8).map(x=>x.line),learned:(S.coachNotes||[]).slice(-8).map(n=>n.text)}));
+  AD.asking=false;
+  if(r){r.changes=r.changes.filter(c=>['add_rule','remove_rule','reword_rule'].includes(c.op));r.call=null;AD.res=r;}else AD.err='The coach could not review your rules just now. Try again in a minute.';
+  render();
 }
 async function adaptAsk(){
   const el=byId('adapt-text');const v=el?el.value.trim().slice(0,1500):AD.text;AD.text=v;
   if(!v){setStatus('Write what has changed first.');return;}
-  AD.asking=true;AD.err='';AD.res=null;AD.done={};render();
+  AD.asking=true;AD.err='';AD.res=null;AD.done={};AD.kind='';AD.said=v;render();
   const r=readAdapt(await askCoach('adapt',{text:v,ledger:adaptSnapshot()}));
   AD.asking=false;
   if(r)AD.res=r;else AD.err='The coach could not answer just now. Keep what you wrote as a fact, or try again in a minute.';
@@ -1908,7 +1997,7 @@ async function adaptAsk(){
 }
 function adaptApply(i){
   const c=AD.res&&AD.res.changes[i];if(!c||AD.done[i])return null;
-  const did=applyChange(c);AD.done[i]=did?'applied':'there';if(did)logAdapt(AD.text,did);return did;
+  const did=applyChange(c);AD.done[i]=did?'applied':'there';if(did)logAdapt(AD.said||AD.text,did);return did;
 }
 function vTeamCard(){
   const ts=teamSummary();const d=new Date();const iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -2403,7 +2492,8 @@ function vFuture(){
 
   <div class="card" id="rules"><div class="eyebrow">Your rules</div><h3>The directions you have written for yourself</h3>
    <p class="small muted">One shows on every reset, and you tap the one you are choosing. Keep them short and true. A rule points somewhere you can act.</p>
-   ${rules().map((r,i)=>`<div class="note"><span class="kd">Rule</span><span>${esc(r)} <button class="icon-btn" data-act="ruleDel" data-i="${i}" aria-label="Remove this rule">Remove</button></span></div>`).join('')}
+   ${ruleStatsShown().map((st,i)=>`<div class="note"><span class="kd">Rule</span><span>${esc(st.text)} <button class="icon-btn" data-act="ruleDel" data-i="${i}" aria-label="Remove this rule">Remove</button><br><span class="small muted">${st.count?`Chosen on ${plural(st.count,'hard moment')}, last ${fmtDate(st.last)}${st.top?`, mostly when ${esc(loudName(st.top).toLowerCase())} was loud`:''}`:'Not chosen on a reset yet'}</span>${st.quiet?`<br><span class="small delta-down">Not reached for in ${RULE_QUIET} days. Still true?</span> <button class="icon-btn" data-act="ruleKeep" data-i="${i}">Still true</button>`:''}</span></div>`).join('')}
+   ${AI?`<div class="row"><button class="btn small ghost" data-act="rulesAsk">Review my rules with the coach</button></div>`:''}
    ${RULE_IDEAS.filter(x=>!rules().includes(x)).length?`<div class="lbl small">Add one</div>${chipRow('rule-idea',RULE_IDEAS.filter(x=>!rules().includes(x)),{act:'rule-add'})}`:''}
    <details class="own"><summary>In my own words</summary><div class="row" style="flex-wrap:nowrap"><input type="text" id="rule-own" placeholder="A rule you want to live by" aria-label="Your own rule"><button class="btn small" data-act="ruleOwn">Add</button></div></details></div>
 
@@ -2637,7 +2727,7 @@ on('click',async e=>{
       case 'away-plan':planAway(v);save();render();setStatus('Away logged. Enjoy it: the ledger will not ask about hours.');break;
       case 'habit-add':{const x=HABIT_IDEAS.find(h=>h.name===v);if(!x)break;S.habits=habits().concat({id:'h'+uid(),name:x.name,target:x.target});save();render();setStatus('Added to your non-negotiables.');break;}
       case 'session-take':closeSession(v);break;
-      case 'rule-add':{if(!Array.isArray(S.rules))S.rules=DEFAULT_RULES.slice();if(!S.rules.includes(v))S.rules.push(v);save();render();setStatus('Added to your rules.');break;}
+      case 'rule-add':{if(!Array.isArray(S.rules))S.rules=DEFAULT_RULES.slice();if(!S.rules.includes(v)){S.rules.push(v);stampRule(v);}save();render();setStatus('Added to your rules.');break;}
       case 'pillar':{const k=d.pickGroup.slice(3);S.future.pillars[k].ten=v;save();const i=byId('pt-'+k);if(i)i.value=v;break;}
     }
     return;
@@ -2687,6 +2777,11 @@ on('click',async e=>{
       break;}
     case 'dealCall':dealCall(b);break;
     case 'adaptAsk':adaptAsk();break;
+    case 'deckAsk':deckAsk();break;
+    case 'rulesAsk':rulesAsk();break;
+    case 'cardOff':{if(!cardsOff().includes(d.id))S.cardsOff=cardsOff().concat(d.id);save();render();setStatus('Retired. It will not be dealt again.');break;}
+    case 'cardsBack':{S.cardsOff=[];save();render();setStatus('Every card is back in the deck.');break;}
+    case 'ruleKeep':{const st=ruleStats()[Number(d.i)];if(st){S.ruleKept=Object.assign({},S.ruleKept,{[st.text]:Date.now()});save();render();setStatus('Kept. It will ask again in '+RULE_QUIET+' days if it stays quiet.');}break;}
     case 'adaptApply':{const did=adaptApply(Number(d.i));save();render();setStatus(did?`Done. ${did}.`:'Already in your ledger, so nothing changed.');break;}
     case 'adaptApplyAll':{const n=(AD.res?AD.res.changes:[]).map((_,i)=>adaptApply(i)).filter(Boolean).length;save();render();setStatus(n?`${plural(n,'change')} applied.`:'Nothing new to apply.');break;}
     case 'adaptDrop':{AD.done[Number(d.i)]='dropped';render();break;}
@@ -2828,7 +2923,7 @@ on('click',async e=>{
     case 'sessionDrop':{S.sessions=(S.sessions||[]).filter(x=>x.status!=='planned');save();render();break;}
     case 'sessionTakeOwn':{const v=picked('take')[0];if(!v){setStatus('Pick one, or write your own under Something else.');break;}closeSession(v);break;}
     case 'ruleDel':{const i=Number(d.i);const cur=rules().slice();cur.splice(i,1);S.rules=cur;save();render();break;}
-    case 'ruleOwn':{const i=byId('rule-own');const v=i?i.value.trim().slice(0,200):'';if(!v)break;if(!Array.isArray(S.rules))S.rules=DEFAULT_RULES.slice();S.rules.push(/[.?]$/.test(v)?v:v+'.');save();render();setStatus('Added to your rules.');break;}
+    case 'ruleOwn':{const i=byId('rule-own');const v=i?i.value.trim().slice(0,200):'';if(!v)break;if(!Array.isArray(S.rules))S.rules=DEFAULT_RULES.slice();S.rules.push(/[.?]$/.test(v)?v:v+'.');stampRule(/[.?]$/.test(v)?v:v+'.');save();render();setStatus('Added to your rules.');break;}
     case 'noteDel':{const i=Number(d.i);S.coachNotes=(S.coachNotes||[]).filter((_,k)=>k!==i);save();render();setStatus('Forgotten.');break;}
     case 'resetBack':{const order=['loud','sort','receipt','move'];const i=order.indexOf(RD&&RD.step);if(i>0)RD.step=order[i-1];render();break;}
     case 'resetNext':if(RD)RD.step='move';render();toTop();break;
@@ -2845,12 +2940,12 @@ on('click',async e=>{
         const r=await askCoach('pressure',{loud:(LOUD.find(x=>x.k===mine.entry.loud)||{}).name,sort:(SORT.find(x=>x.k===mine.entry.sort)||{}).name,line:mine.entry.line,previousTitles:(S.resets||[]).slice(-20).map(x=>x.call&&x.call.title).filter(Boolean)});
         if(RD!==mine)return;mine.aiLoading=false;
         if(r&&r.concern)mine.concern=true;
-        else if(validPressure(r))mine.aiCall={id:'ai',title:clean(r.title),scene:clean(r.scene),opts:r.opts.slice(0,3).map(o=>({t:clean(o.t),v:o.v,n:clean(o.n)})),coach:r.coach.slice(0,3).map(clean)};
+        else if(validPressure(r)){const pc=saveCard(r,mine.entry.loud,'reset');if(pc){mine.aiCall=pc;save();}else bank();}
         else bank();
       }else bank();
       render();toTop();break;}
     case 'resetPick':{if(!RD||RD.pick!=null)return;RD.pick=Number(d.i);const e=S.resets.find(r=>r.ts===RD.entry.ts);
-      if(e){const c=RD.aiCall||PRESSURE.find(x=>x.id===RD.call);e.call={id:RD.aiCall?'ai':RD.call,title:c?c.title:'',pick:RD.pick,v:c&&c.opts[RD.pick]?c.opts[RD.pick].v:null};if(RD.aiCall)e.call.scene=RD.aiCall.scene;save();}render();break;}
+      if(e){const c=RD.aiCall||findCard(RD.call);e.call={id:c?c.id:RD.call,title:c?c.title:'',pick:RD.pick,v:c&&c.opts[RD.pick]?c.opts[RD.pick].v:null};if(RD.aiCall)e.call.scene=RD.aiCall.scene;save();}render();break;}
     case 'addFix':{const fx=FIX[d.k];if(!fx)return;addTodo(Object.assign({},fx,{source:'fix-'+d.k+'-'+weekNo(Date.now())}));save();render();setStatus('On your list. That is the system fix, not the symptom.');break;}
     case 'nextCall':{const i=FOUNDING.findIndex(c=>c.id===S.callId);const nx=FOUNDING.slice(i+1).find(c=>S.answers[c.id]==null)||FOUNDING.find(c=>S.answers[c.id]==null);S.callId=nx?nx.id:'results';save();render();toTop();break;}
     case 'replay':{const pr=practice();S.practiceRuns=(S.practiceRuns||[]).concat({ts:Date.now(),judgement:pr.judgement,best:pr.best.length,traps:pr.traps.length,index:pr.index});FOUNDING.forEach(c=>delete S.answers[c.id]);S.callId=FOUNDING[0].id;S.deck={drawn:[],redraws:2};save();render();toTop();break;}
@@ -2897,6 +2992,7 @@ return {
   JOURNAL_KINDS, THEMES, themesOf, journalAdd, journalPatterns, decideIdea, dailyReminder, reminderDue,
   IDEA_DONE_PTS, IDEA_MIN_LIVE, IDEA_QUARTER, IDEA_REVIEW_EVERY, IDEA_EFFECT, IDEA_EFFORT, ideaAdd, ideaScore, ideaGoLive, ideaRetire, ideaFinish, ideaKeepParked, ideaStep, ideaSteps, ideaLive, ideasParked, ideasReviewDue, ideasSummary, ideaPoints,
   BOOKEND_PTS, bookendDays, PULSE, PULSE_PTS, pulseChange, pulseLine, PULL_WHAT, DEFAULT_PEOPLE, logPull, handoverMap, handoverDone,
+  CARD_REST, RULE_QUIET, myCards, findCard, saveCard, cardLog, cardState, readDeck, loudCounts, ruleStats, ruleStatsShown, ruleFor, rulesFor,
   ADAPT_OPS, addFact, applyChange, describeChange, readAdapt, adaptSnapshot, logAdapt,
   ROLE_KINDS, LEAD_DAYS, LEAD_CALLS, coveredBy, addLeader, removeLeader, teamDeal, teamSummary, roleKind, roleLine, teamFacts, leadPlan, hasRole,
   MONTH_PTS, monthStats, monthDue, prevMonthKey, closeMonth, DELI_FIELDS, DELI_PILLARS, DELI_LEVERS, DELI_PTS, deliCalc, deliStatus, saveDeliWeek, startLever, REMINDERS, icsFor,

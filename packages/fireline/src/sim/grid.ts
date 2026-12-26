@@ -1,5 +1,6 @@
 import { BUILDINGS, MAP_TILES_MAX_BALANCED, pathExpandLimitFor, type Owner } from './rules';
 import { coarseFor, legTarget } from './regions';
+import { brokenSig, occupyBroken } from './bridges';
 import { frontDir as sideFront } from './sides';
 import type { Building, GameState, Unit } from './types';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
@@ -27,6 +28,8 @@ export function occupancy(s: GameState): Int32Array {
   // round5:D begin. Neutral sites block their tiles with their own id (fireline-round5-design.md).
   if (s.sites) occupySites(s, occ);
   // round5:D end.
+  // heroes:C2. Blown bridges (bridges.ts) are ravine again: nothing walks or builds there.
+  if (s.brokenBridges?.length) occupyBroken(s, occ);
   // Grand War construction sites (construction.ts) hold their ground like the structure they will become.
   if (s.grand?.builds) for (const b of s.grand.builds) {
     const spec = BUILDINGS[b.kind];
@@ -230,6 +233,13 @@ function groundMask(tiles: string, sea: boolean): Uint8Array {
   return mask;
 }
 
+/** heroes:C2. A ground mask with the blown bridge tiles taken out (a copy). */
+function withoutBroken(s: GameState, mask: Uint8Array): Uint8Array {
+  const out = new Uint8Array(mask);
+  for (const k of s.brokenBridges!) out[k] = 0;
+  return out;
+}
+
 function scratchFor(total: number): void {
   if (total > scratchSize) {
     scratchSize = total;
@@ -264,7 +274,9 @@ export function findPath(s: GameState, occ: Int32Array, start: number, goal: num
  */
 export function findRoute(s: GameState, occ: Int32Array, start: number, goal: number, sea = false): { path: number[]; leg: boolean } {
   if (s.mapW > MAP_TILES_MAX_BALANCED && start !== goal) {
-    const leg = legTarget(coarseFor(s.tiles, s.mapW, s.mapH, groundMask(s.tiles, sea), sea), start, goal);
+    // heroes:C2. With a bridge blown, the route map leaves its tiles out (keyed by them; bridges.ts).
+    const broken = sea ? '' : brokenSig(s);
+    const leg = legTarget(coarseFor(s.tiles, s.mapW, s.mapH, broken ? withoutBroken(s, groundMask(s.tiles, sea)) : groundMask(s.tiles, sea), sea, broken), start, goal);
     if (leg !== null) {
       // A leg that leads nowhere (the start already at it, or walled in by structures) falls back to the plain search.
       const path = tilePath(s, occ, start, leg, sea);

@@ -34,6 +34,12 @@ export function isDay(v: unknown): v is string {
 
 export const dailySeed = (day: string): string => `daily-${day}`;
 
+/**
+ * The first day whose challenge has faster aircraft (setup.swiftAir, 2026-12-25): a whole day changes at once,
+ * so everyone on a day's table flew the same aircraft and a run begun before the change still counts.
+ */
+export const DAILY_SWIFT_FROM = '2027-01-01';
+
 /** The day's setup: survival on the day's map, advanced tech, nothing drawn from outside the date. */
 export function dailySetup(day: string): SkirmishSetup {
   const h = seedFromString(`daily-map-${day}`);
@@ -52,6 +58,7 @@ export function dailySetup(day: string): SkirmishSetup {
     events: false,
     credits: 3000,
     ore: 'normal',
+    swiftAir: day >= DAILY_SWIFT_FROM,
   });
 }
 

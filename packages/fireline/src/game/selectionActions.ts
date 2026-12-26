@@ -7,7 +7,8 @@ import { laySeaMineProblem } from '../sim/navalcommand';
 import { autoProblem, canHome } from '../sim/commands';
 import { canHunt, canScout } from '../sim/autoOrders';
 import { isAir } from '../sim/air';
-import { BUILDINGS, UNITS } from '../sim/rules';
+import { ACE_WHEEL_RANGE, ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_DREAD_MARKS, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_REPAINT_TICKS, BUILDINGS, UNITS } from '../sim/rules';
+import { isAce, isTankKind, leads, paintProblem, platoonProblem, ramProblem, wheelProblem } from '../sim/ace';
 import type { Building, GameAction, GameState, Unit } from '../sim/types';
 // round7:structures begin.
 import { STRUCTURE_LEVELS } from '../sim/rules';
@@ -152,6 +153,78 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
       const ids = sel.units.filter(u => UNITS[u.kind].sweeper).map(u => u.id);
       return ids.length ? laySeaMineProblem(state, 0, ids) : null;
     },
+  },
+  // The Ace's kill marks (ace.ts): repaint her, marks painted on or plain colours. Never the F key (Overdrive's in a mission).
+  {
+    id: 'paint',
+    label: 'Repaint',
+    title: `Repaint the Ace in her other colours, standing still for ${ACE_REPAINT_TICKS / 10} seconds. Painted, her kill marks show: with ${ACE_DREAD_MARKS} or more, enemy troops near her who see her waver, but the enemy knows her and goes for her. Plain, the enemy takes her for an ordinary Tank until three hits in ten seconds give her away. Press again to stop a repaint.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? { type: 'paint', id: ace.id } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? paintProblem(state, 0, ace.id) : null;
+    },
+    noKey: true,
+  },
+  // The Ace's platoon (ace.ts, A3): the selected tanks (up to three) follow her; with none selected, break it up.
+  {
+    id: 'platoon',
+    label: 'Form platoon',
+    title: `The selected tanks (up to ${ACE_PLATOON_MAX}, within ${ACE_PLATOON_RANGE} tiles of her) follow the Ace: near her they reload ${Math.round((1 - ACE_PLATOON_RELOAD) * 100)}% faster, take up her target and keep up with her Overdrive. If she is knocked out they waver for ${ACE_PLATOON_LEADERLESS_TICKS / 10} seconds.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      const ids = sel.units.filter(u => u.owner === 0 && isTankKind(u)).map(u => u.id).slice(0, ACE_PLATOON_MAX);
+      return ace && ids.length ? { type: 'platoon', id: ace.id, ids } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      const ids = sel.units.filter(u => u.owner === 0 && isTankKind(u)).map(u => u.id);
+      return ace ? platoonProblem(state, 0, ace.id, ids) : null;
+    },
+    noKey: true,
+  },
+  {
+    id: 'unplatoon',
+    label: 'Break platoon',
+    title: 'Her tanks stop following the Ace.',
+    action: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace && !sel.units.some(isTankKind) && leads(state, ace) ? { type: 'platoon', id: ace.id, ids: [] } : null;
+    },
+    noKey: true,
+  },
+  // The Ace's ram (ace.ts, A5): in Overdrive, once, the nearest enemy vehicle beside her.
+  {
+    id: 'ram',
+    label: 'Ram',
+    title: `In Overdrive, once per Overdrive: the Ace rams the nearest enemy vehicle within ${ACE_RAM_RANGE} tiles. It loses ${Math.round(ACE_RAM_SHARE * 100)}% of its health and is stunned for ${ACE_RAM_STUN_TICKS / 10} seconds; she loses ${Math.round(ACE_RAM_SELF * 100)}% of hers.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace && !ace.hero!.afoot ? { type: 'ram', id: ace.id } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? ramProblem(state, 0, ace.id) : null;
+    },
+    noKey: true,
+  },
+  // The Ace on foot takes the wheel of one of your tanks beside her (ace.ts, A6).
+  {
+    id: 'wheel',
+    label: 'Take the wheel',
+    title: `On foot, the Ace climbs into the nearest of your tanks within ${ACE_WHEEL_RANGE} tiles and fights it as herself: her level, talents, marks and Overdrive on its numbers. Her prototype comes back only at home, where the tank is handed back.`,
+    action: (_state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace && ace.hero!.afoot ? { type: 'wheel', id: ace.id } : null;
+    },
+    problem: (state, sel) => {
+      const ace = sel.units.find(isAce);
+      return ace ? wheelProblem(state, 0, ace.id) : null;
+    },
+    noKey: true,
   },
   // Return to base: aircraft to their Helipad (rearm, repair, park), ships to their Naval Yard (mended there).
   {

@@ -63,6 +63,7 @@ import { distToBuilding } from '../src/sim/grid';
 import { seedFromString } from '../src/sim/rng';
 import {
   BUILDINGS,
+  CHARGE_PLANT_TICKS,
   DIFFICULTIES,
   HERO_ABILITY,
   HERO_KINDS,
@@ -855,8 +856,16 @@ section('Demolition, played', () => {
         if (s.tick % 50 === 0) s = processAction(s, { type: 'move', ids: mine().map(u => u.id), x: p.x, y: p.y, attackMove: true });
         if (Math.hypot(c.x - p.x, c.y - p.y) < 2.5) wi++;
       } else {
-        const g = gens.map(b => ({ b, d: Math.hypot(b.x + 1 - c.x, b.y + 1 - c.y) })).sort((a, b) => a.d - b.d)[0].b;
-        if (c.hero!.abilityCd === 0) s = processAction(s, { type: 'ability', id: c.id, target: g.id });
+        // Remote charges (commandos.ts, C1): plant all three, then blow.
+        const charged = new Set((s.charges ?? []).filter(x => x.side === 0).map(x => x.b));
+        const left = gens.filter(b => !charged.has(b.id));
+        if (!left.length) {
+          if (!abilityProblem(s, 0, c.id)) s = processAction(s, { type: 'ability', id: c.id });
+        } else if (!c.hero!.active) {
+          const g = left.map(b => ({ b, d: Math.hypot(b.x + 1 - c.x, b.y + 1 - c.y) })).sort((a, b) => a.d - b.d)[0].b;
+          if (!(c.order.type === 'attack' && c.order.target === g.id)) s = processAction(s, { type: 'attack', ids: [c.id], target: g.id });
+        }
+        const g = gens[0];
         if (s.tick % 50 === 0) s = processAction(s, { type: 'move', ids: mine().filter(u => u.kind !== 'commando').map(u => u.id), x: g.x + 1, y: g.y + 1, attackMove: true });
       }
       s = processAction(s, { type: 'tick', n: 10 });
@@ -1170,6 +1179,9 @@ section('act two, played', () => {
     cmd.x = c.x;
     cmd.y = sc.y + BUILDINGS.strikecommand.h + 0.5;
     s = processAction(s, { type: 'ability', id: cmd.id, target: sc.id });
+    s = processAction(s, { type: 'tick', n: CHARGE_PLANT_TICKS });
+    // Remote charges (commandos.ts, C1): planted, then Detonate.
+    s = processAction(s, { type: 'ability', id: cmd.id });
     for (let i = 0; i < 10; i++) s = processAction(s, { type: 'tick', n: 10 });
     ok(!s.buildings.some(b => b.id === sc.id), 'firestorm: one charge brings the Strike Command down');
     ok(s.mission!.objectives[0].done && s.mission!.bonus[0].done, 'firestorm: its objective and the eight-minute bonus are done');

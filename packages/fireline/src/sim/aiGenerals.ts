@@ -13,12 +13,31 @@
  * draws at all.
  */
 import { stageDistance } from './aiScale';
-import { canQueue, doMove, doQueue } from './commands';
+import { canQueue, doFormationMove, doMove, doQueue } from './commands';
+import { wellGuarded } from './bodyguard';
+import { doPost, postOn, postProblem } from './commandPost';
+import { distToBuilding } from './grid';
+import { isDetected } from './spies';
+import { isEnemy } from './sides';
 import { squadById } from './formations';
 import { fieldGenerals, generalOf, generalQueueable } from './generals';
+import { fieldOrderPlan } from './aiGeneralOrders';
+import { generalRankPlan } from './aiGeneralRank';
+import { holdReplacement, prisonRaid } from './aiPrisoners';
 import { dist, nearestPassable, occupancy } from './grid';
-import { GENERAL_RETREAT_BELOW, GENERAL_RETURN_AT, UNITS, type Owner } from './rules';
-import { costFor, hasBuilding, maxHpOf, unlocked } from './state';
+import {
+  GENERAL_AI_BOX_EVERY,
+  GENERAL_AI_BOX_GUARDS,
+  GENERAL_AI_BOX_MEMORY,
+  GENERAL_AI_BOX_REACH,
+  GENERAL_GUARDS_FOIL,
+  GENERAL_RETREAT_BELOW,
+  GENERAL_RETURN_AT,
+  UNITS,
+  type Owner,
+} from './rules';
+import { costFor, hasBuilding, maxHpOf, unlocked, visibility } from './state';
+import { unitSpecOf } from './specs';
 import type { GameState, Unit } from './types';
 
 interface Pt {
@@ -62,10 +81,14 @@ export function generalPost(s: GameState, owner: Owner, g: Unit, home: Pt, enemy
 
 export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt, units: Unit[]): void {
   if (!fieldGenerals(s)) return;
+  // heroes:F2/F3. Its pick at a rank, a wavering wave pulled back, an enemy General in reach focused (aiGeneralRank.ts).
+  generalRankPlan(s, owner, home, enemyHome, units);
   const mem = s.ai[owner];
   const g = units.find(u => u.kind === 'general' && u.hp > 0);
   if (!g) {
     if (mem.generalBack !== undefined) delete mem.generalBack;
+    // heroes:F6. Held prisoner: a raid on the prison, unless its Commando is on it (aiPrisoners.ts).
+    prisonRaid(s, owner, units, mem.waveIds ?? []);
     const p = s.players[owner];
     const due = mem.wave >= 1 || s.tick >= GENERAL_AI_AFTER;
     const queued = p.queues.infantry.some(q => q.kind === 'general');
@@ -75,7 +98,8 @@ export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt,
     // 100-minute battle with every option on).
     const broke =
       !hasBuilding(s, owner, 'refinery') || (!units.some(u => u.kind === 'hauler') && !p.queues.vehicle.some(q => q.kind === 'hauler'));
-    if (!due || queued || broke || !generalQueueable(s, owner) || !unlocked(s, owner, 'general')) {
+    // heroes:F6: and not while it still hopes to get its held General back (a replacement gives him up).
+    if (!due || queued || broke || holdReplacement(s, owner) || !generalQueueable(s, owner) || !unlocked(s, owner, 'general')) {
       // Not wanted now (or already queued): any savings go back.
       if (mem.generalFund) {
         p.credits += mem.generalFund;
@@ -99,8 +123,15 @@ export function generalPlan(s: GameState, owner: Owner, home: Pt, enemyHome: Pt,
     return;
   }
   const post = generalPost(s, owner, g, home, enemyHome);
+  // heroes:F1. Its field orders: Hold, Charge or Rally when the moment comes (aiGeneralOrders.ts).
+  fieldOrderPlan(s, owner, g, home);
   if (post.back) mem.generalBack = true;
   else if (mem.generalBack !== undefined) delete mem.generalBack;
+  // heroes:F5. With the command post: posted at home while no attack is out, or while he recovers (commandPost.ts).
+  if (postPlan(s, owner, g, post.back)) return;
+  // heroes:F4. An enemy Spy seen lately: the General goes boxed by his guards (bodyguard.ts).
+  noteSpies(s, owner);
+  if (!post.back && boxGeneral(s, owner, g, post.at, units)) return;
   // Integration (section 7): leading its wave's squad, the General goes where the squad goes. Pulling
   // back still takes it out (a plain move of one member leaves the squad).
   if (!post.back && squadById(s, g.squad)) return;
@@ -127,6 +158,8 @@ export function generalLeads(s: GameState, owner: Owner, waveIds: number[]): num
   if (!fieldGenerals(s) || s.ai[owner].generalBack) return [];
   const g = generalOf(s, owner);
   if (!g) return [];
+  // heroes:F4. Boxed against a Spy, he keeps his guards and follows the wave in his box (boxGeneral).
+  if (spyWary(s, owner) && wellGuarded(s, g)) return [];
   const ids = new Set(waveIds);
   const wave = s.units.filter(u => ids.has(u.id) && u.hp > 0 && UNITS[u.kind].category !== 'air');
   if (wave.length < 2) return [];
@@ -137,4 +170,101 @@ export function generalLeads(s: GameState, owner: Owner, waveIds: number[]): num
     y += u.y;
   }
   return dist(g.x, g.y, x / wave.length, y / wave.length) <= GENERAL_AI_LEAD_WITHIN ? [g.id] : [];
+}
+
+// ---- heroes:F4. The bodyguard (fireline-heroes-design.md §4 F4) -------------------------------------
+
+/** True while the computer remembers an enemy Spy seen within GENERAL_AI_BOX_MEMORY. */
+export const spyWary = (s: GameState, owner: Owner): boolean => {
+  const at = s.ai[owner]?.spySeenAt;
+  return at !== undefined && s.tick - at <= GENERAL_AI_BOX_MEMORY;
+};
+
+/** Notes, in its memory, any enemy Spy the computer can see now: one whose cover is blown or that its Spy or Intelligence Centre has spotted, on a tile in its sight. */
+export function noteSpies(s: GameState, owner: Owner): void {
+  let vis: Uint8Array | null = null;
+  for (const u of s.units) {
+    if (u.kind !== 'spy' || u.hp <= 0 || !isEnemy(s, owner, u.owner) || !isDetected(s, u, owner)) continue;
+    vis ??= visibility(s, owner);
+    if (vis[Math.floor(u.y) * s.mapW + Math.floor(u.x)] !== 1) continue;
+    s.ai[owner].spySeenAt = s.tick;
+    return;
+  }
+}
+
+/** Its armed ground units that could guard the General: within GENERAL_AI_BOX_REACH of him, no hero, no Spy, not at work; outside its wave first, nearest first. */
+export function boxGuards(s: GameState, owner: Owner, g: Unit, units: Unit[]): Unit[] {
+  const wave = new Set(s.ai[owner].waveIds ?? []);
+  const r2 = GENERAL_AI_BOX_REACH * GENERAL_AI_BOX_REACH;
+  const cands = units.filter(u => {
+    if (u.hp <= 0 || u.id === g.id || u.hero || u.kind === 'spy' || u.kind === 'general') return false;
+    const cat = UNITS[u.kind].category;
+    if (cat === 'air' || cat === 'naval' || !unitSpecOf(s, u).weapon || u.order.type === 'harvest') return false;
+    return (u.x - g.x) ** 2 + (u.y - g.y) ** 2 <= r2;
+  });
+  const d = (u: Unit) => (u.x - g.x) ** 2 + (u.y - g.y) ** 2;
+  cands.sort((a, b) => Number(wave.has(a.id)) - Number(wave.has(b.id)) || d(a) - d(b) || a.id - b.id);
+  return cands.slice(0, GENERAL_AI_BOX_GUARDS);
+}
+
+/**
+ * While it remembers an enemy Spy, the computer boxes its General: a box formation of him and up to
+ * GENERAL_AI_BOX_GUARDS of its armed ground units near him, sent to his post, so two or more stand within
+ * GENERAL_GUARD_RANGE and a Spy's knife fails (bodyguard.ts). Already boxed, the box follows his post. At
+ * most every GENERAL_AI_BOX_EVERY. True when it has taken charge of him this decision. Not on Easy.
+ */
+export function boxGeneral(s: GameState, owner: Owner, g: Unit, at: Pt, units: Unit[]): boolean {
+  if (s.difficulty === 'easy' || !spyWary(s, owner)) return false;
+  const mem = s.ai[owner];
+  const ready = mem.boxAt === undefined || s.tick - mem.boxAt >= GENERAL_AI_BOX_EVERY;
+  const occ = occupancy(s);
+  const k = nearestPassable(s, occ, at.x, at.y, 6);
+  const to = k < 0 ? { x: g.x, y: g.y } : { x: (k % s.mapW) + 0.5, y: Math.floor(k / s.mapW) + 0.5 };
+  if (wellGuarded(s, g)) {
+    const squad = squadById(s, g.squad);
+    if (ready && squad && dist(g.x, g.y, to.x, to.y) > 6) {
+      doFormationMove(s, owner, squad.members, to.x, to.y, false, 'box');
+      mem.boxAt = s.tick;
+    }
+    return true;
+  }
+  if (!ready) return false;
+  const guards = boxGuards(s, owner, g, units);
+  if (guards.length < GENERAL_GUARDS_FOIL) return false;
+  doFormationMove(s, owner, [g.id, ...guards.map(u => u.id)], to.x, to.y, false, 'box');
+  mem.boxAt = s.tick;
+  return true;
+}
+
+// ---- heroes:F5. The command post (fireline-heroes-design.md §4 F5) -----------------------------------
+
+/**
+ * With the command post on (not on Easy): the computer keeps its General posted in his nearest Command
+ * Yard or Uplink while no attack of its is out, or while he recovers, walking him there first; once its
+ * wave is on the attack (and he is well) it leaves him to generalPlan, whose move brings him out. True
+ * when it has taken charge of him this decision.
+ */
+export function postPlan(s: GameState, owner: Owner, g: Unit, back: boolean): boolean {
+  if (!postOn(s) || s.difficulty === 'easy') return false;
+  const want = back || s.ai[owner].wavePhase !== 2;
+  if (g.posted !== undefined) return want;
+  if (!want) return false;
+  let best: { id: number; x: number; y: number; d: number } | null = null;
+  for (const b of s.buildings) {
+    if (b.owner !== owner || b.hp <= 0 || (b.kind !== 'hq' && b.kind !== 'uplink')) continue;
+    const d = distToBuilding(g.x, g.y, b);
+    if (!best || d < best.d) best = { id: b.id, x: b.x, y: b.y, d };
+  }
+  if (!best) return false;
+  if (postProblem(s, owner, best.id) === null) {
+    doPost(s, owner, best.id);
+    return true;
+  }
+  // Walk him to the structure's door: the nearest open ground beside it.
+  if (g.order.type === 'move' && dist(g.order.x, g.order.y, best.x + 1, best.y + 1) <= 5) return true;
+  const occ = occupancy(s);
+  const k = nearestPassable(s, occ, best.x + 1, best.y + 1, 6);
+  if (k < 0) return false;
+  doMove(s, owner, [g.id], (k % s.mapW) + 0.5, Math.floor(k / s.mapW) + 0.5, false);
+  return true;
 }

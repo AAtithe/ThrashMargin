@@ -15,7 +15,8 @@ import {
   type Category,
   type Owner,
 } from '../sim/rules';
-import { enemiesOf } from '../sim/sides';
+import { enemiesOf, isAlly } from '../sim/sides';
+import { prisonNote } from '../sim/prisoners';
 import { buildingSpec, unitSpecOf } from '../sim/specs';
 import { buildTicksFor, techAllowed } from '../sim/state';
 import { researchTicksOf } from '../sim/research';
@@ -105,6 +106,21 @@ function DecoyLook({ state, building, dispatch }: { state: GameState; building: 
   );
 }
 
+/** Prisoners (prisoners.ts): who this structure holds and how he gets out, for its owner or the enemy. Nothing when it holds nobody. */
+export function PrisonNote({ state, building }: { state: GameState; building: Building }) {
+  const held = prisonNote(state, building, 0);
+  if (!held) return null;
+  const ours = isAlly(state, building.owner, 0);
+  return (
+    <p data-testid="prison-note" style={note}>
+      <strong style={{ color: UI.text }}>Prisoner: {held}.</strong>{' '}
+      {ours
+        ? 'Held here until the enemy take or destroy this structure, or their Commando gets in.'
+        : 'Take or destroy this structure to free him, or send a Commando to attack it: he gets in and brings him out.'}
+    </p>
+  );
+}
+
 /** One of your structures under the round-7 options: nothing for anything else. */
 export function StructureNotes({ state, building, dispatch, touch }: { state: GameState; building: Building; dispatch: (a: GameAction) => boolean; touch: boolean }) {
   const up = upgradesOn(state) && !!STRUCTURE_LEVELS[building.kind];
@@ -112,9 +128,12 @@ export function StructureNotes({ state, building, dispatch, touch }: { state: Ga
   // Spies: our listening post in an enemy structure.
   const bug = buggedFor(state, building, 0);
   const forged = forgedHeld(state, building, 0) ? building.forged! : null;
-  if (!up && !strat && !bug && !forged) return null;
+  // Prisoners (prisoners.ts): who is held here, ours or theirs.
+  const held = prisonNote(state, building, 0);
+  if (!up && !strat && !bug && !forged && !held) return null;
   return (
     <>
+      {held && <PrisonNote state={state} building={building} />}
       {forged && (
         <p data-testid="forged-note" style={note}>
           Our forged orders are inside: the next {forged[2] > 1 ? `${forged[2]} vehicles` : 'vehicle'} it finishes in the

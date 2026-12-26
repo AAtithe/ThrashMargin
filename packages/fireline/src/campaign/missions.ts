@@ -214,10 +214,10 @@ export const MISSIONS: MissionSpec[] = [
     title: 'Demolition',
     briefing: [
       'Three Generators power the Combine outpost at Ferris Cut, and everything on that hill runs off them. Command is sending in a specialist.',
-      'The Commando cuts down infantry at range and carries demolition charges that bring a structure down three seconds after they are planted. Take out all three Generators, then get him to the extraction point in the south-east.',
-      'A small squad goes with him. Their Gun Turrets outrange him: let the squad draw their fire, or come round to the north-east, beyond their reach. The Commando must come home.',
+      'The Commando cuts down infantry at range and carries three remote charges. Right-click each Generator in turn to plant one, two seconds beside it, and stay within twenty tiles: then Detonate (F) blows all three at once. Plant all three, then blow, and get him to the extraction point in the south-east.',
+      'A small squad goes with him. Their Gun Turrets outrange him: let the squad draw their fire, or come round to the north-east, beyond their reach. A charge is hard to see, but a sentry who walks past one will find it. The Commando must come home.',
     ],
-    summary: 'Bring down three Generators with the Commando, then extract.',
+    summary: 'Plant a charge on each of three Generators, blow them together, then extract.',
     seed: 'demolition',
     difficulty: 'normal',
     player: { credits: 0, structures: [], units: [...n('rifleman', 4), ...n('rocketeer', 2)], heroes: ['commando'] },
@@ -423,6 +423,7 @@ export const MISSIONS: MissionSpec[] = [
     briefing: [
       'Everything comes down to this. The Combine has dug its last stronghold into the Ashen Reach and filled it with all it has left. Its commander is good, fast and well supplied.',
       'You have every hero, every support power and every factory we own. Destroy everything they have.',
+      'One more thing. Their engineers have wired one of their Refineries to blow under anyone who takes it or slips a Spy inside. Only our Engineer will see the wiring, close up; let him look before anyone goes in.',
       'Bring your people home, Commander. All of them.',
     ],
     summary: 'The finale: every hero, every power, destroy everything.',
@@ -463,6 +464,8 @@ export const MISSIONS: MissionSpec[] = [
     // round7:fortification: missions never play the Fortification line.
     fortification: false,
     powers: ['recon', 'barrage', 'reinforce'],
+    // heroes:E3. The Combine's booby trap: its first Refinery is rigged (engineers.ts).
+    rigged: 'refinery',
     objectives: [{ kind: 'destroyAll' }],
     bonus: [
       { kind: 'keepAlive', hero: 'spy' },

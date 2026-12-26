@@ -191,7 +191,7 @@ function standingOf(s: GameState, kind: BuildingKind): number {
 const rising = (v: TourView, kind: BuildingKind): boolean => !!v.s.grand?.builds?.some(x => x.owner === 0 && x.kind === kind);
 
 const risingBody = (kind: BuildingKind) =>
-  `Workers are building the ${BUILDINGS[kind].name} on its site: watch the frame rise as they work. Up to four work on a site at once, and the Grand War gauge shows how many are on it. This step ends when it stands.`;
+  `Workers are building the ${BUILDINGS[kind].name} on its site: watch the frame rise as they work. Up to four work on a site at once, and the War line in the right bar shows how many are on it. This step ends when it stands.`;
 
 /** Ring the build button until the structure is being placed, then the battlefield. */
 const placeTarget = (kind: BuildingKind) => (v: TourView) => {
@@ -231,7 +231,7 @@ const GRAND_STEPS: TourStep[] = [
   {
     title: 'Open the war\'s panel',
     body: () =>
-      'Open Cities, diplomacy, trade. Cities shows how your cities grow; Trade opens convoy routes once you have two. Diplomacy lists the other powers: once your troops or buildings come near theirs, you can propose a ceasefire, a trade pact or an alliance, and the panel says why any step is closed. Close the panel to carry on.',
+      'Press War on the Grand War line to open its panel: cities, diplomacy, trade. Cities shows how your cities grow; Trade opens convoy routes once you have two. Diplomacy lists the other powers: once your troops or buildings come near theirs, you can propose a ceasefire, a trade pact or an alliance, and the panel says why any step is closed. Close the panel to carry on.',
     target: () => 'fl-grand-open',
     // The panel is UI, not game state, so this one reads the view: opened while the step was current.
     isComplete: v => !!v.grandOpen,
@@ -562,6 +562,15 @@ export default function GuidedTour({ view, onFinish, hidden = false }: Props) {
       left: Math.max(16, Math.min(rect.left, window.innerWidth - CARD_W - 16)),
       top: rect.bottom + 16 + CARD_H <= window.innerHeight ? rect.bottom + 16 : Math.max(16, rect.top - CARD_H - 16),
     };
+  }
+  // A docked build window the target is not in (the Tech tree button's, on the right, or Build's
+  // on the left): the card moves beside it rather than over it (fireline-heroes-design.md U2.5).
+  const dock = !inWin && !narrow ? document.querySelector('#fl-build-window[data-docked="1"]')?.getBoundingClientRect() : undefined;
+  if (dock && pos.left < dock.right && dock.left < pos.left + CARD_W && pos.top < dock.bottom && dock.top < pos.top + CARD_H) {
+    // Never onto the target itself: the ringed control matters more than the window.
+    const clear = (l: number) => l >= 16 && l + CARD_W <= window.innerWidth - 16 && !(rect && l < rect.right && rect.left < l + CARD_W && pos.top < rect.bottom && rect.top < pos.top + CARD_H);
+    const left = [dock.left - CARD_W - 16, dock.right + 16].find(clear);
+    if (left !== undefined) pos.left = left;
   }
   if (tight) pos.left = 8;
   else if (!sideways) pos.left = Math.max(16, Math.min(pos.left, window.innerWidth - CARD_W - 16));
