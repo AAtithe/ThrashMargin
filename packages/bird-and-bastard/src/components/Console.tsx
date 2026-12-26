@@ -41,7 +41,7 @@ export function Feed({ state: s, most }: { state: GameState; most: number }) {
 }
 
 /** The dale's hands as a row of cells: one each while they fit, then each stands for its share. */
-export function Hands({ busy, all }: { busy: number; all: number }) {
+export function Hands({ busy, all, arms = 0 }: { busy: number; all: number; /** Men under arms, who are not among the hands. */ arms?: number }) {
   const cells = Math.min(all, 24);
   const lit = all ? Math.round((busy / all) * cells) : 0;
   return (
@@ -49,6 +49,7 @@ export function Hands({ busy, all }: { busy: number; all: number }) {
       <h3>Hands</h3>
       <div className="bb-cells" aria-hidden="true">{Array.from({ length: cells }, (_, i) => <i key={i} data-on={i < lit ? '' : undefined} />)}</div>
       <p data-testid="hands">{busy} of {all} at work</p>
+      {arms > 0 && <p data-testid="under-arms">{arms} under arms</p>}
     </div>
   );
 }

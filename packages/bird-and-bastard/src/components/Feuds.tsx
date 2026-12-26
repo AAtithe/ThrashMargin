@@ -1,0 +1,151 @@
+/** Feuds and raids of your own, within the Valley panel: what lies between two houses, both ways, and what may be done about it. */
+import { useMemo, useState } from 'react';
+import { Button } from '../lib/Kit';
+import { BuildingIcon } from './icons';
+import { Abroad, Command } from './War';
+import { Bar, MenPicker, anyMen, lootWords, many, menWords, soon, upper, warKey, within } from './warwords';
+import { money } from '../sim/money';
+import { refusal } from '../sim/orders';
+import { houseName } from '../sim/realm';
+import { RULES, yearOf } from '../sim/rules';
+import { when } from './Panels';
+import { count, feudWith, raidForecast, raidTargets, termsOf } from '../sim/war';
+import type { BandAim, GameAction, GameState, Men } from '../sim/types';
+
+interface Order { state: GameState; act: (a: GameAction) => boolean | void }
+
+/** What a feud comes to as it heats: where it stands on the bar, and what follows. */
+export const HEATS: { at: number; says: string }[] = [
+  { at: 25, says: 'they may raid you' },
+  { at: 75, says: 'they may besiege you' },
+];
+
+export function FeudCard({ state: s, act, i, look, plan }: Order & { i: number; look: (node: number, band?: number) => void; plan: () => void }) {
+  const f = feudWith(s, i);
+  const terms = f ? termsOf(s, i) : null;
+  const grudge = s.war!.grudge[i] ?? 100;
+  const abroad = s.war!.bands.some(b => b.side === 0 && b.against === i);
+  const next = f ? HEATS.find(h => f.heat < h.at) : undefined;
+  const past = f ? [...HEATS].reverse().find(h => f.heat >= h.at) : undefined;
+  return (
+    <div className="bb-feud" data-testid={`feud-${i}`}>
+      {f ? (
+        <>
+          <h4>At feud since {yearOf(f.since)}</h4>
+          <p>{upper(f.cause)}{/[.!?]$/.test(f.cause) ? '' : '.'}</p>
+          <div className="bb-heat">
+            <Bar share={f.heat / 100} tone={f.heat >= 75 ? 'bad' : 'warn'} label={`Heat ${f.heat} of 100`} />
+            {HEATS.map(h => <i key={h.at} style={{ left: `${h.at}%` }} aria-hidden="true" />)}
+          </div>
+          <p>Heat {f.heat} of 100{past ? `: ${past.says}` : ''}.{next ? ` At ${next.at}, ${next.says}.` : ''} Left alone, it cools a little each year.</p>
+          <table className="bb-tally">
+            <caption className="kit-sr-only">The tally of the feud</caption>
+            <thead><tr><th scope="col">The tally</th><th scope="col">Done to them</th><th scope="col">Done to you</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Dead</th><td>{f.done.dead}</td><td>{f.had.dead}</td></tr>
+              <tr><th scope="row">Burnt</th><td>{f.done.burnt}</td><td>{f.had.burnt}</td></tr>
+              <tr><th scope="row">Lifted</th><td>{f.done.lifted}</td><td>{f.had.lifted}</td></tr>
+            </tbody>
+          </table>
+          {f.truce > s.tick && <p className="bb-why" data-tone="good">There is a truce until {when(f.truce).toLowerCase()}. No blow is struck before then.</p>}
+          {f.judged > s.tick && <p className="bb-why">Percy gives his word on it in {when(f.judged).toLowerCase()}.</p>}
+          {terms && (
+            <>
+              <p>{terms.says}</p>
+              <div className="bb-acts">
+                <Command state={s} act={act} order={{ type: 'SETTLE', house: i }} testid={`settle-${i}`}>{terms.pence === 0 ? 'Shake hands on it' : terms.youPay ? `Settle it: pay ${money(terms.pence)}` : `Settle it: they pay ${money(terms.pence)}`}</Command>
+                {!(f.judged > s.tick) && <Command state={s} act={act} order={{ type: 'ARBITRATE', house: i }} testid={`percy-${i}`}>Ask Percy to judge it</Command>}
+              </div>
+            </>
+          )}
+        </>
+      ) : <p className="bb-soft">There is no feud between you.</p>}
+      {grudge < 100 && <p className="bb-soft">They remember a burning. Their favour can reach {grudge} and no more, until that fades.</p>}
+      {abroad && <Abroad state={s} act={act} look={look} house={i} />}
+      <div className="bb-acts"><Button onClick={plan} data-testid={`raid-${i}`}>Ride against them</Button></div>
+    </div>
+  );
+}
+
+const AIMS: { id: 'lift' | 'burn' | 'siege'; label: string; says: string }[] = [
+  { id: 'lift', label: 'Lift', says: 'Bring away goods and beasts.' },
+  { id: 'burn', label: 'Burn', says: 'Fire a building. It is remembered for a generation.' },
+  { id: 'siege', label: 'Besiege', says: 'Sit round a tower until its food is gone.' },
+];
+
+export function RaidPlan({ state: s, act, house, back, look }: Order & { house: number; back: () => void; look: (node: number) => void }) {
+  const k = warKey(s);
+  const targets = useMemo(() => raidTargets(s, house), [k, house]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [target, setTarget] = useState<number | null>(null);
+  const [aim, setAim] = useState<'lift' | 'burn' | 'siege'>('lift');
+  const [want, setWant] = useState<Men>(() => ({ ...s.guard!.men }));
+  const [sure, setSure] = useState(false);
+  const home = s.guard!.men;
+  const men = within(want, home);
+  const at = targets.find(t => t.id === target) ?? targets[0];
+  const f = useMemo(() => (at && anyMen(men) ? raidForecast(s, house, at.id, men, aim as BandAim) : null), [k, at?.id, aim, men.bill, men.bow, men.horse]); // eslint-disable-line react-hooks/exhaustive-deps
+  const order: GameAction | null = at ? { type: 'RAID', house, target: at.id, men, aim } : null;
+  const no = order ? refusal(s, order) : 'They have nothing a band could go against.';
+  const name = houseName(s, house);
+  const changed = <T,>(set: (x: T) => void) => (x: T) => { setSure(false); set(x); };
+  return (
+    <>
+      <div className="bb-turnback"><h2 id="valley-title">Against {name}</h2><Button tone="quiet" size="small" onClick={back}>Back to the valley</Button></div>
+      <h3>To do what</h3>
+      <div className="bb-row" role="group" aria-label="To do what">
+        {AIMS.map(a => <Button key={a.id} size="small" aria-pressed={aim === a.id} onClick={() => changed(setAim)(a.id)} data-testid={`aim-${a.id}`}>{a.label}</Button>)}
+      </div>
+      <p className="bb-soft">{AIMS.find(a => a.id === aim)!.says}</p>
+      <h3>Where</h3>
+      {targets.length === 0 ? <p>There is nothing of theirs to go against.</p> : (
+        <ul className="bb-targets" data-testid="targets">
+          {targets.slice(0, 8).map(t => (
+            <li key={t.id}>
+              <button type="button" aria-pressed={at?.id === t.id} onClick={() => { changed(setTarget)(t.id); look(t.node); }}>
+                <span className="bb-thumb"><BuildingIcon kind={t.kind} width={46} /></span>
+                <span><b>{RULES[t.kind].name === RULES.hall.name ? 'Their hall' : RULES[t.kind].name}</b><small>{t.says}</small></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3>With whom</h3>
+      {anyMen(home) ? <MenPicker men={men} most={home} set={changed(setWant)} what="at home" /> : <p>Nobody is under arms at home. Call men up first, from the Guard panel.</p>}
+      <h3>As far as your people know</h3>
+      <div className="bb-cost-of-it" data-testid="raid-forecast">
+        {!f ? <p className="bb-soft">{anyMen(men) ? 'Nobody can say.' : 'Choose who is to go.'}</p> : (
+          <dl>
+            <div data-tone={f.odds < 50 ? 'bad' : undefined}><dt>Chance</dt><dd><b>{f.odds} in 100</b> of doing what they went for</dd></div>
+            <div><dt>Guard</dt><dd>{f.guard ? `${many(f.guard, 'man', 'men')} within call of it` : 'Nobody within call of it'}</dd></div>
+            <div><dt>On the way</dt><dd>{upper(soon(f.there))} there, and {soon(f.back)} back</dd></div>
+            {aim === 'lift' && <div><dt>To bring away</dt><dd>{lootWords(f) || 'Little or nothing'}</dd></div>}
+            <div data-tone="bad"><dt>It will cost</dt><dd>{costWords(f, name)}</dd></div>
+          </dl>
+        )}
+      </div>
+      <div className="bb-orderbar">
+        {sure && order ? (
+          <>
+            <p><b>This cannot be taken back.</b> {upper(menWords(men))} against {name}.</p>
+            <div className="bb-row">
+              <Button tone="danger" disabled={no !== null} disabledReason={no ?? ''} onClick={() => { if (act(order) !== false) back(); else setSure(false); }} data-testid="raid-sure">Let them ride</Button>
+              <Button onClick={() => setSure(false)}>Not yet</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p>{f ? `${upper(menWords(men))}, ${f.odds} in 100.` : 'Nobody chosen yet.'}</p>
+            <Button tone="primary" disabled={!anyMen(men) || no !== null} disabledReason={no ?? ''} onClick={() => setSure(true)} data-testid="raid-send">{count(men) ? `Send ${count(men)}` : 'Send them'}</Button>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+function costWords(f: { heat: number; favour: number; standing: number }, name: string): string {
+  const out: string[] = [];
+  if (f.favour) out.push(`${Math.abs(f.favour)} of ${name}’s favour`);
+  if (f.standing) out.push(`${Math.abs(f.standing)} of your standing with Percy`);
+  const said = out.length ? `${out.join(', and ')}. ` : '';
+  return `${said}${f.heat ? `The feud heats by ${f.heat}.` : ''}` || 'Nothing that anybody can see.';
+}

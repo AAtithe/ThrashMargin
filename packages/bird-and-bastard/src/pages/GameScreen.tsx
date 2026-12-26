@@ -14,6 +14,9 @@ import { SupplyStrip } from '../components/Supply';
 import Radar, { type RadarView } from '../components/Radar';
 import { AccountSheet, ManorPanel } from '../components/Manor';
 import { ValleyPanel } from '../components/Valley';
+import { GuardPanel, Reckoning, WarStrip } from '../components/War';
+import { bandNode } from '../components/warwords';
+import { count } from '../sim/war';
 import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
@@ -92,6 +95,13 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [placing, setPlacing] = useState<Kind | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // Raids and feuds: choosing where the men stand, the levy opened within the Guard panel, and the place last looked at.
+  const [posting, setPosting] = useState(false);
+  const [levy, setLevy] = useState(false);
+  const [ring, setRing] = useState<{ node: number; band?: number; n: number } | null>(null);
+  const [told, setTold] = useState(false);
+  const speedNow = useRef(speed);
+  speedNow.current = speed;
   const [said, setSaid] = useState<{ text: string; n: number }>({ text: '', n: 0 });
   const [tour, setTour] = useState<number | null>(() => (state.setup.mode === 'story' && state.tick === 0 && !tourDone(state.id) ? 0 : null));
   const dale = useRef<DaleHandle>(null);
@@ -103,7 +113,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const choice = state.chapter.stage === 'warned' && state.chapter.choice === null;
   const [closed, setClosed] = useState(false);
   const over = state.status === 'ended' && !closed;
-  const held = choice || account || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
+  const held = choice || account || told || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
@@ -148,9 +158,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setSheet(false);
     setCharted(false);
     if (GROUPS.some(g => g.id === id)) setGroup(id);
+    setLevy(false);
     setPanel(p => (p === id ? null : id));
   };
-  const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); }, []);
+  const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); setPosting(false); }, []);
   const lead = useCallback((flag: number) => {
     const f = latest.current.flags.find(x => x.id === flag);
     if (!f) return;
@@ -185,6 +196,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   const onTap = (node: number, hit: Picked) => {
     const s = latest.current;
+    if (posting) {
+      if (act({ type: 'POST', node })) { setPosting(false); say('They are on their way to it.'); }
+      return;
+    }
     if (placing) {
       const no = siteProblem(map, occupied(s), s, placing, node);
       if (no) { say(no); return; }
@@ -210,6 +225,22 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setPicked(now);
     setSheet(!!now);
   };
+
+  /** Show a place, or a band where it stands now, and ring it for a moment. On a phone the panels stand aside. */
+  const see = (node: number, band?: number) => {
+    if (node < 0) return;
+    if (narrow) { setPanel(null); setSheet(false); }
+    dale.current?.look(node);
+    setRing(r => ({ node, band, n: (r?.n ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!ring) return;
+    const t = window.setTimeout(() => setRing(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [ring]);
+  const post = () => { setPanel(null); setSheet(false); setCharted(false); setPicked(null); setPosting(true); };
+  const callMen = () => { stopAiming(); setSheet(false); setCharted(false); setPanel('guard'); setLevy(true); };
+  const slow = useCallback(() => { if (speedNow.current <= 1) return false; setSpeed(1); return true; }, []);
 
   /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
   const begin = (k: Kind) => {
@@ -249,13 +280,14 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, select, textarea')) return;
-      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
+      if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
       if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setSpeed(x => (x ? 0 : 1)); }
       if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
+      if (e.key.toLowerCase() === 'g' && latest.current.guard) toggle('guard');
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placing, from, posting, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const overlay: Overlay = { view, picked, placing, from, way, hover };
   const all = totalHands(state);
@@ -277,7 +309,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   );
 
   return (
-    <div className="bb-game" data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div className="bb-game" data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (posting && state.guard) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
         <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
         <h1 title={state.name}>{state.name}</h1>
@@ -302,6 +334,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         </div>
       </header>
       {narrow && saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+      {state.war && state.guard && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
       <div className="bb-body">
         <Rail
           state={state}
@@ -319,6 +352,11 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             <>
               {state.setup.manor && <RailButton name="Manor" art="hall" on={panel === 'manor'} onClick={() => toggle('manor')} testid="manor-open" />}
               {state.realm && <RailButton name="Valley" art="chapel" on={panel === 'valley'} onClick={() => toggle('valley')} testid="valley-open" />}
+              {state.guard && state.war && (
+                <RailButton name="Guard" on={panel === 'guard'} bad={state.guard.shut} onClick={() => toggle('guard')} testid="guard-open">
+                  <svg viewBox="0 0 52 37" width="52" height="37" aria-hidden="true" className="bb-guard-art"><path d="M12 33 37 8M40 33 15 8" /><path d="M37 8c-3-1-3.5-3.5-2.5-6 1 1.700 2.5 2.200 4.5 2 3 0 4.700 2 4.300 5-2-1.600-4-1.700-6.300-1zM15 8c3-1 3.5-3.5 2.5-6-1 1.700-2.5 2.200-4.5 2-3 0-4.700 2-4.300 5 2-1.600 4-1.700 6.300-1z" /><path d="M20 15h12v7c0 5-3 8-6 9.5-3-1.5-6-4.5-6-9.5z" /></svg>
+                </RailButton>
+              )}
             </>
           )}
         />
@@ -330,8 +368,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             </section>
           )}
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
-          {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} /></section>}
-          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : null} onTap={onTap} onHover={setHover} />
+          {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} /></section>}
+          {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} /></section>}
+          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : ring ? ringed(state, ring) : posting && state.guard ? (state.guard.post >= 0 ? state.guard.post : state.buildings[0].node) : null} onTap={onTap} onHover={setHover} />
           <div className="bb-glass">
             <div className="bb-group bb-views bb-oak" role="group" aria-label="What to show">
               {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
@@ -343,6 +382,12 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <Button aria-label="Zoom out" onClick={() => dale.current?.zoom(1 / 1.3)}>−</Button>
             </div>
           </div>
+          {posting && (
+            <div className="bb-hint bb-oak" data-testid="hint">
+              <p>Tap where they are to stand: a ford, a path, your hall</p>
+              <Button tone="quiet" size="small" onClick={stopAiming}>Cancel</Button>
+            </div>
+          )}
           {(placing || from !== null) && (
             <div className="bb-hint bb-oak" data-testid="hint">
               <p>{placing ? `${RULES[placing].name}: tap a white mark` : 'Tap a flag, a path, or open ground'}</p>
@@ -353,6 +398,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
           <div className="bb-foot">
+            {state.war && <Reckoning state={state} look={see} />}
             <Feed state={state} most={narrow ? 1 : 3} />
             <SupplyStrip state={state} go={id => choose({ type: 'building', id }, true)} build={begin} />
           </div>
@@ -364,7 +410,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             {saveError && !narrow && <p role="alert" className="bb-alert">{saveError}</p>}
             <div className="bb-boxes">
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
-              <Hands busy={busy} all={all} />
+              <Hands busy={busy} all={all} arms={state.guard ? count(state.guard.men) + state.war!.bands.filter(b => b.side === 0).reduce((n, b) => n + count(b.men), 0) : 0} />
             </div>
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">
@@ -429,6 +475,12 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
     </div>
   );
+}
+
+/** Where the ring goes: with the band, for as long as it is abroad. */
+function ringed(s: GameState, ring: { node: number; band?: number }): number {
+  const b = ring.band === undefined ? undefined : s.war?.bands.find(x => x.id === ring.band);
+  return b ? bandNode(b) : ring.node;
 }
 
 /** The node a chosen thing stands at, or the middle of a path. */

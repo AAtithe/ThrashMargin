@@ -3,7 +3,7 @@
  * where the eye expects it. The land is drawn once a season, and the woods, paths and houses over it again
  * only when one of them has changed. The frame round what is in view follows the camera and draws nothing.
  */
-import { useEffect, useRef, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type PointerEvent, type RefObject } from 'react';
 import { TOP, TX, TY, groundFor, noise, type Ground } from '../game/ground';
 import { HOLDER } from '../game/scene';
 import { RADAR } from '../theme';
@@ -13,7 +13,9 @@ import { manorsOf } from '../sim/land';
 import { mapFor } from '../sim/maps';
 import { dales } from '../sim/realm';
 import { seasonOf } from '../sim/rules';
-import type { GameState } from '../sim/types';
+import { alarms } from '../sim/war';
+import { SideMark, warKey } from './warwords';
+import type { Band, GameState } from '../sim/types';
 
 /** What the map asks of the great view (Dale's handle): what it shows, in fractions of the ground, and going elsewhere. */
 export interface RadarView {
@@ -179,6 +181,25 @@ function paintLife(g: CanvasRenderingContext2D, s: GameState, G: Ground, land: H
   });
 }
 
+/** Bands abroad, over the small map: your own, and whoever a watch has seen. They go smoothly from step to step. */
+function Bands({ state: s }: { state: GameState }) {
+  const list = useMemo<Band[]>(() => [...s.war!.bands.filter(b => b.side === 0), ...alarms(s).map(a => a.band).filter(b => b.side !== 0)], [warKey(s)]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!list.length) return null;
+  const G = groundFor(s.seed, s.setup.size);
+  return (
+    <>
+      {list.map(b => {
+        const i = Math.min(b.i, b.path.length - 1);
+        if (i < 0) return null;
+        const [x0, y0] = G.at(b.path[i]);
+        const [x1, y1] = G.at(b.path[Math.min(i + 1, b.path.length - 1)]);
+        const k = b.t1 > b.t0 ? Math.max(0, Math.min(1, (s.tick - b.t0) / (b.t1 - b.t0))) : 0;
+        return <span key={b.id} className="bb-radar-band" data-testid="radar-band" style={{ left: `${((x0 + (x1 - x0) * k) / G.w) * 100}%`, top: `${((y0 + (y1 - y0) * k) / G.h) * 100}%` }}><SideMark side={b.side} size={15} /></span>;
+      })}
+    </>
+  );
+}
+
 export default function Radar({ state: s, dale, onMove }: { state: GameState; dale: RefObject<RadarView | null>; onMove?: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -268,6 +289,7 @@ export default function Radar({ state: s, dale, onMove }: { state: GameState; da
         onPointerMove={e => { if (e.buttons) go(e, true); }}
         onPointerUp={() => onMove?.()}
       />
+      {s.war && <Bands state={s} />}
       <div ref={frame} className="bb-radar-view" aria-hidden="true" hidden />
     </div>
   );

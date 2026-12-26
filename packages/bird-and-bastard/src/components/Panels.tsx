@@ -4,6 +4,7 @@ import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
 import { Household } from './Manor';
 import { HoldingPanel } from './Valley';
+import { WarBuilding } from './War';
 import { houseName } from '../sim/realm';
 import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';
@@ -142,6 +143,7 @@ function BuildingPanel(props: Props & { b: Building }) {
           <p className="bb-soft">Tools of your own save buying gear from the packmen each time you build.</p>
         </>
       )}
+      {s.setup.conflict && <WarBuilding state={s} id={b.id} />}
       {b.up && s.setup.growth && <Raise state={s} b={b} act={act} />}
       <div className="bb-acts">
         {!joined && <Button tone="primary" onClick={() => lead(b.flag)} data-testid="lead">Lead a path from here</Button>}
@@ -278,9 +280,10 @@ export const GROUPS: readonly { id: string; name: string; art: Kind; kinds: read
   { id: 'stores', name: 'Stores', art: 'store', kinds: ['store', 'stable', 'bridge', 'market', 'quay'] },
   { id: 'cloth', name: 'Cloth', art: 'weaver', kinds: ['sheepfold', 'weaver', 'fulling', 'tannery'] },
   { id: 'iron', name: 'Iron', art: 'smithy', kinds: ['ironpit', 'bloomery', 'smithy'] },
+  { id: 'defence', name: 'Defence', art: 'pele', kinds: ['pele', 'watch', 'butts'] },
 ];
 /** The groups with something in them this dale may build today. */
-export const groupsOpen = (s: GameState) => GROUPS.filter(x => x.kinds.some(k => closed(s, k) === null));
+export const groupsOpen = (s: GameState) => GROUPS.filter(x => (x.id !== 'defence' || s.setup.conflict) && x.kinds.some(k => closed(s, k) === null));
 
 export function BuildList({ state: s, group, pick }: { state: GameState; group: string; pick: (k: Kind) => void }) {
   const have = useMemo(() => Object.fromEntries(GOODS.map(g => [g, inStore(s, g)])) as Record<Good, number>, [s]);
