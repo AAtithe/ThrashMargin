@@ -12,7 +12,7 @@ import { die, prizes, report, sendBand, sendRiders, type Turn } from './warfare'
 import { pickMen } from './warmind';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
-import { BIGGEST, FAVOUR, FEUD_FAVOUR, GRUDGE, HEAT, ONE_IN, PRICE_BURNT, PRICE_DEAD, PRICE_LIFTED, RAID_HEAT, SIEGE_HEAT, STANDING, STRONG, TROUBLE, TRUCE, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
+import { BIGGEST, FAVOUR, FEUD_FAVOUR, GRUDGE, HEAT, NEVER_BURNT, ONE_IN, PRICE_BURNT, PRICE_DEAD, PRICE_LIFTED, RAID_HEAT, SIEGE_HEAT, STANDING, STRONG, TORCHES, TROUBLE, TRUCE, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
 import type { BandAim, Feud, GameState, Side, Tally } from './types';
 
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
@@ -142,6 +142,8 @@ function quarter(t: Turn): void {
   });
 }
 
+/** From the end of harvest to the end of winter, so that there is time to sit. */
+const siegeTime = (tick: number): boolean => seasonOf(tick) === 3 || (seasonOf(tick) === 2 && tick % SEASON > 300);
 /** Whether a house would ride out at all: laymen of a township or better, with nobody of theirs abroad already. */
 const rides = (t: Turn, i: Side): boolean => {
   const h = t.s.realm!.houses[i - 1];
@@ -162,6 +164,9 @@ function trouble(t: Turn): void {
   const feuds = w.feuds.filter(f => f.truce <= s.tick && !r.houses[f.house - 1].wed && f.heat >= RAID_HEAT);
   const hottest = Math.max(0, ...feuds.map(f => f.heat));
   const quiet = !w.bands.some(b => b.against === 0) && !w.sieges.some(x => x.against === 0);
+  // A feud as hot as this does not wait for chance: when their corn is in, one winter in two or so, they come to stay.
+  const worst = feuds.find(f => f.heat === hottest);
+  if (quiet && worst && hottest >= SIEGE_HEAT && siegeTime(s.tick) && s.buildings.some(isTower) && rides(t, worst.house) && die(w, 6) === 0 && sally(t, worst.house, 0, hottest)) return;
   if (quiet && s.tier >= WAR_TIER && die(w, ONE_IN[s.setup.difficulty] * 100) < 100 + hottest) {
     const from: [Side, number][] = [[-3, s.harvest === 3 ? 60 : 30]];
     r.houses.forEach((h, k) => {
@@ -190,18 +195,19 @@ export const raidSize = (d: GameState, by: number): number => Math.min(BIGGEST, 
 function riders(t: Turn, to: Side, by: number): void {
   const d = t.peek(to);
   const n = raidSize(d, by);
-  const best = prizes(d, 'lift', n);
+  // They pick what is worth the taking, and some of them fire the thatch behind them.
+  const torches = die(t.w, 100) < TORCHES;
+  const best = prizes(d, 'lift', n).filter(p => !torches || !NEVER_BURNT.includes(p.b.kind));
   const x = best[die(t.w, Math.min(3, best.length || 1))];
-  if (x) sendRiders(t, to, x.b, n);
+  if (x) sendRiders(t, to, x.b, n, torches ? 'burn' : 'lift');
 }
 /** A house calls men and sets out. False when it has not the men, the arms or the way. */
 function sally(t: Turn, by: Side, to: Side, heat: number): boolean {
   const { s, w } = t;
   const d = t.peek(to);
   const from = t.peek(by);
-  const season = seasonOf(s.tick);
   const towers = prizes(d, 'siege', 0);
-  const aim: BandAim = to === 0 && heat >= SIEGE_HEAT && (season === 3 || (season === 2 && s.tick % SEASON > 400)) && foodInStore(from) > homesIn(from) && towers.length && !w.sieges.length ? 'siege' : heat >= 40 && die(w, 100) < 35 ? 'burn' : 'lift';
+  const aim: BandAim = to === 0 && heat >= SIEGE_HEAT && siegeTime(s.tick) && foodInStore(from) > homesIn(from) && towers.length && !w.sieges.length ? 'siege' : heat >= 40 && die(w, 100) < 35 ? 'burn' : 'lift';
   const n = raidSize(d, to === 0 ? STRONG[s.setup.difficulty] : STRONG.gentle) + (aim === 'siege' ? 4 : 0);
   // No more than a quarter of what the house has, whatever the quarrel.
   const men = pickMen(from, Math.min(n, Math.floor(from.buildings.reduce((k, b) => k + b.adults, 0) / 4)));

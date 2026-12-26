@@ -9,8 +9,10 @@ import { growTurn } from '../src/sim/plan';
 import { homesIn } from '../src/sim/growth';
 import { processAction, refusal } from '../src/sim/orders';
 import { YEAR, seasonOf } from '../src/sim/rules';
-import { count, feudWith, levyForecast, mostMen, noMen, raidForecast, raidTargets, termsOf } from '../src/sim/war';
+import { count, feudWith, levyForecast, mostMen, noMen, raidForecast, raidTargets, strengthOf, termsOf } from '../src/sim/war';
 import type { GameAction, GameState, Memo, Men } from '../src/sim/types';
+import { inStore } from '../src/sim/logistics';
+import { build } from './bot';
 import { landTurn } from './realm';
 
 export type Way = 'careless' | 'ready' | 'raider';
@@ -27,8 +29,16 @@ export function warTurnOf(s: GameState, way: Way, memo: Memo): GameState {
   if (!w || s.status !== 'active') return s;
   const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
   if (way === 'careless') { order({ type: 'POSTURE', posture: 'none' }); return s; }
+  // Behind a tower they stand only when they have the men to be let alone for it; otherwise they shut the gates.
+  const strong = strengthOf(s, 0, muster(s, 14), s.buildings[0].node) >= 110;
+  if (s.guard!.posture !== (strong ? 'stand' : 'hide')) order({ type: 'POSTURE', posture: strong ? 'stand' : 'hide' });
   // From the fifth year on, a house that means to be ready builds and arms as one that has been raided already.
   if (s.tick > 4 * YEAR && homesIn(s) >= 12) memo.raided = s.tick;
+  if (memo.raided === s.tick && s.tier > 0 && !s.guard!.shut && inStore(s, 'stone') >= 8 && !s.buildings.some(b => b.kind === 'pele' || !b.up)) {
+    s = build(s, 'pele', true);
+    const b = s.buildings.find(x => x.kind === 'pele');
+    if (b) order({ type: 'FIRST', id: b.id, first: true });
+  }
   for (const f of w.feuds) {
     const t = termsOf(s, f.house);
     if (way === 'ready' && t?.willing && (!t.youPay || s.silver > t.pence + 300)) order({ type: 'SETTLE', house: f.house });

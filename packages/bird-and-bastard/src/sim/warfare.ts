@@ -19,7 +19,7 @@ import { mind } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
 import { doorAt, fieldOf, overFell, sees, spread, stride, trace, wayFor } from './warroad';
 import {
-  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, carries, copyWar, count, isTower, noMen,
+  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, YIELDED, carries, copyWar, count, isTower, noMen,
   type Pace,
 } from './warrules';
 import type { Band, BandAim, Building, Fight, GameState, Good, Men, Side, Siege, Tone, War } from './types';
@@ -103,14 +103,14 @@ export function sendBand(t: Turn, side: Side, against: Side, aim: BandAim, men: 
   w.bands.push(b);
   return b;
 }
-export function sendRiders(t: Turn, against: Side, target: Building, n: number): Band | null {
+export function sendRiders(t: Turn, against: Side, target: Building, n: number, aim: 'lift' | 'burn'): Band | null {
   const { s, w } = t;
   const door = doorAt(s, target);
   const top = overFell(s, door, die(w, 100), 'ride');
   const way = top < 0 ? null : wayFor(s, top, door, 'ride');
   if (!way || way.path.length < 2) return null;
   const b: Band = {
-    id: s.nextId++, side: RIDERS, against, aim: 'lift', stage: 'out', men: { bill: 0, bow: 0, horse: n }, began: n, morale: 100, target: target.id, path: way.path.slice(), i: 0, t0: s.tick, t1: s.tick + stride(fieldOf(s), way.path[0], way.path[1], 'ride'), loot: [], beasts: 0, seen: 0, since: s.tick, from: [],
+    id: s.nextId++, side: RIDERS, against, aim, stage: 'out', men: { bill: 0, bow: 0, horse: n }, began: n, morale: 100, target: target.id, path: way.path.slice(), i: 0, t0: s.tick, t1: s.tick + stride(fieldOf(s), way.path[0], way.path[1], 'ride'), loot: [], beasts: 0, seen: 0, since: s.tick, from: [],
   };
   w.bands.push(b);
   return b;
@@ -286,7 +286,7 @@ function work(t: Turn, b: Band): void {
   // Whoever is not in a tower may be caught. Those who found no room in it are as badly off as those with none.
   const m = mapFor(s.seed, s.setup.size);
   const outside = d.guard!.shut ? Math.max(0, grown(d) - room(d)) : grown(d);
-  const house = d.buildings.filter(k => k.adults > menOut(d, k.id) && k.kind === 'cottage' && distance(m, k.node, x.node) <= 10).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id)[0];
+  const house = d.buildings.filter(k => k.adults > menOut(d, k.id) && k.kind === 'cottage' && distance(m, k.node, x.node) <= 14).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id)[0];
   const killed = house && die(w, 100) * Math.max(1, grown(d)) < CAUGHT * outside ? 1 : 0;
   if (killed) { bury(d, house); if (busyHands(d) > totalHands(d)) downTools(d, busyHands(d) - totalHands(d)); }
   // What stands in the byre and on the shelves goes with them, whether they burn the place after or not.
@@ -363,7 +363,7 @@ function meet(t: Turn): void {
     // Seeing more than they can beat, raiders go home; and those already going do not stop for a few.
     const ours = strengthOf(s, b.side, b.men, post);
     const theirs = strengthOf(s, b.against, d.guard.men, post);
-    if (b.stage === 'out' && ours * 100 < theirs * 60) {
+    if (b.stage === 'out' && theirs * 100 > ours * NERVE) {
       if (b.against === 0) report(s, nodeOf(b), `${bandName(s, b)} saw how many were waiting for them, and turned back.`, 'good');
       if (b.side === 0) report(s, nodeOf(b), 'There were too many waiting. Your men have turned back.', 'bad');
       goHome(t, b);
@@ -544,7 +544,8 @@ function yields(t: Turn, x: Siege, b: Band, tower: Building, place: string): voi
     if (x.side === 0) report(s, tower.node, `The tower at ${place} has yielded, and ${place} is yours. Percy will hear of it.`, 'good');
   }
   const f = w.feuds.find(k => k.house === (x.side === 0 ? x.against : x.side));
-  if (f) f.heat = Math.max(0, f.heat - 20);
+  // They have had what they came for, and it is quiet for a while.
+  if (f) { f.heat = Math.min(60, Math.max(0, f.heat - 20)); f.truce = Math.max(f.truce, s.tick + YIELDED); }
   goHome(t, b);
 }
 export function takeManor(t: Turn, id: number, by: Side, from: Side): void {

@@ -13,7 +13,7 @@ import { money } from './money';
 import { The, the } from './realm';
 import { yearOf } from './rules';
 import { tell } from './tick';
-import { callUp, callable, canCall, sendHome, shutUp, towers, wouldDraw } from './warmen';
+import { bowmen, callUp, callable, canCall, sendHome, shutUp, towers, wouldDraw } from './warmen';
 import { goHome, postOf, sendBand, takings, turnOf } from './warfare';
 import { judgedAt, settleUp, shake } from './warpeace';
 import { anyone, termsOf } from './warread';
@@ -25,7 +25,7 @@ export { ARMS_KINDS, ARM_NAME, FIGHT_ROUND, RIDERS, WAR_LOOK, count, isTower, no
 export { alarms, inView, levyForecast, raidForecast, raidTargets, sight, termsOf } from './warread';
 export type { Alarm, LevyForecast, RaidForecast, Terms } from './warread';
 export { bandName, nodeOf, strengthOf, warTurn } from './warfare';
-export { canCall, grown, menOut, mostMen, room, underArms } from './warmen';
+export { bowmen, canCall, grown, menOut, mostMen, room, underArms } from './warmen';
 export { beaconSees, wouldSee } from './warroad';
 
 export type WarOrder = Extract<GameAction, { type: 'LEVY' | 'STAND_DOWN' | 'POST' | 'POSTURE' | 'SHUT' | 'RAID' | 'CHASE' | 'RELIEVE' | 'RECALL' | 'SETTLE' | 'ARBITRATE' }>;
@@ -66,6 +66,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       const there = callable(s, a.manors).reduce((k, x) => k + x[1], 0);
       if (n > there) return `There are only ${there} hands to be had in those manors.`;
       if (a.men.horse > s.ponies) return s.ponies ? `There are ${s.ponies} ponies in the dale.` : 'There is not a pony in the dale to put a man on.';
+      if (a.men.bow > bowmen(s)) return bowmen(s) ? `No more than ${bowmen(s)} more in the dale can draw a bow to any purpose. It comes with years at the butts, and not before.` : 'Nobody more in the dale can draw a bow to any purpose. It comes with years at the butts, and not before.';
       const need = wouldDraw(s, a.men);
       if (need.arms > inStore(s, 'arms')) return `They would need ${need.arms} loads of arms, and the stores hold ${inStore(s, 'arms')}. A smith makes them, and the packmen sell them.`;
       if (need.timber > inStore(s, 'timber')) return `Bows and shafts would take ${need.timber} loads of timber, and the stores hold ${inStore(s, 'timber')}.`;

@@ -6,11 +6,11 @@ import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { ALL_QUIET, MEN_A_LOAD, count, noMen } from './warrules';
+import { ALL_QUIET, MEN_A_LOAD, count, NERVE, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
-export const GATES = 130;
+export const GATES = 90;
 
 /** So many men, armed as well as the stores allow: horse, then bills, then bows. */
 export function pickMen(d: GameState, n: number): Men {
@@ -89,17 +89,17 @@ function answer(t: Turn, i: Side, b: Band): void {
   const m = mapFor(s.seed, s.setup.size);
   const shut = () => {
     if (g.shut || !towers(d).length) return;
-    if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 12) return;
+    if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
     shutUp(t.dale(i), true);
     if (i === 0) tell(s, 'Everybody is in the tower, and the gates are shut.');
   };
   if (i === 0 && g.posture === 'hide') return shut();
   if (count(g.men)) { if (g.post < 0 && !g.shut) { const y = t.dale(i).guard!; y.post = post; y.ready = Math.max(y.ready, s.tick + muster(s, d, post)); } return; }
   if (g.shut) return;
-  const men = enough(s, i, d, Math.floor((foe * 14) / 10), post);
+  const men = enough(s, i, d, Math.floor((foe * 15) / 10), post);
   const have = strengthOf(s, i, men, post);
   const late = b.stage === 'work' || ticksLeft(s, b) < 40;
-  const stand = have * 100 >= foe * (i > 0 && towers(d).length ? 110 : 75) && count(men) >= 2 && !late;
+  const stand = have * 100 >= foe * (towers(d).length ? NERVE + 2 : 100) && count(men) >= 2 && !late;
   if (!stand) { if (i > 0 || towers(d).length) shut(); return; }
   const y = t.dale(i);
   callUp(y, men, null);

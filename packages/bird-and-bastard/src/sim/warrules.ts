@@ -31,8 +31,10 @@ export const MUSTER = 60;
 /** A season's service is owed in a year. Past it hearts fall. */
 export const SERVICE = SEASON;
 /** What a man is worth in the line. An archer is worth more with every ten years, or tens, of practice. */
-export const WORTH: Record<Arm, number> = { bill: 10, bow: 3, horse: 12 };
+export const WORTH: Record<Arm, number> = { bill: 10, bow: 5, horse: 12 };
 export const BOW_PRACTICE = 10;
+/** Hands in a dale who can shoot at all, in a hundred and ten: a few always, and with every year at the butts more. */
+export const BOWMEN = { always: 10, of: 110 } as const;
 /** Practice gained at each quarter day with butts, and lost without. */
 export const PRACTICE_UP = 2;
 export const PRACTICE_DOWN = 1;
@@ -71,10 +73,14 @@ export const FLEE = 14;
 export const LIFT_TICKS = 140;
 export const BURN_TICKS = 180;
 export const GATHER_TICKS = 60;
-/** Loads carried off, or beasts driven, by so many men: three to every four. */
-export const carries = (men: number): number => Math.ceil((men * 3) / 4);
+/** Loads carried off, or beasts driven, by so many men: one to each. */
+export const carries = (men: number): number => men;
 /** What a beast is worth on the hoof, in ticks of a vaccary's work: what is lost there is what is gained elsewhere. */
 export const BEAST_TICKS = 170;
+/** Raiders come for stock and not for a battle: they go home from anything stronger than this many hundredths of themselves. */
+export const NERVE = 125;
+/** Riders who burn when they have taken what they came for, in a hundred. */
+export const TORCHES = 40;
 /** Men at a post step out to meet whoever comes within so many steps. */
 export const MEET = 3;
 /** A raid that has not finished its business by now goes home. */
@@ -82,7 +88,7 @@ export const RAID_MOST = 3 * SEASON;
 export const CHASE_MOST = 2 * SEASON;
 export const SIEGE_MOST = 3 * SEASON;
 /** Chance in a hundred that somebody caught in the open where raiders are at work is killed. */
-export const CAUGHT = 40;
+export const CAUGHT = 65;
 export const NEVER_BURNT: readonly Kind[] = ['hall', 'pele', 'bridge', 'store', 'quay'];
 /** A homeless household gives up after so long. */
 export const HOMELESS = 2 * SEASON;
@@ -106,6 +112,8 @@ export const PRICE_BURNT = 120;
 /** What a lifted load or beast is put at when the tally is cast: the price of a load of meat. */
 export const PRICE_LIFTED = 24;
 export const TRUCE = 5 * YEAR;
+/** And after a tower has yielded. */
+export const YIELDED = 2 * YEAR;
 export const PERCY_FEE = 120;
 export const RANSOM = 240;
 

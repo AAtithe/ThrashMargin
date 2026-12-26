@@ -711,7 +711,7 @@ function arm(seed: string): GameState {
   s.silver += 9000;
   s.purse.sales += 9000;
   s.guard!.posture = 'stand';
-  s.guard!.practice = 40;
+  for (const d of dales(s)) d.guard!.practice = 40;
   s.war!.bands = []; s.war!.fights = []; s.war!.sieges = []; s.war!.reports = []; s.war!.feuds = [];
   for (const d of dales(s)) Object.assign(d.guard!, { men: noMen(), from: [], away: noMen(), awayFrom: [], shut: false, post: -1, pent: 0 });
   for (const kind of ['pele', 'watch', 'butts'] as const) { const n = spotFor(s, kind, 60); const p = processAction(s, { type: 'PLACE', kind, node: n }); Object.assign(s, p === s ? s : joinUp(p, p.buildings[p.buildings.length - 1].flag, false)); }

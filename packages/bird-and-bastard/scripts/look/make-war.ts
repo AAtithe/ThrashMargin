@@ -16,10 +16,9 @@ import { PRESETS, YEAR, seasonOf } from '../../src/sim/rules';
 import { alarms, count, isTower, nodeOf, raidForecast, raidTargets } from '../../src/sim/war';
 import type { Difficulty, GameAction, GameState } from '../../src/sim/types';
 import { build } from '../bot';
-import { muster, playWar, warTurnOf, type Way } from '../warplay';
+import { muster, playWar, type Way } from '../warplay';
 
 const fresh = (seed: string, difficulty: Difficulty) => createInitialState('war', 'Austhwaite', { seed, setup: { ...PRESETS.houses.setup, difficulty }, createdAt: 1 });
-const steps = (s: GameState, a: Omit<Extract<GameAction, { type: 'ADVANCE' }>, 'type'>) => processAction(s, { type: 'ADVANCE', ...a });
 const built = (s: GameState, ...kinds: string[]) => kinds.every(k => s.buildings.some(b => b.kind === k && b.up));
 
 interface Scene { way: Way; difficulty: Difficulty; from: number; years: number; stop: (s: GameState) => boolean; before?: (s: GameState) => GameState }
@@ -29,7 +28,7 @@ const SCENES: Record<string, Scene> = {
   fight: { way: 'ready', difficulty: 'hard', from: 6, years: 24, before: standing, stop: s => s.war!.fights.some(f => f.sideB === 0 && !f.b && f.round >= 3 && f.fellA + f.fellB > 1 && distance(mapFor(s.seed, 'houses'), f.node, s.buildings[0].node) <= 14) },
   // One building burnt already, and the next lot at the byre.
   burn: { way: 'careless', difficulty: 'gentle', from: 8, years: 34, stop: s => s.buildings.some(b => !b.up && b.masonAt > 0) && s.war!.bands.some(b => b.against === 0 && b.beasts > 0 && b.stage === 'home'), before: provoke },
-  siege: { way: 'raider', difficulty: 'gentle', from: 8, years: 40, before: s => provoke(tower(s)), stop: s => seasonOf(s.tick) === 3 && s.war!.sieges.some(x => x.against === 0 && s.tick - x.since > 150) },
+  siege: { way: 'raider', difficulty: 'gentle', from: 8, years: 40, before: s => provoke(tower(s)), stop: s => seasonOf(s.tick) === 3 && s.war!.sieges.some(x => x.against === 0 && s.tick - x.since > 40 && x.food > 3) },
   raid: { way: 'raider', difficulty: 'fair', from: 6, years: 24, stop: s => homesIn(s) >= 20 && s.war!.bands.some(b => b.side === 0 && b.stage === 'work' && b.aim === 'lift') },
   peace: { way: 'raider', difficulty: 'fair', from: 9, years: 30, stop: s => built(s, 'pele', 'watch', 'butts') && s.war!.feuds.some(f => f.heat > 15 && !f.truce) && !s.war!.bands.length && !count(s.guard!.men) && homesIn(s) >= 25 },
 };
@@ -61,7 +60,7 @@ function tower(s: GameState): GameState {
 }
 
 const args = process.argv.slice(2);
-if (process.env.TELL) { let last = 0; const x = SCENES[process.env.TELL]; const memo = {}; let s = playWar(fresh(args[0], x.difficulty), x.from * YEAR, x.way, memo); while (s.status === "active" && s.tick < x.years * YEAR) { if (s.tier > 0 && x.before) s = x.before(s); s = playWar(s, s.tick + 100, x.way, memo); for (const r of s.war!.reports) if (r.tick > last) console.log((1345 + r.tick / YEAR).toFixed(2), r.text); if (s.war!.reports.length) last = s.war!.reports[s.war!.reports.length - 1].tick; } console.log(s.war!.feuds, s.status); process.exit(0); }
+if (process.env.TELL) { let last = 0; const x = SCENES[process.env.TELL]; const memo = {}; let s = playWar(fresh(args[0], x.difficulty), x.from * YEAR, x.way, memo); while (s.status === "active" && s.tick < x.years * YEAR) { if (s.tier > 0 && x.before) s = x.before(s); s = playWar(s, s.tick + 100, x.way, memo); for (const r of s.war!.reports) if (r.tick > last) console.log((1345 + r.tick / YEAR).toFixed(2), r.text); if (s.war!.reports.length) last = s.war!.reports[s.war!.reports.length - 1].tick; } console.log(s.war!.feuds, s.status, s.tier, homesIn(s), s.buildings.filter(b => b.kind === "pele" || b.kind === "watch").map(b => [b.kind, b.up, b.level, b.stock.stone, b.first]), s.realm!.houses.map(h => [homesIn(h.dale), h.dale.guard!.dead])); process.exit(0); }
 for (const [name, x] of Object.entries(SCENES).filter(([n]) => !args.length || args.includes(n))) {
   let found: GameState | null = null;
   let where = '';
@@ -70,8 +69,9 @@ for (const [name, x] of Object.entries(SCENES).filter(([n]) => !args.length || a
     let s = playWar(fresh(`w${i}`, x.difficulty), x.from * YEAR, x.way, memo);
     while (s.status === 'active' && s.tick < x.years * YEAR && !found) {
       if (s.tier > 0 && x.before) s = x.before(s);
-      if (s.tick % 100 === 0) s = warTurnOf(s, x.way, memo);
-      s = s.war!.bands.length || s.war!.sieges.length ? steps(s, { ticks: 10 }) : playWar(s, s.tick + 100, x.way, memo);
+      // Every hundred ticks somebody looks at the dale; between, a step at a time while there is anybody abroad.
+      const near = s.war!.bands.length > 0 || s.war!.sieges.length > 0;
+      s = playWar(s, s.tick + (near ? 10 : 100 - (s.tick % 100)), x.way, memo, undefined, near ? 10 : 100 - (s.tick % 100));
       if (s.war && s.status === 'active' && x.stop(s)) { found = s; where = `w${i}`; }
     }
   }

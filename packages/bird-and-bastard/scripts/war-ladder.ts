@@ -118,8 +118,9 @@ function ways(n: number): void {
   const years = Number(opt('--years', '18'));
   for (const i of mine(n)) for (const d of (['gentle', 'fair', 'hard'] as const).filter(x => !only || x === only)) for (const way of ['careless', 'ready', 'raider'] as Way[]) {
     const k = `${d} ${way}`;
-    let raidsOn = 0; let last = 0; let warn = 0; let had = 0; let lifted = 0; const loads = new Map<number, number>();
+    let raidsOn = 0; let town = 0; let last = 0; let warn = 0; let had = 0; let lifted = 0; const loads = new Map<number, number>();
     const s = playWar(fresh(`ways${i}`, d), years * YEAR, way, {}, t => {
+      if (t.tick > 6 * YEAR && t.tier > 0) town += 100;
       for (const b of t.war!.bands) if (b.against === 0 && b.aim !== 'chase' && b.aim !== 'relieve' && b.id > last) { last = b.id; raidsOn++; }
       for (const a of alarms(t)) if (a.band.against === 0 && a.ticks > 0 && t.tick - a.band.seen < 100) { warn += a.ticks + t.tick - a.band.seen; had++; }
       for (const b of t.war!.bands) if (b.against === 0) loads.set(b.id, b.stage === 'home' ? b.beasts + b.loot.reduce((n, l) => n + l[1], 0) : 0);
@@ -129,6 +130,7 @@ function ways(n: number): void {
     add(`${k}: households`, homesIn(s));
     add(`${k}: raids`, raidsOn);
     if (s.tick > 6 * YEAR) add(`${k}: years`, (Math.min(s.tick, years * YEAR) - 6 * YEAR) / YEAR);
+    add(`${k}: tenths of a year a township`, Math.round((town * 10) / YEAR));
     add(`${k}: dead`, s.guard!.dead); add(`${k}: burnt`, s.guard!.burnt); add(`${k}: silver`, s.silver);
     for (const n of loads.values()) lifted += n;
     add(`${k}: lifted`, lifted); add(`${k}: warning`, warn); add(`${k}: warned`, had); add(`${k}: practice`, s.guard!.practice); add(`${k}: standing`, s.realm!.standing);
