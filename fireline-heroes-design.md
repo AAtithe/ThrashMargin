@@ -1120,3 +1120,10 @@ D1, U1 to U2), then the later rounds strand by strand.
 - 2026-12-25: A4 built (§3.4): rival Aces sense each other, duel and hold grudges; Major Kessel in Convoy North and the Bastion Line, carried in the campaign save; six sections in `drive-ace.ts`.
 - 2026-12-25: A5 built (§3.5): the Ace's ram in Overdrive with its stun, and her last stand; four sections in `drive-ace.ts`.
 - 2026-12-25: A6 built (§3.6): the Ace on foot takes the wheel of one of her own tanks, her prototype back only at home; four sections in `drive-ace.ts`.
+- 2026-12-26: round two checked together after merging main (swift aircraft): `npm run check` and
+  `npm run check:deep` pass. Ladder with heroes and Generals on (150 seeds per match, 1650 battles): Hard
+  beats Normal 89.0%, Normal beats Easy 98.3%, two battles unfinished (one frozen against frozen).
+  Campaign sweep (279 battles) is the same as main's in every cell but Fireline, the one mission round
+  two changed (the Combine's rigged Refinery): Normal 9/12 against main's 10/12, Hard 8/12 against 6/12.
+  Major Kessel's missions are not in the sweep; campaign-check wins them. The touch tour sticks on step 7
+  on the iPhone SE on this branch and, run the same way, on main too: it is not from this work.
