@@ -34,10 +34,13 @@ export function warTurnOf(s: GameState, way: Way, memo: Memo): GameState {
   if (s.guard!.posture !== (strong ? 'stand' : 'hide')) order({ type: 'POSTURE', posture: strong ? 'stand' : 'hide' });
   // From the fifth year on, a house that means to be ready builds and arms as one that has been raided already.
   if (s.tick > 4 * YEAR && homesIn(s) >= 12) memo.raided = s.tick;
-  if (memo.raided === s.tick && s.tier > 0 && !s.guard!.shut && inStore(s, 'stone') >= 8 && !s.buildings.some(b => b.kind === 'pele' || !b.up)) {
-    s = build(s, 'pele', true);
-    const b = s.buildings.find(x => x.kind === 'pele');
-    if (b) order({ type: 'FIRST', id: b.id, first: true });
+  // Butts first, for they take years; then a tower, begun before anything else that wants stone; then a beacon.
+  if (memo.raided === s.tick && s.tier > 0 && !s.guard!.shut) for (const [kind, good, n] of [['butts', 'timber', 6], ['pele', 'stone', 8], ['watch', 'timber', 10]] as const) {
+    if (s.buildings.some(b => b.kind === kind) || inStore(s, good) < n) continue;
+    s = build(s, kind, true);
+    const b = s.buildings.find(x => x.kind === kind);
+    if (b && kind === 'pele') order({ type: 'FIRST', id: b.id, first: true });
+    break;
   }
   for (const f of w.feuds) {
     const t = termsOf(s, f.house);

@@ -47,8 +47,8 @@ export const CLIMB = 3;
 export const SOFT = 4;
 export const FORD = 24;
 
-// ---- Watching.
-export const SIGHT = 25;
+// ---- Watching. A first beacon gives half a minute more of a neighbour's men than your own land does (measured: 150 ticks to 450).
+export const SIGHT = 45;
 export const SIGHT_LEVEL = 5;
 export const SIGHT_HEIGHT_MOST = 12;
 
@@ -59,7 +59,7 @@ export const HALL_HOLDS = 3;
 export const isTower = (b: Building): boolean => b.up && (b.kind === 'pele' || (b.kind === 'hall' && b.level >= HALL_HOLDS));
 export const roomIn = (b: Building): number => (isTower(b) ? b.level * ROOM : 0);
 /** Nothing within so many steps of a tower with people in it can be touched. */
-export const reachOf = (b: Building): number => 8 + b.level * 2;
+export const reachOf = (b: Building): number => 12 + b.level * 3;
 /** Ticks the gates stay shut after the last raider was seen coming, and how long when nobody was in sight at all. */
 export const ALL_QUIET = 100;
 export const FALSE_ALARM = 400;

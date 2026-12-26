@@ -60,6 +60,7 @@ export function reasons(s: GameState, b: Building): Reason[] {
     if (s.ale) add('Ale at the last feast', 10);
     if (b.level > 1) add('A sound house', (b.level - 1) * 3);
   }
+  if (s.guard && s.buildings.some(x => x.kind === 'pele' && x.up)) add('A tower to go to in time of trouble', 4);
   if (s.guard && s.guard.served > SERVICE) add('Its men were kept too long at the levy', s.guard.served > SERVICE * 2 ? -20 : -12);
   if (b.tenure === 'cottar' && s.chapter.stage === 'after') add('Hands are scarce now, and he knows it', -12);
   return out;

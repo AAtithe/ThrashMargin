@@ -3,7 +3,7 @@ import { distance } from './lattice';
 import { mapFor } from './maps';
 import { inStore } from './logistics';
 import { tell } from './tick';
-import { allOut, callUp, canCall, mostMen, shutUp, towers } from './warmen';
+import { allOut, callUp, canCall, mostMen, sendHome, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
 import { ALL_QUIET, MEN_A_LOAD, count, NERVE, noMen } from './warrules';
@@ -42,7 +42,11 @@ export function mind(t: Turn): void {
     watchGates(t, i);
     const seen = w.bands.filter(b => b.against === i && b.seen > 0 && b.stage !== 'gather');
     const siege = w.sieges.find(x => x.against === i);
-    if (!seen.length && !siege) continue;
+    if (!seen.length && !siege) {
+      // A neighbour does not keep men standing about for nobody.
+      if (i > 0 && count(t.peek(i).guard?.men ?? noMen()) && !w.bands.some(b => b.side === i)) sendHome(t.dale(i));
+      continue;
+    }
     const peek = t.peek(i);
     const g = peek.guard;
     if (!g || peek.status !== 'active' || (i === 0 && g.posture === 'none') || peek.tier < 1) continue;
