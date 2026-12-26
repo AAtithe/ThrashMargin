@@ -1,0 +1,29 @@
+import { drawLoad, BUILD, Sketch } from './art.js';
+const A = { timber: 'log', boards: 'boards', stone: 'stone', oats: 'sack', meal: 'sack', bread: 'bread', fish: 'fish', peat: 'peat' };
+const good = (g, z = 30) => { const c = document.createElement('canvas'); c.width = c.height = z * 2; c.style.width = c.style.height = z + 'px'; const q = c.getContext('2d'), k = z * 2 / (g === 'timber' || g === 'boards' ? 15 : 11); q.setTransform(k, 0, 0, k, z, z * 1.62); drawLoad(q, A[g], 0, 0); return c; };
+const bld = (k, z = 62) => { const c = document.createElement('canvas'); c.width = z * 2; c.height = z * 1.5; c.style.width = z + 'px'; const q = c.getContext('2d'), sc = z * 2 / (k === 'farm' ? 112 : k === 'chapel' ? 116 : 84); q.setTransform(sc, 0, 0, sc, z * 0.96, z * 0.98); BUILD[k](new Sketch(q, 5, 1), 0, 1); return c; };
+const fill = r => { r.querySelectorAll('[data-g]').forEach(e => e.prepend(good(e.dataset.g, +(e.dataset.z || 30)))); r.querySelectorAll('[data-b]').forEach(e => e.prepend(bld(e.dataset.b))); };
+const svg = d => `<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">${d}</svg>`;
+const IC = { build: '<path d="M5 16 17 6l12 10M8 14v14h18V14M14 28v-8h6v8"/>', path: '<path d="M7 29c0-9 20-7 20-15 0-6-9-6-13-9"/><circle cx="14" cy="5" r="2"/>', book: '<path d="M17 9C13 6 8 6 5 7v20c4-1 8-1 12 2 4-3 8-3 12-2V7c-3-1-8-1-12 2zm0 0v20"/>', people: '<circle cx="12" cy="11" r="4"/><circle cx="23" cy="13" r="3.4"/><path d="M4 28c0-7 16-7 16 0M22 21c5 0 8 2 8 7"/>', map: '<path d="M4 9l8-3 10 3 8-3v19l-8 3-10-3-8 3zM12 6v19M22 9v19"/>' };
+const stock = (s, g) => s.buildings.reduce((n, b) => n + (b.kind === 'hall' || b.kind === 'store' ? b.stock[g] : 0), 0);
+export function ui(kind, s, v, at) {
+  const r = document.getElementById('ui'); r.className = kind; const homes = s.buildings.reduce((n, b) => n + b.homes, 0);
+  const near = k => v.labels.filter(l => l.b.kind === k && l.house === 0).map(l => ({ l, p: at(l.x, l.y + 0.6, l.z) })).filter(q => q.p[0] > 330 && q.p[0] < innerWidth - 380 && q.p[1] > 180 && q.p[1] < innerHeight - 230)[0];
+  if (kind === 'morning') { const q = near('bakehouse') ?? near('mill') ?? near('farm'), [x, y] = q.p, X = 24, Y = 290;
+    r.innerHTML = `<div class="abs plate date"><h1>Summer 1357</h1><p>${homes} households, 0 hands free</p><div class="bar"><i></i></div></div>
+    <div class="abs chips"><div class="plate chip">7 homes had no fuel last winter</div><div class="plate chip w">The sawpit has no hands</div></div>
+    <div class="abs plate goods">${['peat', 'timber', 'bread', 'oats', 'boards'].map(g => `<div class="${stock(s, g) < 3 ? 'low' : ''}" data-g="${g}"><b>${stock(s, g)}</b>${g}</div>`).join('')}</div>
+    <svg class="abs" width="${innerWidth}" height="${innerHeight}" style="inset:0"><path d="M${x} ${y} L${X + 290} ${Y + 40}" stroke="#fffaec" stroke-width="3"/><circle cx="${x}" cy="${y}" r="8" fill="#ffc81e" stroke="#2b2418" stroke-width="2"/></svg>
+    <div class="abs plate card" style="left:${X}px;top:${Y}px"><h2>Bakehouse</h2><p>1 of 1 at work, 36 loads a year</p><p class="say">Waiting for peat. There is none in store.</p><span class="btn">Dig more peat</span><span class="btn q">Raise it</span></div>
+    <div class="abs plate dock">${[['build', 'Build', 1], ['path', 'Paths'], ['people', 'People'], ['book', 'Accounts'], ['map', 'Valley']].map(([i, t, on]) => `<div class="${on ? 'on' : ''}">${svg(IC[i])}${t}</div>`).join('')}</div>
+    <div class="abs plate speed"><span>II</span><span class="on">1×</span><span>2×</span><span>4×</span></div>`; }
+  if (kind === 'board') r.innerHTML = `<div class="abs rail"><h1>Build</h1><div class="cat"><span class="on">Food</span><span>Wood</span><span>Homes</span></div>${[['farm', 'Farm', '3 boards, 2 stone'], ['mill', 'Corn mill', '4 boards, 3 stone'], ['bakehouse', 'Bakehouse', '2 boards, 3 stone'], ['fishery', 'Fishery', '2 boards'], ['peat', 'Peat cutting', '2 boards'], ['cottage', 'Cottage', '3 boards, 1 stone'], ['chapel', 'Chapel', '4 boards, 5 stone']].map(([k, n, c], i) => `<div class="tile ${i === 4 ? 'on' : ''}" ><span data-b="${k}"></span><div><b>${n}</b><span>${c}</span></div></div>`).join('')}</div>
+    <div class="abs top"><div>Summer 1357</div><div>${homes} homes</div><div>13s</div><div class="go">Play</div></div>
+    <div class="abs chain">${[['Bread', [['oats', 'oats', ''], ['meal', 'meal', ''], ['bread', 'bread', 'bad']]], ['Building', [['timber', 'timber', 'bad'], ['boards', 'boards', 'mid'], ['stone', 'stone', 'mid']]], ['Warmth', [['peat', 'peat', ''], ['homes', 'homes', 'bad']]]].map(([t, l]) => `<div><h3>${t}</h3><div class="links">${l.map(([g, n, c], i) => `${i ? `<i class="${c}"></i>` : ''}${g === 'homes' ? `<div><span data-b="cottage"></span><br>${homes}</div>` : `<div data-g="${g}" data-z="34"><br>${stock(s, g)}</div>`}`).join('')}</div></div>`).join('')}</div>`;
+  if (kind === 'lantern') { const [x, y] = at(v.hall.x, v.hall.y + 0.4, v.hall.z), R = 150;
+    r.innerHTML = `<div class="abs shade"></div><div class="abs top"><h1>Winter, 1381</h1><p>110 households are indoors. Peat enough for 104 of them.</p></div>
+    ${[['Raise', 1], ['Stores', 1], ['Paths', 1], ['People', 1], ['Build near', 1], ['Rest', 0]].map(([t, on], i) => { const a = -Math.PI / 2 + i * Math.PI / 3; return `<div class="abs orb ${on ? '' : 'no'}" style="left:${x + Math.cos(a) * R * 1.12}px;top:${y + Math.sin(a) * R}px">${t}</div>`; }).join('')}
+    <div class="abs name" style="left:${x}px;top:${y - 26}px"><h2>Austhwaite Hall</h2></div>
+    <div class="abs foot"><div><p class="sm">What holds you back</p><h2>The path at the mill door. Fourteen loads wait there, and one man to carry them.</h2></div><div class="keys"><span>Build</span><span>Accounts</span><span>Valley</span><span>Pause</span><span class="on">Normal</span><span>Fast</span></div></div>`; }
+  fill(r);
+}
