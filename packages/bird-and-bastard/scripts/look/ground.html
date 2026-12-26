@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>wait</title>
+<!-- The ground alone. ?size=dale&seed=x&season=1&at=hall|beck|moss|crag|ford|fell|top&z=1.2&water=0&all=1 (the whole map, small)&t=4&fade=1 -->
+<body style="margin:0;background:#222"><canvas id="c" style="display:block"></canvas>
+<script type="module">
+import { mapFor } from '/src/sim/maps.ts';
+import { Ground, TOP } from '/src/game/ground.ts';
+import { GroundStore } from '/src/game/groundStore.ts';
+import { drawWater, drawCloudShade } from '/src/game/water.ts';
+const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
+const seed = get('seed', 'look'), size = get('size', 'dale'), m = mapFor(seed, size), gr = new Ground(m);
+let season = +get('season', 1);
+const c = document.getElementById('c'), dpr = devicePixelRatio, W = innerWidth, H = innerHeight;
+c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';
+const g = c.getContext('2d'), where = get('at', 'hall');
+const first = f => { const hx = m.hall % m.w, hy = Math.floor(m.hall / m.w); let b = 0, d = 1e9; m.ground.forEach((v, n) => { const k = Math.hypot(n % m.w - hx, Math.floor(n / m.w) - hy); if (f(n) && k < d) { d = k; b = n; } }); return b; };
+const n = where === 'beck' ? first(n => m.beck[n]) : where === 'moss' ? first(n => m.ground[n] === 's') : where === 'crag' ? first(n => m.ground[n] === 'c') : where === 'ford' ? first(n => m.ford[n]) : where === 'fell' ? Math.floor(m.w * 0.51) + m.w * 9 : where === 'top' ? m.hall % m.w : m.hall;
+let z = +get('z', 1.15); let [cx, cy] = gr.at(n);
+if (get('all')) { z = Math.min(W / gr.w, H / gr.h); cx = gr.w / 2; cy = gr.h / 2; }
+const l = Math.max(0, cx - W / 2 / z), t = Math.max(0, cy - H / 2 / z), r = l + W / z, b = t + H / z;
+const store = new GroundStore(gr, seed, size), start = performance.now(); let done = 0;
+const T0 = +get('t', 4); let dl = [];
+(function frame() {
+  requestAnimationFrame(frame);
+  const time = T0 + (performance.now() - start) / 1000;
+  if (get('fade') && done && performance.now() > done + 1500) season = (+get('season', 1) + 1) % 4;
+  g.setTransform(dpr * z, 0, 0, dpr * z, -l * dpr * z, -t * dpr * z);
+  const missing = store.draw(g, season, l, t, r, b);
+  const a = performance.now();
+  if (get('water', '1') === '1') drawWater(g, gr, l, t, r, b, time, season);
+  if (get('cloud', '1') === '1') drawCloudShade(g, l, t, r, b, time, season);
+  dl.push(performance.now() - a);
+  if (!missing && !done) { done = performance.now(); console.error('painted in', Math.round(done - start), 'ms'); document.title = 'ok'; }
+  if (dl.length === 90) console.error('water+cloud ms', dl.sort((a, b) => a - b)[45].toFixed(2));
+})();
+</script>

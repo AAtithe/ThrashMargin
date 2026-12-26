@@ -18,7 +18,8 @@ export const TOUR_DONE_KEY = 'bird_tour_done';
 /** What the screen is doing, for the steps that ask for a button rather than an order. */
 export interface TourScreen {
   s: GameState;
-  building: boolean;
+  /** The group of the build list that is open, if any. */
+  building: string | null;
   placing: Kind | null;
   view: View;
 }
@@ -26,7 +27,8 @@ interface Step {
   id: string;
   title: string;
   body: string;
-  target: string | null;
+  /** What to ring. Where there are several, the first that is on the screen: a list may have been shut again. */
+  target: string | readonly string[] | null;
   manual: boolean;
   done?: (now: TourScreen, start: TourScreen) => boolean;
 }
@@ -35,13 +37,13 @@ const joined = (s: GameState) => { const d = network(s).to(s.buildings[0].flag);
 
 export const STEPS: Step[] = [
   { id: 'welcome', title: 'Austhwaite, Lady Day 1345', body: 'You have married its heiress. The dale is a hall, a farm and six households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.', target: null, manual: true },
-  { id: 'stock', title: 'What is in store', body: 'Everything the dale owns, in loads. Bread for the year, and boards for a few buildings. The oats need a mill and an oven before the bread runs out.', target: '.bb-stock', manual: true },
-  { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. Open the list of buildings.', target: '[data-testid="build-open"]', manual: false, done: n => n.building || n.placing !== null },
-  { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: '[data-build="woodcutter"]', manual: false, done: n => n.placing === 'woodcutter' },
+  { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked and a red one is not. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
+  { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. The pictures here are the trades. Open Timber.', target: '[data-testid="rail-timber"]', manual: false, done: n => n.building === 'timber' || n.placing !== null },
+  { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: ['[data-build="woodcutter"]', '[data-testid="rail-timber"]'], manual: false, done: n => n.placing === 'woodcutter' },
   { id: 'place', title: 'Where he can reach the trees', body: 'White marks show where he may live. This spot stands by a good wood. Tap it.', target: '[data-testid="map-target"]', manual: false, done: (n, a) => cutters(n.s).length > cutters(a.s).length },
   { id: 'path', title: 'Give him a path', body: 'A building without a path gets nothing and sends nothing. You could tap any flag or path to lead one there. This button takes the quickest way.', target: '[data-testid="join"]', manual: false, done: (n, a) => joined(n.s) > joined(a.s) },
   { id: 'watch', title: 'Watch it come', body: 'A carrier brings the timber from the hall, flag to flag. A builder walks out after it. Press Fast if you like.', target: '[data-testid="speed"]', manual: false, done: n => cutters(n.s).some(b => b.up) },
-  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. When a sentence turns yellow, that is where to look first.', target: '[data-testid="side"]', manual: true },
+  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. When a sentence is red, that is where to look first.', target: '[data-testid="side"]', manual: true },
   { id: 'load', title: 'Find the bottleneck', body: 'This view paints every path by how hard its carrier works. Wide and red cannot keep up. Turn it on.', target: '[data-testid="view-load"]', manual: false, done: (n, a) => n.view === 'load' && a.view !== 'load' },
   { id: 'finish', title: 'The dale is yours', body: 'Next: a sawpit, then a mill by the beck and a bakehouse, all before the harvest. Peat too, for the winter. Each new cottage brings more hands, and every hand is needed.', target: null, manual: true },
 ];
@@ -67,6 +69,7 @@ interface Rect { top: number; left: number; width: number; height: number }
 
 export default function GuidedTour({ screen, index, setIndex, hidden }: { screen: TourScreen; index: number | null; setIndex: (i: number | null) => void; hidden?: boolean }) {
   const [rect, setRect] = useState<Rect | null>(null);
+  const [ringed, setRinged] = useState<string | null>(null);
   const [tall, setTall] = useState(210);
   const card = useRef<HTMLDivElement>(null);
   const now = useRef(screen);
@@ -82,8 +85,10 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
     let scrolled = false;
     const look = () => {
       raf = requestAnimationFrame(look);
-      const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
-      if (el && !scrolled) { scrolled = true; const r = el.getBoundingClientRect(); if (r.bottom > window.innerHeight || r.top < 0) el.scrollIntoView({ block: 'nearest' }); }
+      const at = [step.target ?? []].flat().find(t => document.querySelector(t)) ?? null;
+      const el = at ? document.querySelector<HTMLElement>(at) : null;
+      setRinged(at);
+      if (el && !scrolled) { scrolled = true; const r = el.getBoundingClientRect(); if (r.bottom > window.innerHeight || r.top < 0 || r.right > window.innerWidth || r.left < 0) el.scrollIntoView({ block: 'nearest', inline: 'center' }); }
       const r = el?.getBoundingClientRect();
       setRect(old => (!r ? null : old && Math.abs(old.top - r.top) < 0.5 && Math.abs(old.left - r.left) < 0.5 && Math.abs(old.width - r.width) < 0.5 && Math.abs(old.height - r.height) < 0.5 ? old : { top: r.top, left: r.left, width: r.width, height: r.height }));
       if (card.current) setTall(card.current.offsetHeight);
@@ -116,14 +121,14 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
   return (
     <>
       {step.target === null && <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 58, background: 'var(--ui-scrim)' }} />}
-      {rect && <div aria-hidden="true" data-tour-ring style={{ position: 'fixed', zIndex: 59, pointerEvents: 'none', top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, border: '3px solid var(--gorse)', borderRadius: 8, boxShadow: '0 0 0 2px var(--on-gorse)' }} />}
+      {rect && <div aria-hidden="true" data-tour-ring style={{ position: 'fixed', zIndex: 59, pointerEvents: 'none', top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, border: '3px solid var(--mark)', borderRadius: 8, boxShadow: '0 0 0 2px var(--on-mark)' }} />}
       <div
         ref={card}
         role="dialog"
         aria-label={step.title}
-        className="bb-slate"
+        className="bb-panel bb-tour"
         data-tour-step={step.id}
-        data-tour-target={step.target ?? undefined}
+        data-tour-target={ringed ?? undefined}
         data-tour-manual={step.manual ? '' : undefined}
         style={{ position: 'fixed', zIndex: 60, width, padding: 16, borderRadius: 8, boxShadow: '0 6px 26px rgba(0, 0, 0, 0.5)', ...place() }}
       >

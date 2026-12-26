@@ -429,7 +429,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   (`siteProblem`), which is what keeps them independent: anything that passes between houses goes through `realm.ts` and both
   books. The planner decides for them, so a change to it moves every neighbour: run `-- --deep` (150 valleys) after one.
   `npx tsx scripts/realm.ts <seed> <years>` prints a valley. `GROUND` in `drive.ts` holds the sums of the old grounds. The picture
-  (`src/game/`) reads the state and never the other way round; its squares are painted in workers.
+  (`src/game/`) reads the state and never the other way round; its squares are painted in workers. Everything that stands is drawn through `Stage`
+  in `kit.ts` (one projection, one sun, shadows on their own layer), and anything on or beside a path asks `ways.ts` where it runs, never `Ground.at`. A building's body, site, live parts and
+  worker's place come from one plan (`buildings/plans.ts`). Look at a change with `node scripts/look/look.cjs game s_sum out.png` (its header has the options; `--fps` times a frame; the
+  gallery pages beside it show every building, tree and person).
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.

@@ -1,5 +1,5 @@
-/** The slate panel beside the dale: whatever is chosen, or the state of the whole place when nothing is. */
-import { useMemo } from 'react';
+/** What the console says: of whatever is chosen, or of the whole place when nothing is. */
+import { useMemo, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
 import { Household } from './Manor';
@@ -9,13 +9,13 @@ import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';
 import { network } from '../sim/route';
 import { inStore, isHome } from '../sim/tick';
-import { isStore, wants } from '../sim/logistics';
+import { isStore, lacking, wants } from '../sim/logistics';
 import { closed, refusal, toolsFor, trackCost } from '../sim/orders';
 import { levelCap, needsFor, raiseCost, tierName } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck, type Why } from '../sim/why';
 import { objectives, finalAim } from '../sim/objectives';
-import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, seasonOf, yearOf } from '../sim/rules';
+import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import type { Picked } from '../game/scene';
 
@@ -24,6 +24,16 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 
 function Reason({ why }: { why: Why }) {
   return <p className="bb-why" data-tone={why.tone} data-testid="why">{why.text}</p>;
+}
+
+/** The thing chosen, at the head of its panel: its picture, its name and how it stands, edged by whether it does well. */
+function Head({ name, kind, tone, children }: { name: string; kind?: Kind; tone?: Why['tone']; children: ReactNode }) {
+  return (
+    <div className="bb-head" data-tone={tone}>
+      {kind && <span className="bb-thumb"><BuildingIcon kind={kind} width={58} /></span>}
+      <div><h2>{name}</h2><p className="bb-soft">{children}</p></div>
+    </div>
+  );
 }
 
 function Goods({ list }: { list: [Good, string][] }) {
@@ -62,13 +72,13 @@ function Raise({ state: s, b, act }: { state: GameState; b: Building; act: (a: G
   );
 }
 
-/** The last six pieces of news, the same thing said again counted and not repeated. */
-function latest(news: readonly News[]): (News & { times: number })[] {
+/** The last pieces of news, the same thing said again counted and not repeated. */
+export function latest(news: readonly News[], most = 6): (News & { times: number })[] {
   const out: (News & { times: number })[] = [];
   for (let i = news.length - 1; i >= 0; i--) {
     const had = out.find(n => n.text === news[i].text && when(n.tick) === when(news[i].tick));
     if (had) had.times++;
-    else if (out.length < 6) out.push({ ...news[i], times: 1 });
+    else if (out.length < most) out.push({ ...news[i], times: 1 });
     else break;
   }
   return out;
@@ -80,9 +90,22 @@ interface Props {
   act: (a: GameAction) => void;
   choose: (p: Picked, go?: boolean) => void;
   lead: (flag: number) => void;
+  /** Take up a building to place it. */
+  begin: (k: Kind) => void;
 }
 
-function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
+/** Where the trouble really is, when a building waits for something nobody has in store: at whoever makes it, or in there being nobody. */
+function Remedy({ state: s, b, choose, begin }: Props & { b: Building }) {
+  const g = b.up ? lacking(b) : GOODS.find(x => b.stock[x] < (RULES[b.kind].cost[x] ?? 0)) ?? null;
+  if (!g || inStore(s, g) > 0) return null;
+  const maker = s.buildings.find(x => RULES[x.kind].gives === g) ?? s.buildings.find(x => makes(x.kind, g));
+  if (maker) return <Button onClick={() => choose({ type: 'building', id: maker.id }, true)}>Go to the {RULES[maker.kind].name.toLowerCase()}</Button>;
+  const kind = BUILDABLE.find(k => RULES[k].gives === g && closed(s, k) === null);
+  return kind ? <Button tone="primary" onClick={() => begin(kind)}>Build a {RULES[kind].name.toLowerCase()}</Button> : null;
+}
+
+function BuildingPanel(props: Props & { b: Building }) {
+  const { state: s, b, act, lead } = props;
   const rule = RULES[b.kind];
   const why = whyBuilding(s, b);
   const joined = network(s).to(s.buildings[0].flag).has(b.flag);
@@ -91,13 +114,11 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
   const can = (a: GameAction) => refusal(s, a) === null;
   return (
     <>
-      <h2>{b.kind === 'chapel' && b.level > 1 ? 'Church' : rule.name}</h2>
-      {b.level > 1 && <p className="bb-soft">{LEVEL_NAME[b.level]}</p>}
-      <p className="bb-soft">
+      <Head name={b.kind === 'chapel' && b.level > 1 ? 'Church' : rule.name} kind={b.kind} tone={why.tone}>
         {!b.up ? `Being built: ${b.done} of ${cost.reduce((n, g) => n + (rule.cost[g] ?? 0), 0)} parts done`
           : b.kind === 'cottage' ? (isHome(b) ? `${b.homes > 1 ? `${b.homes} households, ${b.adults}` : `A household of ${b.adults}`} grown, giving ${many(handsOf(b), 'hand')}${b.homes < b.level ? `. Room for ${b.level - b.homes} more` : ''}` : 'No household yet')
-          : rule.staff ? `${b.staff} of ${rule.staff} at work` : rule.does}
-      </p>
+          : rule.staff ? `${b.staff} of ${rule.staff} at work` : rule.does}{b.level > 1 ? `. ${LEVEL_NAME[b.level]}` : ''}
+      </Head>
       <Reason why={why} />
       {b.kind === 'cottage' && isHome(b) && s.setup.manor && <Household state={s} b={b} act={act} />}
       {!b.up && <Goods list={cost.map(g => [g, `${b.stock[g]} of ${rule.cost[g]}`])} />}
@@ -124,6 +145,7 @@ function BuildingPanel({ state: s, b, act, lead }: Props & { b: Building }) {
       {b.up && s.setup.growth && <Raise state={s} b={b} act={act} />}
       <div className="bb-acts">
         {!joined && <Button tone="primary" onClick={() => lead(b.flag)} data-testid="lead">Lead a path from here</Button>}
+        {why.tone === 'stuck' && b.on && <Remedy {...props} />}
         {b.up && rule.staff > 0 && <Button onClick={() => act({ type: 'WORK', id: b.id, on: !b.on })}>{b.on ? 'Stop work here' : 'Start work again'}</Button>}
         {can({ type: 'FIRST', id: b.id, first: !b.first }) && <Button aria-pressed={b.first} onClick={() => act({ type: 'FIRST', id: b.id, first: !b.first })}>{b.first ? 'Served first' : 'Serve this first'}</Button>}
         {joined && <Button onClick={() => lead(b.flag)}>Lead another path</Button>}
@@ -140,8 +162,9 @@ function TheirsPanel({ state: s, house, id }: { state: GameState; house: number;
   if (!b) return null;
   return (
     <>
-      <h2>{b.kind === 'hall' ? `${d.name} Hall` : b.kind === 'chapel' && b.level > 1 ? 'Church' : RULES[b.kind].name}</h2>
-      <p className="bb-soft">Held by {houseName(s, house)}{b.level > 1 ? `. ${LEVEL_NAME[b.level]}` : ''}</p>
+      <Head name={b.kind === 'hall' ? `${d.name} Hall` : b.kind === 'chapel' && b.level > 1 ? 'Church' : RULES[b.kind].name} kind={b.kind}>
+        Held by {houseName(s, house)}{b.level > 1 ? `. ${LEVEL_NAME[b.level]}` : ''}
+      </Head>
       <Reason why={whyBuilding(d, b)} />
       {b.kind === 'cottage' && b.homes > 0 && <p>{many(b.homes, 'household')}, {b.adults} grown.</p>}
       {isStore(b) && <Goods list={GOODS.filter(g => b.stock[g] > 0).map(g => [g, String(b.stock[g])])} />}
@@ -169,8 +192,7 @@ export function SidePanel(props: Props) {
       const track = refusal(s, { type: 'TRACK', road: r.id });
       return (
         <>
-          <h2>{r.track ? 'Stoned track' : 'Path'}</h2>
-          <p className="bb-soft">{many(r.path.length - 1, 'step')}, {Math.round(r.len / TICKS_PER_SECOND)} seconds end to end{r.pony ? '. A pony doubles its load' : ''}</p>
+          <Head name={r.track ? 'Stoned track' : 'Path'} tone={whyRoad(s, r).tone}>{many(r.path.length - 1, 'step')}, {Math.round(r.len / TICKS_PER_SECOND)} seconds end to end{r.pony ? '. A pony doubles its load' : ''}</Head>
           <Reason why={whyRoad(s, r)} />
           <p>Its carrier worked {l.share} parts in a hundred of the last season. {l.waiting ? `${many(l.waiting, 'load')} waiting for it now.` : 'Nothing waits for it.'}</p>
           <div className="bb-acts">
@@ -190,8 +212,7 @@ export function SidePanel(props: Props) {
       const lift = refusal(s, { type: 'REMOVE_FLAG', flag: f.id });
       return (
         <>
-          <h2>Flag</h2>
-          <p className="bb-soft">{many(net.roadsAt(f.id).length, 'path')} meet here</p>
+          <Head name="Flag" tone={f.goods.length >= FLAG_CAP ? 'stuck' : 'good'}>{net.roadsAt(f.id).length === 1 ? 'One path ends here' : `${many(net.roadsAt(f.id).length, 'path')} meet here`}</Head>
           <Reason why={f.goods.length >= FLAG_CAP ? { tone: 'stuck', text: `Full. It holds ${FLAG_CAP} loads, and nobody can set down another.` } : { tone: 'good', text: f.goods.length ? `${many(f.goods.length, 'load')} waiting, of ${FLAG_CAP} it can hold.` : 'Nothing is waiting here.' }} />
           {count.length > 0 && <Goods list={count.map(([g, n]) => [g, String(n)])} />}
           <div className="bb-acts">
@@ -207,17 +228,16 @@ export function SidePanel(props: Props) {
   const story = s.setup.mode === 'story';
   return (
     <>
-      <h2>{s.name}</h2>
-      <p className="bb-soft">Tap a building, a path or a flag to ask after it.</p>
-      <h3>What is held up</h3>
+      <h3 className="bb-rule">What is held up</h3>
       <ul className="bb-lines" data-testid="stuck">
         {stuck.length === 0 && <li>Nothing. Everybody has what they need.</li>}
         {stuck.slice(0, 5).map(x => <li key={`${x.kind}${x.id}`}><button type="button" onClick={() => choose({ type: x.kind, id: x.id }, true)}>{x.n > 1 ? x.text.replace(':', ` (${x.n}):`) : x.text}</button></li>)}
         {stuck.length > 5 && <li className="bb-soft">And {stuck.length - 5} more.</li>}
       </ul>
+      <p className="bb-soft">Tap a building, a path or a flag to ask after it.</p>
       {s.setup.growth && (
         <>
-          <h3 data-testid="tier">{s.tier === TIERS.length - 1 ? 'An honour' : `${/^[AEIOU]/.test(tierName(s.tier)) ? 'An' : 'A'} ${tierName(s.tier).toLowerCase()}, and to be ${/^[AEIOU]|^Honour/.test(tierName(s.tier + 1)) ? 'an' : 'a'} ${tierName(s.tier + 1).toLowerCase()}`}</h3>
+          <h3 className="bb-rule" data-testid="tier">{s.tier === TIERS.length - 1 ? 'An honour' : `${/^[AEIOU]/.test(tierName(s.tier)) ? 'An' : 'A'} ${tierName(s.tier).toLowerCase()}, and to be ${/^[AEIOU]|^Honour/.test(tierName(s.tier + 1)) ? 'an' : 'a'} ${tierName(s.tier + 1).toLowerCase()}`}</h3>
           {s.tier === TIERS.length - 1 ? <p>There is no greater dale in Cumberland. {s.ponies ? `${many(s.ponies, 'pony', 'ponies')} on its tracks.` : ''}</p> : (
             <ul className="bb-lines">
               {needsFor(s, s.tier + 1).map(n => <li key={n.text} className="bb-aim"><span>{n.text}</span><b data-tone={n.now >= n.need ? 'good' : undefined}>{n.now >= n.need ? 'Done' : n.need === 1 ? 'Not yet' : `${n.now} of ${n.need}`}</b></li>)}
@@ -227,7 +247,7 @@ export function SidePanel(props: Props) {
       )}
       {story && !s.setup.growth && (
         <>
-          <h3>Aims</h3>
+          <h3 className="bb-rule">Aims</h3>
           <ul className="bb-lines">
             {objectives(s).map(o => {
               const met = s.chapter.met.includes(o.id);
@@ -238,7 +258,9 @@ export function SidePanel(props: Props) {
           </ul>
         </>
       )}
-      <h3>News</h3>
+      <h3 className="bb-rule">In store</h3>
+      <StockBar state={s} />
+      <h3 className="bb-rule">News</h3>
       <ul className="bb-lines">
         {latest(s.news).map((n, i) => <li key={`${n.tick}/${i}/${n.text}`} data-tone={n.tone}>{n.text}{n.times > 1 ? ` (${n.times} times)` : ''} <span className="bb-soft">{when(n.tick)}</span></li>)}
       </ul>
@@ -246,55 +268,55 @@ export function SidePanel(props: Props) {
   );
 }
 
-export function BuildList({ state: s, pick }: { state: GameState; pick: (k: Kind) => void }) {
+/** The rail's groups: what each trade is for. A picture stands for each. */
+export const GROUPS: readonly { id: string; name: string; art: Kind; kinds: readonly Kind[] }[] = [
+  { id: 'food', name: 'Food', art: 'farm', kinds: ['farm', 'mill', 'bakehouse', 'fishery', 'meadow', 'vaccary', 'malthouse', 'brewhouse'] },
+  { id: 'timber', name: 'Timber', art: 'sawpit', kinds: ['woodcutter', 'sawpit', 'coppice'] },
+  { id: 'stone', name: 'Stone', art: 'quarry', kinds: ['quarry', 'slate'] },
+  { id: 'fuel', name: 'Fuel', art: 'peat', kinds: ['peat', 'charcoal'] },
+  { id: 'homes', name: 'Homes', art: 'cottage', kinds: ['cottage', 'chapel'] },
+  { id: 'stores', name: 'Stores', art: 'store', kinds: ['store', 'stable', 'bridge', 'market', 'quay'] },
+  { id: 'cloth', name: 'Cloth', art: 'weaver', kinds: ['sheepfold', 'weaver', 'fulling', 'tannery'] },
+  { id: 'iron', name: 'Iron', art: 'smithy', kinds: ['ironpit', 'bloomery', 'smithy'] },
+];
+/** The groups with something in them this dale may build today. */
+export const groupsOpen = (s: GameState) => GROUPS.filter(x => x.kinds.some(k => closed(s, k) === null));
+
+export function BuildList({ state: s, group, pick }: { state: GameState; group: string; pick: (k: Kind) => void }) {
   const have = useMemo(() => Object.fromEntries(GOODS.map(g => [g, inStore(s, g)])) as Record<Good, number>, [s]);
-  const list = (kinds: readonly Kind[]) => (
-    <ul>
-      {kinds.map(k => {
-        const r = RULES[k];
-        return (
-          <li key={k}>
-            <button type="button" className="bb-item" data-build={k} onClick={() => pick(k)}>
-              <BuildingIcon kind={k} />
-              <span style={{ color: 'inherit' }}><b>{r.name}</b><span>{r.does}{r.staff ? `. ${many(r.staff, 'hand')}` : ''}</span></span>
-              <span className="bb-cost" style={{ color: 'inherit' }}>
-                {toolsFor(s, k) > 0 && <i data-short={toolsFor(s, k) > s.silver ? '' : undefined}>{money(toolsFor(s, k))}</i>}
-                {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}>{r.cost[g]} {GOOD_NAME[g]}{have[g] < (r.cost[g] ?? 0) ? ` (have ${have[g]})` : ''}</i>)}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-  const open = BUILDABLE.filter(k => closed(s, k) === null);
-  if (!s.setup.growth) return list(open);
-  const later = BUILDABLE.filter(k => RULES[k].tier === s.tier + 1);
+  const kinds = GROUPS.find(x => x.id === group)?.kinds ?? [];
+  const open = kinds.filter(k => closed(s, k) === null);
+  const later = s.setup.growth ? kinds.filter(k => RULES[k].tier === s.tier + 1) : [];
   return (
     <>
-      {GROUPS.map(([name, kinds]) => {
-        const now = kinds.filter(k => open.includes(k));
-        return now.length > 0 && <div key={name}><h3>{name}</h3>{list(now)}</div>;
-      })}
+      <ul>
+        {open.map(k => {
+          const r = RULES[k];
+          const gear = toolsFor(s, k);
+          return (
+            <li key={k}>
+              <button type="button" className="bb-item" data-build={k} onClick={() => pick(k)}>
+                <span className="bb-thumb"><BuildingIcon kind={k} width={62} /></span>
+                <span className="bb-what"><b>{r.name}</b><span>{r.does}{r.staff ? `. ${many(r.staff, 'hand').replace(' ', '\u00a0')}` : ''}</span></span>
+                <span className="bb-cost">
+                  {gear > 0 && <i data-short={gear > s.silver ? '' : undefined}>{money(gear)}</i>}
+                  {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}><GoodIcon good={g} size={18} />{r.cost[g]} {GOOD_NAME[g]}{have[g] < (r.cost[g] ?? 0) ? `, have ${have[g]}` : ''}</i>)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
       {later.length > 0 && <p className="bb-soft">Once the dale is a {tierName(s.tier + 1).toLowerCase()}: {later.map(k => RULES[k].name.toLowerCase()).join(', ')}.</p>}
     </>
   );
 }
 
-/** The build list of a dale with growth, by what each trade is for. */
-const GROUPS: readonly [string, readonly Kind[]][] = [
-  ['Homes and ways', ['cottage', 'store', 'chapel', 'bridge', 'stable', 'market', 'quay']],
-  ['Wood and stone', ['woodcutter', 'coppice', 'sawpit', 'quarry', 'slate']],
-  ['Food and fuel', ['farm', 'mill', 'bakehouse', 'peat', 'fishery', 'meadow', 'vaccary', 'malthouse', 'brewhouse']],
-  ['Cloth and leather', ['sheepfold', 'weaver', 'fulling', 'tannery']],
-  ['Iron', ['ironpit', 'charcoal', 'bloomery', 'smithy']],
-];
-
-/** The stock in store, along the top. */
+/** Everything in store. */
 export function StockBar({ state: s }: { state: GameState }) {
   return (
     <ul className="bb-stock" aria-label="In store">
-      {goodsSeen(s).map(g => <li key={g} title={GOOD_NAME[g]}><GoodIcon good={g} size={22} /><span className="kit-sr-only">{GOOD_NAME[g]}</span>{inStore(s, g)} <small>{g}</small></li>)}
+      {goodsSeen(s).map(g => <li key={g}><GoodIcon good={g} size={22} /><small>{GOOD_NAME[g]}</small><b data-tone={inStore(s, g) ? undefined : 'none'}>{inStore(s, g)}</b></li>)}
     </ul>
   );
 }

@@ -75,7 +75,7 @@ export default function Lobby() {
   return (
     <div className="bb-page">
       <PortalNav />
-      <div className="bb-hero"><img src={`${import.meta.env.BASE_URL}hero.webp`} alt="Austhwaite in 1345: a timber hall, thatched cottages and a river under the fells" width="1600" height="640" /></div>
+      <div className="bb-hero"><img src={`${import.meta.env.BASE_URL}hero.webp`} alt="Austhwaite in 1357: a timber hall, thatched cottages and a river under the fells" width="1600" height="640" /></div>
       <main>
         <h1>{TITLE}</h1>
         <p className="bb-lede">

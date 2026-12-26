@@ -519,6 +519,16 @@ In order: gunners, boats on tarns, traits, the deer park, lawsuits, the third on
 
 ## 15. Look, sound and screen
 
+**The look changed again on 2026-12-26, to a medieval Fireline, by the owner's choice** (`prototypes/bird-ideas/6-medieval-fireline.webp`). It replaces the
+flat look described next and the screen described at the end of this section; the flat look's outlines, bright colours and side panel are gone.
+
+- Seen from high above and a little to the south, as Fireline is. Buildings, trees and people stand up and throw one another's shadows by one sun (`src/game/kit.ts`). No outlines.
+- Real ground: grass, bracken, crag, bog, curving river. One wind moves smoke, corn, trees, flags and cloud shadow. Each season has its own light and weather, and turns over about five seconds.
+- People walk by distance along the path as it really runs, and do the work of their trade only while there is work in hand. Motion off stills all of it.
+- Flags are blue for you, and each neighbour has a colour, the same on the small map and in the Land view: you are blue there now, not yellow. A full flag of yours turns yellow.
+- The screen is Fireline's: a rail of trades at the left, a console at the right (silver, hands, small map, what is building, what is held up), messages at the lower left, and supply chains along
+  the bottom, green, amber or red. Every figure is read from the state. Oak and brass in dark mode, oak and parchment in light.
+
 **The look changed on 2026-12-25, by the owner's word: "too shaded", with harder lines wanted, closer to the old settlement games.** This replaces
 "painted realism" wherever it is described below; plans, buildings, seasons and screens are as they were. All of it is still original and drawn by code.
 
@@ -797,3 +807,18 @@ summons (D8). A marriage binds two houses to keep out of court, and carries no o
 
 Known weaknesses: the scripted house rarely builds far from its hall, so for it land is more a rank than a need. Whether a person feels the want of it is for the owner to say. A neighbour with
 over £100 has little to spend it on, as an honour had before land was for sale.
+
+### 2026-12-26: the medieval Fireline picture
+
+The picture, the animation and the screens were rebuilt; no rule and no save changed. New in `src/game/`: `kit.ts` (projection, sun, walls, roofs), `buildings/` (30 kinds by level, building sites, live parts),
+`people.ts`, `flora.ts`, `water.ts`, `fx.ts` (wind, smoke, weather, light), `ways.ts` (where a path really runs), `laid.ts` (paths, scrub and shadows, kept in squares), `sprites.ts` (pictures kept once drawn).
+`art.js` is gone. A step of a path is now 64 by 55 pixels, not 34 by 20.
+
+| Measured without a graphics card, 1440 by 860, paused | Before | Now |
+|---|---|---|
+| Small dale, a frame | 4.9 ms | 7.5 ms |
+| Four houses, 110 households in yours | 51 ms | 10.6 ms |
+| Script in the lobby, gzip | 157 KB | 110 KB, and 157 KB more when a dale opens |
+
+Known weaknesses: at Faster people cover ground at more than 200 pixels a second, more than legs can, so their legs blur. Zooming can cost a single frame of about a tenth of a second without a graphics card.
+People on a bridge are drawn over its near rail. Garden trees cannot be felled, and could be taken for timber. No real phone has been tried.

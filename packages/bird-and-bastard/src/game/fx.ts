@@ -1,0 +1,342 @@
+/**
+ * The weather and the air: one wind that everything moves in, smoke, snow, rain, falling leaves, firelight and the
+ * light over the whole picture. Drawing only. Everything here is a pure function of where it is and the time `t` in
+ * seconds, so a still picture (motion off) is simply one moment of it.
+ *
+ * Soft shapes are painted once on small canvases and drawn many times: a gradient made afresh for every puff is what
+ * makes smoke dear.
+ */
+import { stream, type Ctx } from './kit';
+
+const TAU = Math.PI * 2;
+const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
+const ease = (v: number): number => { const k = clamp(v); return k * k * (3 - 2 * k); };
+const frac = (v: number): number => v - Math.floor(v);
+/** A fixed number from 0 to 1 for a pair of whole numbers. */
+const hash = (a: number, b: number): number => {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul((b | 0) + 0x165667b1, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+const sprites = new Map<string, HTMLCanvasElement>();
+function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  let c = sprites.get(key);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    draw(c.getContext('2d')!);
+    sprites.set(key, c);
+  }
+  return c;
+}
+
+/**
+ * How hard the wind blows at this moment and place: about 0.1 in a lull, 0.5 as a rule, 1.2 in a gust. It always blows
+ * from the west, so gusts are seen to cross the land from left to right at about 150 px a second. `x` and `y` are
+ * pixels of the picture's ground.
+ */
+export function wind(t: number, x: number, y = 0): number {
+  const s = x + y * 0.38;
+  const gust = Math.max(0, Math.sin(s * 0.0024 - t * 0.36 + 0.6));
+  return clamp(0.4 + 0.17 * Math.sin(s * 0.0051 - t * 0.78) + 0.11 * Math.sin(s * 0.0132 - t * 1.75 + 1.3) + 0.06 * Math.sin(s * 0.031 - t * 3.7 + y * 0.01) + 0.55 * gust * gust * gust * gust, 0.06, 1.3);
+}
+
+/**
+ * How far a growing thing leans, as sideways pixels for each pixel of height: pressed over by the wind, and rocking
+ * about that at its own pace. `give` is 1 for an oak's crown, 1.6 for a birch, 3 for bracken or a sapling, and `id`
+ * keeps neighbours out of step.
+ */
+export function sway(t: number, x: number, y: number, id: number, give = 1): number {
+  const w = wind(t, x, y);
+  const own = hash(id, 3);
+  // A light thing answers the wind quickly; a heavy one is slow.
+  const pace = (1.35 + own * 0.5) * Math.sqrt(0.6 + give * 0.4);
+  const rock = Math.sin(t * pace + own * TAU) * 0.62 + Math.sin(t * pace * 1.83 + hash(id, 4) * TAU) * 0.28 + Math.sin(t * pace * 3.1 + hash(id, 5) * TAU) * 0.1;
+  return give * (w * 0.03 - 0.008 + rock * w * 0.021);
+}
+
+// ------------------------------------------------------------------------------------------------------------- smoke
+
+/** A puff: a loose heap of soft lumps, paler on the side of the light. Several, so no two in a column match. */
+function puff(n: number, tone: 'smoke' | 'dust'): HTMLCanvasElement {
+  return sprite(`puff/${tone}/${n}`, 40, 40, g => {
+    g.scale(0.625, 0.625);
+    const r = stream(n * 71 + 5);
+    const lump = (x: number, y: number, q: number, c: string, a: number) => {
+      const m = g.createRadialGradient(x, y, 0, x, y, q);
+      m.addColorStop(0, `rgba(${c},${a})`);
+      m.addColorStop(0.5, `rgba(${c},${a * 0.5})`);
+      m.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = m;
+      g.fillRect(x - q, y - q, q * 2, q * 2);
+    };
+    const dark = tone === 'smoke' ? '126,128,130' : '122,100,72';
+    const pale = tone === 'smoke' ? '222,220,212' : '186,162,124';
+    for (let i = 0; i < 9; i++) { const a = r() * TAU; const d = r() * 13; lump(33 + Math.cos(a) * d, 34 + Math.sin(a) * d, 9 + r() * 9, dark, 0.34); }
+    for (let i = 0; i < 8; i++) { const a = r() * TAU; const d = r() * 11; lump(28 + Math.cos(a) * d, 28 + Math.sin(a) * d, 6 + r() * 8, pale, 0.3); }
+  });
+}
+
+/**
+ * Smoke from a chimney at (x, y). It leaves warm and quick, slows, spreads, thins, and is carried off by the wind;
+ * `k` is its size (1 for a cottage) and `blow` what `wind` gives there. Give each chimney its own `t` offset, or let
+ * its place do it. `N` is how many puffs are in it: fewer will do from far off.
+ */
+export function smoke(g: Ctx, x: number, y: number, t: number, k = 1, blow = 0.4, N = 18): void {
+  const id = Math.round(x * 3 + y * 7);
+  const beat = t * 0.105 + hash(id, 1);
+  const was = g.globalAlpha;
+  for (let i = 0; i < N; i++) {
+    const s = beat + i / N;
+    const n = Math.floor(s);
+    const a = s - n;
+    // Each puff is a different one the next time round.
+    const h = hash(id + i * 13, n);
+    const h2 = hash(id + i * 29, n + 7);
+    const rise = 42 * Math.pow(a, 0.72) * (1.12 - blow * 0.38);
+    const carry = blow * 58 * Math.pow(a, 1.55) + a * 5;
+    const curl = Math.sin(a * 8.5 + h * TAU + t * 0.35) * 4.2 * a;
+    const r = (2.5 + 11.5 * Math.pow(a, 0.86) * (0.8 + h2 * 0.45)) * k;
+    const thick = ease(a / 0.07) * Math.pow(1 - a, 1.45) * (0.6 + h * 0.24);
+    if (thick < 0.012) continue;
+    const px = x + (carry + curl) * k;
+    const py = y - (rise + Math.cos(a * 7 + h * 5) * 1.8 * a) * k;
+    g.globalAlpha = was * thick;
+    g.drawImage(puff(Math.floor(h2 * 9), 'smoke'), px - r * 1.15, py - r, r * 2.3, r * 2);
+  }
+  g.globalAlpha = was;
+}
+
+/** Dust knocked up by a falling tree, a load set down or a mason's hammer. `age` 0 to 1 is its whole life. */
+export function drawDust(g: Ctx, x: number, y: number, age: number, k = 1, id = 0): void {
+  if (age <= 0 || age >= 1) return;
+  const was = g.globalAlpha;
+  const out = 1 - Math.pow(1 - age, 3);
+  for (let i = 0; i < 7; i++) {
+    const a = hash(id, i) * TAU;
+    const d = (3 + hash(id, i + 20) * 10) * out * k;
+    const r = (2 + 5.5 * out * (0.6 + hash(id, i + 40) * 0.7)) * k;
+    g.globalAlpha = was * 0.62 * Math.pow(1 - age, 1.5);
+    g.drawImage(puff(i % 5, 'dust'), x + Math.cos(a) * d - r, y + Math.sin(a) * d * 0.42 - out * 4 * k * hash(id, i + 60) - r, r * 2, r * 1.7);
+  }
+  g.globalAlpha = was;
+}
+
+/** A splash: drops thrown up and falling back, and a ring going out. `age` 0 to 1. */
+export function drawSplash(g: Ctx, x: number, y: number, age: number, k = 1, id = 0): void {
+  if (age <= 0 || age >= 1) return;
+  g.save();
+  g.translate(x, y);
+  g.scale(k, k);
+  const fade = 1 - age;
+  g.lineWidth = 0.7;
+  for (const [w, a] of [[1, 0.5], [0.6, 0.34]]) { g.strokeStyle = `rgba(214,232,234,${a * fade})`; g.beginPath(); g.ellipse(0, 0, (1.5 + 8.5 * Math.sqrt(age)) * w, (0.7 + 3.9 * Math.sqrt(age)) * w, 0, 0, TAU); g.stroke(); }
+  g.fillStyle = `rgba(232,243,244,${0.85 * Math.sqrt(fade)})`;
+  g.beginPath();
+  for (let i = 0; i < 9; i++) {
+    const a = hash(id, i) * TAU;
+    const v = 0.55 + hash(id, i + 11) * 0.45;
+    // Thrown up and brought back by its own weight.
+    const z = 27 * v * age - 30 * age * age;
+    if (z < 0) continue;
+    const q = 0.75 * (1 - age * 0.5);
+    const px = Math.cos(a) * 9 * v * age;
+    const py = Math.sin(a) * 4 * v * age - z;
+    g.moveTo(px + q, py);
+    g.ellipse(px, py, q * 0.8, q * (1 + Math.abs(0.45 - age)), 0, 0, TAU);
+  }
+  g.fill();
+  g.restore();
+}
+
+/** Firelight on whatever is round it, never quite steady: `r` is how far it reaches. */
+export function glow(g: Ctx, x: number, y: number, r: number, t: number): void {
+  const id = Math.round(x * 5 + y * 11);
+  const h = hash(id, 1) * 40;
+  const flick = 0.8 + 0.09 * Math.sin(t * 7.1 + h) + 0.07 * Math.sin(t * 11.7 + h * 2.3) * Math.sin(t * 1.9 + h) + 0.04 * Math.sin(t * 23 + h);
+  const c = sprite('glow', 96, 96, q => {
+    const m = q.createRadialGradient(48, 48, 0, 48, 48, 48);
+    m.addColorStop(0, 'rgba(255,164,82,.6)');
+    m.addColorStop(0.18, 'rgba(246,134,54,.34)');
+    m.addColorStop(0.5, 'rgba(214,92,32,.12)');
+    m.addColorStop(1, 'rgba(200,84,24,0)');
+    q.fillStyle = m;
+    q.fillRect(0, 0, 96, 96);
+  });
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  g.globalAlpha *= flick;
+  const q = r * (0.95 + flick * 0.06);
+  g.drawImage(c, x - q, y - q * 0.72, q * 2, q * 1.44);
+  g.restore();
+}
+
+// ----------------------------------------------------------------------------------------------------------- weather
+
+/** How hard it rains now, 0 to 1: a shower of half a minute or so every few minutes, coming on and passing off. */
+export function rainAt(t: number): number {
+  const n = Math.floor(t / 150);
+  const start = 40 + hash(n, 91) * 60;
+  const long = 24 + hash(n, 92) * 22;
+  const s = t - n * 150 - start;
+  return s < 0 || s > long ? 0 : ease(s / 6) * ease((long - s) / 8) * (0.55 + 0.45 * hash(n, 93));
+}
+
+function snow(g: Ctx, w: number, h: number, t: number, density: number): void {
+  // Three depths: far flakes are small, faint and slow; near ones large, soft and quick.
+  const flake = sprite('flake', 16, 16, q => { const m = q.createRadialGradient(8, 8, 0, 8, 8, 8); m.addColorStop(0, 'rgba(250,252,255,1)'); m.addColorStop(0.55, 'rgba(244,248,252,.85)'); m.addColorStop(1, 'rgba(236,242,250,0)'); q.fillStyle = m; q.fillRect(0, 0, 16, 16); });
+  const was = g.globalAlpha;
+  const area = (w * h) / 1e6;
+  [[340, 1.7, 20, 0.75], [180, 2.4, 34, 0.9], [36, 3.8, 58, 0.7]].forEach(([n, r, v, a], d) => {
+    g.globalAlpha = was * a;
+    for (let i = 0, k = Math.round(n * area * density); i < k; i++) {
+      const p = hash(i, d * 10 + 1);
+      const q = hash(i, d * 10 + 2);
+      const own = 0.75 + hash(i, d * 10 + 3) * 0.5;
+      const y = frac(q + (t * v * own) / (h + 20)) * (h + 20) - 10;
+      const blow = wind(t, (p * w) / 2) - 0.4;
+      const x = frac(p + (t * v * 0.42 * own + blow * 26 * (d + 1) * 0.5 + Math.sin(t * (0.7 + own * 0.7) + i) * (3 + d * 3)) / (w + 20)) * (w + 20) - 10;
+      const s = r * own;
+      g.drawImage(flake, x - s, y - s, s * 2, s * 2);
+    }
+  });
+  g.globalAlpha = was;
+}
+
+function rain(g: Ctx, w: number, h: number, t: number, density: number): void {
+  const area = (w * h) / 1e6;
+  g.lineCap = 'butt';
+  for (const [d, n, len, v, a, lw] of [[0, 360, 10, 560, 0.24, 0.8], [1, 170, 17, 780, 0.32, 1.05]]) {
+    g.strokeStyle = `rgba(206,218,226,${a * Math.min(1, 0.4 + density)})`;
+    g.lineWidth = lw;
+    g.beginPath();
+    for (let i = 0, k = Math.round(n * area * density); i < k; i++) {
+      const own = 0.85 + hash(i, d + 53) * 0.3;
+      const fall = hash(i, d + 51) + (t * v * own) / (h + 40);
+      const y = frac(fall) * (h + 40) - 20;
+      const x = frac(hash(i, d + 57) + Math.floor(fall) * 0.618) * (w + 60) - 30 + y * 0.16;
+      g.moveTo(x, y);
+      g.lineTo(x + len * 0.16, y + len);
+    }
+    g.stroke();
+  }
+  // Where the drops land.
+  g.strokeStyle = `rgba(214,226,232,${0.36 * Math.min(1, density + 0.3)})`;
+  g.lineWidth = 0.7;
+  g.beginPath();
+  for (let i = 0, k = Math.round(110 * area * density); i < k; i++) {
+    const s = t * 2.6 + hash(i, 71);
+    const n = Math.floor(s);
+    const a = s - n;
+    const x = hash(i, n) * w;
+    const y = hash(i + 999, n) * h;
+    const r = 0.6 + a * 2.2;
+    g.moveTo(x + r, y);
+    g.ellipse(x, y, r, r * 0.45, 0, 0, TAU);
+  }
+  g.stroke();
+}
+
+function leaves(g: Ctx, w: number, h: number, t: number, density: number): void {
+  const C = ['#c08a3a', '#9a6229', '#d2ab52', '#8f7a38', '#b0713a'];
+  const n = Math.round(42 * ((w * h) / 1e6) * density);
+  for (let i = 0; i < n; i++) {
+    const own = 0.7 + hash(i, 31) * 0.6;
+    const cross = hash(i, 32) + (t * 44 * own) / (w + 60);
+    const lap = Math.floor(cross);
+    const x = frac(cross) * (w + 60) - 30;
+    const drop = hash(i, 33 + lap) + (t * 17 * own) / (h + 40);
+    // A leaf falls in swoops: it slides one way, stalls, and slides back.
+    const ph = t * (1.5 + own) + i * 2.4;
+    const y = frac(drop) * (h + 40) - 20 + Math.sin(ph) * 6;
+    const s = 2 + own * 1.7;
+    g.save();
+    g.translate(x + Math.cos(ph) * 11, y);
+    g.rotate(Math.cos(ph) * 0.9 + i);
+    g.scale(1, 0.28 + 0.72 * Math.abs(Math.sin(ph * 0.83 + i)));
+    g.fillStyle = C[i % C.length];
+    g.beginPath();
+    g.moveTo(-s, 0);
+    g.quadraticCurveTo(-s * 0.2, -s * 0.8, s, 0);
+    g.quadraticCurveTo(-s * 0.2, s * 0.8, -s, 0);
+    g.fill();
+    g.restore();
+  }
+}
+
+/**
+ * What is in the air, over the whole screen (screen pixels, no camera): snow in winter, leaves in autumn, a shower now
+ * and then in spring, and rarely in autumn. `density` scales it; 0 draws nothing.
+ */
+export function drawWeather(g: Ctx, w: number, h: number, t: number, season: number, density = 1): void {
+  if (density <= 0) return;
+  g.save();
+  if (season === 3) {
+    // Snow comes and goes, and is never quite gone.
+    snow(g, w, h, t, density * (0.5 + 0.5 * ease(0.5 + 0.7 * Math.sin(t * 0.035 + 1))));
+  } else if (season === 2) leaves(g, w, h, t, density);
+  if (season === 0 || season === 2) {
+    const r = rainAt(t + season * 777) * density * (season === 2 ? 0.7 : 1);
+    if (r > 0.02) { g.fillStyle = `rgba(70,84,96,${0.13 * Math.min(1, r)})`; g.fillRect(0, 0, w, h); rain(g, w, h, t, r); }
+  }
+  g.restore();
+}
+
+// ------------------------------------------------------------------------------------------------------------- light
+
+/**
+ * For each season: the tone laid over the picture, warm from the upper left to cool at the lower right, and the dark of
+ * the edge. The tone deepens what is dark and lifts what is light, so it never lies over the ground like a mist.
+ */
+const LIGHT: readonly { sun: number[]; mid: number[]; dusk: number[]; edge: number[] }[] = [
+  { sun: [255, 238, 176, 0.62], mid: [232, 222, 170, 0.34], dusk: [104, 128, 136, 0.34], edge: [10, 16, 14, 0.34] },
+  { sun: [255, 224, 146, 0.68], mid: [246, 214, 146, 0.4], dusk: [104, 108, 136, 0.34], edge: [14, 12, 8, 0.36] },
+  { sun: [255, 216, 146, 0.62], mid: [248, 214, 158, 0.34], dusk: [112, 100, 120, 0.34], edge: [18, 11, 8, 0.4] },
+  { sun: [246, 232, 208, 0.34], mid: [168, 184, 206, 0.24], dusk: [54, 84, 132, 0.46], edge: [8, 16, 30, 0.4] },
+];
+const rgba = (c: number[], k = 1): string => `rgba(${c.slice(0, 3).map(Math.round).join()},${(c[3] * k).toFixed(3)})`;
+
+/**
+ * The light over everything, laid on last in screen pixels. `through` (0 to 1, how much of the season has gone) carries
+ * it on toward the next, halfway by its end, and from 1 to 1.4 the rest of the way as the season turns. It is painted small, kept, and stretched over the screen.
+ */
+export function drawLight(g: Ctx, w: number, h: number, season: number, t: number, through = 0.4): void {
+  const p = Math.round(ease((clamp(through, 0, 1.4) - 0.6) / 0.8) * 24);
+  const a = LIGHT[((season % 4) + 4) % 4];
+  const b = LIGHT[(season + 1) % 4];
+  const now = (k: 'sun' | 'mid' | 'dusk' | 'edge') => a[k].map((v, i) => v + ((b[k][i] - v) * p) / 24);
+  const layer = (kind: string, draw: (q: CanvasRenderingContext2D) => void) => sprite(`light/${kind}/${season}/${p}`, 240, 150, q => {
+    // Only the latest few are worth keeping.
+    for (const k of [...sprites.keys()].filter(k => k.startsWith(`light/${kind}`)).slice(0, -1)) sprites.delete(k);
+    draw(q);
+  });
+  const tone = layer('tone', q => {
+    const l = q.createLinearGradient(0, 0, 240, 150);
+    l.addColorStop(0, rgba(now('sun')));
+    l.addColorStop(0.5, rgba(now('mid')));
+    l.addColorStop(1, rgba(now('dusk')));
+    q.fillStyle = l;
+    q.fillRect(0, 0, 240, 150);
+  });
+  const edge = layer('edge', q => {
+    q.setTransform(1, 0, 0, 0.66, 0, 0);
+    const e = q.createRadialGradient(118, 108, 78, 120, 113, 176);
+    e.addColorStop(0, rgba(now('edge'), 0));
+    e.addColorStop(0.5, rgba(now('edge'), 0.26));
+    e.addColorStop(1, rgba(now('edge')));
+    q.fillStyle = e;
+    q.fillRect(0, 0, 240, 228);
+  });
+  const was = g.globalAlpha;
+  g.imageSmoothingEnabled = true;
+  // The day is never quite even: thin cloud passes over the sun.
+  g.globalAlpha = was * (0.93 + 0.07 * Math.sin(t * 0.09));
+  g.globalCompositeOperation = 'soft-light';
+  g.drawImage(tone, 0, 0, w, h);
+  g.globalCompositeOperation = 'source-over';
+  g.globalAlpha = was;
+  g.drawImage(edge, 0, 0, w, h);
+}

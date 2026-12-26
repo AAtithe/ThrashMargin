@@ -8,7 +8,20 @@ export interface DaleHandle {
   look(node: number): void;
   /** The same, but only when it is out of sight or close to the edge. */
   show(node: number): void;
+  /** So many pixels along the foot of the map are covered, and the middle of the view is the middle of what is left. */
+  cover(px: number): void;
+  /** What is in view, as fractions of the whole ground. */
+  view(): { x: number; y: number; w: number; h: number } | null;
+  /** Put this fraction of the ground in the middle, at once. */
+  centre(fx: number, fy: number): void;
 }
+
+/** The nearest and furthest the view goes. */
+const NEAREST = 2.2;
+const FURTHEST = 0.35;
+/** Milliseconds to travel to a place that has been asked for. */
+const TRAVEL = 300;
+interface Cam { x: number; y: number; z: number; set: boolean }
 
 /**
  * The map. One canvas, redrawn every frame from the latest state; React renders it once and then leaves it
@@ -28,19 +41,31 @@ const Dale = forwardRef<DaleHandle, {
   const canvas = useRef<HTMLCanvasElement>(null);
   const mark = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
-  const cam = useRef({ x: 0, y: 0, z: 1, set: false });
+  const cam = useRef<Cam>({ x: 0, y: 0, z: 1, set: false });
+  // The view has weight: it runs on a little when let go, and comes to a new place or size without a jump.
+  const run = useRef({ vx: 0, vy: 0 });
+  const trip = useRef<{ x0: number; y0: number; x1: number; y1: number; at: number; long: number } | null>(null);
+  const grow = useRef<{ to: number; px: number; py: number } | null>(null);
   const live = useRef({ state, overlay, clock, still, marker, onTap, onHover });
   live.current = { state, overlay, clock, still, marker, onTap, onHover };
 
+  const low = useRef(0);
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: number; pinch: number; at: number; lx: number; ly: number } | null>(null);
+  const least = () => {
+    const c = canvas.current;
+    const s = scene.current;
+    return c && s ? Math.max(c.clientWidth / s.ground.w, c.clientHeight / s.ground.h, FURTHEST) : FURTHEST;
+  };
   const clamp = () => {
     const c = canvas.current;
     const s = scene.current;
     if (!c || !s) return;
     const v = cam.current;
-    v.z = Math.max(c.clientWidth / s.ground.w, c.clientHeight / s.ground.h, 0.45, Math.min(2.4, v.z));
+    v.z = Math.max(least(), Math.min(NEAREST, v.z));
     v.x = Math.max(0, Math.min(s.ground.w - c.clientWidth / v.z, v.x));
-    v.y = Math.max(0, Math.min(s.ground.h - c.clientHeight / v.z, v.y));
+    v.y = Math.max(0, Math.min(s.ground.h - (c.clientHeight - low.current) / v.z, v.y));
   };
+  const halt = () => { trip.current = null; grow.current = null; run.current = { vx: 0, vy: 0 }; };
   const zoomAt = (k: number, px: number, py: number) => {
     const v = cam.current;
     const x = v.x + px / v.z;
@@ -51,17 +76,59 @@ const Dale = forwardRef<DaleHandle, {
     v.y = y - py / v.z;
     clamp();
   };
+  /** Zoom by so much about a point, eased unless motion is off. Turns of the wheel add up. */
+  const zoomTo = (k: number, px: number, py: number) => {
+    trip.current = null;
+    run.current = { vx: 0, vy: 0 };
+    if (live.current.still) { zoomAt(k, px, py); return; }
+    const to = Math.max(least(), Math.min(NEAREST, (grow.current?.to ?? cam.current.z) * k));
+    grow.current = { to, px, py };
+  };
+  /** Travel so that the view's corner comes to this place. */
+  const travel = (x: number, y: number, long = TRAVEL) => {
+    const v = cam.current;
+    grow.current = null;
+    run.current = { vx: 0, vy: 0 };
+    if (live.current.still || !v.set) { trip.current = null; v.x = x; v.y = y; clamp(); return; }
+    trip.current = { x0: v.x, y0: v.y, x1: x, y1: y, at: performance.now(), long };
+  };
   const look = (node: number) => {
     const c = canvas.current;
     const s = scene.current;
     if (!c || !s || node < 0) return;
     const [x, y] = s.ground.at(node);
-    cam.current.x = x - c.clientWidth / 2 / cam.current.z;
-    cam.current.y = y - c.clientHeight / 2 / cam.current.z;
-    clamp();
+    travel(x - c.clientWidth / 2 / cam.current.z, y - (c.clientHeight - low.current) / 2 / cam.current.z);
+  };
+  /** Carry the view on by one frame. */
+  const drift = (now: number, dt: number) => {
+    const v = cam.current;
+    const j = trip.current;
+    if (j) {
+      const k = Math.min(1, (now - j.at) / j.long);
+      const e = 1 - (1 - k) ** 3;
+      v.x = j.x0 + (j.x1 - j.x0) * e;
+      v.y = j.y0 + (j.y1 - j.y0) * e;
+      if (k >= 1) trip.current = null;
+      clamp();
+    }
+    const q = grow.current;
+    if (q) {
+      const left = Math.log(q.to / v.z);
+      if (Math.abs(left) < 0.002) { zoomAt(q.to / v.z, q.px, q.py); grow.current = null; }
+      else zoomAt(Math.exp(left * (1 - Math.exp(-dt * 15))), q.px, q.py);
+    }
+    const r = run.current;
+    if (!drag.current && (r.vx || r.vy)) {
+      v.x += (r.vx * dt) / v.z;
+      v.y += (r.vy * dt) / v.z;
+      const k = Math.exp(-dt * 5.2);
+      r.vx *= k; r.vy *= k;
+      if (Math.hypot(r.vx, r.vy) < 8) run.current = { vx: 0, vy: 0 };
+      clamp();
+    }
   };
   useImperativeHandle(handle, () => ({
-    zoom: k => { const c = canvas.current; if (c) zoomAt(k, c.clientWidth / 2, c.clientHeight / 2); },
+    zoom: k => { const c = canvas.current; if (c) zoomTo(k, c.clientWidth / 2, c.clientHeight / 2); },
     look,
     show: node => {
       const c = canvas.current;
@@ -70,10 +137,37 @@ const Dale = forwardRef<DaleHandle, {
       const [x, y] = s.ground.at(node);
       const v = cam.current;
       const [px, py] = [(x - v.x) * v.z, (y - v.y) * v.z];
-      if (px < 50 || py < 90 || px > c.clientWidth - 50 || py > c.clientHeight - 60) look(node);
+      if (px < 70 || py < 110 || px > c.clientWidth - 70 || py > c.clientHeight - low.current - 90) look(node);
+    },
+    cover: px => {
+      low.current = px;
+      const c = canvas.current;
+      const s = scene.current;
+      if (px || !c || !s) return;
+      // Uncovered again, the view may hang below the last of the ground: it goes back up.
+      const v = cam.current;
+      const most = Math.max(0, s.ground.h - c.clientHeight / v.z);
+      if (v.y > most) travel(v.x, most);
+    },
+    view: () => {
+      const c = canvas.current;
+      const s = scene.current;
+      if (!c || !s) return null;
+      const v = cam.current;
+      return { x: v.x / s.ground.w, y: v.y / s.ground.h, w: c.clientWidth / v.z / s.ground.w, h: c.clientHeight / v.z / s.ground.h };
+    },
+    centre: (fx, fy) => {
+      const c = canvas.current;
+      const s = scene.current;
+      if (!c || !s) return;
+      halt();
+      cam.current.x = fx * s.ground.w - c.clientWidth / 2 / cam.current.z;
+      cam.current.y = fy * s.ground.h - c.clientHeight / 2 / cam.current.z;
+      clamp();
     },
   }));
 
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
   useEffect(() => {
     const c = canvas.current!;
     const g = c.getContext('2d')!;
@@ -98,11 +192,12 @@ const Dale = forwardRef<DaleHandle, {
         clamp();
       }
       if (!cam.current.set) {
-        cam.current.set = true;
-        cam.current.z = w < 600 ? 0.95 : 1.15;
+        cam.current.z = w < 600 ? 0.85 : 1.15;
         look(s.map.hall);
+        cam.current.set = true;
       }
-      s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay);
+      drift(now, dt);
+      s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1);
       if (mark.current) {
         if (l.marker === null) mark.current.style.visibility = 'hidden';
         else {
@@ -117,7 +212,7 @@ const Dale = forwardRef<DaleHandle, {
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = c.getBoundingClientRect();
-      zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+      zoomTo(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     };
     c.addEventListener('wheel', wheel, { passive: false });
     return () => {
@@ -130,16 +225,15 @@ const Dale = forwardRef<DaleHandle, {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.id]);
 
-  const fingers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: number; pinch: number } | null>(null);
   const at = (e: React.PointerEvent) => {
     const r = canvas.current!.getBoundingClientRect();
     return { x: cam.current.x + (e.clientX - r.left) / cam.current.z, y: cam.current.y + (e.clientY - r.top) / cam.current.z };
   };
   const down = (e: React.PointerEvent) => {
     canvas.current!.setPointerCapture(e.pointerId);
+    halt();
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    drag.current = { x: e.clientX, y: e.clientY, cx: cam.current.x, cy: cam.current.y, moved: fingers.current.size > 1 ? 99 : 0, pinch: 0 };
+    drag.current = { x: e.clientX, y: e.clientY, cx: cam.current.x, cy: cam.current.y, moved: fingers.current.size > 1 ? 99 : 0, pinch: 0, at: e.timeStamp, lx: e.clientX, ly: e.clientY };
   };
   const lastHover = useRef<number | null>(null);
   const move = (e: React.PointerEvent) => {
@@ -160,6 +254,14 @@ const Dale = forwardRef<DaleHandle, {
         cam.current.x = d.cx - (e.clientX - d.x) / cam.current.z;
         cam.current.y = d.cy - (e.clientY - d.y) / cam.current.z;
         clamp();
+        // How fast the hand is going, over the last few moves, for when it lets go.
+        const now = e.timeStamp;
+        const dt = Math.max(4, now - d.at) / 1000;
+        const k = Math.min(1, dt * 22);
+        const r = run.current;
+        r.vx += ((d.lx - e.clientX) / dt - r.vx) * k;
+        r.vy += ((d.ly - e.clientY) / dt - r.vy) * k;
+        d.at = now; d.lx = e.clientX; d.ly = e.clientY;
       }
       return;
     }
@@ -174,16 +276,18 @@ const Dale = forwardRef<DaleHandle, {
     fingers.current.delete(e.pointerId);
     const d = drag.current;
     drag.current = null;
+    // Let go at rest, or with motion off, it stops where it is.
+    if (!d || d.moved <= 6 || d.pinch || live.current.still || e.timeStamp - d.at > 110) run.current = { vx: 0, vy: 0 };
     if (e.type === 'pointercancel' || !d || d.moved > 6 || !scene.current) return;
     const p = at(e);
     const { overlay: o, state: now } = live.current;
     live.current.onTap((o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y));
   };
   const key = (e: React.KeyboardEvent) => {
-    const by = { ArrowLeft: [-70, 0], ArrowRight: [70, 0], ArrowUp: [0, -70], ArrowDown: [0, 70] }[e.key];
-    if (by) { e.preventDefault(); cam.current.x += by[0] / cam.current.z; cam.current.y += by[1] / cam.current.z; clamp(); }
-    if (e.key === '+' || e.key === '=') zoomAt(1.2, canvas.current!.clientWidth / 2, canvas.current!.clientHeight / 2);
-    if (e.key === '-') zoomAt(1 / 1.2, canvas.current!.clientWidth / 2, canvas.current!.clientHeight / 2);
+    const by = { ArrowLeft: [-90, 0], ArrowRight: [90, 0], ArrowUp: [0, -90], ArrowDown: [0, 90] }[e.key];
+    if (by) { e.preventDefault(); const v = cam.current; const j = trip.current; travel((j?.x1 ?? v.x) + by[0] / v.z, (j?.y1 ?? v.y) + by[1] / v.z, 170); }
+    if (e.key === '+' || e.key === '=') zoomTo(1.2, canvas.current!.clientWidth / 2, canvas.current!.clientHeight / 2);
+    if (e.key === '-') zoomTo(1 / 1.2, canvas.current!.clientWidth / 2, canvas.current!.clientHeight / 2);
   };
 
   return (

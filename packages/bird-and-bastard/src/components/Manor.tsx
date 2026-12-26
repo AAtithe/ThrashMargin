@@ -1,4 +1,4 @@
-/** The manor's own screens: terms and the packmen's orders on slate, and the reeve's account, the one page of paper. */
+/** The manor's own screens: terms and the packmen's orders on the console, and the reeve's account, the one page of paper. */
 import { useState } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon } from './icons';
