@@ -21,6 +21,8 @@ export interface LiveState {
   alarm?: boolean;
   /** People and stock are within the wall, and the gate is shut. */
   shut?: boolean;
+  /** Its beasts have been driven off, and there are no others yet. */
+  robbed?: boolean;
 }
 type G = CanvasRenderingContext2D;
 type Of<T extends Live['t']> = Extract<Live, { t: T }>;
@@ -46,7 +48,7 @@ export function drawLivePart(g: G, l: Live, s: LiveState): void {
     case 'hung': hung(g, l, s); break;
     case 'awning': awning(g, l, s); break;
     case 'boat': boat(g, l, s); break;
-    case 'beast': if (!l.shut || s.shut) beast(g, l, s); break;
+    case 'beast': if ((!l.shut || s.shut) && !s.robbed) beast(g, l, s); break;
     case 'beacon': if (s.alarm) beacon(g, l, s); break;
     case 'leaves': if (s.shut || !l.only) leaves(g, l, s); break;
     case 'heads': if (s.shut) heads(g, l, s); break;

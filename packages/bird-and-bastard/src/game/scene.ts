@@ -1140,7 +1140,7 @@ export class Scene {
         if (b.mason) body(this.works(b, season), x, y);
         if (b.up && z > 0.42 && seen(x, y, 110)) {
           g.translate(x, y);
-          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived, alarm: alarm[house], shut: held });
+          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived, alarm: alarm[house], shut: held, robbed: war !== null && b.fire > s.tick && (b.kind === 'vaccary' || b.kind === 'sheepfold') });
           g.translate(-x, -y);
         }
         if (fire > 0.01) { const down = b.up ? 0 : 15; g.translate(x, y + down); drawFire(g, b.kind, b.level, v, fire, t + b.id, wind(t, x, y)); g.translate(-x, -y - down); }
