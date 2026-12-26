@@ -265,7 +265,7 @@ const Dale = forwardRef<DaleHandle, {
       }
       return;
     }
-    if (e.pointerType === 'mouse' && scene.current && (live.current.overlay.placing || live.current.overlay.from !== null)) {
+    if (e.pointerType === 'mouse' && scene.current && (live.current.overlay.placing || live.current.overlay.posting || live.current.overlay.from !== null)) {
       const p = at(e);
       const { overlay: o, state: now } = live.current;
       const n = (o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y);
@@ -296,7 +296,7 @@ const Dale = forwardRef<DaleHandle, {
         ref={canvas}
         className="bb-dale"
         data-testid="dale"
-        data-aim={overlay.placing || overlay.from !== null ? '' : undefined}
+        data-aim={overlay.placing || overlay.posting || overlay.from !== null ? '' : undefined}
         tabIndex={0}
         role="application"
         aria-label="The dale. Drag or use the arrow keys to move, plus and minus to zoom, tap to choose."

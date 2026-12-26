@@ -10,11 +10,13 @@ import { Stage, type Ctx, type Season } from './kit';
 import { drawLivePart, type LiveState } from './buildings/live';
 import { Pen, type Anchors, type Live, type Part } from './buildings/pen';
 import { PLANS } from './buildings/plans';
+import { burningAt, drawBurning, drawShell } from './buildings/ruin';
 import { SiteStage, brought, rising, scaffold } from './buildings/site';
 import { stream } from './kit';
 
 export type { Act, Anchors } from './buildings/pen';
 export type { LiveState } from './buildings/live';
+export { LANES, lanesOf } from './buildings/war';
 export { drawBridge, drawBridgeRail } from './buildings/bridge';
 
 /** How many cottages (or anything else) there are before one repeats. Any whole number may be given as a variant. */
@@ -119,4 +121,18 @@ export function drawWorks(st: Stage, kind: Kind, level: number, variant = 0): vo
   // A mortar tub, sand, and dressed stone to hand.
   st.block(x - 16, y + d / 2 + 13, 9, 6, 2.6, { a: 0.1, wall: 'board', top: '#a9a190' });
   for (let i = 0; i < 4; i++) st.block(x - 4 + (i % 3) * 6.6, y + d / 2 + 16, 5.6, 4.4, 4, { a: r() * 0.2 - 0.1, wall: 'ashlar', base: Math.floor(i / 3) * 4, sort: Math.floor(i / 3) });
+}
+
+/** Fire in its roofs, laid over it every frame: `k` from a lick at the eaves to the whole of it alight. */
+export function drawFire(g: CanvasRenderingContext2D, kind: Kind, level: number, variant: number, k: number, t: number, wind: number): void {
+  drawBurning(g, about(kind, level, variant).parts, k, t, wind);
+}
+/** Where the smoke of that fire rises, and how wide it is. */
+export const FIRES = (kind: Kind, level: number, variant: number): { x: number; y: number; w: number }[] => burningAt(about(kind, level, variant).parts);
+/** What raiders leave: the walls it had, broken and black. `stock` is what has been brought to build it up again. */
+export function drawRuin(st: Stage, kind: Kind, level: number, variant: number, stock?: Partial<Record<string, number>>): void {
+  const { parts } = about(kind, level, variant);
+  const m = parts.filter(q => !q.o.base)[0];
+  drawShell(st, parts, { x: 0, y: 6 });
+  if (stock) brought(st, m ? m.x + 6 : 0, m ? m.y + m.o.d / 2 + 15 : 14, stock, stream(seedOf(kind, variant) + 5));
 }

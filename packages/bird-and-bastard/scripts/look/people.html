@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>wait</title>
-<!-- People, loads and beasts. ?s=2 (scale) &season=1 &t=0 (seconds) &live=1 (runs) &only=walk|acts|loads|beasts|crowd|cycle|life|kin|run &near=1 (faces and stitches) &n=300 (crowd, prints the time) -->
+<!-- People, loads and beasts. ?s=2 (scale) &season=1 &t=0 (seconds) &live=1 (runs) &only=walk|acts|loads|beasts|crowd|cycle|life|kin|run|arms|line (&act=loose,strike &arm=bill|bow|horse &house=0) &near=1 (faces and stitches) &n=300 (crowd, prints the time) -->
 <body style="margin:0;background:#4d5f34"><canvas id="c" style="display:block"></canvas>
 <script type="module">
 import * as A from '/src/game/people.ts';
@@ -22,6 +22,8 @@ function draw(t) {
   if (only === 'cycle') { DIRS.slice(0, 5).forEach(([dx, dy], r) => { for (let i = 0; i < 12; i++) P({ ...base, x: 20 + i * 24, y: 34 + r * 34, dx, dy, id: 3, role: 'carrier', walk: i * 14 / 12, load: r === 4 ? 'timber' : null }); }); }
   if (only === 'acts') { const a = get('act') ? [get('act')] : ACTS; a.forEach((act, r) => { for (let i = 0; i < 6; i++) { const side = act === 'plough' ? 2 : 1; if (side === 2 && i > 3 && !get('act')) continue; const [dx, dy] = get('act') ? [[1, 0], [1, 0], [1, 0], [1, 0], [-1, 0.6], [0.5, -0.8]][i] : [[1, 0.2], [-1, 0.1], [0.4, 1], [0.6, -1]][i % 4]; P({ ...base, x: 40 + (a.length > 1 ? (r % 3) * 6 + i : i % 3) * (a.length > 1 ? 38 : 80), y: 50 + (a.length > 1 ? Math.floor(r / 3) : Math.floor(i / 3)) * 58, dx, dy, id: get('act') ? 5 : r * 9 + i, role: act === 'pick' ? 'mason' : 'worker', act, t: t + (get('act') ? i * +get('gap', 0.25) : i * 0.4), walk: t * 14 + i * 3 }); } }); }
   if (only === 'act') get('act').split(',').forEach((act, r) => { for (let i = 0; i < 8; i++) { const w = +get('wide', 44), [dx, dy] = JSON.parse(get('dir', '[1,0.12]')); P({ ...base, x: 24 + i * w, y: 40 + r * +get('tall', 44), dx, dy, id: 5 + r, role: act === 'pick' ? 'mason' : 'worker', act, t: t + i * +get('gap', 0.25), walk: i * 1.7 }); } });
+  if (only === 'arms') get('act', 'march,guard,brace,strike,reel,fall,flee,kneel,cheer').split(',').forEach((act, r) => { for (let i = 0; i < 10; i++) { const w = +get('wide', 40), [dx, dy] = JSON.parse(get('dir', 'null')) ?? DIRS[i % 8], march = act === 'march' || act === 'flee'; P({ ...base, x: 24 + i * w, y: 40 + r * +get('tall', 40), dx, dy, id: +get('id', 5) + r + (q.has('same') ? 0 : i), role: 'worker', act: act === 'march' ? null : act, arms: { arm: get('arm', 'bill'), house: +get('house', 0), lead: q.has('lead') && i === 0 }, t: t + i * +get('gap', 0.25), since: i * 0.13, pace: march ? 1 : 0, stretch: act === 'flee' ? 1.8 : 1, walk: i * 2.1, k: 1.12 }); } });
+  if (only === 'line') for (let h = 0; h < 5; h++) for (let i = 0; i < 14; i++) P({ ...base, x: 20 + i * 16 + (h % 2) * 6, y: 40 + h * 44, dx: h % 2 ? -1 : 1, dy: 0.2, id: h * 20 + i, role: 'worker', act: get('act', null), arms: { arm: i < 7 ? 'bill' : i < 11 ? 'bow' : 'horse', house: h, lead: i === 0 }, pace: +get('pace', 1), walk: i * 3.3, k: 1.12 });
   if (only === 'loads') { GOODS.forEach((q, i) => { const x = 20 + (i % 13) * 28, y = 24 + Math.floor(i / 13) * 24; after.push([y, () => A.drawLoad(g, q, x, y)]); }); for (let i = 0; i < 13; i++) after.push([90, () => A.stackLoads(g, d, Array.from({ length: [1, 2, 3, 4, 5, 7, 9, 12, 12, 12, 6, 6, 12][i] }, (_, j) => i > 9 ? GOODS[(j * (i - 8)) % 25] : [GOODS[0], 'oats', 'boards', 'stone', 'peat'][i % 5]), 24 + (i % 7) * 48, 96 + Math.floor(i / 7) * 46)]); }
   if (only === 'beasts') {
     DIRS.forEach(([dx, dy], i) => after.push([40, () => A.pony(g, d, { x: 28 + i * 44, y: 40, dx, dy, walk: t * 17 + i * 3, loads: [GOODS[i * 3], i % 3 ? GOODS[i * 3 + 1] : null], t, id: i, season, near })]));
@@ -46,7 +48,7 @@ function draw(t) {
   if (only !== 'crowd') { const k = g.getImageData(0, 0, c.width, c.height); after.forEach(a => a[1]()); g.putImageData(k, 0, 0); }
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = SHADE_ALPHA; g.drawImage(sh, 0, 0); g.restore(); after.forEach(a => a[1]());
 }
-if (only === 'crowd') {
+if (only === 'crowd') { const near = false;
   // Drawn into a canvas whose pixels are asked for, so the time is the whole of it.
   const time = (name, f) => { const m = []; for (let i = 0; i < 40; i++) { const a = performance.now(); f(i / 60); g.getImageData(0, 0, 1, 1); d.getImageData(0, 0, 1, 1); m.push(performance.now() - a); } console.error(name, m.sort((a, b) => a - b)[20].toFixed(1), 'ms'); };
   const N = +get('n', 300), o = (i, t) => ({ t, season, near, x: (i * 37.7) % W, y: 30 + ((i * 53.3) % (H - 30)), dx: DIRS[i % 8][0], dy: DIRS[i % 8][1], id: i, role: ROLES[i % 4], load: i % 2 ? GOODS[i % 25] : null, walk: t * 17 + i, fine: get('fine', '1') === '1' });

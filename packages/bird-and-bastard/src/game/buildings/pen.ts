@@ -27,7 +27,13 @@ export type Live =
   | { t: 'hung'; p: P2; q: P2; drop: number; c: string[]; seed: number }
   | { t: 'awning'; x: number; y: number; w: number; d: number; h: number; c: string; seed: number }
   | { t: 'boat'; x: number; y: number; l: number; a: number; mast?: number; seed: number }
-  | { t: 'beast'; kind: 'cow' | 'sheep' | 'pony'; x: number; y: number; dir: 1 | -1; seed: number; tack?: boolean }
+  | { t: 'beast'; kind: 'cow' | 'sheep' | 'pony'; x: number; y: number; dir: 1 | -1; seed: number; tack?: boolean; /** Only there while people and stock are shut in. */ shut?: boolean }
+  /** The iron basket of a beacon, alight while there is an alarm. */
+  | { t: 'beacon'; x: number; y: number; s: number }
+  /** The leaves of a gate, closed when all are within. */
+  | { t: 'leaves'; x: number; y: number; w: number; h: number }
+  /** Faces at a parapet, or behind a slit. */
+  | { t: 'heads'; at: P2[]; seed: number; slit?: boolean }
   | { t: 'steam'; x: number; y: number; s: number }
   | { t: 'ripple'; x: number; y: number; rx: number; ry: number };
 export interface Part { x: number; y: number; o: HouseShape }
