@@ -11,7 +11,7 @@ type Room = readonly [number, number, number];
 const SIZES = [0.4, 0.55, 0.75, 1, 1.35, 1.8, 2.4, 3.2, 4.4];
 /** Milliseconds a frame may spend on pictures it could do without, and on those it cannot. */
 const SPARE = 5;
-const NEED = 26;
+const NEED = 16;
 
 interface Entry { at: Map<number, Kept>; used: number }
 

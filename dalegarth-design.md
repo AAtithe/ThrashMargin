@@ -863,3 +863,12 @@ The picture, the animation and the screens were rebuilt; no rule and no save cha
 
 Known weaknesses: at Faster people cover ground at more than 200 pixels a second, more than legs can, so their legs blur. Zooming can cost a single frame of about a tenth of a second without a graphics card.
 People on a bridge are drawn over its near rail. Garden trees cannot be felled, and could be taken for timber. No real phone has been tried.
+
+### 2026-12-26: finer detail
+
+Twenty-four different homesteads with yards of their own (`buildings/homes.ts`), a working hall yard (`hall.ts`), gear for each trade (`trades.ts`), meadow plants by season, ruts and puddles, poppies and a scarecrow in the corn,
+bed stones in the shallows, faces and hands close to, and village life as scenery (`life.ts`): spinning, washing, children, mass, packmen on the days they trade. The scenery follows the state, never counts as hands and cannot be chosen.
+Nobody shows at an empty cottage. The hall's windows are dark by day and lit in winter.
+
+Three people each stayed inside the speed limit and together went 17 per cent over it, so the sum was measured and brought back: 9.4 ms a frame against 8.4 in the small dale, 11.1 against 11.7 in the big one, without a graphics card. Paths are
+painted bare first, everywhere in view, and their detail after: the other order once left flags with no path to them for five seconds.

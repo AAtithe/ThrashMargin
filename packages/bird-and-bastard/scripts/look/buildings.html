@@ -1,9 +1,12 @@
 <!doctype html><meta charset="utf-8"><title>drawing</title>
 <style>body{margin:0;background:#4f5e35}canvas{display:block}</style><canvas id=c></canvas>
 <script type="module">
-// Every building at each of its levels. ?k=cottage,mill picks kinds, ?l=1,3 levels, ?s=3 the season, ?m=site|works|bridge|variants, ?z=2 the scale.
+// Every building at each of its levels. ?k=cottage,mill picks kinds, ?l=1,3 levels, ?s=3 the season, ?m=site|works|bridge|variants, ?z=2 the scale,
+// ?empty has nobody at home, ?a marks the anchors, with somebody at the door, the garden and the churchyard,
+// ?bench prints what each body costs to draw, ?time what the moving parts cost. ?from=8 the first variant shown and ?n8=24 how many.
 import { Stage, SHADE_ALPHA } from '/src/game/kit.ts';
 import { drawBuilding, drawSite, drawWorks, drawBridge, drawLive, ANCHORS, BUILDING_ROOM } from '/src/game/buildings.ts';
+import { person } from '/src/game/people.ts';
 import { RULES } from '/src/sim/rules.ts';
 const q = new URLSearchParams(location.search), season = +(q.get('s') ?? 1), Z = +(q.get('z') ?? 2), mode = q.get('m') ?? 'all';
 const kinds = (q.get('k') ?? Object.keys(RULES).join()).split(','), levels = (q.get('l') ?? '1,2,3,4').split(',').map(Number), on = q.get('on') !== '0', wind = +(q.get('w') ?? 0.7);
@@ -11,7 +14,7 @@ const cv = document.getElementById('c'), g = cv.getContext('2d'), cells = [];
 const CW = +(q.get('cw') ?? 0) || (kinds.includes('hall') ? 260 : 150), CH = +(q.get('ch') ?? 0) || (kinds.includes('hall') ? 240 : 140);
 const cols = Math.max(1, Math.floor(1440 / (CW * Z)));
 for (const k of kinds) {
-  if (mode === 'variants' || mode === 'roomv') for (let v = 0; v < 8; v++) cells.push([k, levels[0], v]);
+  if (mode === 'variants' || mode === 'roomv') for (let v = 0; v < +(q.get('n8') ?? 8); v++) cells.push([k, levels[0], v + +(q.get('from') ?? 0)]);
   else if (mode === 'site') for (const p of [0.03, 0.2, 0.36, 0.52, 0.7, 0.86, 0.95, 1]) cells.push([k, levels[0], 1, p]);
   else for (const l of levels) cells.push([k, l, +(q.get('v') ?? 1)]);
 }
@@ -23,7 +26,7 @@ const made = cells.map(([k, l, v, p], i) => {
   const st = new Stage(b.getContext('2d'), a.getContext('2d'), v * 13 + 3, season), t0 = performance.now();
   if (mode === 'bridge') drawBridge(st, p, l, cells[i][4] ?? 1);
   else if (mode === 'site') drawSite(st, k, l, v, p, { boards: 3, stone: 5, timber: 3 });
-  else drawBuilding(st, k, l, v);
+  else drawBuilding(st, k, l, v, q.has('empty'));
   st.flush();
   if (mode === 'works') { const w = new Stage(b.getContext('2d'), a.getContext('2d'), 5, season); drawWorks(w, k, l, v); w.flush(); }
   if (mode.startsWith('room')) { let m = [0, 0, 0]; for (const c of [a, b]) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let n = 3; n < d.length; n += 4) if (d[n] > 8) { const X = ((n >> 2) % c.width) / Z - CW / 2, Y = Math.floor((n >> 2) / c.width) / Z - CH * 0.6; m = [Math.max(m[0], Math.abs(X)), Math.max(m[1], -Y), Math.max(m[2], Y)]; } } console.error('ROOM', k, l, v, m.map(Math.ceil).join(' '), Math.round(performance.now() - t0) + 'ms'); }
@@ -36,13 +39,17 @@ function frame(t) {
   for (const [k, l, v, a, b, x, y] of made) {
     g.globalAlpha = SHADE_ALPHA; g.filter = `blur(${Z * 0.8}px)`; g.drawImage(a, x - CW * Z / 2, y - CH * Z * 0.6); g.filter = 'none'; g.globalAlpha = 1; g.drawImage(b, x - CW * Z / 2, y - CH * Z * 0.6);
     g.setTransform(Z, 0, 0, Z, x, y);
-    if (mode === 'all' || mode === 'variants' || mode === 'roomv') { const t0 = performance.now(); drawLive(g, k, l, v, { on, t, season, wind }); ms.push(performance.now() - t0); }
-    if (q.has('a')) { const A = ANCHORS(k, l, v); g.font = '5px sans-serif'; for (const [n, c] of [['smoke', '#fff'], ['glow', '#fa0'], ['work', '#0ff']]) for (const p of A[n]) { g.strokeStyle = c; g.lineWidth = 0.6; g.strokeRect(p.x - 1.5, p.y - 1.5, 3, 3); if (p.act) { g.fillStyle = c; g.fillText(p.act, p.x + 2, p.y); } } }
+    if (mode === 'all' || mode === 'variants' || mode === 'roomv') { const t0 = performance.now(); drawLive(g, k, l, v, { on, t, season, wind, lived: !q.has('empty') }); ms.push(performance.now() - t0); }
+    if (q.has('a')) { const A = ANCHORS(k, l, v); g.font = '5px sans-serif'; for (const [n, c] of [['smoke', '#fff'], ['glow', '#fa0'], ['work', '#0ff']]) for (const p of A[n]) { g.strokeStyle = c; g.lineWidth = 0.6; g.strokeRect(p.x - 1.5, p.y - 1.5, 3, 3); if (p.act) { g.fillStyle = c; g.fillText(p.act, p.x + 2, p.y); } } for (const [n, act] of [['door', null], ['bed', 'hoe'], ['green', 'bless']]) if (A[n]) person(g, { x: A[n][0], y: A[n][1], dx: 0, dy: act === 'hoe' ? -1 : 1, walk: 0, pace: 0, act, t: 2, id: v, role: 'settler', as: n === 'green' ? 'priest' : 'wife', season, k: 1.1, near: true }); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (q.has('n')) { g.fillStyle = '#fff'; g.font = '12px sans-serif'; g.fillText(`${k} ${l}`, x - CW * Z / 2 + 6, y - CH * Z * 0.6 + 14); }
   }
 }
 frame(3);
+if (q.has('bench')) { // the cost of one body, the least of several goes and read back, so the machine's other work is left out
+  const c = document.createElement('canvas'); c.width = CW * Z; c.height = CH * Z; const h = c.getContext('2d', { willReadFrequently: true });
+  for (let turn = 0; turn < 2; turn++) for (const [k, l, v] of made) { let m = 1e9; for (let i = 0; i < 6; i++) { h.setTransform(Z, 0, 0, Z, CW * Z / 2, CH * Z * 0.6); const st = new Stage(h, h, 5, season), t0 = performance.now(); drawBuilding(st, k, l, v); st.flush(); h.getImageData(0, 0, 1, 1); m = Math.min(m, performance.now() - t0); } if (turn) console.error('BENCH', k, l, v, m.toFixed(1)); }
+}
 if (q.has('time')) { // the cost of the moving parts alone, read back so nothing is left waiting
   const c = document.createElement('canvas'); c.width = c.height = 400; const h = c.getContext('2d'), by = [];
   for (const [k, l, v] of made) { h.setTransform(1.5, 0, 0, 1.5, 200, 200); drawLive(h, k, l, v, { on, t: 0, season, wind }); h.getImageData(0, 0, 1, 1); const t0 = performance.now(); for (let i = 0; i < 6; i++) drawLive(h, k, l, v, { on, t: i / 9, season, wind }); h.getImageData(0, 0, 1, 1); by.push([k, (performance.now() - t0) / 6]); }

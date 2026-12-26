@@ -220,7 +220,7 @@ function blank(n: number): Line {
   return { n, x: new Float32Array(k), y: new Float32Array(k), d: new Float32Array(k), far: new Float32Array(k), over: new Uint8Array(k), box: [1e9, 1e9, -1e9, -1e9], seen: 0 };
 }
 
-export interface Place { x: number; y: number; d: number; far: number; dx: number; dy: number; over: number }
+export interface Place { x: number; y: number; d: number; far: number; dx: number; dy: number; over: number; /** How much higher the ground is for each pixel along. */ climb: number }
 /** So many steps along a line, and which way it runs there. */
 export function along(l: Line, u: number): Place {
   const last = l.x.length - 1;
@@ -230,7 +230,7 @@ export function along(l: Line, u: number): Place {
   const t = f - i;
   const a = Math.max(0, i - 1);
   const b = Math.min(last, j + 1);
-  return { x: l.x[i] + (l.x[j] - l.x[i]) * t, y: l.y[i] + (l.y[j] - l.y[i]) * t, d: l.d[i] + (l.d[j] - l.d[i]) * t, far: l.far[i] + (l.far[j] - l.far[i]) * t, dx: l.x[b] - l.x[a], dy: l.y[b] - l.y[a], over: l.over[i] };
+  return { x: l.x[i] + (l.x[j] - l.x[i]) * t, y: l.y[i] + (l.y[j] - l.y[i]) * t, d: l.d[i] + (l.d[j] - l.d[i]) * t, far: l.far[i] + (l.far[j] - l.far[i]) * t, dx: l.x[b] - l.x[a], dy: l.y[b] - l.y[a], over: l.over[i], climb: (l.d[b] - l.y[b] - l.d[a] + l.y[a]) / Math.max(1, l.far[b] - l.far[a]) };
 }
 /** How many steps along a line this much ground is. */
 export function stepsAt(l: Line, far: number): number {

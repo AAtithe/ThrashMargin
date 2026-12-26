@@ -6,7 +6,7 @@
  * A tree is grown, not stamped: a trunk, limbs to each mass of the crown, and twigs to each spray of leaves. Winter
  * shows the same limbs the leaves hung on, so a tree is the same tree all the year.
  */
-import { K, SHADE_ALPHA, SHADOW, SNOW, Stage, lit, mix, stream, type Ctx, type P2, type P3, type Season } from './kit';
+import { K, SHADE, SHADE_ALPHA, SHADOW, SNOW, Stage, lit, mix, stream, type Ctx, type P2, type P3, type Season } from './kit';
 import { sway, wind } from './fx';
 
 const TAU = Math.PI * 2;
@@ -185,6 +185,24 @@ function birchBark(g: Ctx, top: P3, r: number, rand: () => number): void {
   g.lineCap = 'round';
 }
 
+/** What each of the eight has lived through. */
+const LIVES: readonly { tall: number; wide: number; lean: number; dead?: true; ivy?: true; fork?: true; thin?: true }[] = [
+  { tall: 1, wide: 1.02, lean: 0 }, { tall: 0.86, wide: 1.2, lean: -1 }, { tall: 1.06, wide: 0.8, lean: 0.6 }, { tall: 0.92, wide: 1.05, lean: -0.6, dead: true },
+  { tall: 0.94, wide: 1, lean: 5 }, { tall: 1, wide: 0.92, lean: 0.4, ivy: true }, { tall: 0.95, wide: 1.12, lean: 1.4, fork: true }, { tall: 1.03, wide: 0.96, lean: -2, thin: true },
+];
+
+/** What lies and grows at the foot of a tree: a fallen stick, and by season bluebells, toadstools, windfall leaves. */
+function floorOf(g: Ctx, kind: TreeKind, x0: number, y0: number, W: number, season: Season, rand: () => number): void {
+  const at = (q: number): P2 => { const a = rand() * TAU; const d = Math.sqrt(rand()) * W * q; return [x0 + Math.cos(a) * d, y0 + 1.6 + Math.sin(a) * d * 0.45]; };
+  if (kind !== 'thorn') for (let i = 0; i < 2; i++) {
+    const [x, y] = at(0.8); const a = (rand() - 0.5) * 1.6; const l = 2.4 + rand() * 3.4;
+    for (const [o, c] of [[0.5, 'rgba(14,12,8,.4)'], [0, season === 3 ? '#8d857a' : '#7d6c55']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = 0.6; g.beginPath(); g.moveTo(x + o, y + o); g.lineTo(x + Math.cos(a) * l + o, y + Math.sin(a) * l * 0.6 + o); g.moveTo(x + Math.cos(a) * l * 0.5 + o, y + Math.sin(a) * l * 0.3 + o); g.lineTo(x + Math.cos(a) * l * 0.7 + 1 + o, y - 1.1 + o); g.stroke(); }
+  }
+  if (season === 0 && (kind === 'oak' || kind === 'birch')) for (let i = 0; i < 34; i++) { const [x, y] = at(0.95); const h = 1.3 + rand() * 1.4; g.strokeStyle = '#4c6430'; g.lineWidth = 0.35; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 0.4, y - h); g.stroke(); g.fillStyle = rand() < 0.5 ? '#6a72b4' : '#565e9e'; g.beginPath(); g.ellipse(x + 0.6, y - h + 0.2, 0.42, 0.55, 0.3, 0, TAU); g.fill(); }
+  if (season === 2) for (let i = 0; i < 5; i++) { const [x, y] = at(0.6); const c = kind === 'birch' ? '#b04228' : '#a9834f'; g.strokeStyle = '#d8ceb6'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 1.2); g.stroke(); g.fillStyle = c; g.beginPath(); g.ellipse(x, y - 1.5, 1, 0.62, 0, 0, TAU); g.fill(); g.fillStyle = 'rgba(244,234,214,.7)'; g.beginPath(); g.arc(x - 0.3, y - 1.7, 0.2, 0, TAU); g.fill(); }
+  if (season === 3 || season === 0) for (let i = 0; i < 16; i++) { const [x, y] = at(1); g.fillStyle = `rgba(${rand() < 0.5 ? '120,84,50' : '92,66,42'},.6)`; g.beginPath(); g.ellipse(x, y, 0.7, 0.4, rand() * 3, 0, TAU); g.fill(); }
+}
+
 /**
  * A tree at (0, 0). `age` runs from 0, a sapling to the knee, to 1, full grown: a young one has fewer masses of
  * leaf, and never looks like a small copy of an old one.
@@ -194,14 +212,17 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
   const v = ((Math.round(variant) % TREE_VARIANTS) + TREE_VARIANTS) % TREE_VARIANTS;
   const rand = stream(TREES.indexOf(kind) * 977 + v * 131 + 17);
   const { season } = st;
+  // Each has had its own life, and shows it: one spread in the open, one drawn up among others, one going back at the
+  // top, one blown over a little, one in ivy, one forked from the ground, one thin of leaf.
+  const life = LIVES[v];
   const ever = kind === 'pine' || kind === 'holly';
   const bare = season === 3 && !ever;
   const k = 0.16 + 0.84 * Math.pow(clamp(age), 0.8);
   // No two of an age stand the same height or spread the same.
-  const H = o.h * (0.82 + rand() * 0.26) * k;
-  const W = o.w * (0.86 + rand() * 0.28) * (0.3 + 0.7 * k);
-  const lean = (rand() - 0.45) * (kind === 'thorn' ? 7 : 3.4) * k;
-  const n = Math.max(2, Math.round(o.lobes * (0.86 + rand() * 0.24) * (0.12 + 0.88 * k * k)));
+  const H = o.h * (0.84 + rand() * 0.2) * k * life.tall;
+  const W = o.w * (0.86 + rand() * 0.28) * (0.3 + 0.7 * k) * life.wide;
+  const lean = ((rand() - 0.45) * (kind === 'thorn' ? 7 : 3.4) + life.lean * (kind === 'pine' ? 0.5 : 1)) * k;
+  const n = Math.max(2, Math.round(o.lobes * (life.thin ? 0.8 : 1) * (0.86 + rand() * 0.24) * (0.12 + 0.88 * k * k)));
   const lobeR = o.lobe * (0.5 + 0.5 * k);
   const foot: P3 = [x0, y0, 0];
   const bole = H * (o.bole + (rand() - 0.5) * 0.08) * (kind === 'pine' && v % 2 ? 0.3 : 1);
@@ -213,6 +234,9 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
   const top: P3 = [x0 + lean, y0, H * (young || kind === 'birch' || kind === 'holly' ? 0.95 : 0.72)];
   const axis = (t: number): P3 => lerp(foot, top, clamp(t));
   const jitter = (q: number): number => (rand() - 0.5) * q;
+  /** A second stem from the same root, and how far off it goes. */
+  const forked = life.fork && !young && kind !== 'holly' && age > 0.5;
+  const second = -W * 0.42;
   const add = (p: P3, r: number, nx: number, ny: number, nz: number, c: Ramp, shade: number): void => {
     if (p[2] < 1.2) return;
     sprays.push({ p, r, v: clamp(daylight(nx, ny, nz) * shade + jitter(0.1), 0.05, 1), c, far: p[1] + p[2] * 0.55, up: nz / (Math.hypot(nx, ny, nz) || 1) });
@@ -264,9 +288,10 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
       const c: P3 = [x0 + lean * (zc / H) + Math.cos(a) * reach, y0 + Math.sin(a) * reach * 0.86, zc + jitter(2.4 * k)];
       if (kind === 'pine') c[2] = Math.max(c[2], bole);
       const r = lobeR * (0.76 + rand() * 0.5);
+      if (forked && i % 2) { const s = clamp(t0 / 0.93); from[0] = x0 + second * s + lean * s * 0.4; from[1] = y0 + 0.4; }
       limbs.push({ a: from, b: c, r0: R * (0.5 - t0 * 0.2), r1: 0.42, bend: [jitter(2.5 * k), 0, kind === 'birch' ? 2.2 * k : -1.4 * k + jitter(2 * k)], c: kind === 'birch' && t0 > 0.45 ? '#6f6052' : kind === 'pine' ? '#8a6246' : o.bark });
       const own = turned(i);
-      const drop = season === 2 ? 0.66 : season === 0 ? 0.8 : 1;
+      const drop = (season === 2 ? 0.66 : season === 0 ? 0.76 : 0.94) * (life.thin ? 0.8 : 1);
       const count = Math.round(o.sprays * (0.55 + 0.45 * k) * (r / lobeR));
       const flat = kind === 'pine' ? 0.5 : 0.82;
       for (let j = 0; j < count; j++) {
@@ -295,6 +320,22 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
     }
   }
 
+  // Wood that has died back stands out of the crown, silver and bare; a storm leaves stubs lower down.
+  const dead: typeof limbs = [];
+  const grown = !young && age > 0.7;
+  if (grown && life.dead && kind !== 'holly') for (let i = 0; i < 3; i++) {
+    // One great antler and two less, never a pair.
+    const a = axis([0.8, 0.62, 0.9][i] + jitter(0.08));
+    const q = [0.22, -0.72, 0.5][i] * (rand() < 0.8 ? 1 : -1) * (0.7 + rand() * 0.5);
+    const b: P3 = [a[0] + q * W * 0.75, a[1] + jitter(4), H * ([1.08, 0.86, 0.97][i] + jitter(0.06))];
+    dead.push({ a, b, r0: 0.75, r1: 0.2, bend: [q * 2.4, 0, -1.2], c: '#9d9686' });
+    for (let j = 0; j < 3; j++) { const f = lerp(a, b, 0.45 + j * 0.2); dead.push({ a: f, b: [f[0] + jitter(7) + q * 2, f[1], f[2] + 2 + rand() * 4], r0: 0.34, r1: 0.12, bend: [0, 0, 0.5], c: '#a8a292' }); }
+  }
+  if (grown && kind !== 'holly' && kind !== 'thorn') for (let i = 0; i < 1 + (v % 3 === 1 ? 1 : 0); i++) {
+    const a = axis(bole / H * (0.7 + rand() * 0.5)); const q = rand() < 0.5 ? -1 : 1; const l = R + 1.2 + rand() * 3;
+    dead.push({ a, b: [a[0] + q * l * 0.8, a[1] + 1, a[2] + 2 + rand() * 3], r0: 0.6, r1: 0.34, bend: [q * 0.5, 0, -0.6], c: mix(o.bark, '#b0a890', 0.35) });
+  }
+
   // Shadow: the crown's own shape on the grass, with the gaps left in it.
   const sh = st.shade;
   const drop = (p: P3): P2 => [p[0] + p[2] * SHADOW[0], p[1] + p[2] * SHADOW[1]];
@@ -307,7 +348,8 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
   const thrown = (a: P3, b: P3, w: number): void => { sh.lineWidth = w; sh.beginPath(); sh.moveTo(...drop(a)); sh.lineTo(...drop(b)); sh.stroke(); };
   thrown(foot, axis(0.5), R * 1.9);
   thrown(axis(0.5), top, R * 1.1);
-  for (const l of limbs) thrown(l.a, l.b, Math.max(0.6, l.r0 * 1.3));
+  if (forked) thrown(foot, [x0 + second, y0, H * 0.66], R * 1.3);
+  for (const l of [...limbs, ...dead]) thrown(l.a, l.b, Math.max(0.6, l.r0 * 1.3));
   if (bare) for (const w of twigs) { thrown(w.a, w.m, 0.35); thrown(w.m, w.b, 0.3); }
 
   st.at(y0, () => {
@@ -322,6 +364,7 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
       g.beginPath(); g.ellipse(x0 + 3 + Math.cos(a) * d, y0 + 1 + Math.sin(a) * d * 0.5, 0.75, 0.42, rand() * 3, 0, TAU); g.fill();
       g.globalAlpha = 1;
     }
+    if (grown && !ever) floorOf(g, kind, x0, y0, W, season, rand);
     const back = limbs.filter(l => l.b[1] < y0 - 0.5);
     const front = limbs.filter(l => l.b[1] >= y0 - 0.5);
     const order = sprays.sort((p, q) => p.far - q.far);
@@ -358,13 +401,14 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
         if (rand() < 0.5 && Math.abs(dx) > Math.abs(dy) * 0.5) { g.strokeStyle = 'rgba(226,234,240,.8)'; g.lineWidth = 0.42; g.beginPath(); g.moveTo(m[0], m[1] - 0.1); g.lineTo(b[0], b[1] - 0.4); g.stroke(); }
       }
     };
-    const thin = !bare && !ever && season !== 1;
+    const thin = !bare && kind !== 'holly' && !young;
     const trunk = () => {
     // The foot flares where the roots go in.
     for (const [a, q] of [[-1, 0.8], [1, 0.7], [0.25, 0.9]]) bough(g, [x0 + a * R * 0.3, y0, R * 1.9], [x0 + a * R * 1.45, y0 + 0.5, 0], R * 0.55 * q, 0.25, [-a * R * 0.3, 0, -R * 0.3], mix(o.bark, '#4a4a34', 0.45), 1);
     const upper = kind === 'pine' ? '#94694a' : o.bark;
     bough(g, foot, axis(0.5), R, R * 0.68, [lean * -0.12, 0, 0], kind === 'pine' ? '#6e5a49' : o.bark, 1);
     bough(g, axis(0.48), top, R * 0.68, 0.45, [lean * 0.1, 0, 0], upper, 1);
+    if (forked) { bough(g, [x0 - R * 0.5, y0 + 0.3, 0], [x0 + second * 0.55, y0 + 0.4, H * 0.36], R * 0.72, R * 0.5, [second * -0.12, 0, 0], o.bark, 1); bough(g, [x0 + second * 0.53, y0 + 0.4, H * 0.34], [x0 + second, y0 + 0.4, H * 0.68], R * 0.5, 0.4, [second * 0.06, 0, 0], upper, 1); }
     };
     if (young) trunk();
     stroke(back);
@@ -372,12 +416,31 @@ export function drawTree(st: Stage, kind: TreeKind, variant: number, age = 1, x0
     paint(order.slice(0, cut));
     if (!young) trunk();
     if (kind === 'birch') birchBark(g, top, R, rand);
-    else { g.strokeStyle = 'rgba(22,15,10,.35)'; g.lineWidth = 0.35; for (let i = 0; i < R * 6; i++) { const t = rand() * 0.42; const p = show(axis(t)); const s = jitter(R * 1.4); g.beginPath(); g.moveTo(p[0] + s, p[1]); g.lineTo(p[0] + s * 0.95 + jitter(0.5), p[1] - 2 - rand() * 2.5); g.stroke(); } if (kind !== 'pine' && R > 1.4) { g.fillStyle = 'rgba(96,108,58,.4)'; for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(x0 + R * (0.1 - rand() * 0.9), y0 - rand() * H * 0.14, 0.7, 0.9, 0, 0, TAU); g.fill(); } } }
+    else { g.strokeStyle = 'rgba(22,15,10,.35)'; g.lineWidth = 0.35; for (let i = 0; i < R * 11; i++) { const t = rand() * 0.5; const p = show(axis(t)); const s = jitter(R * 1.4); g.beginPath(); g.moveTo(p[0] + s, p[1]); g.lineTo(p[0] + s * 0.95 + jitter(0.5), p[1] - 2 - rand() * 2.5); g.stroke(); } if (kind !== 'pine' && R > 1.4) { g.fillStyle = 'rgba(96,108,58,.4)'; for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(x0 + R * (0.1 - rand() * 0.9), y0 - rand() * H * 0.14, 0.7, 0.9, 0, 0, TAU); g.fill(); } } }
     turf(g, x0, y0 + 0.5, R * 1.8 + 1.2, season, rand);
     if (!young) stroke(front);
     if (bare) fine(twigs.filter(w => w.b[1] >= y0));
     paint(order.slice(cut));
-    if (thin) { g.globalAlpha = 0.55; for (const l of front) if (l.a[2] < H * 0.5) bough(g, l.a, lerp(l.a, l.b, 0.6), l.r0 * 0.8, 0.35, l.bend, l.c, season); g.globalAlpha = 1; }
+    if (thin) { g.globalAlpha = season === 1 ? (life.thin || life.dead ? 0.6 : 0.36) : 0.6; for (const l of front) if (l.a[2] < H * 0.5) bough(g, l.a, lerp(l.a, l.b, 0.6), l.r0 * 0.8, 0.35, l.bend, l.c, season); g.globalAlpha = 1; }
+    dead.forEach(l => bough(g, l.a, l.b, l.r0, l.r1, l.bend, l.c, season));
+    if (life.ivy && grown && (kind === 'oak' || kind === 'ash' || kind === 'thorn')) {
+      // Ivy keeps its leaves all winter, thick on the bole and out along the first boughs.
+      for (let i = 0; i < 190; i++) {
+        const t = Math.pow(rand(), 1.35) * 0.62; const p = show(axis(t)); const q = (R * (1 - t * 0.4) + 1.1) * (1 + 0.4 * Math.sin(t * 19)); const u = (rand() + rand() - 1) * q;
+        g.fillStyle = lit(['#26371f', '#34492a', '#48603a'][Math.floor(rand() * 3)], 1.12 - (u / q) * 0.3 - rand() * 0.15); g.beginPath(); g.ellipse(p[0] + u, p[1] + jitter(1.4), 0.72, 0.52, rand() * 3, 0, TAU); g.fill();
+      }
+      if (season === 3) { g.fillStyle = 'rgba(228,236,241,.75)'; for (let i = 0; i < 9; i++) { const p = show(axis(rand() * 0.5)); g.beginPath(); g.ellipse(p[0] - R * 0.6 + jitter(1.6), p[1], 0.8, 0.45, 0, 0, TAU); g.fill(); } }
+    }
+    if (grown && !ever && season !== 1 && season !== 2 && v % 3 === 1 && (kind === 'ash' || kind === 'oak' || kind === 'birch')) {
+      // Rooks, or a crow by itself: last year's nests, high in the forks.
+      for (let i = 0; i < (kind === 'ash' ? 3 : 1); i++) {
+        const l = limbs[(i * 4 + 1) % limbs.length]; const p = show(lerp(l.a, l.b, 0.82));
+        for (let j = 0; j < 34; j++) { const a = rand() * TAU; const d = Math.sqrt(rand()); const px = p[0] + Math.cos(a) * d * 1.35; const py = p[1] + Math.sin(a) * d * 1.45; g.strokeStyle = lit('#5e4d3c', 0.72 + rand() * 0.5 - Math.sin(a) * d * 0.25); g.lineWidth = 0.32; g.beginPath(); g.moveTo(px - 0.8, py + jitter(1.3)); g.lineTo(px + 0.8, py + jitter(1.3)); g.stroke(); }
+        if (season === 3) { g.fillStyle = SNOW; g.beginPath(); g.ellipse(p[0] - 0.2, p[1] - 1.35, 1, 0.36, 0, 0, TAU); g.fill(); }
+      }
+    }
+    // Catkins on the birch, and bunches of keys on the ash.
+    if ((kind === 'birch' && season === 0) || (kind === 'ash' && season === 2)) for (const s of order) if (rand() < 0.4) { const [px, py] = show(s.p); const a = px + jitter(s.r * 1.8); const b = py + jitter(s.r * 1.2); g.strokeStyle = kind === 'birch' ? '#b59c4c' : '#7a5a33'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(a, b); g.lineTo(a + 0.2, b + 1.5); if (kind === 'ash') { g.moveTo(a + 0.6, b); g.lineTo(a + 0.8, b + 1.3); } g.stroke(); }
     const spot = (count: number, c: readonly string[], r: number) => { for (let i = 0; i < count && order.length; i++) { const s = order[Math.floor(rand() * order.length)]; const [px, py] = show(s.p); g.fillStyle = c[Math.floor(rand() * c.length)]; g.beginPath(); g.arc(px + jitter(s.r * 1.8), py + jitter(s.r * 1.6), r * (0.7 + rand() * 0.6), 0, TAU); g.fill(); } };
     if (kind === 'thorn' && season === 0) for (const s of order.filter(q => q.v > 0.34)) { const [px, py] = show(s.p); for (let i = 0; i < 5; i++) if (rand() < 0.34 + s.v * 0.4) { g.fillStyle = mix('#a3a68c', '#ece9db', clamp(s.v * 0.9 + rand() * 0.4)); g.beginPath(); g.ellipse(px + jitter(s.r * 1.7), py - 0.4 + jitter(s.r * 1.3), 0.62, 0.42, 0, 0, TAU); g.fill(); } };
     if (kind === 'thorn' && season === 2) spot(Math.round(70 * k * k), ['#8f2f22', '#a93f2a', '#6d2219'], 0.5);
@@ -603,6 +666,9 @@ export function drawScrub(st: Stage, kind: ScrubKind, variant: number, season: S
       for (let i = 0; i < 9; i++) {
         const x = -25 + i * 6.2 + rand() * 2; const y = Math.sin(i * 0.7 + v) * 2;
         const h = 6 + rand() * 2.8;
+        // A gap where the beasts have pushed through, and the laid stems showing in it.
+        if (i === 2 + v) { st.at(y + 0.5, () => { for (let q = 0; q < 6; q++) st.line([x - 4 + q * 1.1, y], [x - 1.5 + q * 1.1 + rand() * 3, y - 2.4 - rand() * 2.6], lit('#6b5a45', 0.8 + rand() * 0.4), 0.6); turf(g, x, y + 0.8, 4, season, rand); }); continue; }
+        if (season !== 3 && i % 2) st.at(y + 0.2, () => { const c = season === 2 ? ['#a23a28', '#7a2a1e'] : season === 0 ? ['#e6e2d2', '#d4cfba'] : ['#d3a0a6', '#e3cfcb']; for (let q = 0; q < 9; q++) st.disc(x + (rand() - 0.5) * 8, y - 2 - rand() * h * 0.8, 0.48, c[q % 2]); });
         if (winter) stems(st, x, y, 4.6, h, '#5e5044', rand); else mound(st, x, y, 4.4, h, scrubRamp('bush', season), 'small', rand, 1.15);
       }
       return;
@@ -772,6 +838,7 @@ const ragged = (v: number, s: number): number => Math.sin(s * 0.37 + v) * 0.9 + 
 /** Which of the six neighbours are ploughed too, in the order of lattice.step: E, SE, SW, W, NW, NE. */
 export type Joined = readonly [boolean, boolean, boolean, boolean, boolean, boolean];
 const ALONE: Joined = [false, false, false, false, false, false];
+const ALL: Joined = [true, true, true, true, true, true];
 
 /** The outline of the ploughed ground: out to its neighbour where there is one, and drawn in, ragged, where not. */
 function plot(j: Joined, v: number, over = 0, side = 0.3): P2[] {
@@ -825,19 +892,21 @@ const SOIL: Record<FieldState, readonly [string, string, string]> = {
 };
 /** The corn: foot, stalk, stalk in the sun, ear, ear in the sun; and how tall it stands. */
 const CORN: Partial<Record<FieldState, { c: readonly string[]; tall: number }>> = {
-  green: { c: ['#2e3d1f', '#546733', '#748744', '#8fa054', '#b2bd72'], tall: 6.6 },
-  gold: { c: ['#6e5326', '#a4833d', '#c5a453', '#d8ba6e', '#ecd79c'], tall: 8.4 },
+  green: { c: ['#263418', '#3f5025', '#546731', '#6b7f3f', '#8a9a54'], tall: 6.6 },
+  gold: { c: ['#6f4b1b', '#9a6d27', '#ba8934', '#cfa246', '#e2c070'], tall: 8.4 },
 };
 
 /** A dry stone wall along a line: courses of rubble, throughs, a row of cams on top, and here and there a slip. */
-function dryWall(st: Stage, a: P2, b: P2, seed: number): void {
+function dryWall(st: Stage, a: P2, b: P2, seed: number, way?: 'gate' | 'stile'): void {
   const rand = stream(seed);
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const dx = (b[0] - a[0]) / L; const dy = (b[1] - a[1]) / L;
   const across = Math.abs(dx) > 0.5;
   const slip = rand() < 0.4 ? rand() * L : -99;
   const C = ['#7f7b70', '#8d897c', '#6e6b63', '#989078', '#757873'];
+  const mid = L * 0.5;
   for (let s = 0; s < L;) {
+    if (way === 'gate' && s > mid - 6.5 && s < mid + 5) { s = mid + 6.5; continue; }
     const step = across ? 3 + rand() * 3 : 2 + rand() * 1.2;
     const m = Math.min(L, s + step * 0.5);
     // It wanders as it goes, and comes back to the line at its ends to meet the next.
@@ -878,9 +947,44 @@ function dryWall(st: Stage, a: P2, b: P2, seed: number): void {
       }
       if (!snowy) for (let i = 0; i < 2; i++) if (r() < 0.5) { g.fillStyle = `rgba(${r() < 0.5 ? '96,108,56' : '168,166,128'},.6)`; g.beginPath(); g.ellipse(x + (r() - 0.5) * w, y - h * K * (0.4 + r() * 0.7), 0.9, 0.55, 0, 0, TAU); g.fill(); }
     });
+    // Things root in it: fern and stonecrop in the joints, ivy hanging over, and grass along the foot.
+    const green = rand();
+    if (st.season !== 3) st.at(y + 1.3, () => {
+      const g = st.g;
+      const r = stream(Math.floor(green * 1e6) + 3);
+      if (green < 0.09) for (let i = 0; i < 46; i++) { const t = r(); st.disc(x + (r() - 0.5) * (5.5 - t * 2.5), y - h * K + t * h * K + 0.6, 0.6, lit(['#2f4425', '#43592f', '#5a7040'][i % 3], 0.9 + r() * 0.3)); }
+      else if (green < 0.17) for (let i = 0; i < 6; i++) { const e = -2.7 + i * 0.45; const py = y - h * K * 0.55; g.strokeStyle = st.season === 2 ? '#8d6a36' : '#5f7a3a'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(x, py); g.quadraticCurveTo(x + Math.cos(e) * 1.6, py + Math.sin(e) * 2 , x + Math.cos(e) * 2.8, py + Math.sin(e) * 1.2 + 0.7); g.stroke(); }
+      else if (green < 0.24 && st.season === 1) for (let i = 0; i < 3; i++) { const px = x + (i - 1) * 1.4; const z = 6 + r() * 3; st.line([px, y + 1.5], [px + 0.4, y + 1.5 - z], '#5f7a3c', 0.5); for (let q = 0; q < 5; q++) st.disc(px + 0.3 + (q % 2) * 0.5, y + 1.7 - z + q * 0.8, 0.5, q < 1 ? '#c99ab0' : '#a8587c'); }
+      if (across) for (let i = 0; i < 4; i++) { const px = x + (r() - 0.5) * w; const c = st.season === 2 ? '#8c8145' : '#5d7236'; st.line([px, y + 2.1], [px + (r() - 0.4) * 1.6, y + 0.4 - r() * 1.6], lit(c, 0.75 + r() * 0.5), 0.45); }
+    });
     if (Math.abs(m - slip) < 5) for (let i = 0; i < 2; i++) rock(st, x + (rand() - 0.5) * 6, y + 2.5 + rand() * 2, 1 + rand() * 0.8, rand, 0.2, '#87837a');
     s += step;
   }
+  if (way) {
+    const [x, y] = [a[0] + dx * mid, a[1] + dy * mid];
+    if (way === 'gate') {
+      // A hurdle hung between two stoups, and the ground poached where the team turns in.
+      st.at(y - 3, () => { st.patch(x, y + 1, 9, 3.6, st.season === 3 ? '120,112,100' : '72,54,34', 0.55); });
+      st.cast([[x - 6.4, y, 0], [x + 6.4, y, 0], [x - 6.4, y, 6.4], [x + 6.4, y, 6.4]]);
+      st.at(y + 1.2, () => {
+        const bar = (p: P2, q: P2, w: number, v = 1) => { st.line([p[0], p[1] + 0.45], [q[0], q[1] + 0.45], 'rgba(18,12,7,.6)', w); st.line(p, q, lit('#8b7558', v), w); };
+        for (const z of [1.3, 2.7, 4.1, 5.4]) bar([x - 5.6, y - z], [x + 5.4, y - z - 0.2], 0.62, 0.9 + z * 0.04);
+        for (const u of [-5.2, -1.8, 1.8, 5.1]) bar([x + u, y + 0.2], [x + u, y - 6], 0.7, 1.02);
+        bar([x - 5, y - 1], [x + 1.6, y - 5.6], 0.5, 0.95);
+        for (const u of [-6.6, 6.5]) { st.line([x + u + 0.4, y + 1], [x + u + 0.4, y - 7], '#1e1a16', 2.2); st.line([x + u, y + 1], [x + u, y - 7.2], lit('#8a857a', 0.82), 1.9); st.line([x + u - 0.5, y + 0.8], [x + u - 0.5, y - 7.2], lit('#8a857a', 1.12), 0.7); if (st.season === 3) st.line([x + u - 0.6, y - 7.5], [x + u + 0.7, y - 7.5], SNOW, 0.9); }
+      });
+    } else st.at(y + 2.4, () => {
+      // Through-stones left standing out of the wall for steps, and a trodden place below.
+      st.patch(x, y + 3.4, 5, 2, '84,64,40', 0.5);
+      for (let i = 0; i < 3; i++) { const px = x - 2.6 + i * 2.1; const py = y + 1.2 - i * 2; slab(st, px, py); }
+    });
+  }
+}
+/** A slab end standing out of a wall. */
+function slab(st: Stage, x: number, y: number): void {
+  st.poly([[x - 1.6, y + 0.9], [x + 1.6, y + 0.9], [x + 1.9, y + 2], [x - 1.3, y + 2]], 'rgba(12,10,8,.5)');
+  st.poly([[x - 1.6, y - 0.2], [x + 1.5, y - 0.2], [x + 1.6, y + 1], [x - 1.6, y + 1]], '#5d5950');
+  st.poly([[x - 1.5, y - 0.9], [x + 1.4, y - 0.9], [x + 1.6, y], [x - 1.6, y]], st.season === 3 ? SNOW : '#a59f90');
 }
 
 /** A balk: the strip of rough grass and weeds left between one man's land and the next. */
@@ -1001,14 +1105,18 @@ export function drawField(st: Stage, state: FieldState, variant: number, season:
       g.lineWidth = 0.42;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.5) * 0.5, y - 1.4 - rand() * 0.7); g.stroke();
     }
+    if (!snow) tilth(g, state, v, season, joined, rand);
     g.restore();
   });
+  company(st, state, v, season, rand);
 
   const corn = snow ? undefined : CORN[state];
   if (corn) {
     const { c, tall } = corn;
     // Where the oats are thin, or laid by the rain.
-    const lie = [(rand() - 0.5) * 40, (rand() - 0.5) * 30, v % 3 === 1 ? 6 + rand() * 4 : -1];
+    const lie = [(rand() - 0.5) * 36, (rand() - 0.5) * 26, v % 3 === 1 ? 8 + rand() * 5 : v === 5 ? 5 : -1];
+    const turned = rand() < 0.5 ? -1 : 1;
+    const wild = Array.from({ length: v % 2 ? 3 : 1 }, () => [(rand() - 0.5) * 54, (rand() - 0.5) * 44, 4 + rand() * 7]);
     const plan = plot(joined, v, 3.4, 2);
     // Rows go from back to front, so each hides the feet of the one behind: only the front of a stand shows its stalks.
     for (let y = -FH - 3.4; y <= FH + 0.01; y += 1.7) st.at(y - 0.5, () => {
@@ -1017,17 +1125,22 @@ export function drawField(st: Stage, state: FieldState, variant: number, season:
         const px = x + (rand() - 0.5) * 0.9; const py = y + (rand() - 0.5) * 1.2;
         if (!inside(plan, px, py)) continue;
         const side = (((px - bow(py)) / RIDGE) % 1 + 1.5) % 1;
-        const flat = Math.hypot(px - lie[0], (py - lie[1]) * 1.6) < lie[2] ? 0.74 : 1;
+        const off = Math.hypot(px - lie[0], (py - lie[1]) * 1.5) + Math.sin(px * 0.7 + py) * 1.4;
+        // Laid by the wind: pressed over in a swirl, and paler for showing its stalks.
+        const flat = off < lie[2] ? 0.46 + 0.4 * clamp(off / lie[2]) ** 3 : 1;
         const h = tall * (0.84 + rand() * 0.26) * flat * K - (side > 0.85 ? 1.3 : 0);
-        const b = 0.7 + (rand() - 0.5) * 1.3 + (flat < 1 ? 1.6 : 0);
+        const b = 0.7 + (rand() - 0.5) * 1.3 + (flat < 1 ? turned * (3.6 - Math.abs(py - lie[1]) * 0.12) : 0);
         const q = rand();
-        const sunny = side < 0.45 ? q < 0.62 : q < 0.24;
+        const sunny = flat < 0.95 ? q < 0.7 : side < 0.45 ? q < 0.62 : q < 0.24;
         g.strokeStyle = c[0]; g.lineWidth = 1.05;
         g.beginPath(); g.moveTo(px, py + 0.4); g.lineTo(px + b * 0.25, py - h * 0.5); g.stroke();
         g.strokeStyle = sunny ? c[2] : c[1]; g.lineWidth = 0.72;
         g.beginPath(); g.moveTo(px + b * 0.15, py - h * 0.3); g.lineTo(px + b * 0.6, py - h * 0.82); g.stroke();
         g.strokeStyle = sunny ? c[4] : side > 0.78 ? c[1] : c[3]; g.lineWidth = state === 'gold' ? 0.88 : 0.6;
         g.beginPath(); g.moveTo(px + b * 0.6, py - h * 0.78); g.lineTo(px + b, py - h * 1.08); g.stroke();
+        // Poppies, corn marigold and cockle come up in drifts, most of them near an edge.
+        const weed = wild.some(([a, d, r]) => Math.hypot(px - a, (py - d) * 1.3) < r) ? 0.13 : 0.004;
+        if (q > 0.5 && q < 0.5 + weed && st.season < 3) { const c = state === 'gold' ? ['#a8432c', '#c9a13a'] : ['#b8452e', '#c4543a', '#d8b444', '#8f6f9c']; st.disc(px + b, py - h * 1.06, 0.62, c[Math.floor((q * 997) % 1 * c.length)]); }
       }
       g.lineCap = 'round';
     });
@@ -1035,11 +1148,21 @@ export function drawField(st: Stage, state: FieldState, variant: number, season:
     st.shade.beginPath();
     plan.forEach(([x, y], i) => (i ? st.shade.lineTo(x + tall * SHADOW[0], y + tall * SHADOW[1]) : st.shade.moveTo(x + tall * SHADOW[0], y + tall * SHADOW[1])));
     st.shade.closePath(); st.shade.fill();
+    // But not on itself, nor on the corn that stands against it: only the ground beyond is in its shade.
+    st.shade.globalCompositeOperation = 'destination-out';
+    st.shade.fillStyle = '#000';
+    const whole = plot(ALL, v, 3.4, 2);
+    const clear = (dx: number, dy: number, of: P2[]) => { for (const z of [0, 1]) { st.shade.beginPath(); of.forEach(([x, y], i) => (i ? st.shade.lineTo(x + dx, y + dy - z * tall * K) : st.shade.moveTo(x + dx, y + dy - z * tall * K))); st.shade.closePath(); st.shade.fill(); } };
+    clear(0, 0, plan);
+    [[FW * 2, 0], [FW, FH * 2], [-FW, FH * 2], [-FW * 2, 0], [-FW, -FH * 2], [FW, -FH * 2]].forEach(([dx, dy], i) => { if (joined[i]) clear(dx, dy, whole); });
+    st.shade.globalCompositeOperation = 'source-over';
+    st.shade.fillStyle = SHADE;
   }
-  if (state === 'stubble' && !snow) for (let i = 0; i < 4; i++) stook(st, -20 + (i % 2) * 24 + (rand() - 0.5) * 14 + (i > 1 ? 8 : 0), -12 + Math.floor(i / 2) * 22 + (rand() - 0.5) * 7, rand);
+  // Stooks stand in the rows they were cut from, not every piece with as many, and by winter's end they are gone.
+  if (state === 'stubble' && season === 2) for (let i = 0; i < [4, 3, 5, 2, 4, 3][v]; i++) stook(st, -21 + (i % 3) * 19 + (rand() - 0.5) * 8 + (i > 2 ? 9 : 0), -13 + Math.floor(i / 3) * 21 + (rand() - 0.5) * 9, rand, 0.86 + rand() * 0.26, rand() < 0.16);
 
   // The bounds.
-  const mark = edge === 'wall' ? dryWall : balk;
+  const mark = (st: Stage, a: P2, b: P2, seed: number, way?: 'gate' | 'stile') => (edge === 'wall' ? dryWall(st, a, b, seed, way) : balk(st, a, b, seed));
   const s = v * 1000 + 13;
   const E = FW - 1.6; const T = FH - 1.2;
   // Corners are rounded: each side stops short, and a slant joins them.
@@ -1049,32 +1172,116 @@ export function drawField(st: Stage, state: FieldState, variant: number, season:
   if (!joined[5]) mark(st, [0, -T], [ne ? E - Q : FW, -T], s + 2);
   if (!joined[3]) mark(st, [-E, -T + (nw ? Q : 0)], [-E, T - (sw ? Q : 0)], s + 3);
   if (!joined[0]) mark(st, [E, -T + (ne ? Q : 0)], [E, T - (se ? Q : 0)], s + 4);
-  if (!joined[2]) mark(st, [sw ? -E + Q : -FW, T], [0, T], s + 5);
-  if (!joined[1]) mark(st, [0, T], [se ? E - Q : FW, T], s + 6);
+  if (!joined[2]) mark(st, [sw ? -E + Q : -FW, T], [0, T], s + 5, v === 2 ? 'gate' : undefined);
+  if (!joined[1]) mark(st, [0, T], [se ? E - Q : FW, T], s + 6, v === 4 ? 'stile' : v === 5 ? 'gate' : undefined);
   if (nw) mark(st, [-E, -T + Q], [-E + Q, -T], s + 7);
   if (ne) mark(st, [E - Q, -T], [E, -T + Q], s + 8);
   if (sw) mark(st, [-E, T - Q], [-E + Q, T], s + 9);
   if (se) mark(st, [E - Q, T], [E, T - Q], s + 10);
 }
 
-/** Sheaves stood up together to dry. */
-function stook(st: Stage, x: number, y: number, rand: () => number): void {
-  st.cast([[x - 3.6, y, 0], [x + 3.6, y, 0], [x, y + 1.8, 0], [x - 2.2, y, 8], [x + 2.2, y, 8]]);
+/** What the work leaves on the ground of a field: headlands, standing water in the furrows, weeds, loose straw. */
+function tilth(g: Ctx, state: FieldState, v: number, season: Season, joined: Joined, rand: () => number): void {
+  const [soil, bright, dark] = SOIL[state];
+  // The headland, where the team turns: ploughed last, across the rest, or left in grass.
+  for (const low of [false, true]) for (const left of [true, false]) {
+    if (low ? (left ? joined[2] : joined[1]) : left ? joined[4] : joined[5]) continue;
+    const y0 = low ? FH - 8.6 : -FH + 8.4;
+    for (let k = 0; k < 4; k++) for (const [o, c, a] of [[0, bright, 0.5], [0.75, dark, 0.55]] as [number, string, number][]) {
+      g.strokeStyle = c; g.globalAlpha = a; g.lineWidth = 0.9; g.beginPath();
+      for (let x = left ? -FW : 0, first = true; x <= (left ? 0 : FW); x += 4) { const y = y0 + k * 1.5 + o + Math.sin(x * 0.2 + v + k) * 0.5; if (first) g.moveTo(x, y); else g.lineTo(x, y); first = false; }
+      g.stroke();
+    }
+    g.lineWidth = 0.45;
+    for (let k = 0; k < 60; k++) { const x = (left ? -rand() : rand()) * FW; const y = y0 + (low ? 2.6 : -1) + rand() * 4; g.globalAlpha = 0.8; g.strokeStyle = season === 2 ? ['#8c8048', '#a89a5e', '#6b6636'][k % 3] : ['#5b7034', '#7b8f47', '#46592a'][k % 3]; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.4) * 1.6, y - 1 - rand() * 2.4); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+  if ((state === 'plough' || state === 'shoot') && season !== 1) for (let i = 0; i < 7; i++) {
+    // Rain stands in the furrows, longest where the ground falls away least.
+    const x = Math.round((rand() - 0.5) * 11) * RIDGE + 2.6; const y = (rand() - 0.5) * 40; const l = 3 + rand() * 9;
+    for (const [w, c] of [[1.3, 'rgba(24,18,12,.5)'], [0.75, 'rgba(118,130,132,.75)'], [0.3, 'rgba(196,208,210,.6)']] as [number, string][]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let q = 0; q <= 4; q++) { const yy = y + (l * q) / 4; const px = x + bow(yy); if (q) g.lineTo(px, yy); else g.moveTo(px, yy); } g.stroke(); }
+  }
+  if (state === 'stubble') {
+    // Raked and gleaned: some ridges combed bare, straw lying across others in swathes.
+    for (let i = -6; i <= 6; i++) { const q = rand(); if (q > 0.6) continue; g.strokeStyle = q < 0.26 ? soil : q < 0.4 ? '#6f5a35' : '#d9c48c'; g.globalAlpha = q < 0.4 ? 0.34 : 0.26; g.lineWidth = 2.6; g.beginPath(); const [a, b] = [-34 + rand() * 24, 34 - rand() * 24]; for (let y = a; y <= b; y += 4) { const x = i * RIDGE + bow(y); if (y === a) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke(); }
+    g.globalAlpha = 0.85; g.lineWidth = 0.4;
+    for (let i = 0; i < 190; i++) { const row = Math.floor((rand() - 0.5) * 6) * RIDGE * 2 + (rand() - 0.5) * 4; const y = (rand() - 0.5) * 62; const a = (rand() - 0.5) * 1.8; const l = 1 + rand() * 1.8; g.strokeStyle = rand() < 0.5 ? '#e6d29a' : '#b79a5c'; g.beginPath(); g.moveTo(row + bow(y), y); g.lineTo(row + bow(y) + Math.cos(a) * l, y + Math.sin(a) * l * 0.7); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+  // Weeds come up wherever the hoe has not been, a few kinds to a piece.
+  const weeds = state === 'turf' ? 0 : state === 'stubble' ? 26 : state === 'fallow' ? 40 : 14;
+  for (let i = 0, cx = 0, cy = 0; i < weeds; i++) {
+    if (i % 7 === 0) { cx = (rand() - 0.5) * 56; cy = (rand() - 0.5) * 46; }
+    const x = cx + (rand() - 0.5) * 9; const y = cy + (rand() - 0.5) * 6;
+    g.strokeStyle = season === 2 ? '#7a7438' : '#5e7a36'; g.lineWidth = 0.5; g.beginPath();
+    for (const a of [-2.7, -2, -1.4, -0.6]) { g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 1.5, y + Math.sin(a) * 1.2); }
+    g.stroke();
+    if (rand() < 0.3 && season < 3) { g.fillStyle = ['#c24a30', '#d6b64a', '#dcd6c0'][(v + Math.floor(i / 7)) % 3]; g.beginPath(); g.arc(x + 0.2, y - 1.3, 0.55, 0, TAU); g.fill(); }
+  }
+}
+
+/** Who keeps a field company: crows on the broken ground, and in one piece of the six a coat on a pole to be rid of them. */
+function company(st: Stage, state: FieldState, v: number, season: Season, rand: () => number): void {
+  if (v === 1 && (state === 'plough' || state === 'stubble' || state === 'shoot')) for (let i = 0; i < 4; i++) {
+    const x = -14 + rand() * 30; const y = -8 + rand() * 20; const w = rand() < 0.5 ? 1 : -1; const down = rand() < 0.5;
+    st.at(y, () => {
+      const { g } = st;
+      g.fillStyle = 'rgba(8,8,10,.4)'; g.beginPath(); g.ellipse(x + 1, y + 0.3, 1.9, 0.6, 0, 0, TAU); g.fill();
+      g.fillStyle = '#17181d'; g.beginPath(); g.ellipse(x, y - 1.2, 1.5, 0.82, w * (down ? 0.35 : -0.25), 0, TAU); g.fill();
+      g.beginPath(); g.moveTo(x - w * 1, y - 1.3); g.lineTo(x - w * 2.5, y - (down ? 1.9 : 0.8)); g.lineTo(x - w * 0.8, y - 0.7); g.fill();
+      const hy = down ? y - 0.7 : y - 2.1; st.disc(x + w * 1.35, hy, 0.62, '#1b1c22'); st.line([x + w * 1.8, hy + 0.1], [x + w * 2.5, hy + 0.35], '#4a463e', 0.35);
+      g.strokeStyle = 'rgba(120,132,160,.5)'; g.lineWidth = 0.3; g.beginPath(); g.moveTo(x - w * 0.9, y - 1.6); g.lineTo(x + w * 0.6, y - 1.75); g.stroke();
+      st.line([x, y - 0.6], [x, y + 0.2], '#2a2622', 0.3);
+    });
+  }
+  if (v === 4 && season < 3 && (state === 'shoot' || state === 'green' || state === 'gold')) {
+    const [x, y] = [3 + rand() * 6, 4];
+    st.cast([[x - 0.6, y, 0], [x + 0.6, y, 0], [x - 5, y, 13], [x + 5, y, 13], [x, y, 18]]);
+    st.at(y + 0.2, () => {
+      const { g } = st;
+      st.line([x, y], [x + 0.4, y - 16], '#5b4732', 0.9);
+      st.line([x - 5.6, y - 11.4], [x + 5.9, y - 12.2], '#6d573d', 0.8);
+      // An old coat, out at the elbows, stuffed with straw.
+      st.poly([[x - 5, y - 12.4], [x + 5.2, y - 13], [x + 5, y - 10.2], [x + 2.4, y - 10.2], [x + 2.9, y - 4.4], [x + 1.2, y - 5.2], [x - 0.6, y - 4], [x - 2.4, y - 4.8], [x - 1.9, y - 10], [x - 4.9, y - 9.8]], '#6a5a4a');
+      st.poly([[x - 5, y - 12.4], [x, y - 12.7], [x - 0.3, y - 4.2], [x - 2.4, y - 4.8], [x - 1.9, y - 10], [x - 4.9, y - 9.8]], '#83715c');
+      g.strokeStyle = '#cdb06c'; g.lineWidth = 0.4; g.beginPath();
+      for (let i = 0; i < 5; i++) { g.moveTo(x - 5, y - 11); g.lineTo(x - 7 - rand(), y - 12.4 + i * 0.7); g.moveTo(x + 5, y - 11.6); g.lineTo(x + 7 + rand(), y - 13 + i * 0.7); g.moveTo(x, y - 4.8); g.lineTo(x - 1.6 + i * 0.8, y - 2.8); }
+      g.stroke();
+      st.disc(x + 0.3, y - 15, 1.7, '#b49c70'); st.disc(x - 0.1, y - 15.3, 1.1, '#cbb586');
+      st.poly([[x - 2.7, y - 16], [x + 3.3, y - 16.4], [x + 1.6, y - 17], [x + 0.6, y - 19.4], [x - 1.1, y - 17]], '#4a3b2c');
+    });
+  }
+}
+
+/** Sheaves stood up together to dry: `k` its size, and one that has been blown down lies where it fell. */
+function stook(st: Stage, x: number, y: number, rand: () => number, k = 1, down = false): void {
+  if (down) {
+    st.at(y, () => {
+      const { g } = st;
+      st.patch(x + 0.6, y + 0.8, 5.5, 2.2, '30,20,8', 0.55);
+      for (let i = 0; i < 26; i++) { const q = (rand() - 0.5) * 2; g.strokeStyle = lit(rand() < 0.5 ? '#cfae69' : '#a9864a', 1.05 - q * 0.2); g.lineWidth = 0.45; g.beginPath(); g.moveTo(x - 4.4, y + q * 1.7); g.quadraticCurveTo(x, y + q * 0.7 - 0.7, x + 4.6, y + q * 1.9 - 0.4 + (rand() - 0.5)); g.stroke(); }
+      st.line([x - 0.3, y - 1.4], [x, y + 0.6], 'rgba(70,48,20,.8)', 0.6);
+    });
+    return;
+  }
+  st.cast([[x - 3.6 * k, y, 0], [x + 3.6 * k, y, 0], [x, y + 1.8, 0], [x - 2.2 * k, y, 8 * k], [x + 2.2 * k, y, 8 * k]]);
+  const tip = (rand() - 0.5) * 1.6;
   st.at(y + 1, () => {
     const { g } = st;
-    st.patch(x + 0.8, y + 0.8, 6, 2.6, '30,20,8', 0.6);
-    // Six sheaves leaning in on each other, tied at the waist and splayed at foot and ear.
+    st.patch(x + 0.8, y + 0.8, 6 * k, 2.6 * k, '30,20,8', 0.6);
+    // Sheaves leaning in on each other, tied at the waist and splayed at foot and ear; one laid over the top keeps off the rain.
     for (const [u, d] of [[0.55, -1], [-0.45, -1], [0.9, 0], [-0.95, 0], [0.42, 0.9], [-0.4, 1]]) {
-      const foot = x + u * 4; const waist = x + u * 2.1; const top = x + u * 2.5; const by = y + d;
+      const foot = x + u * 4 * k; const waist = x + (u * 2.1 + tip * 0.5) * k; const top = x + (u * 2.5 + tip) * k; const by = y + d;
       const v = u < 0 ? 1.08 : 0.72;
-      st.poly([[foot - 1.4, by + 0.6], [waist - 0.8, by - 4.6], [top - 1.5, by - 8.2], [top + 1.4, by - 8], [waist + 0.8, by - 4.6], [foot + 1.4, by + 0.6]], lit('#96753f', v * 0.88));
+      st.poly([[foot - 1.4 * k, by + 0.6], [waist - 0.8 * k, by - 4.6 * k], [top - 1.5 * k, by - 8.2 * k], [top + 1.4 * k, by - 8 * k], [waist + 0.8 * k, by - 4.6 * k], [foot + 1.4 * k, by + 0.6]], lit('#96753f', v * 0.88));
       for (let i = 0; i < 9; i++) {
         const q = (rand() - 0.5) * 2;
         g.strokeStyle = lit(rand() < 0.5 ? '#c9a968' : '#a9864a', v * (0.86 + rand() * 0.3) - q * 0.1); g.lineWidth = 0.45;
-        g.beginPath(); g.moveTo(foot + q * 1.4, by + 0.5); g.lineTo(waist + q * 0.7, by - 4.6); g.lineTo(top + q * 1.6, by - 7.8 - rand()); g.stroke();
+        g.beginPath(); g.moveTo(foot + q * 1.4 * k, by + 0.5); g.lineTo(waist + q * 0.7 * k, by - 4.6 * k); g.lineTo(top + q * 1.6 * k, by - 7.8 * k - rand()); g.stroke();
       }
-      st.line([waist - 0.9, by - 4.5], [waist + 0.9, by - 4.4], 'rgba(70,48,20,.8)', 0.55);
+      st.line([waist - 0.9 * k, by - 4.5 * k], [waist + 0.9 * k, by - 4.4 * k], 'rgba(70,48,20,.8)', 0.55);
     }
+    if (tip > 0.25) for (let i = 0; i < 16; i++) { const q = (rand() - 0.5) * 2; g.strokeStyle = lit(rand() < 0.5 ? '#dcc07c' : '#b08d50', 1.02 - q * 0.2); g.lineWidth = 0.5; g.beginPath(); g.moveTo(x + (tip - 4) * k, y - 6.4 * k + q); g.quadraticCurveTo(x + tip * k, y - 9.6 * k + q, x + (tip + 4.2) * k, y - 6 * k + q * 1.4); g.stroke(); }
   });
 }
 
@@ -1124,11 +1331,13 @@ export function drawCorn(g: Ctx, state: FieldState, variant: number, x: number, 
     if (up > 0.42 + h * 0.62) lines[0].push(x + px + b * 0.3, e + 2.1, x + px + b, e - 0.2);
     else if (up < 0.34 - h * 0.4) lines[1].push(x + px, e + 3, x + px + b * 0.6, e + 0.6);
   }
-  g.lineCap = 'butt';
+  // Close to, an ear is a sliver and not a chip.
+  const near = g.getTransform().a > 1.75;
+  g.lineCap = near ? 'round' : 'butt';
   const was = g.globalAlpha;
-  [[0.8, 0.85, state === 'gold' ? '#efdcaa' : '#bcc78a'], [0.5, 1, c[1]]].forEach(([a, w, col], i) => {
+  [[0.8, 0.85, state === 'gold' ? '#ecd294' : '#a5b374'], [0.5, 1, c[1]]].forEach(([a, w, col], i) => {
     g.globalAlpha = was * (a as number);
-    g.lineWidth = w as number;
+    g.lineWidth = (w as number) * (near ? 0.56 : 1);
     g.strokeStyle = col as string;
     g.beginPath();
     for (let k = 0, q = lines[i]; k < q.length; k += 4) { g.moveTo(q[k], q[k + 1]); g.lineTo(q[k + 2], q[k + 3]); }

@@ -16,20 +16,22 @@ import { landOf } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { network, occupied, roadCanEnd, stepTicks, type Net } from '../sim/route';
 import { roadLoad } from '../sim/why';
+import { roadOpen } from '../sim/manor';
 import { isHome } from '../sim/tick';
 import { busyHands, totalHands } from '../sim/logistics';
 import { quicker } from '../sim/growth';
 import { GOES_OUT, inSeason } from '../sim/work';
-import { BRINGS, BUILD_TICKS, FLAG_CAP, GOODS, RECIPES, ROCK_LOADS, RULES, OFFROAD_STEP, SEASON, TREE_GROWS, seasonOf } from '../sim/rules';
+import { BRINGS, BUILD_TICKS, FLAG_CAP, GOODS, PACKMEN_AT, RECIPES, ROCK_LOADS, RULES, OFFROAD_STEP, SEASON, TREE_GROWS, seasonOf } from '../sim/rules';
 import type { Building, GameState, Good, Kind, Road, Walker } from '../sim/types';
-import { ANCHORS, BUILDING_ROOM, VARIANTS, shoreVariant, drawBridge, drawBuilding, drawLive, drawSite, drawWorks } from './buildings';
+import { ANCHORS, BUILDING_ROOM, VARIANTS, shoreVariant, drawBridge, drawBridgeRail, drawBuilding, drawLive, drawSite, drawWorks } from './buildings';
 import { FIELD_ROOM, OUTCROP_ROOM, OUTCROP_VARIANTS, TREE_ROOM, drawCorn, drawFelling, drawFlag, drawOutcrop, drawSwaying, drawTree, laid as layField, treeLean, type Joined, type TreeKind } from './flora';
-import { drawDust, drawLight, drawSplash, drawWeather, glow, smoke, wind } from './fx';
+import { drawDust, drawLight, drawSplash, drawWeather, glow, rainAt, smoke, wind } from './fx';
 import { GroundStore } from './groundStore';
 import { TOP, TX, TY, groundFor, type Ground } from './ground';
 import { SHADE_ALPHA, stream, type P2, type Season } from './kit';
 import { Laid, type Laying, type Plough, type Standing } from './laid';
-import { LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Beast, type Person, type Pony } from './people';
+import { DONE, NEEDS, extras, type SceneKind } from './life';
+import { LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
 import { Sprites, bounds, lay, layShade, solidAt, type Kept } from './sprites';
 import { drawCloudShade, drawWater } from './water';
 import { DECK, WET, PER, Ways, along, stepsAt, trace, type Line } from './ways';
@@ -96,17 +98,26 @@ function joined(sides: readonly [number, number, number, number][]): [number, nu
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ease = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
 const frac = (v: number) => v - Math.floor(v);
+/** The small square a point of the picture is in. */
+const cell = (x: number, y: number) => Math.round(y / 12) * 8192 + Math.round(x / 12);
 /** A fixed number from 0 to 1 for a pair of whole numbers. */
 const hash = (a: number, b: number) => frac(Math.sin(a * 127.1 + b * 311.7 + 3.7) * 43758.5453);
 
+interface Stray { kind: Beast; x: number; y: number; d: number; id: number; roam?: number; flip?: boolean; go?: Animal['go']; t?: number; fade?: number }
 interface Tree { n: number; x: number; y: number; d: number; kind: TreeKind; v: number; k: number; /** The node nearest, for one that has not its own. */ at?: number }
 /** How a walker was last seen. */
-interface Gait { x: number; y: number; /** Ground covered, for his legs. */ walk: number; /** The way he faces. */ a: number; pace: number; seen: number; /** How fast the ground goes by, how long he steps out for it, and how far it outruns his legs. */ v: number; stretch: number; rush: number }
+interface Gait { x: number; y: number; /** Ground covered, for his legs. */ walk: number; /** The way he faces. */ a: number; pace: number; seen: number; /** How fast the ground goes by, how long he steps out for it, and how far it outruns his legs. */ v: number; stretch: number; rush: number; /** Which way the river lies, if it is near enough to be looked at, and when that was last asked. */ river?: number | null; asked?: number; gaze?: number; heed?: number }
+/** A small scene of village life, set at a place, and how far its people have come to it: 0 indoors, 1 there. */
+interface Scenelet { kind: SceneKind; id: number; x: number; y: number; d: number; dx: number; dy: number; from: P2 | null; /** A corner to go round on the way. */ by?: P2; come: number; /** On their way home again. */ leaves: boolean; orders: string }
 /** One errand along a path, from standing to standing: when it began and will end, and from which node to which. */
 interface Errand { to: number; t0: number; t1: number; from: number; /** Which side of his pony the man is on: before it, whichever way they go. */ lead: number; seen: number }
 interface Dale { d: GameState; net: Net; house: number; land: DaleMap }
 /** Clear ground in the yards where animals are kept: a place for the dog, and a patch for the hens with its half width and depth. */
 const YARDS: Partial<Record<Kind, { dog: P2; hens: P2; over: P2 }>> = { hall: { dog: [-24, 25], hens: [36, 39], over: [9, 3] }, farm: { dog: [-26, 51], hens: [22, 50], over: [15, 3] }, cottage: { dog: [-22, 37], hens: [15, 35], over: [12, 4] } };
+/** How long a scene lasts, in ticks: half a season. Each keeps its own time, so they do not all change at once. */
+const SCENE = 300;
+/** And how many homes there are to one of them. */
+const HOMES_TO_ONE = 3;
 interface Thing { d: number; draw: () => void }
 /** Strides a second at the most. He steps out further as he goes quicker, but at the highest speed of the clock nobody could move his legs so fast. */
 const CADENCE = 4;
@@ -149,10 +160,16 @@ export class Scene {
   private readonly unders = new Map<number, Tree | null>();
   private woods: { key: readonly unknown[]; trees: string } = { key: [], trees: '' };
   private readonly plots = new Map<number, Path2D>();
-  private bounds: { key: string; lines: Map<number, Path2D>; /** Where the stones on your own bounds stand. */ stones: [number, number, number][] } = { key: '', lines: new Map(), stones: [] };
+  private bounds: { key: string; lines: Map<number, Path2D>; /** Your own as they are walked: nobody wears a line across a river. */ dry: Path2D; /** Where the stones on them stand. */ stones: [number, number, number][] } = { key: '', lines: new Map(), dry: new Path2D(), stones: [] };
   /** What lies on the ground, looked at again every few ticks. */
-  private lie: { when: string; of: Laying | null; fields: { n: number; x: number; y: number; f: Plough }[]; idle: { x: number; y: number; id: number }[]; season: Season; orders: string } = { season: 0, orders: '', when: '', of: null, fields: [], idle: [] };
-  private gardens: { key: string; at: Tree[] } = { key: '', at: [] };
+  private lie: { when: string; of: Laying | null; fields: { n: number; x: number; y: number; f: Plough }[]; idle: { x: number; y: number; d: number; id: number }[]; season: Season; orders: string } = { season: 0, orders: '', when: '', of: null, fields: [], idle: [] };
+  private gardens: { key: string; at: Tree[]; /** Ground that is walked on or ploughed, and ground that is built on, in small squares. */ trod: Set<number>; built: Set<number> } = { key: '', at: [], trod: new Set(), built: new Set() };
+  private readonly scenes = new Map<string, Scenelet>();
+  private readonly loiter = new Map<number, { x: number; y: number; d: number; id: number; on: boolean; k: number }>();
+  private readonly due = new Set<string>();
+  private readonly barren = new Map<string, string>();
+  private readonly banks = new Map<number, { at: P2; dx: number; dy: number }[]>();
+  private timber: { of: string; at: Set<number> } = { of: '', at: new Set() };
   private readonly gaits = new Map<number, Gait>();
   private readonly errands = new Map<number, Errand>();
   private readonly falls: { tree: Tree; at: number; season: Season }[] = [];
@@ -227,7 +244,11 @@ export class Scene {
   private house(b: Building, season: Season): Kept | null {
     const v = this.variant(b);
     const room = BUILDING_ROOM(b.kind, b.level);
-    if (b.up) return this.sprites.get(`${b.kind}/${b.level}/${v}/${season}`, room, v * 13 + 3, season, st => drawBuilding(st, b.kind, b.level, v), { other: `${b.kind}/${b.level}/${v}/${(season + 3) % 4}` });
+    if (b.up) {
+      const name = `${b.kind}/${b.level}/${v}`;
+      const empty = b.kind === 'cottage' && !isHome(b);
+      return this.sprites.get(`${name}/${season}${empty ? '/empty' : ''}`, room, v * 13 + 3, season, st => drawBuilding(st, b.kind, b.level, v, empty), { other: empty ? `${name}/${season}` : `${name}/${(season + 3) % 4}` });
+    }
     const cost = RULES[b.kind].cost;
     const total = Math.max(1, GOODS.reduce((n, q) => n + (cost[q] ?? 0), 0));
     const p = Math.round(clamp((b.done + (b.sown === 1 ? 0.5 : 0)) / total) * 24) / 24;
@@ -263,6 +284,15 @@ export class Scene {
     const [x, y] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     const room = [Math.abs(p[0] - q[0]) / 2 + 40, Math.abs(p[1] - q[1]) / 2 + 40, Math.abs(p[1] - q[1]) / 2 + 34] as const;
     return { kept: this.sprites.get(`deck/${b.id}/${b.node}/${b.level}/${season}`, room, b.id * 7 + 1, season, st => drawBridge(st, [[p[0] - x, p[1] - y], [q[0] - x, q[1] - y]], b.level)), x, y, d: Math.min(p[2], q[2]) };
+  }
+
+  /** The rail on our side of it, to go over whoever is crossing. */
+  private rail(b: Building, season: Season): Kept | null {
+    const [a, z] = this.ways.banks(b);
+    const [p, q] = [this.ways.at(a), this.ways.at(z)];
+    const [x, y] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    const room = [Math.abs(p[0] - q[0]) / 2 + 18, Math.abs(p[1] - q[1]) / 2 + 34, Math.abs(p[1] - q[1]) / 2 + 12] as const;
+    return this.sprites.get(`rail/${b.id}/${b.node}/${b.level}/${season}`, room, b.id * 7 + 1, season, st => drawBridgeRail(st, [[p[0] - x, p[1] - y], [q[0] - x, q[1] - y]], b.level));
   }
 
   /** A flag flies in one of so many ways, each drawn once: there may be hundreds, and the wind takes them all. */
@@ -364,6 +394,7 @@ export class Scene {
     const key = owner.join();
     if (this.bounds.key === key) return this.bounds.lines;
     const lines = new Map<number, Path2D>();
+    const dry = new Path2D();
     const stones: [number, number, number][] = [];
     const sides = new Map<number, [number, number, number, number][]>();
     const m = this.map;
@@ -382,9 +413,11 @@ export class Scene {
       const p = new Path2D();
       for (const line of joined(of)) {
         let next = 24;
+        let on = false;
         line.forEach(([x, y], i) => {
           const q = this.corner(x, y);
           if (i) p.lineTo(...q); else p.moveTo(...q);
+          if (!o) { if (this.ground.isWater(x, y)) on = false; else if (on) dry.lineTo(...q); else { dry.moveTo(...q); on = true; } }
           if (o || !i) return;
           const [a, b] = line[i - 1];
           next -= Math.hypot(x - a, y - b);
@@ -395,7 +428,7 @@ export class Scene {
       }
       lines.set(o, p);
     }
-    this.bounds = { key, lines, stones };
+    this.bounds = { key, lines, dry, stones };
     return lines;
   }
 
@@ -480,18 +513,18 @@ export class Scene {
   // ------------------------------------------------------------------------------------------------- what lies and stands
 
   /**
-   * An apple by the cottage, a yew by the chapel, a thorn at the corner of the yard. They stand hard against a house and
-   * belong to it, so nobody takes them for timber.
+   * A thorn in blossom by the cottage, a yew by the chapel, a holly at the corner of the yard. They are small, and stand
+   * hard against a wall, and are never of a kind that is felled for building: so nobody takes them for timber.
    */
   private garden(all: Dale[]): Tree[] {
     const key = all.map(q => `${q.d.orders}.${q.d.buildings.length}.${q.d.roads.length}`).join();
     if (this.gardens.key === key) return this.gardens.at;
     const trod = new Set<number>();
-    const cell = (x: number, y: number) => Math.round(y / 12) * 8192 + Math.round(x / 12);
+    const built = new Set<number>();
     const tread = (x: number, y: number, r: number) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) trod.add(cell(x + i * 12, y + j * 12)); };
     for (const { d } of all) {
       for (const r of d.roads) { const l = this.ways.line(r.path); for (let i = 0; i < l.x.length; i += 2) tread(l.x[i], l.y[i], 1); }
-      for (const b of d.buildings) { const [x, y] = this.ground.at(b.node); const [rx, ry] = b.kind === 'hall' ? [8, 5] : b.kind === 'chapel' ? [6, 4] : b.kind === 'cottage' ? [3, 2] : [5, 3]; for (let j = -ry; j <= ry; j++) for (let i = -rx; i <= rx; i++) trod.add(cell(x + i * 12, y + j * 12)); for (const n of b.fields) { const [fx, fy] = this.ground.at(n); tread(fx, fy, 3); } }
+      for (const b of d.buildings) { const [x, y] = this.ground.at(b.node); const [rx, ry] = b.kind === 'hall' ? [8, 5] : b.kind === 'chapel' ? [6, 4] : b.kind === 'cottage' ? [3, 2] : [5, 3]; for (let j = -ry; j <= ry; j++) for (let i = -rx; i <= rx; i++) built.add(cell(x + i * 12, y + j * 12)); for (const n of b.fields) { const [fx, fy] = this.ground.at(n); tread(fx, fy, 3); } }
     }
     const at: Tree[] = [];
     for (const { d, house } of all) for (const b of d.buildings) {
@@ -500,21 +533,249 @@ export class Scene {
       if (b.kind !== 'cottage' && b.kind !== 'chapel' && b.kind !== 'hall' && b.kind !== 'farm' && hash(id, 40) > 0.3) continue;
       const [x, y, dep] = this.ground.at(b.node);
       const grand = b.kind === 'hall' || b.kind === 'chapel';
-      const want = b.kind === 'hall' ? 4 : b.kind === 'chapel' ? 3 : hash(id, 41) < 0.85 ? 1 + (hash(id, 42) < 0.45 ? 1 : 0) : 0;
+      const want = b.kind === 'hall' ? 3 : b.kind === 'chapel' ? 3 : hash(id, 41) < 0.85 ? 1 + (hash(id, 42) < 0.45 ? 1 : 0) : 0;
       for (let i = 0, n = 0; i < 16 && n < want; i++) {
         const a = hash(id, i + 50) * Math.PI * 2;
         // Never before the door.
         if (Math.sin(a) > 0.8) continue;
-        const [rx, ry] = b.kind === 'hall' ? [132, 84] : b.kind === 'chapel' ? [86, 62] : b.kind === 'cottage' ? [55, 38] : [84, 58];
+        const [rx, ry] = b.kind === 'hall' ? [118, 74] : b.kind === 'chapel' ? [80, 56] : b.kind === 'cottage' ? [47, 32] : [74, 50];
         const [dx, dy] = [Math.cos(a) * rx, Math.sin(a) * ry * (Math.sin(a) > 0 ? 0.95 : 1.05)];
-        if (trod.has(cell(x + dx, y + dy)) || this.ground.isWater(x + dx, dep + dy)) continue;
-        tread(x + dx, y + dy, 2);
-        at.push({ n: 1e6 + id * 20 + i, x: x + dx, y: y + dy, d: dep + dy, kind: b.kind === 'chapel' ? 'holly' : grand && hash(id, i + 90) < 0.5 ? 'oak' : hash(id, i + 90) < 0.75 ? 'thorn' : 'holly', v: Math.floor(hash(id, i + 70) * 8), k: 0.74 + hash(id, i + 80) * 0.26, at: b.node });
+        const spot = cell(x + dx, y + dy);
+        if (trod.has(spot) || (b.kind !== 'cottage' && built.has(spot)) || this.ground.isWater(x + dx, dep + dy)) continue;
+        tread(x + dx, y + dy, 1);
+        at.push({ n: 1e6 + id * 20 + i, x: x + dx, y: y + dy, d: dep + dy, kind: b.kind === 'chapel' || hash(id, i + 90) > (grand ? 0.5 : 0.78) ? 'holly' : 'thorn', v: Math.floor(hash(id, i + 70) * 8), k: 0.5 + hash(id, i + 80) * 0.16, at: b.node });
         n++;
       }
     }
-    this.gardens = { key, at };
+    this.gardens = { key, at, trod, built };
     return at;
+  }
+
+  // ------------------------------------------------------------------------------------------------------ village life
+
+  /** Whether there is clear grass for so much room about a point: off every path, field, yard and tree, and dry. */
+  private clear(x: number, y: number, w: number, d: number, door = false): boolean {
+    const { trod, built } = this.gardens;
+    for (let j = -d; j <= d; j += Math.min(12, d)) for (let i = -w; i <= w; i += Math.min(12, w)) {
+      const c = cell(x + i, y + j);
+      if (trod.has(c) || (!door && built.has(c)) || this.timber.at.has(c)) return false;
+    }
+    return true;
+  }
+  /** Places on the river's bank within a short walk of a house. */
+  private shores(node: number): { at: P2; dx: number; dy: number }[] {
+    let out = this.banks.get(node);
+    if (out) return out;
+    out = [];
+    const [x, y] = this.ground.flat(node);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + hash(node, 3);
+      const [dx, dy] = [Math.cos(a), Math.sin(a)];
+      for (let r = 40; r < 300; r += 12) {
+        if (this.ground.shore(x + dx * r, y + dy * r) < -3) continue;
+        let k = r;
+        // Two may kneel side by side there, so it must be dry a step to either hand.
+        const edge = () => Math.max(...[-8, 0, 8].map(i => this.ground.shore(x + dx * k + i, y + dy * k + 1)));
+        while (k > 30 && edge() > -1.5) k -= 2;
+        // Open water before them, not a corner of it.
+        if (this.ground.shore(x + dx * (k + 22), y + dy * (k + 22)) > 6) out.push({ at: [x + dx * k, y + dy * k], dx, dy });
+        break;
+      }
+    }
+    this.banks.set(node, out);
+    return out;
+  }
+
+  /** Set one scene by this building, or say that there is no room for it. */
+  private set(kind: SceneKind, b: Building, id: number): Scenelet | null {
+    const { w, d, at } = NEEDS[kind];
+    const [x, y] = this.ground.at(b.node);
+    const [gx, gy] = this.ground.flat(b.node);
+    const make = (fx: number, fy: number, dx = 0, dy = 1, from: P2 | null = null): Scenelet => ({ kind, id, x: fx, y: TOP + fy - this.ground.heightAt(fx, fy), d: fy, dx, dy, from, come: 0, leaves: false, orders: this.gardens.key });
+    // Nor on the moss or among crags, where nobody would sit or play.
+    const free = (fx: number, fy: number, door = false, half = w) => this.ground.read(this.ground.moss, fx, fy) < 0.3 && this.ground.read(this.ground.crag, fx, fy) < 0.3 && !this.ground.isWater(fx, fy) && ![[-w, 0], [w, 0], [0, d + 6], [-w, d + 6], [w, d + 6]].some(([i, j]) => this.ground.isWater(fx + i, fy + j)) && this.clear(fx, TOP + fy - this.ground.heightAt(fx, fy), half, d, door);
+    const { door: out, bed, green } = ANCHORS(b.kind, b.level, this.variant(b));
+    const door: P2 = [x + (out ? out[0] : 5), y + (out ? out[1] : 22)];
+    if (at === 'bank') {
+      const all = this.shores(b.node);
+      for (let i = 0; i < all.length; i++) {
+        const q = all[(i + Math.floor(hash(id, 5) * all.length)) % all.length];
+        const py = TOP + q.at[1] - this.ground.heightAt(...q.at);
+        if (this.clear(q.at[0], py, w, d)) return make(q.at[0], q.at[1], q.dx, q.dy);
+      }
+      return null;
+    }
+    if (at === 'plot') {
+      // At the open front of the cottage's own garden, which lies at the back on one side or the other (buildings/homes.ts).
+      if (!bed) return null;
+      const q = make(gx + bed[0] + (hash(id, 8) - 0.5) * 5, gy + bed[1], (hash(id, 9) - 0.5) * 0.7, -1, door);
+      if (this.gardens.trod.has(cell(q.x, q.y)) || this.ground.isWater(gx + bed[0], gy + bed[1])) return null;
+      q.d = gy + 6;
+      // Round the end of the house, not through it.
+      q.by = [q.x + Math.sign(bed[0]) * 2, y + 17];
+      return q;
+    }
+    if (kind === 'market') return make(gx + (hash(id, 8) - 0.5) * 6, gy + 21, 0, 1, [x, y + 44]);
+    if (kind === 'packmen') {
+      // Ponies want room, so they stand where there is some, as near as may be: three of them, or two where it is tight.
+      for (const n of [3, 2]) {
+        let best: P2 | null = null;
+        let bd = 1e9;
+        for (let j = -26; j <= 26; j++) for (let i = -30; i <= 30; i++) {
+          const m = Math.hypot(i, j * 1.25);
+          if (m < bd && m > 5 && this.clear(x + i * 12, y + j * 12, n * 11, 9) && free(gx + i * 12, gy + j * 12, false, n * 11)) { bd = m; best = [gx + i * 12, gy + j * 12]; }
+        }
+        if (best) return make(best[0], best[1], n);
+      }
+      return null;
+    }
+    for (let i = 0; i < 14; i++) {
+      const [u, v] = [hash(id, i + 20), hash(id, i + 50)];
+      let [dx, dy] = [0, 0];
+      if (at === 'door') { dx = (u - 0.5) * 44; dy = 29 + v * 9; }
+      // Within the churchyard wall, before the door.
+      else if (b.kind === 'chapel') return green ? make(gx + green[0] + (u - 0.5) * 5, gy + green[1], 0, 1, door) : null;
+      else if (at === 'own') { dx = (u - 0.5) * 120; dy = 44 + v * 40; }
+      // Beside or before the house, where whoever comes out of the door can walk to it without going through the wall.
+      else { const a = -0.25 + u * (Math.PI + 0.5); const r = 62 + v * 42 + i * 2; dx = Math.cos(a) * (r + w * 0.4); dy = Math.sin(a) * r * 0.72 + 8; }
+      if (free(gx + dx, gy + dy, at !== 'green')) return make(gx + dx, gy + dy, 0, 1, door);
+    }
+    return null;
+  }
+
+  /** Which scenes there should be now. The homes take turns; nobody comes out in the snow, and few in the rain. */
+  private stage(s: GameState, all: Dale[], season: Season, t: number, dt: number, seen: (x: number, y: number, m?: number) => boolean): void {
+    if (this.timber.of !== this.wood.of) {
+      // The crown hides whoever is behind it, as well as the trunk standing in the way.
+      const at = new Set<number>();
+      for (const tr of this.wood.at) for (let i = -1; i <= 1; i++) for (let j = -3; j <= 0; j++) at.add(cell(tr.x + i * 12, tr.y + j * 12 * tr.k));
+      this.timber = { of: this.wood.of, at };
+    }
+    const wet = season === 0 ? rainAt(t) : season === 2 ? rainAt(t + 3108) : 0;
+    const wanted = this.due;
+    // Who should be out is asked a few times a second; how far they have got, every frame.
+    const look = this.frame < 4 || this.frame % 10 === 0 || dt === 0;
+    if (look) wanted.clear();
+    const ask = (key: string, seed: number, from: readonly Building[], kinds: readonly SceneKind[]) => {
+      wanted.add(key);
+      let q = this.scenes.get(key);
+      if (q && q.orders !== this.gardens.key) {
+        // Something has been built or laid: whoever is now in its way is gone from there.
+        const { w, d, at } = NEEDS[q.kind];
+        if (at === 'plot' || q.kind === 'packmen' || q.kind === 'mass' || q.kind === 'priest' || q.kind === 'monks' || q.kind === 'market' || this.clear(q.x, q.y, w, d, at === 'door' || at === 'own')) q.orders = this.gardens.key; else { this.scenes.delete(key); q = undefined; }
+      }
+      // Each is asked once: where there was no room, there will be none until something changes.
+      const tried = this.barren.get(key);
+      if (q || tried === this.gardens.key) return;
+      /** Not on top of another scene, nor the same thing over again next door. */
+      const apart = (p: Scenelet) => { for (const o of this.scenes.values()) { const m = Math.hypot(o.x - p.x, o.y - p.y); if (m < 40 || (m < 330 && o.kind === p.kind && !o.leaves)) return false; } return true; };
+      for (const b of from) {
+        const [x, y] = this.ground.at(b.node);
+        // Out of sight there is nothing to set.
+        if (!seen(x, y, 420)) return;
+        const id = b.id * 97 + seed;
+        const first = Math.floor(hash(id, 7) * kinds.length);
+        for (let i = 0; i < Math.min(9, kinds.length) && !q; i++) { const p = this.set(kinds[(first + i * 4) % kinds.length], b, id * 16 + i); if (p && apart(p)) q = p; }
+        if (q) break;
+      }
+      if (!q) { if (this.barren.size > 400) this.barren.clear(); this.barren.set(key, this.gardens.key); return; }
+      // What was going on when the view was opened has been going on for a while.
+      q.come = this.frame < 4 || dt === 0 ? 1 : 0;
+      this.scenes.set(key, q);
+    };
+    const into = s.tick % SEASON;
+    if (look && season !== 3) for (const { d: dale, house } of all) {
+      const homes = dale.buildings.filter(isHome);
+      const fine = season === 1 ? 1 : 0.82;
+      let left = Math.floor((homes.length / HOMES_TO_ONE) * fine * (wet > 0.25 ? 0.3 : 1));
+      const up = (kind: Kind) => dale.buildings.filter(b => b.kind === kind && b.up);
+      const one = (what: string, w: number, b: Building, kind: SceneKind) => { if (left > 0) { left--; ask(`${house}/${what}/${w}`, w * 13 + house, [b], [kind]); } };
+      const day = Math.floor(s.tick / SCENE);
+      const chapels = up('chapel');
+      const chapel = chapels[Math.floor(s.tick / SEASON) % Math.max(1, chapels.length)];
+      if (chapel && wet < 0.25) {
+        // The first days of a season are a feast, and there is a mass between.
+        if (homes.length > 3 && into < 110) one('mass', Math.floor(s.tick / SEASON), chapel, 'mass');
+        else if (hash(day, chapel.id) < 0.6) one('priest', day, chapel, house === 3 || hash(chapel.id, 5) < 0.3 ? 'monks' : 'priest');
+      }
+      const [market] = up('market');
+      if (market && hash(day, 61) < 0.75) one('market', day, market, 'market');
+      const folds = up('sheepfold');
+      if (folds.length && hash(day, 62) < 0.7) one('fold', day, folds[day % folds.length], 'fold');
+      // The packmen trade on one day of the season. They come in a little before it, and are a while loading.
+      const hall = market ?? up('hall')[0];
+      if (hall && s.setup.manor && roadOpen(dale) && into > PACKMEN_AT - 50 && into < PACKMEN_AT + 130) one('packmen', Math.floor(s.tick / SEASON), hall, 'packmen');
+      // Every few homes share one scene between them and take turns at it, each few by their own hours.
+      for (let i = 0; i < left; i++) {
+        const w = Math.floor((s.tick + i * 137 + house * 59) / SCENE);
+        const few = Array.from({ length: HOMES_TO_ONE }, (_, n) => homes[i * HOMES_TO_ONE + ((n + w) % HOMES_TO_ONE)]).filter(b => b);
+        ask(`${house}/${i}/${w}`, w * 13 + house, few, DONE[season]);
+      }
+    }
+    for (const [key, q] of this.scenes) {
+      const want = wanted.has(key) && !(wet > 0.25 && q.come < 0.1);
+      q.leaves = !want;
+      const far = !q.from ? 46 : q.by ? Math.hypot(q.by[0] - q.from[0], q.by[1] - q.from[1]) + Math.hypot(q.x - q.by[0], q.y - q.by[1]) : Math.hypot(q.x - q.from[0], q.y - q.from[1]);
+      // At a walk, whatever the speed of the clock: a scene is for looking at, and nothing waits on it.
+      if (dt === 0) q.come = want ? 1 : 0;
+      else q.come = clamp(q.come + ((want ? 1 : -1.3) * dt * 21) / Math.max(24, far));
+      if (q.come <= 0 && !want) this.scenes.delete(key);
+    }
+  }
+
+  /** Everybody in the scenes in view, put among the rest. */
+  private live(t: number, season: Season, seen: (x: number, y: number, m?: number) => boolean, near: boolean, folk: { o: Person; d: number }[], beasts: Stray[], ponies: { o: Pony; d: number; fade?: number }[], add: (d: number, draw: () => void) => void, g: CanvasRenderingContext2D, h: CanvasRenderingContext2D): void {
+    for (const q of this.scenes.values()) {
+      if (q.come <= 0 || !seen(q.x, q.y, 70)) continue;
+      const own = t + hash(q.id, 9) * 31;
+      const there = q.come >= 1;
+      const set = ease((q.come - 0.55) / 0.35);
+      let n = 0;
+      for (const e of extras(q.kind, q.id, own, q.dx, q.dy)) {
+        n++;
+        if (e.person) {
+          const { x, y, ...as } = e.person;
+          const o: Person = { walk: 0, dx: 0, dy: 1, pace: 0, ...as, x: q.x + x, y: q.y + y, id: q.id + (as.id ?? 0) % 97, t: own, role: 'settler', season, k: 1.1, near };
+          if (as.act === 'talk') o.id = as.id!;
+          // What is only a nod or a turn of the hand cannot be seen from further off, and a kept figure costs next to nothing.
+          if (!near && (as.act === 'talk' || as.act === 'heed')) o.act = null;
+          let d = q.d + y;
+          if (!there) {
+            // Out of the door and across to it, and home again the same way; from the river they go off up the bank.
+            let [fx, fy] = q.from ?? [q.x - clamp(q.dx, -1, 1) * 46, q.y - q.dy * 40];
+            let [tx, ty] = [q.x + x, q.y + y];
+            const to = ty;
+            const all = clamp(q.come * 1.15 - hash(o.id, 4) * 0.15);
+            let k = all;
+            if (q.by) {
+              const [a, b] = [Math.hypot(q.by[0] - fx, q.by[1] - fy), Math.hypot(tx - q.by[0], ty - q.by[1])];
+              const turn = a / (a + b);
+              if (k < turn) { k /= turn; [tx, ty] = q.by; } else { k = (k - turn) / (1 - turn); [fx, fy] = q.by; }
+            }
+            const [ax, ay] = [tx - fx, ty - fy];
+            const far = Math.hypot(ax, ay);
+            o.x = fx + ax * k; o.y = fy + ay * k; d += o.y - to;
+            o.act = null; o.dx = ax; o.dy = ay; o.walk = far * k; o.pace = 1; o.stretch = 1; o.fade = ease(all * (q.from ? 9 : 2.6));
+            if (q.leaves) { o.dx = -ax; o.dy = -ay; o.walk = far * (1 - k); }
+          }
+          folk.push({ d: d + 4, o });
+        } else if (e.beast) { if (set > 0) { const { kind, x, y, up = 0, ...as } = e.beast; beasts.push({ fade: set, kind, x: q.x + x, y: q.y + y - up, d: q.d + y + (up ? 6 : 3), t: own, ...as }); } }
+        else if (e.pony && !near) {
+          // From further off a pony standing is a pony standing: one picture does for as long as it is there.
+          const { x, y, ...as } = e.pony;
+          const p = set > 0 && this.sprites.get(`pack/${as.id}/${season}`, [34, 32, 16], 1, season, st => pony(st.g, st.shade, { ...as, x: 0, y: 0, walk: 0, t: 2, season, pace: 0, k: 1.12, near }), { now: true });
+          if (p) { h.globalAlpha = set; layShade(h, p, q.x + x, q.y + y); h.globalAlpha = 1; add(q.d + y + 3, () => { g.globalAlpha = set; lay(g, p, q.x + x, q.y + y); g.globalAlpha = 1; }); }
+        } else if (e.pony) { if (set > 0) ponies.push({ fade: set, d: q.d + e.pony.y + 3, o: { ...e.pony, x: q.x + e.pony.x, y: q.y + e.pony.y, walk: 0, t: own, season, pace: 0, k: 1.12, near } }); }
+        else if (e.prop && set > 0) {
+          const { draw, cast, still } = e.prop;
+          if (cast) { h.save(); h.globalAlpha = set; h.translate(q.x, q.y); cast(h); h.restore(); }
+          const name = `prop/${q.kind}/${q.id}/${n}/${near}`;
+          add(q.d + e.prop.y + 4, () => {
+            if (still) { const p = this.sprites.get(name, [30, 22, 10], 1, season, st => draw(st.g, near), { now: true }); if (p) { g.globalAlpha = set; lay(g, p, q.x, q.y); g.globalAlpha = 1; } return; }
+            g.save(); g.globalAlpha = set; g.translate(q.x, q.y); g.lineCap = g.lineJoin = 'round'; draw(g, near); g.restore(); });
+        }
+      }
+    }
   }
 
   /** Everything on the ground or throwing a shadow, looked at again a few times a second at most. */
@@ -534,7 +795,8 @@ export class Scene {
     const doors: Laying['doors'] = [];
     const yards: Laying['yards'] = [];
     const taken = new Set<number>();
-    const idle: { x: number; y: number; id: number }[] = [];
+    const tilled = new Set<number>();
+    const idle: { x: number; y: number; d: number; id: number }[] = [];
     const into = (s.tick % SEASON) / SEASON;
     for (const { d: dale, house } of all) {
       for (const b of dale.buildings) {
@@ -547,6 +809,7 @@ export class Scene {
           for (let d = 0; d < 6; d++) if (own.has(step(m, n, d))) bits |= 1 << d;
           const f: Plough = { state, v: n % 6, bits, edge: hash(b.id, 4) < 0.7 ? 'wall' : 'balk' };
           taken.add(n);
+          tilled.add(n);
           const [fx, fy] = this.ground.at(n);
           fields.push({ n, x: fx, y: fy, f });
         });
@@ -554,9 +817,9 @@ export class Scene {
         if (!DOWN_TO_WATER.has(b.kind)) { const [gx, gy] = this.ground.flat(b.node); const big = b.kind === 'hall' ? [92, 60] : RULES[b.kind].size > 1 ? [58, 36] : [37, 26]; yards.push({ x: gx, y: gy + 4, w: big[0], d: big[1] }); }
         if (RULES[b.kind].size > 1) for (const n of around(m, b.node)) taken.add(n);
         if (b.kind === 'hall') for (const n of around(m, b.node)) for (const k of around(m, n)) taken.add(k);
-        const from = ANCHORS(b.kind, b.level, this.variant(b)).work[0];
+        const { door: out, work: [from] } = ANCHORS(b.kind, b.level, this.variant(b));
         const door = dale.flags.find(f => f.id === b.flag);
-        if (door && b.kind !== 'bridge') { taken.add(door.node); doors.push({ from: [x + (from ? from.x * 0.6 : 6), y + (from ? Math.max(14, from.y) : 20)], to: door.node, key: b.id }); }
+        if (door && b.kind !== 'bridge') { taken.add(door.node); doors.push({ from: out ? [x + out[0], y + out[1]] : [x + (from ? from.x * 0.6 : 6), y + (from ? Math.max(14, from.y) : 20)], to: door.node, key: b.id }); }
         const now = this.turned(s, b.id);
         if (b.kind !== 'bridge' || !b.up) standing.push({ node: b.node, key: `b${b.kind}${b.level}${b.up ? now : `${b.done}.${b.sown}.${GOODS.reduce((n, q) => n + b.stock[q], 0)}`}${b.mason ? 'm' : ''}`, x, y, k: 1, kept: () => this.house(b, now) });
         if (b.kind === 'bridge' && b.up) { const q = this.bridge(b, lies); standing.push({ node: this.ways.banks(b)[0], key: `k${b.level}`, x: q.x, y: q.y, k: 1, kept: () => this.bridge(b, lies).kept }); }
@@ -573,16 +836,16 @@ export class Scene {
       // Hands with nothing to do stand about their own doors, fewer in the cold.
       let free = Math.max(0, totalHands(dale) - busyHands(dale)) * (season === 3 ? 0.5 : 1);
       for (const b of dale.buildings) if (free >= 1 && isHome(b) && hash(b.id, Math.floor(s.tick / 400)) < 0.7) {
-        const [x, y] = this.ground.at(b.node);
+        const [x, y, d] = this.ground.at(b.node);
         const a = ANCHORS(b.kind, b.level, this.variant(b)).work;
         const at = a[Math.floor(hash(b.id, 2) * a.length)] ?? { x: -12, y: 26 };
-        idle.push({ x: x + at.x + (hash(b.id, 3) - 0.5) * 12, y: y + at.y + 4, id: b.id * 3 + house });
+        idle.push({ x: x + at.x + (hash(b.id, 3) - 0.5) * (b.kind === 'hall' ? 4 : 12), y: y + at.y + 4, d: d + at.y + 14, id: b.id * 3 + house });
         free--;
       }
     }
     for (const t of this.garden(all)) standing.push({ node: t.at!, key: `g${t.n}`, x: t.x, y: t.y, k: t.k, kept: () => this.tree(t.kind, t.v, this.turned(s, t.n)) });
     for (const t of this.wood.at) standing.push({ node: t.n, key: 't', x: t.x, y: t.y, k: t.k, kept: () => this.tree(t.kind, t.v, this.turned(s, t.n)) });
-    this.lie = { when, fields, idle, season: lies, orders, of: { key: when, season: lies, ways, doors, yards, standing, taken } };
+    this.lie = { when, fields, idle, season: lies, orders, of: { key: when, season: lies, ways, doors, yards, standing, taken, tilled } };
   }
 
   /** What has changed since it was last looked at, for show: trees that have come down, walls that have gone up, loads set down. */
@@ -631,6 +894,22 @@ export class Scene {
     } else { g.a = dx || dy ? to : g.a; g.pace = moving ? 1 : 0; }
     g.x = x; g.y = y; g.seen = this.frame;
     return g;
+  }
+
+  /** Nobody walks with his eyes on the road for ever: he looks about him, and at the river when it is by. */
+  private looks(a: Gait, key: number, p: { x: number; d: number }, t: number): void {
+    if (a.asked === undefined || this.frame - a.asked > 50) {
+      a.asked = this.frame - Math.floor(hash(key, 7) * 12);
+      a.river = null;
+      let best = -4;
+      for (let i = 0; i < 6; i++) { const e = (i / 6) * Math.PI * 2; const w = this.ground.shore(p.x + Math.cos(e) * 44, p.d + Math.sin(e) * 44); if (w > best) { best = w; a.river = e; } }
+    }
+    const n = Math.floor(t / 2.8 + hash(key, 2) * 9);
+    const q = frac(t / 2.8 + hash(key, 2) * 9);
+    const k = ease(q * 5) * ease((1 - q) * 5);
+    const luck = hash(n, key);
+    a.gaze = undefined;
+    if (a.river != null && luck < 0.45) { let e = a.river - a.a; e -= Math.round(e / (Math.PI * 2)) * Math.PI * 2; if (Math.abs(e) < 2.2) { a.gaze = e; a.heed = k; } } else if (luck > 0.72) { a.gaze = (luck - 0.86) * 7; a.heed = k * 0.8; }
   }
 
   /** Where a hand is on his way to his place at the work, or null once he stands there. */
@@ -691,6 +970,8 @@ export class Scene {
     this.laid.set(this.lie.of!);
     const faded = over.view !== 'dale' || over.placing !== null || over.from !== null;
     const close = z > 0.6;
+    // Near enough for a face to be a face: below this, features are only noise and are left out.
+    const near = scale > 1.75;
 
     // The shadows of everything are gathered on one layer and laid down together.
     const h = this.shadow.getContext('2d')!;
@@ -721,8 +1002,8 @@ export class Scene {
     if (land && over.view === 'dale') this.merestones(g, h, s, land, season, seen);
 
     const inView = (r: Road) => { const b = this.ways.line(r.path).box; return b[2] > L - 40 && b[0] < R + 40 && b[3] > T - 40 && b[1] < B + 40; };
-    const near = all.flatMap(({ d: dale, net: ways, house, land: m }) => dale.roads.filter(inView).map(r => ({ r, ways, house, dale, land: m, l: this.ways.line(r.path) })));
-    if (over.view === 'load') this.load(g, near, t);
+    const roads = all.flatMap(({ d: dale, net: ways, house, land: m }) => dale.roads.filter(inView).map(r => ({ r, ways, house, dale, land: m, l: this.ways.line(r.path) })));
+    if (over.view === 'load') this.load(g, roads, t);
 
     const things: Thing[] = [];
     const add = (d: number, draw: () => void) => things.push({ d, draw });
@@ -772,9 +1053,9 @@ export class Scene {
     }
 
     // Buildings, with whatever moves about them, and the hands at work there.
-    const folk: { o: Person; d: number; own?: boolean }[] = [];
-    const ponies: { o: Pony; d: number }[] = [];
-    const beasts: { kind: Beast; x: number; y: number; d: number; id: number; roam?: number }[] = [];
+    const folk: { o: Person; d: number }[] = [];
+    const ponies: { o: Pony; d: number; fade?: number }[] = [];
+    const beasts: Stray[] = [];
     const size = Math.max(1.12, 1.12 / Math.sqrt(z));
     const smokes: { x: number; y: number; k: number; id: number }[] = [];
     const glows: { x: number; y: number; r: number; a: number }[] = [];
@@ -782,7 +1063,7 @@ export class Scene {
     const dusk = season === 3 ? 0.85 : season === 2 ? ease((through - 0.35) / 0.6) * 0.8 : season === 0 ? 0.35 * (1 - ease(through / 0.4)) : 0;
     let household = 0;
     const worker = (b: Building, i: number, x: number, y: number, d: number, act: Act | null, dx = 0, dy = 0, walk = 0, pace = 0, role: Person['role'] = 'worker', props = true) => {
-      const o: Person = { x, y, dx, dy, walk, act, t: t + b.id * 0.37 + i * 1.9, id: b.id * 7 + i * 3 + 1, role, season, pace, k: 1.12, props };
+      const o: Person = { x, y, dx, dy, walk, act, t: t + b.id * 0.37 + i * 1.9, id: b.id * 7 + i * 3 + 1, role, season, pace, k: 1.12, props, near };
       // From one job to the next he goes on his feet, and takes up the tool when he gets there.
       const at = this.place((b.id * 8 + household) * 4 + i, x, y, dt, passed);
       if (at) { o.x = at.x; o.y = at.y; o.dx = Math.cos(at.a); o.dy = Math.sin(at.a); o.walk = at.walk; o.stretch = at.stretch; o.rush = at.rush; o.pace = 1; o.act = null; d += at.y - y; }
@@ -795,13 +1076,14 @@ export class Scene {
       household = house;
       const picked = chosen('building', b.id, house);
       const v = this.variant(b);
+      const lived = b.kind !== 'cottage' || isHome(b);
       if (b.kind !== 'bridge' || !b.up) add(d + 4, () => {
         if (faded && !picked) g.globalAlpha = 0.66;
         body(this.house(b, this.turned(s, b.id)), x, y);
         if (b.mason) body(this.works(b, season), x, y);
-        if (b.up && z > 0.42) {
+        if (b.up && z > 0.42 && seen(x, y, 110)) {
           g.translate(x, y);
-          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house });
+          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived });
           g.translate(-x, -y);
         }
         g.globalAlpha = 1;
@@ -812,7 +1094,6 @@ export class Scene {
         if (goods.length) { const p = this.heap(goods, season); const [hx, hy] = [x - 30, y + 32]; if (p) { layShade(h, p, hx, hy); add(d + 34, () => body(p, hx, hy)); } }
       }
       const { smoke: flues, glow: fires, work } = ANCHORS(b.kind, b.level, v);
-      const lived = b.kind !== 'cottage' || isHome(b);
       if (b.up && lived) {
         for (const f of flues) if (f.always || working) smokes.push({ x: x + f.x, y: y + f.y, k: f.k, id: b.id });
         if (dusk > 0.05) for (const f of fires) glows.push({ x: x + f.x, y: y + f.y, r: f.r, a: dusk * (season === 3 ? 0.6 : 0.8) });
@@ -846,7 +1127,15 @@ export class Scene {
       }
     }
     for (const a of this.flock) if (z > (a.kind === 'heron' ? 0.6 : 0.42) && seen(a.x, a.y, 30)) beasts.push(a);
-    for (const p of this.lie.idle) if (close && seen(p.x, p.y, 30)) folk.push({ d: p.y - TOP + 10, own: true, o: { x: p.x, y: p.y, dx: 0, dy: 0, walk: 0, t, id: p.id, role: 'settler', season, pace: 0, k: 1.1 } });
+    // Nobody is there one moment and gone the next.
+    for (const p of this.loiter.values()) p.on = false;
+    for (const p of this.lie.idle) { const q = this.loiter.get(p.id); if (q) { q.x = p.x; q.y = p.y; q.d = p.d; q.on = true; } else this.loiter.set(p.id, { ...p, on: true, k: still || this.frame < 4 ? 1 : 0 }); }
+    for (const [id, p] of this.loiter) {
+      p.k = still ? (p.on ? 1 : 0) : clamp(p.k + (p.on ? dt : -dt) * 1.4);
+      if (!p.on && p.k <= 0) this.loiter.delete(id);
+      else if (close && seen(p.x, p.y, 30)) folk.push({ d: p.d, o: { x: p.x, y: p.y, dx: 0, dy: 0, walk: 0, t, id, role: 'settler', season, pace: 0, k: 1.1, near, fade: p.k } });
+    }
+    if (z > 0.7) { this.stage(s, all, season, t, dt, seen); this.live(t, season, seen, near, folk, beasts, ponies, add, g, h); }
 
     // Flags, and the loads that wait at them.
     for (const { d: dale, house } of all) for (const f of dale.flags) {
@@ -860,6 +1149,9 @@ export class Scene {
     }
 
     // Everybody on the move.
+    const spans = all.flatMap(({ d: dale }) => dale.buildings.filter(b => b.kind === 'bridge' && b.up).map(b => { const { x, y } = this.bridge(b, lies); const [a, c] = this.ways.banks(b).map(n => this.ways.at(n)); return { b, x, y, w: Math.abs(a[0] - c[0]) / 2 + 14, h: Math.abs(a[1] - c[1]) / 2 + 22, front: -1 }; }));
+    /** Those on the road, who may meet. */
+    const goers: Person[] = [];
     const splash: { x: number; y: number; id: number }[] = [];
     const move = (key: number, l: Line, far: number, way: number, going: boolean, k: number, side = 0, stride = STRIDE, dry = false) => {
       const p = along(l, stepsAt(l, far));
@@ -868,10 +1160,12 @@ export class Scene {
       const [x, y] = [p.x - (dy / m) * side, p.y + (dx / m) * side];
       const a = this.gait(key, x, y, dx, dy, going, k, dt, stride);
       if (p.over === WET && !dry && going && close && !still) splash.push({ x, y, id: key });
-      return { x, y, d: p.d + (p.over === DECK ? 24 : 3), a };
+      if (p.over === DECK) for (const c of spans) if (Math.abs(c.x - x) < c.w && Math.abs(c.y - y) < c.h) c.front = Math.max(c.front, p.d + 24);
+      if (near) this.looks(a, key, p, t);
+      return { x, y, d: p.d + (p.over === DECK ? 24 : 3), a, slope: clamp(p.climb * way * 2.4, -1, 1) };
     };
     const total = (l: Line) => l.far[l.far.length - 1];
-    for (const { r, l, house, land: m } of near) {
+    for (const { r, l, house, land: m } of roads) {
       const c = r.c;
       if (!c) continue;
       const going = c.i !== c.to;
@@ -908,12 +1202,12 @@ export class Scene {
         e.lead += Math.sign(way - e.lead) * Math.min(Math.abs(way - e.lead), still ? 2 : dt * 2.4 + passed * 0.12);
         const p = move(key, l, far - way * 5, way, going, size, 0, PONY, r.track);
         const o = move(key + 4e6, l, clamp(far + e.lead * 15, 0, long), way, going, size, 4, STRIDE, r.track);
-        if (seen(p.x, p.y)) ponies.push({ d: p.d, o: { x: p.x, y: p.y, ...legs(p.a), loads: [c.load?.g ?? null, c.second?.g ?? null], t, id: r.id, season, k: size } });
-        if (seen(o.x, o.y)) folk.push({ d: o.d, o: { x: o.x, y: o.y, ...legs(o.a), t, id: r.id * 5 + house, role: 'carrier', season, k: size, stoop } });
+        if (seen(p.x, p.y)) ponies.push({ d: p.d, o: { x: p.x, y: p.y, ...legs(p.a), loads: [c.load?.g ?? null, c.second?.g ?? null], t, id: r.id, season, k: size, near, hand: [o.x, o.y - 9.6 * size] } });
+        if (seen(o.x, o.y)) { const who: Person = { x: o.x, y: o.y, ...legs(o.a), t, id: r.id * 5 + house, role: 'carrier', season, k: size, stoop, slope: o.slope, near }; folk.push({ d: o.d, o: who }); goers.push(who); }
         continue;
       }
       const p = move(key, l, far, way, going, size, going ? 1.6 : 4, stride, r.track);
-      if (seen(p.x, p.y)) folk.push({ d: p.d, o: { x: p.x, y: p.y, ...legs(p.a), load: c.load?.g ?? null, t, id: r.id * 5 + house, role: 'carrier', season, k: size, stoop, tired: c.stuck } });
+      if (seen(p.x, p.y)) { const who: Person = { x: p.x, y: p.y, ...legs(p.a), load: c.load?.g ?? null, t, id: r.id * 5 + house, role: 'carrier', season, k: size, stoop, tired: c.stuck, wait: c.stuck, slope: p.slope, near }; folk.push({ d: p.d, o: who }); goers.push(who); }
     }
     for (const { d: dale, net: ways, house, land: m } of all) {
       let flags: Set<number> | null = null;
@@ -936,10 +1230,25 @@ export class Scene {
         }
         const p = move(w.id * 8 + house + 8e6, l, far, 1, going, size, 0, good ? LADEN : STRIDE);
         if (!seen(p.x, p.y)) continue;
-        if (w.act && b) { this.toil(b, w, p.x, p.y, p.d, t, folk, season); continue; }
-        folk.push({ d: p.d, o: { x: p.x, y: p.y, ...legs(p.a), load: good, t, id: w.id * 5 + house, role: w.role === 'builder' ? 'mason' : w.role === 'carrier' ? 'carrier' : 'worker', season, k: size } });
+        if (w.act && b) { this.toil(b, w, p.x, p.y, p.d, t, folk, season, near); continue; }
+        const who: Person = { x: p.x, y: p.y, ...legs(p.a), load: good, t, id: w.id * 5 + house, role: w.role === 'builder' ? 'mason' : w.role === 'carrier' ? 'carrier' : 'worker', season, k: size, slope: p.slope, near };
+        folk.push({ d: p.d, o: who });
+        goers.push(who);
       }
     }
+    // Two who pass on the road look at each other and nod.
+    if (near && !still) for (let i = 0; i < goers.length; i++) for (let j = i + 1; j < goers.length; j++) {
+      const [a, b] = [goers[i], goers[j]];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const m = Math.hypot(dx, dy);
+      if (m > 34 || m < 1 || a.dx * b.dx + a.dy * b.dy > 0.2 || (a.pace! < 0.3 && b.pace! < 0.3)) continue;
+      const k = ease((34 - m) / 16);
+      if (k <= (a.heed ?? 0) && a.nods) continue;
+      a.gaze = turnTo(a, dx, dy); b.gaze = turnTo(b, -dx, -dy);
+      a.heed = b.heed = k; a.nods = b.nods = true;
+    }
+    // Whoever is on a bridge is seen between its two rails.
+    for (const c of spans) if (c.front >= 0) { const p = this.rail(c.b, lies); if (p) add(c.front + 0.5, () => lay(g, p, c.x, c.y)); }
     if (this.frame % 900 === 0) for (const [k, a] of this.gaits) if (a.seen < this.frame - 900) this.gaits.delete(k);
     if (this.frame % 900 === 200) for (const [k, a] of this.errands) if (a.seen < this.frame - 900) this.errands.delete(k);
     if (this.frame % 900 === 450) for (const [k, a] of this.places) if (a.seen < this.frame - 900) this.places.delete(k);
@@ -947,9 +1256,11 @@ export class Scene {
     // Shadows of whoever moves, and then the whole layer at once.
     // From a little way off a man walking is taken from frames already drawn; one who stands or works is always drawn whole.
     const fine = scale > 1.35 && folk.length < 140;
-    for (const p of folk) { p.o.fine = fine || (scale > 0.8 && p.o.pace !== 1); castPerson(h, p.o); }
-    for (const p of ponies) pony(null, h, p.o);
-    for (const a of beasts) animal(null, h, a.kind, { x: a.x, y: a.y, t, id: a.id, season, roam: a.roam });
+    const beastly = (a: Stray): Animal => ({ x: a.x, y: a.y, t: a.t ?? t, id: a.id, season, roam: a.roam, flip: a.flip, go: a.go, near });
+    for (const p of folk) { h.globalAlpha = p.o.fade ?? 1; p.o.fine = fine || (scale > 0.8 && p.o.pace !== 1 && !p.o.as); castPerson(h, p.o); }
+    for (const p of ponies) { h.globalAlpha = p.fade ?? 1; pony(null, h, p.o); }
+    for (const a of beasts) { h.globalAlpha = a.fade ?? 1; animal(null, h, a.kind, beastly(a)); }
+    h.globalAlpha = 1;
     if (!faded) drawFlock(null, h, L, T, R, B, t, season);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = SHADE_ALPHA * (faded ? 0.7 : 1) * (season === 3 ? 0.82 : 1);
@@ -958,8 +1269,8 @@ export class Scene {
     world();
 
     for (const p of folk) add(p.d, () => person(g, p.o));
-    for (const p of ponies) add(p.d, () => pony(g, null, p.o));
-    for (const a of beasts) add(a.d, () => animal(g, null, a.kind, { x: a.x, y: a.y, t, id: a.id, season, roam: a.roam }));
+    for (const p of ponies) add(p.d, () => { g.globalAlpha = p.fade ?? 1; pony(g, null, p.o); g.globalAlpha = 1; });
+    for (const a of beasts) add(a.d, () => { g.globalAlpha = a.fade ?? 1; animal(g, null, a.kind, beastly(a)); g.globalAlpha = 1; });
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       const age = (t - p.at) / p.long;
@@ -1025,11 +1336,11 @@ export class Scene {
     return { at: [x + dx * k, y + dy * k], dx, dy };
   }
   /** A man at the far end of his errand, doing what he went for. */
-  private toil(b: Building, w: Walker, x: number, y: number, d: number, t: number, folk: { o: Person; d: number }[], season: Season): void {
+  private toil(b: Building, w: Walker, x: number, y: number, d: number, t: number, folk: { o: Person; d: number }[], season: Season, near: boolean): void {
     const act: Act = b.kind === 'woodcutter' ? 'chop' : b.kind === 'quarry' || b.kind === 'slate' || b.kind === 'ironpit' ? 'pick' : b.kind === 'fishery' ? 'fish' : b.kind === 'meadow' ? 'mow' : 'dig';
     const q = act === 'fish' ? this.bank(w.path[w.path.length - 1]) : { dx: 1, dy: act === 'chop' ? -0.05 : 0.25 };
     // At a tree or a rock the thing itself is there to be struck.
-    folk.push({ d: d + 5, o: { x, y, dx: q.dx, dy: q.dy, walk: 0, act, t: t + hash(w.id, 3) * 5, id: w.id * 5, role: 'worker', season, pace: 0, k: 1.12, props: act !== 'chop' && b.kind !== 'quarry' } });
+    folk.push({ d: d + 5, o: { x, y, dx: q.dx, dy: q.dy, walk: 0, act, t: t + hash(w.id, 3) * 5, id: w.id * 5, role: 'worker', season, pace: 0, k: 1.12, props: act !== 'chop' && b.kind !== 'quarry', near } });
   }
 
   /** The farm's year: a plough team in spring with a sower behind, scythes at harvest, and small jobs about the yard between. */
@@ -1188,8 +1499,8 @@ export class Scene {
 
   /** Stones and stakes along your own bounds, and a worn line between them: as anybody walking the bounds would find it. */
   private merestones(g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, s: GameState, l: Land, season: Season, seen: (x: number, y: number, m?: number) => boolean): void {
-    const line = this.edges(s, l).get(0);
-    if (!line) return;
+    if (!this.edges(s, l).get(0)) return;
+    const line = this.bounds.dry;
     g.lineCap = 'round';
     g.globalAlpha = season === 3 ? 0.18 : 0.24;
     g.lineWidth = 2.6; g.strokeStyle = season === 3 ? '#8a8676' : '#c8b684'; g.stroke(line);
@@ -1276,7 +1587,9 @@ export class Scene {
 }
 
 /** What the drawing of him wants of the way he goes. */
-const legs = (a: Gait) => ({ dx: Math.cos(a.a), dy: Math.sin(a.a), walk: a.walk, pace: a.pace, stretch: a.stretch, rush: a.rush });
+const legs = (a: Gait) => ({ dx: Math.cos(a.a), dy: Math.sin(a.a), walk: a.walk, pace: a.pace, stretch: a.stretch, rush: a.rush, gaze: a.gaze, heed: a.gaze === undefined ? 0 : a.heed });
+/** How far he must turn his head to look that way. */
+function turnTo(o: Person, dx: number, dy: number): number { const a = Math.atan2(dy, dx) - Math.atan2(o.dy, o.dx); return a - Math.round(a / (Math.PI * 2)) * Math.PI * 2; }
 /** So much ground more under his feet: he steps out as he goes quicker, and his legs come round no faster than legs can. */
 function tread(g: Gait, gone: number, stride: number, dt: number): void {
   if (!dt) return;
