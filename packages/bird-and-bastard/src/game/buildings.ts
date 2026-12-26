@@ -15,7 +15,7 @@ import { stream } from './kit';
 
 export type { Act, Anchors } from './buildings/pen';
 export type { LiveState } from './buildings/live';
-export { drawBridge } from './buildings/bridge';
+export { drawBridge, drawBridgeRail } from './buildings/bridge';
 
 /** How many cottages (or anything else) there are before one repeats. Any whole number may be given as a variant. */
 export const VARIANTS = 24;
@@ -53,7 +53,7 @@ function about(kind: Kind, level: number, variant: number): Known {
 /** Measured from the drawings at their largest, shadows and builders' poles included (scripts/look/buildings.html?m=room). */
 const ROOM: Record<Kind, [number, number, number]> = {
   bakehouse: [70, 52, 45], bloomery: [71, 55, 48], brewhouse: [60, 61, 46], bridge: [38, 23, 30], chapel: [85, 101, 56],
-  charcoal: [65, 47, 45], coppice: [55, 54, 49], cottage: [72, 70, 49], farm: [74, 64, 55], fishery: [92, 82, 84],
+  charcoal: [65, 47, 45], coppice: [65, 54, 49], cottage: [64, 67, 43], farm: [74, 64, 55], fishery: [97, 101, 86],
   fulling: [70, 65, 53], hall: [137, 158, 87], ironpit: [64, 46, 42], malthouse: [81, 57, 45], market: [62, 53, 47],
   meadow: [49, 50, 48], mill: [80, 68, 56], peat: [53, 36, 49], quarry: [61, 35, 46], quay: [80, 61, 60],
   sawpit: [57, 60, 50], sheepfold: [48, 44, 42], slate: [54, 34, 51], smithy: [70, 67, 45], stable: [64, 60, 51],
@@ -66,9 +66,9 @@ export function BUILDING_ROOM(kind: Kind, level: number): [number, number, numbe
   return [w, tier(kind, level) < 2 && kind === 'hall' ? 100 : above, below];
 }
 
-export function drawBuilding(st: Stage, kind: Kind, level: number, variant: number): void {
+export function drawBuilding(st: Stage, kind: Kind, level: number, variant: number, empty = false): void {
   const v = ((variant % ways(kind)) + ways(kind)) % ways(kind);
-  PLANS[kind](new Pen(st, seedOf(kind, v), st.season), tier(kind, level), v);
+  PLANS[kind](new Pen(st, seedOf(kind, v), st.season, { empty }), tier(kind, level), v);
 }
 
 export function ANCHORS(kind: Kind, level: number, variant: number): Anchors {

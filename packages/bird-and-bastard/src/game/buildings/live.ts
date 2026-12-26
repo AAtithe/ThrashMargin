@@ -2,7 +2,7 @@
  * What moves at a building, drawn each frame over its cached picture. Everything here is worked out from the time and
  * the wind handed in, so with the time stood still it is a still picture, and a good one.
  */
-import { K, OAK, SNOW, Stage, lit, mix, type P2, type Season } from '../kit';
+import { K, OAK, SNOW, Stage, mix, shone as lit, type P2, type Season } from '../kit';
 import type { Live } from './pen';
 
 export interface LiveState {
@@ -14,6 +14,8 @@ export interface LiveState {
   wind: number;
   /** Whose it is: his banner is his own. */
   house?: number;
+  /** Whether anybody lives there: an empty house has no washing out. */
+  lived?: boolean;
 }
 type G = CanvasRenderingContext2D;
 type Of<T extends Live['t']> = Extract<Live, { t: T }>;
@@ -202,19 +204,26 @@ function tenter(g: G, l: Of<'tenter'>, { on, t, wind, season }: LiveState): void
   line(g, [l.x - 1, l.y - 1.6 * K], [l.x + l.l * Math.cos(l.a) + 1, l.y + l.l * Math.sin(l.a) - 1.6 * K], '#6d583f', 1.3);
 }
 
+const LONG = [[0, 0.35], [0.35, 0.7], [0.7, 1]] as const;
+const SHORT = [[0, 0.5], [0.5, 1]] as const;
 /** Hanks and lengths on a line: free at the foot, so they swing, each to its own beat. */
-function hung(g: G, l: Of<'hung'>, { t, wind }: LiveState): void {
+function hung(g: G, l: Of<'hung'>, { t, wind, lived = true }: LiveState): void {
   const w = Math.min(1.2, Math.abs(wind)) * gust(t, l.seed);
   const at = (u: number): P2 => [l.p[0] + (l.q[0] - l.p[0]) * u, l.p[1] + (l.q[1] - l.p[1]) * u + 4 * u * (1 - u) * 2.2];
   g.strokeStyle = '#9b8864'; g.lineWidth = 0.7; g.beginPath(); for (let i = 0; i <= 12; i++) { const p = at(i / 12); if (i) g.lineTo(...p); else g.moveTo(...p); } g.stroke();
+  if (!lived) return;
   const n = l.c.length;
   l.c.forEach((c, k) => {
     const [u0, u1] = [(k + 0.12) / n, (k + 0.86) / n];
     const drop = l.drop * (0.84 + 0.3 * lot(l.seed + k));
-    const m = 7;
+    // A shirt on a cottager's line is small, and wants fewer folds than a length of cloth.
+    const m = l.drop < 9 ? 4 : 7;
     const P = (i: number, v: number): P2 => { const u = u0 + ((u1 - u0) * i) / m; const p = at(u); const s = (Math.sin(t * (1.7 + 0.25 * lot(k + l.seed)) + k * 1.9 - v * 1.1 + i * 0.32) * 1.7 + 2.4 * w) * w * v * v; return [p[0] + s, p[1] + drop * v - Math.abs(s) * 0.22 + (i % 2) * 0.3 * v]; };
-    for (let i = 0; i < m; i++) for (const [a, b] of [[0, 0.35], [0.35, 0.7], [0.7, 1]]) { const v = 0.92 + 0.2 * Math.sin(i * 1.9 + k + t * 1.7 * w * b) - b * 0.14; poly(g, [P(i, a), P(i + 1, a), P(i + 1, b), P(i, b)], lit(c, v)); }
-    line(g, P(0, 0), P(m, 0), lit(c, 1.25), 0.9);
+    // Each corner is worked out once, though four folds meet at it.
+    const cuts = m < 7 ? SHORT : LONG;
+    const grid = [0, ...cuts.map(q => q[1])].map(v => Array.from({ length: m + 1 }, (_, i) => P(i, v)));
+    for (let i = 0; i < m; i++) cuts.forEach(([, b], j) => { const v = 0.92 + 0.2 * Math.sin(i * 1.9 + k + t * 1.7 * w * b) - b * 0.14; poly(g, [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]], lit(c, v)); });
+    line(g, grid[0][0], grid[0][m], lit(c, 1.25), 0.9);
   });
 }
 
@@ -319,6 +328,12 @@ function beast(g: G, l: Of<'beast'>, { t, season }: LiveState): void {
   g.moveTo(-9.8, -11.6); g.bezierCurveTo(-7, -13.6 - breath * 0.5, -1, cow ? -12.4 : -11.9, 3, -13); g.bezierCurveTo(7, -14, 9.4, -12, 9, -8.6); g.bezierCurveTo(8.6, -5.4, 6, -4.6, 2, -4.4 + breath); g.bezierCurveTo(-3, cow ? -3.4 : -4.4, -7, -4.4, -9, -5.4); g.bezierCurveTo(-10.8, -7, -10.8, -10, -9.8, -11.6); g.fill();
   if (cow && lot(s0 + 6) < 0.6) { g.fillStyle = lit('#cfc6b2', 0.86); g.beginPath(); g.ellipse(-2.4, -6.2, 4.4, 1.9, 0.1, 0, 7); g.fill(); g.beginPath(); g.ellipse(-6.2, -10, 1.9, 1.5, 0.3, 0, 7); g.fill(); }
   if (cow) { g.fillStyle = '#a8857a'; g.beginPath(); g.ellipse(-4.6, -4, 1.9, 1.2, 0, 0, 7); g.fill(); }
+  if (l.tack) { // saddled and waiting
+    poly(g, [[-3.4, -12.6], [2.4, -12.7], [3, -6.6], [-3.6, -6.6]], lit('#6d3a30', sun ? 1 : 0.8)); line(g, [-3.6, -6.8], [3, -6.8], '#c2a25c', 0.4);
+    line(g, [0, -8], [0.2, -4.4], '#3a2a1e', 0.8);
+    g.fillStyle = '#4a3222'; g.beginPath(); g.moveTo(-3, -12.6); g.quadraticCurveTo(-3.6, -15.4, -2, -14.6); g.quadraticCurveTo(-0.4, -13.2, 1.4, -14.8); g.quadraticCurveTo(2.4, -15.2, 2.2, -12.6); g.closePath(); g.fill();
+    line(g, [0.2, -12], [0.6, -7.4], '#8a6a44', 0.5); g.strokeStyle = '#8f979b'; g.lineWidth = 0.5; g.beginPath(); g.ellipse(0.7, -6.6, 0.8, 1, 0, 0, 7); g.stroke();
+  }
   for (const [x, v] of [[-7.6, 0.82], [5.6, 0.86]]) leg(x, x < 0 ? -0.6 : 0.3, v, cow ? 2.5 : 2.3);
   const [hx, hy] = cow ? [14.4 - down * 1.6, -14.4 + down * 11.6 + chew] : [14 - down * 0.4, -18 + down * 15.2 + chew];
   // Neck and head move as one, from the shoulder.

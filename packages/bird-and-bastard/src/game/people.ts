@@ -9,19 +9,22 @@
  * as fast as the body goes forward. One stride (two steps) is STRIDE px at size 1, LADEN under a load.
  */
 import type { Good } from '../sim/types';
-import { type Ctx, K, lit, mix, type P2, type P3, type Season, SHADE, SHADOW, stream } from './kit';
+import { type Ctx, K, mix, type P2, type P3, type Season, SHADE, SHADOW, shone, stream } from './kit';
+import { CHORES, chore, type Chore } from './life';
 
 export const STRIDE = 14;
 export const LADEN = 11.5;
 const TAU = Math.PI * 2;
 
 export type Act = 'saw' | 'chop' | 'pick' | 'dig' | 'hammer' | 'knead' | 'fish' | 'rake' | 'stir' | 'scythe' | 'plough' | 'sow' | 'mow';
+/** Somebody who is no worker or carrier, and looks it. */
+export type Guise = 'man' | 'wife' | 'child' | 'elder' | 'priest' | 'monk' | 'packman';
 export interface Person {
   /** Where the feet are, and which way he faces (any length; 0, 0 is standing, turned toward the viewer). */
   x: number; y: number; dx: number; dy: number;
   /** Distance walked so far, in px. */
   walk: number;
-  act?: Act | null;
+  act?: Act | Chore | null;
   /** Seconds. Stands still when motion is off. */
   t: number;
   id: number;
@@ -46,36 +49,37 @@ export interface Person {
    * store of frames already drawn (twelve to the stride, sixteen ways to face), and the finest strokes are left out.
    */
   fine?: boolean;
+  /** True when the view is near enough for faces, stitches and buckles to be seen. */
+  near?: boolean;
+  as?: Guise;
+  /** Rising ground before him above nought, falling below: he leans into the one and sits back on the other. */
+  slope?: number;
+  /** He turns his head this way (radians from the way he faces), and this much, with a nod if it is somebody he passes. */
+  gaze?: number; heed?: number; nods?: boolean;
+  /** Held up with a load he cannot set down. */
+  wait?: boolean;
+  /** Coming out of a door or going in at it. */
+  fade?: number;
 }
-export interface Pony { x: number; y: number; dx: number; dy: number; walk: number; loads: readonly (Good | null)[]; t: number; id: number; season: Season; pace?: number; k?: number; stretch?: number }
-export type Beast = 'sheep' | 'cow' | 'ox' | 'pony' | 'hen' | 'dog' | 'heron';
-export interface Animal { x: number; y: number; t: number; id: number; season: Season; flip?: boolean; k?: number; /** How far it strays, against the common run of its kind: less in a crowded yard. */ roam?: number }
+export interface Pony { x: number; y: number; dx: number; dy: number; walk: number; loads: readonly (Good | null)[]; t: number; id: number; season: Season; pace?: number; k?: number; stretch?: number; near?: boolean; /** The hand that leads it. */ hand?: P2 | null }
+export type Beast = 'sheep' | 'cow' | 'ox' | 'pony' | 'hen' | 'dog' | 'heron' | 'goose' | 'pig' | 'cat';
+export interface Animal { x: number; y: number; t: number; id: number; season: Season; flip?: boolean; k?: number; /** How far it strays, against the common run of its kind: less in a crowded yard. */ roam?: number; near?: boolean; /** Where it is going and how, when it is not left to wander. */ go?: { dx: number; dy: number; walk: number; pace: number; run?: boolean } }
 
 // ---------------------------------------------------------------------------------------------------------- small tools
 
-/** Lit colours, kept: the same few hundred are asked for every frame. */
-const lights = new Map<string, string>();
-function L(c: string, v: number): string {
-  const key = c + v;
-  let s = lights.get(key);
-  if (!s) {
-    if (lights.size > 6000) lights.clear();
-    lights.set(key, (s = lit(c, v)));
-  }
-  return s;
-}
-const frac = (v: number) => v - Math.floor(v);
-const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
-const ease = (v: number) => { const q = clamp(v); return q * q * (3 - 2 * q); };
-const mid = (a: number, b: number, t: number) => a + (b - a) * t;
+export const L = shone;
+export const frac = (v: number) => v - Math.floor(v);
+export const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+export const ease = (v: number) => { const q = clamp(v); return q * q * (3 - 2 * q); };
+export const mid = (a: number, b: number, t: number) => a + (b - a) * t;
 /** A number from 0 to 1 that belongs to these two. */
-function hash(a: number, b: number): number {
+export function hash(a: number, b: number): number {
   let h = Math.imul(a ^ 0x5bd1e995, 0x27d4eb2d) ^ Math.imul(b + 0x165667b1, 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   h ^= h >>> 12;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function path(g: Ctx, p: readonly P2[], c: string): void {
+export function path(g: Ctx, p: readonly P2[], c: string): void {
   g.beginPath();
   g.moveTo(p[0][0], p[0][1]);
   for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]);
@@ -83,7 +87,7 @@ function path(g: Ctx, p: readonly P2[], c: string): void {
   g.fillStyle = c;
   g.fill();
 }
-function seg(g: Ctx, p: readonly P2[], c: string, w: number): void {
+export function seg(g: Ctx, p: readonly P2[], c: string, w: number): void {
   g.beginPath();
   g.moveTo(p[0][0], p[0][1]);
   for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]);
@@ -91,20 +95,20 @@ function seg(g: Ctx, p: readonly P2[], c: string, w: number): void {
   g.lineWidth = w;
   g.stroke();
 }
-function oval(g: Ctx, x: number, y: number, rx: number, ry: number, c: string, a = 0): void {
+export function oval(g: Ctx, x: number, y: number, rx: number, ry: number, c: string, a = 0): void {
   g.beginPath();
   g.ellipse(x, y, Math.max(0.05, rx), Math.max(0.05, ry), a, 0, TAU);
   g.fillStyle = c;
   g.fill();
 }
 /** Something round: dark where it turns away, light on its upper left. */
-function ball(g: Ctx, x: number, y: number, rx: number, ry: number, c: string, a = 0): void {
+export function ball(g: Ctx, x: number, y: number, rx: number, ry: number, c: string, a = 0): void {
   oval(g, x, y, rx, ry, L(c, 0.62), a);
   oval(g, x - rx * 0.13, y - ry * 0.16, rx * 0.84, ry * 0.8, L(c, 0.92), a);
   oval(g, x - rx * 0.3, y - ry * 0.38, rx * 0.46, ry * 0.4, L(c, 1.2), a);
 }
 /** Keyframes: each is [when, how, ...values]; `how` is the way it is reached: 0 smooth, 1 gathering speed, 2 losing it. */
-function key(u: number, ks: readonly (readonly number[])[]): number[] {
+export function key(u: number, ks: readonly (readonly number[])[]): number[] {
   let i = 1;
   while (i < ks.length - 1 && u > ks[i][0]) i++;
   const a = ks[i - 1];
@@ -114,7 +118,7 @@ function key(u: number, ks: readonly (readonly number[])[]): number[] {
   return a.slice(2).map((v, j) => mid(v, b[j + 2], e));
 }
 /** Things thrown up by a blow: `u` seconds since it, gone by `life`. */
-function burst(g: Ctx, x: number, y: number, u: number, life: number, n: number, seed: number, cols: readonly string[], o: { up?: number; side?: number; fall?: number; r?: number; floor?: number } = {}): void {
+export function burst(g: Ctx, x: number, y: number, u: number, life: number, n: number, seed: number, cols: readonly string[], o: { up?: number; side?: number; fall?: number; r?: number; floor?: number } = {}): void {
   if (u < 0 || u > life) return;
   const { up = 26, side = 16, fall = 95, r = 0.55, floor = 5 } = o;
   g.globalAlpha = clamp((life - u) / (life * 0.4));
@@ -129,7 +133,7 @@ function burst(g: Ctx, x: number, y: number, u: number, life: number, n: number,
   g.globalAlpha = 1;
 }
 /** A soft puff, for dust and steam. */
-function puff(g: Ctx, x: number, y: number, r: number, rgb: string, a: number): void {
+export function puff(g: Ctx, x: number, y: number, r: number, rgb: string, a: number): void {
   if (a <= 0.01 || r <= 0) return;
   g.fillStyle = `rgba(${rgb},${(a * 0.5).toFixed(3)})`;
   g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
@@ -150,15 +154,19 @@ const CARRY: Record<Good, 'long' | 'shoulder' | 'back' | 'front'> = {
 const HEAVY: Partial<Record<Good, number>> = { timber: 1, stone: 1, ore: 1, iron: 0.9, ale: 1, slate: 0.9, oats: 0.7, barley: 0.7, meal: 0.7, malt: 0.7, boards: 0.7, peat: 0.6, charcoal: 0.5 };
 const LONG: Partial<Record<Good, number>> = { timber: 22, boards: 19, arms: 17, tools: 13, iron: 11 };
 
-function basket(g: Ctx, x: number, y: number, w: number, h: number): void {
+export function basket(g: Ctx, x: number, y: number, w: number, h: number, fine = false): void {
   path(g, [[x - w, y - h], [x + w, y - h], [x + w * 0.78, y], [x - w * 0.78, y]], L('#8a6d42', 0.66));
   path(g, [[x - w, y - h], [x + w * 0.1, y - h], [x + w * 0.05, y], [x - w * 0.78, y]], L('#8a6d42', 1));
   seg(g, [[x - w * 0.93, y - h * 0.62], [x + w * 0.93, y - h * 0.62]], 'rgba(52,34,16,.5)', 0.4);
   seg(g, [[x - w * 0.86, y - h * 0.3], [x + w * 0.86, y - h * 0.3]], 'rgba(52,34,16,.5)', 0.4);
   oval(g, x, y - h, w, w * 0.34, '#3a2a19');
+  if (!fine) return;
+  // Stakes with the weavers going in and out between them, and a plaited rim.
+  for (let j = 0; j < 4; j++) for (let i = -3; i < 4; i++) if ((i + j) % 2 === 0) { const q = 1 - (j / 4) * 0.2; seg(g, [[x + (i - 0.45) * w * 0.27 * q, y - h * (0.86 - j * 0.23)], [x + (i + 0.45) * w * 0.27 * q, y - h * (0.86 - j * 0.23)]], i < 1 ? 'rgba(214,180,120,.6)' : 'rgba(160,126,78,.6)', 0.34); }
+  g.beginPath(); g.ellipse(x, y - h, w, w * 0.34, 0, 0, Math.PI); g.strokeStyle = '#a98852'; g.lineWidth = 0.55; g.setLineDash([0.7, 0.35]); g.stroke(); g.setLineDash([]);
 }
 /** A long load between two points: a log, a stack of boards, a sheaf of bills. `near` is the end the viewer sees. */
-function long(g: Ctx, good: Good, a: P2, b: P2): void {
+function long(g: Ctx, good: Good, a: P2, b: P2, fine = false): void {
   if (b[1] < a[1]) { const c = a; a = b; b = c; }
   const n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   const ux = (b[0] - a[0]) / n;
@@ -176,6 +184,14 @@ function long(g: Ctx, good: Good, a: P2, b: P2): void {
     oval(g, b[0], b[1], 1.1 + Math.abs(uy) * 0.9, 2, '#a68455', Math.atan2(uy, ux) * 0.4);
     oval(g, b[0] - 0.1, b[1] - 0.15, 0.7 + Math.abs(uy) * 0.6, 1.35, '#cdb083');
     oval(g, b[0] - 0.05, b[1] - 0.1, 0.35, 0.6, '#a07d4e');
+    if (fine) {
+      // A ring or two of its years, a check in the end, moss along the back and the bark torn where the axe slipped.
+      g.beginPath(); g.ellipse(b[0] - 0.1, b[1] - 0.15, 0.5 + Math.abs(uy) * 0.4, 0.98, 0, 0, TAU); g.strokeStyle = 'rgba(128,94,52,.7)'; g.lineWidth = 0.22; g.stroke();
+      seg(g, [[b[0] - 0.1, b[1] - 0.2], [b[0] + 0.3, b[1] + 0.9]], 'rgba(84,56,28,.7)', 0.22);
+      for (let i = 0; i < 9; i++) { const q = 0.05 + i * 0.1; seg(g, [at(n * q, -0.9 + hash(i, 3) * 2.2), at(n * (q + 0.05), -0.8 + hash(i, 3) * 2.2)], i % 3 ? 'rgba(168,138,104,.55)' : 'rgba(44,28,14,.5)', 0.28); }
+      seg(g, [at(n * 0.3, -1.5), at(n * 0.44, -1.45)], 'rgba(116,132,70,.75)', 0.5);
+      seg(g, [at(n * 0.78, 0.3), at(n * 0.84, 0.4)], '#c5a473', 0.7);
+    }
     return;
   }
   if (good === 'boards') {
@@ -183,7 +199,14 @@ function long(g: Ctx, good: Good, a: P2, b: P2): void {
     for (const [side, s, e, c] of [[1.1, 0.6, 0, '#8f7046'], [0.1, 0, 0.9, '#b08d5b'], [-0.9, 0.9, 0.3, '#c6a673']] as const) {
       seg(g, [at(s, side + 0.35), at(n - e, side + 0.35)], L(c, 0.58), 1.1);
       seg(g, [at(s, side), at(n - e, side)], c, 0.85);
+      if (fine) {
+        // Grain, a knot, and the pale ends the saw has left.
+        for (let i = 0; i < 3; i++) { const q = 0.08 + i * 0.31 + hash(i, side * 10) * 0.08; seg(g, [at(n * q, side - 0.12 + (i % 2) * 0.3), at(n * (q + 0.2), side - 0.05 + (i % 2) * 0.24)], 'rgba(92,62,30,.5)', 0.2); }
+        oval(g, ...at(n * (0.4 + side * 0.17), side), 0.36, 0.2, '#6d4c2a');
+        seg(g, [at(n - e - 0.4, side), at(n - e, side)], '#dcc395', 0.85);
+      }
     }
+    if (fine) for (const q of [0.24, 0.76]) { seg(g, [at(n * q, -1.5), at(n * q, 1.7)], '#6d5a38', 0.5); seg(g, [at(n * q + 0.3, -1.4), at(n * q + 0.3, 1.6)], '#c0ab78', 0.26); }
     g.lineCap = 'round';
     return;
   }
@@ -206,9 +229,9 @@ function long(g: Ctx, good: Good, a: P2, b: P2): void {
 }
 
 /** One load by itself, standing on (x, y). Six to eight px; the long ones lie at their full length. */
-export function drawLoad(g: Ctx, good: Good, x: number, y: number): void {
+export function drawLoad(g: Ctx, good: Good, x: number, y: number, fine = true): void {
   const n = LONG[good];
-  if (n) { long(g, good, [x - n / 2, y - 2.6], [x + n / 2, y - 1.4]); return; }
+  if (n) { long(g, good, [x - n / 2, y - 2.6], [x + n / 2, y - 1.4], fine); return; }
   const sack = SACK[good];
   if (sack) {
     g.beginPath();
@@ -229,19 +252,29 @@ export function drawLoad(g: Ctx, good: Good, x: number, y: number): void {
     seg(g, [[x - 0.2, y - 6.3], [x + 0.5, y - 3.6]], 'rgba(40,26,12,.3)', 0.45);
     seg(g, [[x - 1, y - 6.5], [x + 1, y - 6.4]], '#5a4527', 0.6);
     path(g, [[x - 0.8, y - 6.8], [x - 1.5, y - 7.9], [x + 0.2, y - 7.6], [x + 1.4, y - 8.1], [x + 0.8, y - 6.8]], L(sack, 0.85));
+    if (fine) {
+      // The weave of it, a seam up one side, creases gathered in to the tie, and the tie's loose ends.
+      for (let i = 0; i < 5; i++) seg(g, [[x - 2.8 + i * 0.25, y - 1.2 - i * 0.95], [x + 2.4 - i * 0.2, y - 1 - i * 0.95]], 'rgba(58,40,20,.17)', 0.2);
+      for (let i = 0; i < 5; i++) seg(g, [[x - 2.2 + i * 1.05, y - 0.7], [x - 1.5 + i * 0.75, y - 5.2]], 'rgba(255,244,214,.14)', 0.2);
+      for (const i of [-0.6, 0, 0.6]) seg(g, [[x + i, y - 6.4], [x + i * 2.6, y - 5]], 'rgba(48,30,14,.42)', 0.24);
+      g.setLineDash([0.45, 0.4]); seg(g, [[x + 1.7, y - 5.4], [x + 2.5, y - 2.9], [x + 2.1, y - 0.7]], 'rgba(48,32,16,.65)', 0.26); g.setLineDash([]);
+      seg(g, [[x + 0.9, y - 6.4], [x + 1.7, y - 5.7]], '#6b5432', 0.34); seg(g, [[x + 0.9, y - 6.4], [x + 1.3, y - 5.2]], '#8a7046', 0.3);
+      if (good === 'barley') { path(g, [[x - 1.6, y - 3.2], [x - 0.3, y - 3.4], [x - 0.1, y - 2], [x - 1.5, y - 1.8]], L(sack, 0.76)); g.setLineDash([0.3, 0.3]); seg(g, [[x - 1.6, y - 3.2], [x - 0.3, y - 3.4], [x - 0.1, y - 2], [x - 1.5, y - 1.8], [x - 1.6, y - 3.2]], '#e0cf9f', 0.2); g.setLineDash([]); }
+    }
     if (good === 'charcoal') oval(g, x, y - 7.4, 1.3, 0.6, '#1c1a19');
     if (good === 'meal') oval(g, x - 0.8, y - 1.6, 1.7, 0.7, 'rgba(244,238,220,.5)');
     return;
   }
   switch (good) {
     case 'peat': case 'fish': case 'ore': case 'bread': {
-      basket(g, x, y, 3.7, 4.2);
+      basket(g, x, y, 3.7, 4.2, fine);
       if (good === 'peat') for (const [i, j, c] of [[-1.7, -4.7, '#3b2a1d'], [1.5, -4.6, '#2e2118'], [-0.2, -5.7, '#4c3827'], [0.9, -3.9, '#443021']] as const) { path(g, [[x + i - 1.6, y + j - 0.9], [x + i + 1.4, y + j - 1.1], [x + i + 1.6, y + j + 0.7], [x + i - 1.5, y + j + 0.8]], c); seg(g, [[x + i - 1.4, y + j - 0.8], [x + i + 1.2, y + j - 1]], 'rgba(150,118,84,.6)', 0.4); }
       else if (good === 'ore') for (const [i, j, r, c] of [[-1.8, -4.5, 1.4, '#6d4334'], [1.6, -4.5, 1.5, '#5b4a45'], [0, -5.3, 1.5, '#7b5038'], [0.3, -4, 1.2, '#4c3f3b']] as const) ball(g, x + i, y + j, r, r * 0.8, c);
       else if (good === 'bread') for (const [i, j] of [[-1.9, -4.6], [1.7, -4.5], [-0.1, -5.4], [0, -4.1]] as const) { ball(g, x + i, y + j, 1.7, 1.15, '#a8743f'); seg(g, [[x + i - 0.7, y + j - 0.5], [x + i + 0.5, y + j - 0.2]], 'rgba(238,212,160,.75)', 0.35); }
       else for (const [i, j, a] of [[-1.5, -4.5, -0.3], [1.3, -4.7, 0.3], [-0.2, -5.1, 0.05], [0.4, -4.1, -0.15]] as const) {
         oval(g, x + i, y + j, 2.1, 0.75, '#5c6a70', a); oval(g, x + i - 0.1, y + j + 0.2, 1.8, 0.4, '#b9c2c0', a);
         path(g, [[x + i + 1.7, y + j + a * 1.6], [x + i + 2.9, y + j - 0.8 + a * 2], [x + i + 2.7, y + j + 0.7 + a * 2]], '#64727a');
+        if (fine) { oval(g, x + i - 1.5, y + j - 0.12 - a * 1.5, 0.2, 0.2, '#12181b'); seg(g, [[x + i - 0.95, y + j - 0.5 - a], [x + i - 0.85, y + j + 0.35 - a]], 'rgba(26,36,40,.7)', 0.22); seg(g, [[x + i - 0.6, y + j - 0.42 - a * 0.5], [x + i + 1, y + j - 0.42 + a]], 'rgba(230,240,240,.65)', 0.22); }
       }
       return;
     }
@@ -250,6 +283,8 @@ export function drawLoad(g: Ctx, good: Good, x: number, y: number): void {
       path(g, [[x + 1.5, y - 3.9], [x + 3.7, y - 5], [x + 3.5, y - 1.3], [x + 1.4, y + 0.1]], '#5a5650');
       path(g, [[x - 3.4, y - 3.7], [x - 1, y - 5.3], [x + 3.7, y - 5], [x + 1.5, y - 3.9]], '#b1aca0');
       seg(g, [[x - 2.4, y - 2.4], [x - 1.2, y - 1.9]], 'rgba(50,46,40,.4)', 0.4); seg(g, [[x - 0.4, y - 3], [x + 0.4, y - 1.4]], 'rgba(235,230,215,.3)', 0.4);
+      // The marks of the punch, and a sling of cord to lift it by.
+      if (fine) { for (let i = 0; i < 9; i++) seg(g, [[x - 2.9 + hash(i, 5) * 3.8, y - 3.2 + hash(i, 6) * 2.8], [x - 2.6 + hash(i, 5) * 3.8, y - 2.9 + hash(i, 6) * 2.8]], i % 2 ? 'rgba(236,230,214,.45)' : 'rgba(44,40,36,.45)', 0.24); seg(g, [[x - 1.4, y - 5.2], [x - 1.7, y - 3.7], [x - 1.6, y]], '#9c8758', 0.4); }
       return;
     case 'slate':
       for (let i = 0; i < 6; i++) { const j = (i * 7 % 5) * 0.2 - 0.4; const v = y - i * 0.8; path(g, [[x - 3.4 + j, v - 0.7], [x - 1.6 + j, v - 2.2], [x + 3.6 + j, v - 2], [x + 2.5 + j, v - 0.4]], i === 5 ? '#76828a' : i % 2 ? '#566068' : '#454e56'); seg(g, [[x - 3.4 + j, v - 0.6], [x + 2.5 + j, v - 0.3]], i % 2 ? '#8b969c' : '#5e6970', 0.4); }
@@ -262,7 +297,9 @@ export function drawLoad(g: Ctx, good: Good, x: number, y: number): void {
     case 'wool':
       oval(g, x, y - 3.3, 4.4, 3.5, '#8c8576');
       for (const [i, j, r] of [[-2.2, -4.2, 1.9], [0.7, -5.1, 1.9], [2.1, -3.3, 1.7], [-1.2, -2.2, 1.9], [0.8, -2.4, 1.6]] as const) { oval(g, x + i, y + j, r, r * 0.85, '#bdb5a2'); oval(g, x + i - 0.35, y + j - 0.4, r * 0.66, r * 0.5, '#dad3c1'); }
+      if (fine) for (let i = 0; i < 12; i++) { const a = hash(i, 31) * TAU; const [px, py] = [x + Math.cos(a) * hash(i, 32) * 3.4, y - 3.4 + Math.sin(a) * hash(i, 32) * 2.6]; g.beginPath(); g.arc(px, py, 0.5, a, a + 3.4); g.strokeStyle = i % 2 ? 'rgba(120,110,90,.55)' : 'rgba(246,240,224,.6)'; g.lineWidth = 0.24; g.stroke(); }
       seg(g, [[x + 0.2, y - 6.7], [x + 0.5, y - 3.4], [x + 0.1, y - 0.1]], '#7b6a49', 0.5);
+      if (fine) seg(g, [[x - 4, y - 3.8], [x + 0.4, y - 3.2], [x + 4.1, y - 3.6]], '#7b6a49', 0.42);
       return;
     case 'hides': case 'leather': case 'web': case 'cloth': {
       const c = good === 'hides' ? '#7d5a3e' : good === 'leather' ? '#96602f' : good === 'web' ? '#b5ac97' : '#7f3b34';
@@ -277,6 +314,7 @@ export function drawLoad(g: Ctx, good: Good, x: number, y: number): void {
         g.lineCap = 'round';
         oval(g, x + i + 2.6, y + j, 0.8, 1.5, L(q, 0.85)); oval(g, x + i + 2.6, y + j, 0.35, 0.75, L(q, 0.5));
         seg(g, [[x + i - 1.4, y + j - 1.4], [x + i - 1.3, y + j + 1.4]], 'rgba(60,44,24,.6)', 0.45);
+        if (fine) { seg(g, [[x + i + 1.1, y + j - 1.4], [x + i + 1.2, y + j + 1.4]], '#a58f62', 0.35); g.beginPath(); g.ellipse(x + i + 2.6, y + j, 0.55, 1.1, 0, 0.6, 5.4); g.strokeStyle = L(q, 1.25); g.lineWidth = 0.22; g.stroke(); for (let k = 0; k < 4; k++) seg(g, [[x + i - 3.1 + k * 1.5, y + j - 0.1], [x + i - 2.3 + k * 1.5, y + j - 0.05]], L(q, k % 2 ? 1.2 : 0.7), 0.2); }
       }
       return;
     }
@@ -297,6 +335,7 @@ export function drawLoad(g: Ctx, good: Good, x: number, y: number): void {
       for (const i of [-2.7, -1, 0.7, 2.2]) seg(g, [[x + i, y - 5.9], [x + i, y]], 'rgba(38,28,20,.75)', 0.6);
       g.lineCap = 'round';
       oval(g, x + 3, y - 2.9, 1.1, 2.7, '#6f5132'); oval(g, x + 2.95, y - 2.95, 0.7, 2.1, '#957248'); oval(g, x + 3, y - 1.6, 0.35, 0.35, '#2e2013');
+      if (fine) { for (const j of [-4.4, -3.4, -2.4, -1.4]) seg(g, [[x - 2.4, y + j], [x + 2, y + j]], 'rgba(30,18,8,.35)', 0.22); for (const i of [-2.7, -1, 0.7, 2.2]) seg(g, [[x + i, y - 5.2], [x + i, y - 4]], 'rgba(190,186,176,.6)', 0.3); }
       return;
     default: ball(g, x, y - 3, 3.4, 3, '#9a835e');
   }
@@ -332,7 +371,7 @@ export function stackLoads(g: Ctx, shade: Ctx, goods: readonly Good[], x: number
         const w = LONG[beams[i]]! / 2;
         const o = (hash(i, 77) - 0.5) * 2.4;
         const py = by - (n - 1 - j) * 2.5 - h * 3.1 - (h ? 0.8 : 0) + 1;
-        long(g, beams[i], [x - w + o, py - 2.7], [x + w + o, py - 1.6]);
+        long(g, beams[i], [x - w + o, py - 2.7], [x + w + o, py - 1.6], true);
       }
       left -= n;
     }
@@ -361,44 +400,52 @@ const HOSE = ['#4c4238', '#5b4c3b', '#463c3a', '#5a5548', '#3f4348'];
 const SKIN = ['#d3a37c', '#c9966f', '#dcb08c', '#bb8761'];
 const HAIR = ['#4a3423', '#6a4a2b', '#2f241c', '#8a6a3e'];
 
-type Cap = 'hood' | 'coif' | 'straw' | 'veil' | 'hair' | 'felt';
-interface Look { coat: string; hood: string; hose: string; skin: string; hair: string; cap: Cap; woman: boolean; old: boolean; apron: boolean; beard: boolean; size: number; off: number; stand: number; stout: number; cloak: string }
+type Cap = 'hood' | 'coif' | 'straw' | 'veil' | 'hair' | 'felt' | 'tonsure';
+export interface Look { coat: string; hood: string; hose: string; skin: string; hair: string; cap: Cap; woman: boolean; old: boolean; apron: boolean; beard: boolean; size: number; off: number; stand: number; stout: number; cloak: string; /** Skirts to the ankle. */ gown: boolean; /** Length of step against the common run. */ step: number; patch: boolean; /** Black over the shoulders and down the front, on a monk. */ scapular: boolean; wimple: boolean }
 const looks = new Map<string, Look>();
 /** The heaviest work was men's, by the custom of the time. */
-const MEN = new Set<Act>(['saw', 'chop', 'pick', 'hammer', 'scythe', 'mow', 'plough', 'fish', 'dig']);
-function lookOf(id: number, role: Person['role'], season: Season, act?: Act | null): Look {
+const MEN = new Set<Act | Chore>(['saw', 'chop', 'pick', 'hammer', 'scythe', 'mow', 'plough', 'fish', 'dig']);
+function lookOf(id: number, role: Person['role'], season: Season, act?: Act | Chore | null, as?: Guise): Look {
   const man = !!act && MEN.has(act);
-  const own = `${role}${season}${man ? 'm' : ''}/${id}`;
+  const own = `${as ?? role}${season}${man ? 'm' : ''}/${id}`;
   const known = looks.get(own);
   if (known) return known;
   if (looks.size > 3000) looks.clear();
   // Two dozen of each calling, so that frames can be shared; each still keeps his own time and his own way of standing.
-  const make = dress(((id % VARIANTS) + VARIANTS) % VARIANTS, role, season, man);
+  const make = dress(((id % VARIANTS) + VARIANTS) % VARIANTS, role, season, man, as);
   const l = { ...make, off: hash(id, 41), stand: Math.floor(hash(id, 43) * 4) };
   looks.set(own, l);
   return l;
 }
 const VARIANTS = 24;
-function dress(id: number, role: Person['role'], season: Season, man: boolean): Look {
+function dress(id: number, role: Person['role'], season: Season, man: boolean, as?: Guise): Look {
   const q = stream(id * 7919 + (role === 'carrier' ? 1 : role === 'worker' ? 2 : role === 'mason' ? 3 : 4) * 101);
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(q() * a.length)];
-  const woman = q() < (man ? 0 : role === 'mason' ? 0 : role === 'carrier' ? 0.25 : 0.42);
-  const old = q() < 0.2;
+  const luck = q();
+  const woman = as ? as === 'wife' || (as === 'child' && luck < 0.45) : luck < (man ? 0 : role === 'mason' ? 0 : role === 'carrier' ? 0.25 : 0.42);
+  const old = q() < 0.2 ? !as || as === 'elder' || as === 'priest' : as === 'elder';
   const carrier = role === 'carrier';
   const c = q();
   const cap: Cap = carrier ? 'hood' : woman ? (c < 0.62 ? 'veil' : season === 1 || season === 2 ? 'straw' : 'hood') : season === 3 ? (c < 0.75 ? 'hood' : 'felt') : c < 0.24 ? 'coif' : c < 0.48 ? 'straw' : c < 0.7 ? 'hood' : c < 0.86 ? 'hair' : 'felt';
   // Undyed linen: no two washed quite the same.
   const linen = mix('#d9ceb2', '#c9b994', q());
-  return {
+  const look: Look = {
     coat: carrier ? linen : mix(pick(DYE), '#8b7f6c', q() * 0.3), hood: carrier ? HOOD[(((id * 5) % 6) + 6) % 6] : mix(pick(DYE), '#6d6455', q() * 0.35),
     hose: pick(HOSE), skin: pick(SKIN), hair: old ? '#a49c8f' : pick(HAIR), cap, woman, old,
     apron: role === 'mason' || (role === 'worker' && q() < 0.55) || (woman && !carrier && q() < 0.6), beard: !woman && q() < (old ? 0.85 : 0.5),
     size: (woman ? 0.95 : 1) * (0.965 + q() * 0.07) * (old ? 0.975 : 1), off: q(), stand: Math.floor(q() * 4), stout: 0.94 + q() * 0.18, cloak: mix(pick(DYE), '#4d463c', 0.35 + q() * 0.3),
+    gown: woman, step: old ? 0.87 : 0.95 + q() * 0.1, patch: q() < 0.45, scapular: false, wimple: woman && cap === 'veil' && q() < 0.55,
   };
+  if (as === 'child') Object.assign(look, { size: 0.6 + q() * 0.12, cap: woman ? (q() < 0.4 ? 'veil' : 'hair') : q() < 0.35 ? 'coif' : 'hair', beard: false, apron: false, step: 1.05, wimple: false, patch: true });
+  if (as === 'elder') Object.assign(look, { cap: q() < 0.5 ? 'felt' : 'coif', beard: true, apron: false });
+  if (as === 'priest') Object.assign(look, { coat: '#3f3a38', gown: true, cap: 'tonsure', apron: false, beard: false, hair: old ? '#a49c8f' : '#4a3423' });
+  if (as === 'monk') Object.assign(look, { coat: '#8e887a', gown: true, cap: 'tonsure', apron: false, beard: false, scapular: true });
+  if (as === 'packman') Object.assign(look, { cap: 'felt', hood: '#6b4a2e', beard: true, apron: false, coat: mix(pick(DYE), '#5d4a36', 0.45) });
+  return look;
 }
 
 /** How a body is held: hips, shoulders, hands and feet, in f, r, z. */
-interface Pose {
+export interface Pose {
   /** Hips forward and to the side, and how far they are let down. */
   hf: number; hr: number; drop: number;
   /** Shoulders forward of the hips, and turned (left one forward when above nought). */
@@ -410,8 +457,8 @@ interface Pose {
   look: number; nod: number;
   /** How far the load has swung behind the body. */
   lag: number;
-  /** Where the feet were a moment before and will be a moment after, for legs too quick to follow. */
-  blur?: [P3, P3][];
+  /** How far his skirts and hood stream out behind him, 0 to 1. */
+  flow?: number;
 }
 
 /** The leg's part in the stride at this phase: where the foot is, forward and up. Down for the first six tenths. */
@@ -429,11 +476,12 @@ function step(p: number, stride: number, down: number, lift: number): [number, n
 }
 const swing = (p: number) => Math.cos(TAU * p);
 
-function walking(phase: number, heavy: number, laden: boolean, old: boolean, stretch = 1, rush = 0): Pose {
-  const s = (laden ? LADEN : STRIDE) * stretch;
+export function walking(phase: number, heavy: number, laden: boolean, old: boolean, stretch = 1, rush = 0, own = 1, slope = 0): Pose {
+  // Outrunning his own legs, he flings them wider rather than faster: a flat sprint, most of it off the ground.
+  const s = (laden ? LADEN : STRIDE) * stretch * own * (1 + rush * 0.22);
   // From a long walk he breaks into a trot: each foot is down for less of the stride, and between the two he is off the ground.
   const run = ease((stretch - 1.25) / 0.8) * (laden ? 0.8 : 1);
-  const down = mid(laden ? 0.64 : 0.6, 0.4, run);
+  const down = mid(laden ? 0.64 : 0.6, 0.4 - rush * 0.08, run);
   const foot = (p: number): P3 => {
     const [f, z] = step(p, s, down, 1.5 - heavy * 0.4 + run * 1.1);
     const q = (frac(p) - down) / (1 - down);
@@ -443,9 +491,9 @@ function walking(phase: number, heavy: number, laden: boolean, old: boolean, str
   const [[af, , az], [bf, , bz]] = [foot(phase), foot(phase + 0.5)];
   // Lowest just after each foot lands, highest as the legs pass, or at a trot as he leaves the ground.
   const bob = (p: number) => Math.cos(TAU * 2 * (p - mid(0.33, 0.44, run)));
-  const arm = swing(phase - 0.04) * (old ? 0.32 : 0.46) * (1 + run * 0.45);
+  const arm = swing(phase - 0.04) * (old ? 0.32 : 0.46) * (1 + run * 0.45 + rush * 0.25);
   const drop = 0.4 - (0.36 + run * 0.42) * bob(phase) + heavy * 0.45 + (stretch - 1) * 0.35;
-  const lean = 0.65 + (old ? 0.7 : 0) + heavy * 1.5 + run * 1.35 + 0.15 * bob(phase - 0.1);
+  const lean = 0.65 + (old ? 0.7 : 0) + heavy * 1.5 + run * 1.35 + rush * 1.5 + clamp(slope, -0.6, 1) * 1.7 + 0.15 * bob(phase - 0.1);
   // Each arm hangs from the shoulder and swings against its leg, the elbow giving as it comes forward.
   // At a trot the elbows are bent and the hands come up.
   const hang = (a: number, side: number): P3 => { const n = 6.75 - Math.max(0, a) * 1.3; const e = NECK - drop - 1.2; return [mid(lean + n * Math.sin(a + 0.06), lean + 1.5 + a * 3.6, run), side * mid(2.75, 2.2, run), mid(e - n * Math.cos(a + 0.06), e - 4.1 + a * 1.7, run)]; };
@@ -453,7 +501,7 @@ function walking(phase: number, heavy: number, laden: boolean, old: boolean, str
     hf: 0, hr: -0.42 * Math.sin(TAU * phase + 0.35), drop, lean, twist: -0.62 * swing(phase - 0.02) * (1 - heavy * 0.5),
     l: hang(-arm, -1), r: hang(arm, 1),
     fl: [af, -0.95, az], fr: [bf, 0.95, bz], look: 0, nod: heavy * 0.5, lag: 0.5 * (bob(phase - 0.09) - bob(phase)),
-    blur: rush > 0.2 ? [-0.09, 0.09].map((q): [P3, P3] => { const [a, b] = [foot(phase + q), foot(phase + q + 0.5)]; return [[a[0], -0.95, a[2]], [b[0], 0.95, b[2]]]; }) : undefined,
+    flow: clamp(run * 0.55 + rush * 0.45),
   };
 }
 
@@ -505,18 +553,18 @@ function joint(a: P3, b: P3, la: number, lb: number, hint: P3): P3 {
 }
 
 /** What an act adds to the figure: the pose, what he holds, and what he works on. `front` draws over the body, `back` under it. */
-interface Work { pose: Pose; tool?: (g: Ctx) => void; prop?: (g: Ctx) => void; after?: (g: Ctx) => void; sleeves?: boolean; ride?: number }
-type Put = (f: number, r: number, z: number) => P2;
+export interface Work { pose: Pose; tool?: (g: Ctx) => void; prop?: (g: Ctx) => void; after?: (g: Ctx) => void; sleeves?: boolean; ride?: number }
+export type Put = (f: number, r: number, z: number) => P2;
 
-const stance = (o: Partial<Pose>): Pose => ({ hf: 0, hr: 0, drop: 0.4, lean: 0.6, twist: 0, l: [2, -2, 10], r: [2, 2, 10], fl: [2.3, -1.5, 0], fr: [-2.1, 1.5, 0], look: 0, nod: 0.5, lag: 0, ...o });
+export const stance = (o: Partial<Pose>): Pose => ({ hf: 0, hr: 0, drop: 0.4, lean: 0.6, twist: 0, l: [2, -2, 10], r: [2, 2, 10], fl: [2.3, -1.5, 0], fr: [-2.1, 1.5, 0], look: 0, nod: 0.5, lag: 0, ...o });
 /** A shaft from a grip: how far along it a point is, given its pitch and yaw. */
-const shaft = (gf: number, gr: number, gz: number, pitch: number, yaw: number) => {
+export const shaft = (gf: number, gr: number, gz: number, pitch: number, yaw: number) => {
   const c = Math.cos(pitch);
   const d: P3 = [c * Math.cos(yaw), c * Math.sin(yaw), Math.sin(pitch)];
   return (n: number): P3 => [gf + d[0] * n, gr + d[1] * n, gz + d[2] * n];
 };
-const RAD = Math.PI / 180;
-const WOOD = '#83643f';
+export const RAD = Math.PI / 180;
+export const WOOD = '#83643f';
 
 /** The seconds one round of each act takes. */
 const ROUND: Record<Act, number> = { saw: 2, chop: 1.75, pick: 2, dig: 3.1, hammer: 1.5, knead: 1.7, fish: 8.5, rake: 2.1, stir: 2.7, scythe: 2.2, mow: 2.2, plough: 2, sow: 1.5 };
@@ -786,9 +834,15 @@ function working(o: Person, act: Act, l: Look, P: Put, props: boolean, phase: nu
   };
 }
 
-/** Everything a figure's drawing needs, worked out once. */
+/** Everything a figure's drawing needs, worked out once for his shadow and himself. */
+const made = new WeakMap<Person, ReturnType<typeof poseOf>>();
 function setUp(o: Person) {
-  const l = lookOf(o.id, o.role, o.season, o.act);
+  let q = made.get(o);
+  if (!q) made.set(o, (q = poseOf(o)));
+  return q;
+}
+function poseOf(o: Person) {
+  const l = lookOf(o.id, o.role, o.season, o.act, o.as);
   const n = Math.hypot(o.dx, o.dy);
   const pace = o.pace ?? (n > 0 ? 1 : 0);
   // Standing, he turns a little toward the viewer, not flat to the side.
@@ -797,10 +851,10 @@ function setUp(o: Person) {
   const k = (o.k ?? 1) * l.size;
   const load = o.load ?? null;
   const heavy = clamp((load ? HEAVY[load] ?? 0.2 : 0) + (o.tired ? 0.45 : 0), 0, 1.3);
-  const phase = o.walk / ((load || o.act === 'plough' ? LADEN : STRIDE) * k) + l.off;
-  const going = () => walking(phase, heavy, !!load, l.old, o.stretch, o.rush);
+  const phase = o.walk / ((load || o.act === 'plough' ? LADEN : STRIDE) * k * l.step) + l.off;
+  const going = () => walking(phase, heavy, !!load, l.old, o.stretch, o.rush, l.step, o.slope);
   const P: Put = (f, r, z) => [f * dx - r * dy, (f * dy + r * dx) * BODY - z];
-  const work = o.act ? working(o, o.act, l, P, o.props !== false, phase) : null;
+  const work = !o.act ? null : CHORES.has(o.act as Chore) ? chore(o, o.act as Chore, l, P, phase) : working(o, o.act as Act, l, P, o.props !== false, phase);
   let pose = work?.pose;
   if (!pose) {
     pose = pace >= 1 ? going() : pace <= 0 ? idling(o.t, l) : blend(idling(o.t, l), going(), ease(pace));
@@ -812,6 +866,24 @@ function setUp(o: Person) {
       else if (c === 'shoulder') pose.r = [2 + pose.lean, 2.6, 17.6 - pose.drop];
       else if (c === 'back') { pose.r = [1.3 + pose.lean, 1.9, 15.4 - pose.drop]; pose.l = [1.4 + pose.lean, -1.6, 15 - pose.drop]; }
       else { pose.l = [3.9 + pose.lean * 0.6, -1.7, 10.2 - pose.drop + up]; pose.r = [3.9 + pose.lean * 0.6, 1.7, 10.2 - pose.drop + up]; }
+    }
+  }
+  if (!work && !load && o.season === 3 && l.off < 0.6 && pace < 1.01 && !(o.stretch && o.stretch > 1.3)) {
+    // Cold: arms wrapped about himself, or hands up his sleeves.
+    pose = { ...pose, l: [2.2 + pose.lean, 1 - l.off, 11.6 - pose.drop], r: [2.4 + pose.lean, -1 + l.off, 11 - pose.drop], nod: pose.nod + 0.35, lean: pose.lean + 0.35 };
+  }
+  if (!work && o.wait && pace < 0.5 && (!load || CARRY[load] !== 'front')) {
+    // Kept standing under a load, he wipes his brow now and then with the back of his free hand.
+    const q = frac(o.t / 7.5 + l.off * 3);
+    const up = ease(q * 11) * ease((0.3 - q) * 11);
+    if (up > 0) { const h: P3 = [1.9 + pose.lean, -0.4 + Math.sin(clamp((q - 0.08) / 0.15) * Math.PI) * 1.1, 18.1 - pose.drop]; pose = { ...pose, l: [mid(pose.l[0], h[0], up), mid(pose.l[1], h[1], up), mid(pose.l[2], h[2], up)], nod: pose.nod - up * 0.35 }; }
+  }
+  if (!work && o.heed) {
+    const h = clamp(o.heed);
+    pose = { ...pose, look: mid(pose.look, clamp(o.gaze ?? 0, -1.25, 1.25), h) };
+    if (o.nods) {
+      pose.nod += h * h * 0.75;
+      if (!load && l.off > 0.45) { const u = ease((h - 0.35) * 2.2); pose.r = [mid(pose.r[0], 2.2 + pose.lean, u), mid(pose.r[1], 2.5, u), mid(pose.r[2], 16.8 - pose.drop, u)]; }
     }
   }
   const bend = clamp(o.stoop ?? 0);
@@ -841,7 +913,7 @@ export function castPerson(shade: Ctx, o: Person): void {
     const ny = ((b[0] - a[0]) / n) * k;
     shade.moveTo(a[0] + nx * wa, a[1] + ny * wa); shade.lineTo(a[0] - nx * wa, a[1] - ny * wa); shade.lineTo(b[0] - nx * wb, b[1] - ny * wb); shade.lineTo(b[0] + nx * wb, b[1] + ny * wb); shade.closePath();
   };
-  const hem = l.woman ? 2 : 6.6;
+  const hem = l.gown ? 2 : 6.6;
   quad(at(pose.fl[0] * 1.3, pose.fl[1], 0), at(pose.hf, 0, 9), 1.1, 1.1);
   quad(at(pose.fr[0] * 1.3, pose.fr[1], 0), at(pose.hf, 0, 9), 1.1, 1.1);
   quad(at(pose.hf * 0.5, 0, hem), at(pose.hf + pose.lean, 0, NECK - 1.4 - pose.drop), 2.1, 2);
@@ -876,20 +948,20 @@ let next = 0;
 /** Frames asked for and not yet made. They are made two dozen at a time, since each change to a sheet costs a copy of it. */
 const wanted = new Map<string, () => void>();
 function kept(g: Ctx, o: Person): void {
-  const l = lookOf(o.id, o.role, o.season);
+  const l = lookOf(o.id, o.role, o.season, null, o.as);
   const n = Math.hypot(o.dx, o.dy);
   const walks = (o.pace ?? (n > 0 ? 1 : 0)) >= 0.5;
   const face = n > 0 ? Math.round((Math.atan2(o.dy, o.dx) / TAU) * 16) & 15 : Math.floor(l.off * 7) + 1;
   const size = (o.k ?? 1) * l.size;
   const stride = o.load ? LADEN : STRIDE;
-  const beat = walks ? Math.floor(frac(o.walk / (stride * size) + l.off) * 12) : Math.floor(hash(Math.floor(o.t / 2.6 + l.off * 9), 5) * 3);
+  const beat = walks ? Math.floor(frac(o.walk / (stride * size * l.step) + l.off) * 12) : Math.floor(hash(Math.floor(o.t / 2.6 + l.off * 9), 5) * 3);
   const pull = walks ? Math.round(clamp(((o.stretch ?? 1) - 1) / 0.35, 0, 3)) : 0;
   const rush = walks && (o.rush ?? 0) > 0.2 ? 1 : 0;
-  const key = `${o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
+  const key = `${o.as ?? o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
   const c = cells.get(key);
   if (c === undefined) {
     const a = (face / 16) * TAU;
-    const like: Person = { ...o, dx: Math.cos(a), dy: Math.sin(a), pace: walks ? 1 : 0, walk: ((beat + 0.5) / 12 - l.off) * stride, stretch: 1 + pull * 0.35, rush, t: beat * 3.7, act: null };
+    const like: Person = { ...o, dx: Math.cos(a), dy: Math.sin(a), pace: walks ? 1 : 0, walk: ((beat + 0.5) / 12 - l.off) * stride * l.step, stretch: 1 + pull * 0.35, rush: rush * 0.7, t: beat * 3.7, act: null, slope: 0, heed: 0, wait: false, near: undefined };
     wanted.set(key, () => keep(key, { ...like, x: 0, y: 0, k: 1 / l.size }));
     if (wanted.size >= 24) { wanted.forEach(make => make()); wanted.clear(); }
     draw(g, { ...like, walk: like.walk * size });
@@ -923,6 +995,12 @@ function keep(key: string, o: Person): void {
 
 /** A man, woman or old body, walking, standing or at work. */
 export function person(g: Ctx, o: Person): void {
+  if (o.fade !== undefined && o.fade < 1) {
+    // Drawn whole or not at all: a half-made figure shows its own insides, so it is taken from the store.
+    if (o.fade <= 0.02) return;
+    g.globalAlpha = o.fade; kept(g, { ...o, act: null }); g.globalAlpha = 1;
+    return;
+  }
   if (o.fine === false && !o.act && !o.stoop) { kept(g, o); return; }
   draw(g, o);
 }
@@ -933,6 +1011,7 @@ function draw(g: Ctx, o: Person): void {
   g.scale(k, k);
   g.lineCap = 'round';
   g.lineJoin = 'round';
+  if (o.rush && o.rush > 0.15 && !o.act) streaks(g, o, P);
   if (o.act === 'plough') {
     const ahead = () => oxen(g, null, o, dx, dy, phase, k);
     if (dy < 0.25) ahead();
@@ -940,11 +1019,31 @@ function draw(g: Ctx, o: Person): void {
     if (dy >= 0.25) ahead();
   } else if (o.act === 'saw' && o.props !== false) sawpit(g, o, l, dx, dy, pose, work!, P);
   else figure(g, o, l, dx, dy, pose, work, load, P);
+  // Breath hangs in the cold, thicker the harder he works.
+  if (o.season === 3 && o.near !== undefined) {
+    const long = work || load ? 1.5 : 2.4;
+    const q = frac(o.t / long + l.off * 5) / 0.62;
+    if (q < 1) { const h = P(pose.hf + pose.lean + 2 + q * 2.6, pose.hr, 17.4 - pose.drop + q * 1.3 + (work?.ride ?? 0)); puff(g, h[0], h[1], 0.5 + q * 1.7, '240,246,250', 0.62 * Math.sin(Math.PI * Math.min(1, q * 1.1 + 0.08)) * (1 - q * 0.5)); }
+  }
   g.restore();
+}
+/** Going faster than legs can: a little dust kept low behind the heels, drawn out along the way he came. */
+function streaks(g: Ctx, o: Person, P: Put): void {
+  const k = clamp((o.rush! - 0.15) / 0.5);
+  const snow = o.season === 3;
+  for (let i = 0; i < 4; i++) {
+    const r = (hash(i, o.id) - 0.5) * 3.2;
+    const q = frac(o.walk / 17 + i * 0.27);
+    const n = 5 + hash(i, 4) * 6 * k;
+    const [a, b] = [P(-2.5 - q * 5, r, 0.7 + i * 0.5), P(-2.5 - q * 5 - n, r, 0.5 + i * 0.35)];
+    seg(g, [a, b], snow ? `rgba(238,244,248,${(0.5 * k * (1 - q)).toFixed(3)})` : `rgba(214,192,150,${(0.42 * k * (1 - q)).toFixed(3)})`, 0.9 - i * 0.12);
+  }
 }
 
 function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, work: Work | null, load: Good | null, P: Put): void {
   const winter = o.season === 3;
+  const near = !!o.near;
+  const flow = p.flow ?? 0;
   const carrier = o.role === 'carrier';
   const away = dy < -0.3;
   const drop = p.drop;
@@ -959,17 +1058,22 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
     return { hip: T(hip), knee: T(knee), foot: T([foot[0], foot[1], foot[2] + 0.75]), toe: T([foot[0] + 1.7, foot[1] + side * 0.15, Math.max(0.35, foot[2] * 0.45 + 0.35)]), depth: foot[0] * dy + foot[1] * dx, side };
   };
   const legs = [leg(p.fl, -1), leg(p.fr, 1)].sort((a, b) => a.depth - b.depth);
-  if (p.blur) {
-    g.globalAlpha = 0.3;
-    for (const [a, b] of p.blur) for (const q of [leg(a, -1), leg(b, 1)]) seg(g, [l.woman ? q.knee : q.hip, q.knee, q.foot, q.toe], L(l.hose, 0.8), 1.7);
-    g.globalAlpha = 1;
-  }
   // Lost in the gown, a woman's legs show only at the hem.
   legs.forEach((q, i) => {
     const v = i ? 0.92 : 0.66;
-    if (!l.woman) { seg(g, [q.hip, q.knee], L(l.hose, v), 2.4); seg(g, [q.knee, q.foot], L(l.hose, v), 1.75); if (i) seg(g, [[q.knee[0] - 0.45, q.knee[1]], [q.foot[0] - 0.4, q.foot[1] - 0.4]], L(l.hose, 1.25), 0.55); }
+    if (!l.gown) { seg(g, [q.hip, q.knee], L(l.hose, v), 2.4); seg(g, [q.knee, q.foot], L(l.hose, v), 1.75); if (i) seg(g, [[q.knee[0] - 0.45, q.knee[1]], [q.foot[0] - 0.4, q.foot[1] - 0.4]], L(l.hose, 1.25), 0.55); }
     else seg(g, [q.knee, q.foot], L(l.hose, v), 1.6);
     seg(g, [q.foot, q.toe], L('#3d2c1e', v), 1.5);
+    if (near && !l.gown) {
+      // Bands wound up the shin, a patch at the knee, and the turned top of a shoe with its thong.
+      const [ux, uy] = [q.foot[0] - q.knee[0], q.foot[1] - q.knee[1]];
+      const n = Math.hypot(ux, uy) || 1;
+      const across = (t: number, w: number, tilt: number): P2[] => [[q.knee[0] + ux * t - (uy / n) * w, q.knee[1] + uy * t + (ux / n) * w - tilt], [q.knee[0] + ux * t + (uy / n) * w, q.knee[1] + uy * t - (ux / n) * w + tilt]];
+      if (l.off < 0.55 || l.patch) for (const t of [0.34, 0.52, 0.7]) seg(g, across(t, 0.72, 0.16), L(l.hose, v * 0.62), 0.24);
+      if (l.patch && i) { const c = L(mix(l.hose, '#a08a62', 0.5), v); path(g, [[q.knee[0] - 0.75, q.knee[1] - 0.7], [q.knee[0] + 0.55, q.knee[1] - 0.8], [q.knee[0] + 0.7, q.knee[1] + 0.6], [q.knee[0] - 0.6, q.knee[1] + 0.7]], c); g.setLineDash([0.25, 0.25]); seg(g, [[q.knee[0] - 0.75, q.knee[1] - 0.7], [q.knee[0] + 0.55, q.knee[1] - 0.8], [q.knee[0] + 0.7, q.knee[1] + 0.6]], 'rgba(230,214,176,.7)', 0.18); g.setLineDash([]); }
+      seg(g, across(0.93, 0.85, 0.05), L('#6a4c33', v), 0.5);
+      seg(g, [[q.foot[0], q.foot[1] - 0.3], [mid(q.foot[0], q.toe[0], 0.75), mid(q.foot[1], q.toe[1], 0.75) - 0.45]], L('#7a5a3e', v), 0.35);
+    }
   });
 
   const fore = Math.abs(dx);
@@ -979,12 +1083,13 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
   const B = P(p.hf, p.hr, hipz + 0.9);
   const wS = half(2.75, 1.85);
   const wB = half(2.15, 1.7);
-  const hemz = l.woman ? 1.5 : 6.3;
-  const C = P(p.hf * 0.6, p.hr * 0.6, hemz - drop * 0.35);
-  const wC = half(l.woman ? 3.1 : 2.75, l.woman ? 2.9 : 2.3);
+  const child = o.as === 'child';
+  const hemz = l.gown ? (child ? 3.4 : 1.5) : 6.3;
+  const C = P(p.hf * 0.6 - flow * 1.3, p.hr * 0.6, hemz - drop * 0.35 + flow * 0.5);
+  const wC = half(l.gown ? 3.1 : 2.75, l.gown ? 2.9 : 2.3);
   // The skirt goes with the knees, and a gown with the feet.
-  const push = l.woman ? 0.62 : 0.9;
-  const lead = legs.map(q => (l.woman ? mid(q.knee[0], q.foot[0], 0.75) : mid(q.hip[0], q.knee[0], 0.92)));
+  const push = l.gown ? 0.62 : 0.9;
+  const lead = legs.map(q => (l.gown ? mid(q.knee[0], q.foot[0], 0.75) : mid(q.hip[0], q.knee[0], 0.92)));
   const left = Math.min(C[0] - wC, Math.min(...lead) * push + C[0] * (1 - push) - 1.35);
   const right = Math.max(C[0] + wC, Math.max(...lead) * push + C[0] * (1 - push) + 1.35);
 
@@ -998,13 +1103,24 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
     return { s: P(...s), e: P(...e), h: P(...hand), depth: (side * dx * 1.6 + (hand[0] * dy + hand[1] * dx) * 0.6), side };
   };
   const arms = [arm(p.l, -1), arm(p.r, 1)].sort((a, b) => a.depth - b.depth);
+  const fineHands = near;
   const drawArm = (q: ReturnType<typeof arm>, near: boolean) => {
     const v = near ? 0.98 : 0.68;
     const bare = work?.sleeves && !winter;
     seg(g, [q.s, q.e], L(l.coat, v * 0.8), 2.05);
     seg(g, [q.e, q.h], bare ? L(l.skin, v * 0.92) : L(l.coat, v * 0.8), bare ? 1.35 : 1.7);
     if (near) { seg(g, [[q.s[0] - 0.4, q.s[1] - 0.2], [q.e[0] - 0.4, q.e[1] - 0.2]], L(l.coat, 1.08), 0.9); if (!bare) seg(g, [[q.e[0] - 0.3, q.e[1] - 0.3], [q.h[0] - 0.2, q.h[1] - 0.3]], L(l.coat, 1.08), 0.7); }
-    oval(g, q.h[0], q.h[1], 0.85, 0.85, L(l.skin, near ? 1 : 0.8));
+    if (!fineHands) { oval(g, q.h[0], q.h[1], 0.85, 0.85, L(l.skin, near ? 1 : 0.8)); return; }
+    // The hand closes on what it holds: a back, four fingers turned under, and a thumb.
+    const a = Math.atan2(q.h[1] - q.e[1], q.h[0] - q.e[0]);
+    const [ux, uy] = [Math.cos(a), Math.sin(a)];
+    const c = L(l.skin, near ? 1 : 0.8);
+    if (bare) { const m: P2 = [mid(q.e[0], q.h[0], 0.16), mid(q.e[1], q.h[1], 0.16)]; oval(g, m[0], m[1], 0.75, 1.12, L(l.coat, v * 0.86), a); oval(g, m[0] + ux * 0.4, m[1] + uy * 0.4, 0.35, 1.05, L(l.coat, v * 1.08), a); }
+    else seg(g, [[q.h[0] - ux * 0.75 - uy * 0.75, q.h[1] - uy * 0.75 + ux * 0.75], [q.h[0] - ux * 0.75 + uy * 0.75, q.h[1] - uy * 0.75 - ux * 0.75]], L(l.coat, v * 0.6), 0.42);
+    oval(g, q.h[0], q.h[1], 0.98, 0.74, L(l.skin, near ? 0.8 : 0.66), a);
+    oval(g, q.h[0] - 0.08, q.h[1] - 0.12, 0.86, 0.6, c, a);
+    for (const i of [-0.36, 0, 0.36]) seg(g, [[q.h[0] + ux * 0.3 - uy * i, q.h[1] + uy * 0.3 + ux * i], [q.h[0] + ux * 0.85 - uy * i, q.h[1] + uy * 0.85 + ux * i]], L(l.skin, 0.62), 0.15);
+    seg(g, [[q.h[0] - uy * 0.45 * q.side, q.h[1] + ux * 0.45 * q.side - 0.1], [q.h[0] + ux * 0.6 - uy * 0.7 * q.side, q.h[1] + uy * 0.6 + ux * 0.7 * q.side - 0.1]], c, 0.42);
   };
   const ahead = dy < -0.25;
   if (work?.prop && ahead) work.prop(g);
@@ -1012,8 +1128,8 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
   if (work?.after && ahead) work.after(g);
   // Reaching before him with his back to us, both hands are beyond the body.
   const beyond = work && ahead ? 2 : dy > 0.85 ? 0 : 1;
-  if (load && !away && CARRY[load] === 'back') carried(g, load, P, sf, top, p.lag, dx, dy);
-  if (load && away && CARRY[load] === 'front') carried(g, load, P, sf, top, p.lag, dx, dy);
+  if (load && !away && CARRY[load] === 'back') carried(g, load, P, sf, top, p.lag, dx, dy, near);
+  if (load && away && CARRY[load] === 'front') carried(g, load, P, sf, top, p.lag, dx, dy, near);
   arms.slice(0, beyond).forEach(q => drawArm(q, false));
 
   // The coat: one silhouette, then its lit side, its folds and its belt.
@@ -1043,25 +1159,46 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
   g.fillStyle = L(coat, 1);
   g.fill();
   if (o.fine !== false) {
-  seg(g, [[A[0] - wS * 0.55, A[1] + 0.9], [B[0] - wB * 0.55, B[1] - 0.7]], L(coat, 1.22), 1);
+  seg(g, [[A[0] - wS * 0.55, A[1] + 0.9], [B[0] - wB * 0.55, B[1] - 0.7]], L(coat, 1.22), near ? 0.7 : 1);
   seg(g, [[B[0] - wB * 0.55, B[1] + 1], [mid(left, right, 0.17), C[1] - 0.9]], L(coat, 1.2), 0.8);
   seg(g, [[B[0] - wB * 0.05, B[1] + 0.9], [mid(left, right, 0.4), C[1] - 0.1]], L(coat, 0.72), 0.6);
   seg(g, [[B[0] + wB * 0.45, B[1] + 0.9], [mid(left, right, 0.74), C[1] - 0.1]], L(coat, 0.5), 0.6);
   // Mud and wear along the hem.
   seg(g, [[left + 0.4, C[1] - 0.4], [(left + right) / 2, C[1] + 0.25], [right - 0.4, C[1] - 0.5]], 'rgba(58,42,26,.38)', 0.7);
+  if (near) clothes(g, l, A, B, C, wS, wB, left, right, dx, dy, away);
   }
   if (l.apron && !away) {
     const s = P(1.5, 0, 0)[0] * 0.75;
     const w = 0.35 + 0.55 * clamp(dy + 0.35);
-    path(g, [[B[0] + s - wB * w, B[1] - 0.2], [B[0] + s + wB * w * 0.9, B[1] - 0.2], [mid(C[0], (left + right) / 2, 0.5) + s * 1.3 + wC * w * 0.95, C[1] - (l.woman ? 2.2 : 0.9)], [mid(C[0], (left + right) / 2, 0.5) + s * 1.3 - wC * w, C[1] - (l.woman ? 2 : 0.7)]], o.role === 'mason' ? '#86684a' : '#b8ad94');
+    path(g, [[B[0] + s - wB * w, B[1] - 0.2], [B[0] + s + wB * w * 0.9, B[1] - 0.2], [mid(C[0], (left + right) / 2, 0.5) + s * 1.3 + wC * w * 0.95, C[1] - (l.gown ? 2.2 : 0.9)], [mid(C[0], (left + right) / 2, 0.5) + s * 1.3 - wC * w, C[1] - (l.gown ? 2 : 0.7)]], o.role === 'mason' ? '#86684a' : '#b8ad94');
     seg(g, [[B[0] + s - wB * w * 0.6, B[1] + 0.6], [C[0] + s * 1.3 - wC * w * 0.55, C[1] - 2]], o.role === 'mason' ? '#a08260' : '#d6cdb6', 0.7);
+    if (near) {
+      const m = mid(C[0], (left + right) / 2, 0.5) + s * 1.3;
+      const foot = C[1] - (l.gown ? 2.1 : 0.8);
+      // Where hands are wiped, the folds, and a stitched hem.
+      oval(g, mid(B[0], m, 0.4) + 0.5, mid(B[1], foot, 0.4), wC * w * 0.4, 1, 'rgba(120,96,62,.22)');
+      for (const i of [-0.35, 0.15, 0.6]) seg(g, [[B[0] + s + wB * w * i, B[1] + 0.8], [m + wC * w * i * 1.05, foot - 0.4]], 'rgba(70,56,38,.32)', 0.24);
+      seg(g, [[m - wC * w * 0.92, foot - 0.5], [m + wC * w * 0.88, foot - 0.7]], 'rgba(250,244,226,.55)', 0.22);
+    }
   }
   seg(g, [[B[0] - wB * 0.93, B[1] - 0.1], [B[0], B[1] + 0.42], [B[0] + wB * 0.93, B[1] - 0.1]], '#4a3220', 0.85);
-  if (!l.woman) { const q = P(0.3, 2.3, hipz + 0.1); if (dx > -0.4) { path(g, [[q[0] - 0.8, q[1] - 0.5], [q[0] + 0.8, q[1] - 0.5], [q[0] + 0.7, q[1] + 1.5], [q[0] - 0.7, q[1] + 1.5]], '#5d432b'); } }
+  if (l.scapular) {
+    // A monk's black apron, front and back, wider than his neck and stopping short of his feet.
+    const w = wS * (0.3 + 0.32 * flat);
+    const s = dx * 0.7;
+    path(g, [[A[0] + s * 0.7 - w, A[1] - 0.2], [A[0] + s * 0.7 + w, A[1] - 0.2], [(left + right) / 2 + s + w * 1.15, C[1] - 2], [(left + right) / 2 + s - w * 1.15, C[1] - 1.9]], '#2b2826');
+    path(g, [[A[0] + s * 0.7 - w, A[1] - 0.2], [A[0] + s * 0.7 - w * 0.2, A[1] - 0.2], [(left + right) / 2 + s - w * 0.3, C[1] - 1.95], [(left + right) / 2 + s - w * 1.15, C[1] - 1.9]], '#45413d');
+  }
+  if (near) {
+    // The buckle, and the end of the strap tucked and hanging; on the left hip a knife in its sheath.
+    if (!away) { const b = B[0] + dx * wB * 0.55; g.fillStyle = '#b99a55'; g.fillRect(b - 0.42, B[1] - 0.18, 0.84, 0.8); g.fillStyle = '#4a3220'; g.fillRect(b - 0.16, B[1] + 0.05, 0.4, 0.34); seg(g, [[b + 0.5, B[1] + 0.4], [b + 0.7, B[1] + 2.3]], '#5a3e28', 0.5); }
+    if (!l.gown && dx < 0.35) { const k = P(0.2, -2.35, hipz); seg(g, [[k[0], k[1] + 0.1], [k[0] - dx * 0.3, k[1] + 2.5]], '#33241a', 0.75); seg(g, [[k[0], k[1] - 1], [k[0], k[1]]], '#c4ab78', 0.55); }
+  }
+  if (!l.gown) { const q = P(0.3, 2.3, hipz + 0.1); if (dx > -0.4) { path(g, [[q[0] - 0.8, q[1] - 0.5], [q[0] + 0.8, q[1] - 0.5], [q[0] + 0.7, q[1] + 1.5], [q[0] - 0.7, q[1] + 1.5]], '#5d432b'); if (near) { path(g, [[q[0] - 0.85, q[1] - 0.5], [q[0] + 0.85, q[1] - 0.5], [q[0] + 0.5, q[1] + 0.5], [q[0], q[1] + 0.8], [q[0] - 0.5, q[1] + 0.5]], '#7d5d3d'); oval(g, q[0], q[1] + 0.55, 0.2, 0.2, '#d0b06a'); } } }
 
   // In winter a cloak from the shoulders; a carrier's stops at the elbow, so his pale coat still shows.
   if (winter && !(load && CARRY[load] === 'back')) {
-    const cz = carrier || work ? 10.8 : l.woman ? 4 : 5.6;
+    const cz = carrier || work ? 10.8 : l.gown ? 4 : 5.6;
     const D = P(-1 - p.lean * 0.1, 0, cz - drop);
     const w = half(3.5, 2.5);
     const c = carrier ? l.hood : l.cloak;
@@ -1080,32 +1217,69 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
       path(g, [[A[0] + wS * 0.1, A[1] + 0.2], [A[0] + wS, A[1] + 0.3], [D[0] + w + 0.3 + sway, D[1] - 0.4], [D[0] + w * gap * 0.75, D[1]]], L(c, 0.64));
     }
   }
-  if (load && CARRY[load] !== 'back' && CARRY[load] !== 'front' && dx < -0.05) carried(g, load, P, sf, top, p.lag, dx, dy);
+  if (load && CARRY[load] !== 'back' && CARRY[load] !== 'front' && dx < -0.05) carried(g, load, P, sf, top, p.lag, dx, dy, near);
 
-  head(g, l, dx, dy, P(sf + 0.35 + p.nod * 0.5, p.hr * 0.4, top + 2.05 - p.nod * 0.45), A, wS, p.look, winter);
+  const hd = P(sf + 0.35 + p.nod * 0.5, p.hr * 0.4, top + 2.05 - p.nod * 0.45);
+  if (child) {
+    // A child's head is large for its body.
+    g.save(); g.translate(A[0], A[1]); g.scale(1.3, 1.3);
+    head(g, l, dx, dy, [hd[0] - A[0], hd[1] - A[1]], [0, 0], wS * 0.72, p.look, winter, near, o.t, flow);
+    g.restore();
+  } else head(g, l, dx, dy, hd, A, wS, p.look, winter, near, o.t, flow);
+  if (near && load && !away) bearing(g, load, A, B, wS, wB, dx);
 
   if (work?.prop && !ahead) work.prop(g);
   if (work?.tool && !ahead) work.tool(g);
-  if (load && !(CARRY[load] === 'back' && !away) && !(CARRY[load] === 'front' && away) && !(CARRY[load] !== 'back' && CARRY[load] !== 'front' && dx < -0.05)) carried(g, load, P, sf, top, p.lag, dx, dy);
+  if (load && !(CARRY[load] === 'back' && !away) && !(CARRY[load] === 'front' && away) && !(CARRY[load] !== 'back' && CARRY[load] !== 'front' && dx < -0.05)) carried(g, load, P, sf, top, p.lag, dx, dy, near);
   arms.slice(beyond).forEach(q => drawArm(q, true));
   if (work?.after && !ahead) work.after(g);
 }
 const phaseSway = (o: Person, l: Look) => o.t * 1.3 + l.off * 7 + o.x * 0.02;
 
-function carried(g: Ctx, load: Good, P: Put, sf: number, top: number, lag: number, dx: number, dy: number): void {
+function carried(g: Ctx, load: Good, P: Put, sf: number, top: number, lag: number, dx: number, dy: number, near: boolean): void {
   const c = CARRY[load];
-  if (c === 'long') { const n = LONG[load]! / 2; long(g, load, P(sf * 0.6 - n + 0.8, 2.1, top + 1.5 + lag - 0.5), P(sf * 0.6 + n + 0.8, 2.1, top + 1.5 + lag + 0.7)); return; }
+  if (c === 'long') { const n = LONG[load]! / 2; long(g, load, P(sf * 0.6 - n + 0.8, 2.1, top + 1.5 + lag - 0.5), P(sf * 0.6 + n + 0.8, 2.1, top + 1.5 + lag + 0.7), near); return; }
   const [x, y] = c === 'front' ? P(4.9 + sf * 0.5, 0, top - 7.2 + lag) : c === 'back' ? P(sf - 3.3, 0.2, top - 5.6 + lag) : P(sf - 0.5, 2.5, top - (dx < 0 ? 1.3 : 0) + lag);
   g.save();
   g.translate(x, y);
   // A sack on a bent back lies with the back, and rocks a little behind the step.
   g.rotate(c === 'back' ? dx * (0.16 + sf * 0.05) + lag * 0.08 : c === 'shoulder' ? dy * 0.12 + lag * 0.08 : lag * 0.05);
   if (c === 'back') g.scale(0.98, 0.98); else g.scale(0.9, 0.9);
-  drawLoad(g, load, 0, 0);
+  drawLoad(g, load, 0, 0, near);
+  // The rope that holds it to him goes right about it.
+  if (near && c === 'back') { seg(g, [[-3.5, -2.2], [0, -1.5], [3.5, -2.3]], '#a88f5c', 0.45); seg(g, [[-3.4, -4.6], [0, -4], [3.3, -4.7]], '#a88f5c', 0.45); seg(g, [[-3.4, -4.4], [0, -3.8], [3.3, -4.5]], 'rgba(60,42,20,.5)', 0.22); }
   g.restore();
 }
+/** What takes the weight in front: the straps of a load on the back, or a pad of sacking on the shoulder under a beam. */
+function bearing(g: Ctx, load: Good, A: P2, B: P2, wS: number, wB: number, dx: number): void {
+  const c = CARRY[load];
+  if (c === 'back') for (const i of [-1, 1]) {
+    const x = A[0] + i * wS * 0.62 + dx * 0.4;
+    g.beginPath(); g.moveTo(x, A[1] + 0.5); g.quadraticCurveTo(x + dx * 0.9, mid(A[1], B[1], 0.45), B[0] + i * wB * 0.86, mid(A[1], B[1], 0.8)); g.strokeStyle = '#6d5030'; g.lineWidth = 0.62; g.stroke(); g.strokeStyle = 'rgba(204,170,114,.6)'; g.lineWidth = 0.2; g.stroke();
+  } else if (c === 'long') oval(g, A[0] - dx * 0.2 + (dx < 0 ? 0.6 : -0.6), A[1] + 0.2, 1.9, 0.9, '#a3906a');
+}
+/** Seams, folds and wear, seen only close to. */
+function clothes(g: Ctx, l: Look, A: P2, B: P2, C: P2, wS: number, wB: number, left: number, right: number, dx: number, dy: number, away: boolean): void {
+  const coat = l.coat;
+  const m = (left + right) / 2;
+  // Gathers above the belt and pleats below it.
+  for (const i of [-0.6, -0.25, 0.2, 0.62]) seg(g, [[B[0] + wB * i, B[1] - 0.4], [B[0] + wB * i * 1.12 - 0.15, B[1] - 1.9]], L(coat, i < 0 ? 0.76 : 0.54), 0.28);
+  for (const i of [-0.74, -0.42, 0.12, 0.42, 0.78]) seg(g, [[B[0] + wB * i * 0.95, B[1] + 0.7], [m + (right - left) * 0.5 * i * 0.94, C[1] - 0.3]], L(coat, i < 0 ? 0.82 : 0.52), 0.3);
+  seg(g, [[A[0] - wS * 0.86, A[1] + 2], [B[0] - wB * 0.84, B[1] - 1.2]], 'rgba(255,240,206,.32)', 0.32);
+  // The arm's seam at the shoulder, and a slit at the neck with its lace.
+  if (!away) {
+    const n = A[0] + dx * wS * 0.55;
+    seg(g, [[n, A[1] + 0.9], [n + dx * 0.25, A[1] + 3.3]], L(coat, 0.45), 0.34);
+    for (const j of [1.7, 2.5]) seg(g, [[n - 0.3, A[1] + j], [n + 0.35, A[1] + j + 0.2]], 'rgba(206,190,150,.6)', 0.17);
+  } else seg(g, [[A[0], A[1] + 1], [B[0], B[1] - 0.6]], L(coat, 0.6), 0.26);
+  if (l.gown && !l.scapular) {
+    // The kirtle under the gown, and a band of another colour above the hem.
+    g.beginPath(); g.moveTo(left + 0.5, C[1] - 0.1); g.quadraticCurveTo(m, C[1] + 1.15, right - 0.5, C[1] - 0.2); g.strokeStyle = L(mix(coat, '#d8c9a4', 0.55), 0.8); g.lineWidth = 0.5; g.stroke();
+    g.beginPath(); g.moveTo(left + 0.45, C[1] - 1.4); g.quadraticCurveTo(m, C[1] - 0.3, right - 0.5, C[1] - 1.5); g.strokeStyle = L(l.hood, 0.9); g.lineWidth = 0.42; g.stroke();
+  } else if (l.patch && dy > -0.2) { const [x, y] = [m + (right - left) * 0.2, mid(B[1], C[1], 0.55)]; path(g, [[x - 0.8, y - 0.7], [x + 0.7, y - 0.6], [x + 0.8, y + 0.8], [x - 0.7, y + 0.7]], L(mix(coat, l.hood, 0.35), 0.8)); g.setLineDash([0.3, 0.3]); seg(g, [[x - 0.8, y - 0.7], [x + 0.7, y - 0.6], [x + 0.8, y + 0.8], [x - 0.7, y + 0.7], [x - 0.8, y - 0.7]], 'rgba(236,222,190,.65)', 0.17); g.setLineDash([]); }
+}
 
-function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number, look: number, winter: boolean): void {
+function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number, look: number, winter: boolean, near = false, t = 0, flow = 0): void {
   // The head turns by itself, so its own facing is worked out again.
   const fx = dx * Math.cos(look) - dy * Math.sin(look);
   const fy = dx * Math.sin(look) + dy * Math.cos(look);
@@ -1120,7 +1294,30 @@ function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number,
     // The brow's shade, a nose in profile, a beard.
     seg(g, [[px - w * 0.55 + fx * 0.3, py - 0.35], [px + w * 0.5 + fx * 0.3, py - 0.35]], 'rgba(72,40,26,.3)', 0.4);
     if (Math.abs(fx) > 0.5) oval(g, px + fx * w * 0.95, py + 0.12, 0.34, 0.36, L(l.skin, fx < 0 ? 1.1 : 0.85));
-    if (l.beard) oval(g, px + fx * 0.15, py + 1.15, w * 0.78, 0.66, L(l.hair, 0.88));
+    if (l.beard) oval(g, px + fx * 0.15, py + 1.15 + (near && l.old ? 0.3 : 0), w * 0.78, near && l.old ? 1 : 0.66, L(l.hair, 0.88));
+    if (!near) return;
+    // Two eyes seen from before, one from the side; they close now and then.
+    const front = clamp(fy + 0.25);
+    const c = px + fx * w * 0.42;
+    const shut = frac(t / 4.3 + l.off * 13) < 0.035;
+    const dark = L(l.hair, 0.5);
+    for (const i of front > 0.3 ? [-1, 1] : [0]) {
+      const ex = c + i * 0.5 * front;
+      if (Math.abs(ex - px) > w) continue;
+      if (shut) seg(g, [[ex - 0.2, py - 0.08], [ex + 0.2, py - 0.08]], 'rgba(90,52,34,.9)', 0.16);
+      else { oval(g, ex, py - 0.1, 0.25, 0.19, '#efe6d6'); oval(g, ex + fx * 0.07, py - 0.09, 0.15, 0.18, '#23180f'); }
+      seg(g, [[ex - 0.32, py - 0.5 - (i > 0 ? 0.08 : 0)], [ex + 0.32, py - 0.5 - (i < 0 ? 0.08 : 0)]], dark, l.woman ? 0.15 : 0.21);
+    }
+    if (front > 0.3) { seg(g, [[c + 0.06, py - 0.1], [c + 0.16 + fx * 0.12, py + 0.42], [c - 0.1, py + 0.46]], 'rgba(126,72,46,.65)', 0.18); oval(g, c - 0.62 * front, py + 0.42, 0.34, 0.26, 'rgba(196,92,70,.28)'); oval(g, c + 0.62 * front, py + 0.42, 0.34, 0.26, 'rgba(170,76,60,.26)'); }
+    if (l.beard) {
+      seg(g, [[c - 0.55 * Math.max(0.4, front), py + 0.78], [c, py + 0.62], [c + 0.55 * Math.max(0.4, front), py + 0.78]], L(l.hair, 0.8), 0.34);
+      for (const i of [-0.5, -0.1, 0.3]) seg(g, [[px + i * w, py + 0.95], [px + i * w * 0.7, py + (l.old ? 2 : 1.6)]], L(l.hair, 1.3), 0.16);
+    }
+    seg(g, [[c - 0.26 * Math.max(0.5, front), py + 0.92], [c + 0.26 * Math.max(0.5, front), py + 0.9]], '#8a4436', 0.2);
+    if (l.wimple) {
+      // Linen under the chin and up past the ears.
+      g.beginPath(); g.moveTo(px - w * 0.98, py - 0.3); g.quadraticCurveTo(px - w * 0.95, py + 1.35, px, py + 1.5); g.quadraticCurveTo(px + w * 0.95, py + 1.35, px + w * 0.98, py - 0.3); g.strokeStyle = '#d9d2bf'; g.lineWidth = 0.6; g.stroke();
+    } else if (l.woman && l.cap === 'veil') { seg(g, [[px - w * 0.75, py - 0.9], [px, py - 1.22]], L(l.hair, 1), 0.42); seg(g, [[px + w * 0.75, py - 0.9], [px, py - 1.22]], L(l.hair, 0.8), 0.42); }
   };
   // Neck.
   seg(g, [[A[0], A[1]], [x, y + 1]], L(l.skin, 0.66), 1.6);
@@ -1132,9 +1329,17 @@ function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number,
     path(g, [[x - 1.2, y + 0.9], [A[0] - wS * 0.92, A[1] + 0.8], [A[0] - wS * 0.95, A[1] + 1.8], [A[0] - 0.1, A[1] + 2.4], [x + 0.3, y + 1]], L(l.hood, 0.98));
     seg(g, [[A[0] - wS * 0.7, A[1] + 0.7], [A[0] - wS * 0.72, A[1] + 1.5]], L(l.hood, 1.22), 0.6);
     seg(g, [[x - fx * 1.4, y - 0.8], [x - fx * 2.5 - (seen ? 0 : 0.3), y + 0.9 + (seen ? 0 : 0.6)]], L(l.hood, 0.7), 1);
+    // At a run the long tail of it flies out behind.
+    if (near || flow > 0.3) { const e: P2 = [x - fx * (2.5 + flow * 3.4) - 0.2, y + mid(2.8, 0.2, flow) + (seen ? 0 : 0.8) - fy * flow * 2 + Math.sin(t * 5 + l.off * 9) * 0.35 * flow]; g.beginPath(); g.moveTo(x - fx * 2.1, y + 0.2); g.quadraticCurveTo(x - fx * 3, y + 0.6 - flow, e[0], e[1]); g.strokeStyle = L(l.hood, 0.76); g.lineWidth = 0.75; g.stroke(); }
     oval(g, x - fx * 0.15, y, 1.95, 2.15, h);
     oval(g, x - 0.35 - fx * 0.15, y - 0.3, 1.5, 1.7, L(l.hood, 1));
     oval(g, x - 0.7 - fx * 0.15, y - 1, 0.75, 0.65, L(l.hood, 1.24));
+    if (near) {
+      // The seam over the crown, creases where it gathers at the neck, and the cut edge of the cape.
+      seg(g, [[x - fx * 1.3 - 0.2, y - 1.5], [x - fx * 0.2, y - 2], [x + fx * 0.9 + 0.1, y - 1.6]], L(l.hood, 0.7), 0.22);
+      for (const i of [-0.7, -0.2, 0.5]) seg(g, [[x + i * 1.4, y + 1.6], [A[0] + i * wS * 1.1, A[1] + 1.9]], L(l.hood, i < 0 ? 0.74 : 0.5), 0.28);
+      for (let i = -3; i < 4; i++) { const u = i / 3.4; path(g, [[A[0] + u * wS - 0.42, A[1] + 2.7 - u * u * 0.9], [A[0] + u * wS + 0.42, A[1] + 2.7 - u * u * 0.9], [A[0] + u * wS, A[1] + 3.6 - u * u]], L(l.hood, u < 0 ? 0.94 : 0.62)); }
+    }
     if (seen) { oval(g, x + fx * 0.6, y + 0.3, 1.2 + 0.3 * Math.max(0, fy), 1.65, L(l.hood, 0.38)); face(); } else seg(g, [[x, y - 1.2], [x + 0.2, y + 1.6]], L(l.hood, 0.72), 0.45);
     return;
   }
@@ -1146,17 +1351,31 @@ function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number,
     if (seen) face();
     return;
   }
+  if (l.cap === 'tonsure') {
+    oval(g, x - fx * 0.2, y - 0.1, 1.75, 1.9, L(l.hair, 0.7)); oval(g, x - 0.3 - fx * 0.2, y - 0.35, 1.4, 1.5, L(l.hair, 1.05));
+    if (seen) face();
+    oval(g, x - fx * 0.25, y - 1.15, 1.7, 0.95, L(l.hair, 0.95)); oval(g, x - fx * 0.25 - 0.05, y - 1.45, 1.15, 0.6, L(l.skin, 0.98));
+    // His cowl, thrown back on his shoulders.
+    g.beginPath(); g.ellipse(A[0] - fx * 0.7, A[1] + 0.9, wS * 0.95, 1, 0, seen ? Math.PI * 0.05 : 0, seen ? Math.PI * 0.95 : TAU); g.strokeStyle = L(l.coat, 0.72); g.lineWidth = 1.1; g.stroke();
+    return;
+  }
   const hair = l.cap === 'coif' ? '#cdc4ad' : l.hair;
   oval(g, x - fx * 0.3, y - 0.1, 1.7, 1.85, L(hair, 0.68)); oval(g, x - 0.3 - fx * 0.3, y - 0.45, 1.3, 1.4, L(hair, 1.05));
   if (l.woman) oval(g, x - fx * 1.5, y + 0.9, 0.85, 0.8, L(hair, 0.8));
   if (seen) face();
-  if (l.cap === 'coif' && seen) { oval(g, x - fx * 0.3, y - 1.05, 1.6, 0.85, L(hair, 1)); seg(g, [[x - fx * 0.7, y], [x + fx * 0.3, y + 1.7]], L(hair, 0.8), 0.45); }
-  else if (l.cap === 'hair') oval(g, x - fx * 0.35, y - 1.05, 1.6, 0.85, L(hair, 0.95));
+  if (l.cap === 'coif' && seen) { oval(g, x - fx * 0.3, y - 1.05, 1.6, 0.85, L(hair, 1)); seg(g, [[x - fx * 0.7, y], [x + fx * 0.3, y + 1.7]], L(hair, 0.8), 0.45); if (near) { seg(g, [[x + fx * 0.3 - 0.1, y + 1.8], [x + fx * 0.6 - 0.5, y + 2.8]], '#cdc4ad', 0.25); seg(g, [[x + fx * 0.3 - 0.1, y + 1.8], [x + fx * 0.6 + 0.4, y + 2.7]], '#b5ac95', 0.25); } }
+  else if (l.cap === 'hair') {
+    oval(g, x - fx * 0.35, y - 1.05, 1.6, 0.85, L(hair, 0.95));
+    if (near) for (let i = -3; i < 4; i++) seg(g, [[x - fx * 0.4 + i * 0.25, y - 1.75], [x - fx * 0.2 + i * 0.5, y - 0.75 + Math.abs(i) * 0.12]], L(hair, i % 2 ? 1.28 : 0.72), 0.2);
+    if (near && l.woman) for (const i of [-1, 1]) for (let j = 0; j < 4; j++) oval(g, x - fx * 1.1 + i * 1.35 * Math.max(0.25, Math.abs(fy)), y + 1.1 + j * 0.75, 0.42, 0.46, L(hair, j % 2 ? 1.1 : 0.85));
+  }
   else if (l.cap === 'straw') {
     oval(g, x, y - 0.75, 3.3, 1.35, '#7d6536'); oval(g, x - 0.2, y - 0.95, 3.1, 1.15, '#bda264');
     oval(g, x + 0.1, y - 1.6, 1.55, 1.2, '#94793f'); oval(g, x - 0.25, y - 1.8, 1.15, 0.9, '#d2b97d');
     g.beginPath(); g.ellipse(x, y - 1.15, 1.6, 0.55, 0, 0.1, Math.PI - 0.1); g.strokeStyle = '#5f4b2c'; g.lineWidth = 0.4; g.stroke();
-  } else if (l.cap === 'felt') { oval(g, x, y - 0.95, 2.1, 0.85, L(l.hood, 0.6)); oval(g, x - 0.1, y - 1.5, 1.6, 1.15, L(l.hood, 0.85)); oval(g, x - 0.5, y - 1.85, 0.85, 0.6, L(l.hood, 1.15)); }
+    // Plaited round and round, with a broken straw or two at the brim.
+    if (near) { for (const q of [0.62, 0.82]) { g.beginPath(); g.ellipse(x - 0.15, y - 0.95, 3.1 * q, 1.15 * q, 0, 0, TAU); g.strokeStyle = 'rgba(110,86,40,.55)'; g.lineWidth = 0.18; g.stroke(); } for (const i of [-1, 1]) seg(g, [[x + i * 2.9, y - 0.7], [x + i * 3.7, y - 0.45 - i * 0.2]], '#cdb375', 0.2); }
+  } else if (l.cap === 'felt') { oval(g, x, y - 0.95, 2.1, 0.85, L(l.hood, 0.6)); oval(g, x - 0.1, y - 1.5, 1.6, 1.15, L(l.hood, 0.85)); oval(g, x - 0.5, y - 1.85, 0.85, 0.6, L(l.hood, 1.15)); if (near) { g.beginPath(); g.ellipse(x - 0.1, y - 1.1, 1.62, 0.5, 0, 0.1, Math.PI - 0.1); g.strokeStyle = L(l.hood, 0.42); g.lineWidth = 0.35; g.stroke(); } }
 }
 
 /** The pit saw: a baulk on trestles over the pit, one man on it and one below, the long blade between them. */
@@ -1202,7 +1421,7 @@ interface Build {
   long: number; back: number; rump: number; chest: number;
   /** Where the head is held (forward and up from the chest), and its length. */
   neck: P2; graze: P2; head: number; neckW: number; muzzle: number;
-  leg: number; stride: number; coat: string; legs: string; tail: number; horns?: boolean; wool?: boolean; mane?: string; patch?: string;
+  leg: number; stride: number; coat: string; legs: string; tail: number; horns?: boolean; wool?: boolean; mane?: string; patch?: string; /** A dark ridge of hair along the back of a pig. */ bristle?: string; /** The shepherd's mark on a fleece. */ smit?: string; collar?: string; udder?: boolean;
 }
 const BAY = ['#5a402c', '#4a3a2e', '#6d5036', '#7a7266', '#3b322b'];
 const COWS = ['#684937', '#3f352f', '#83694c', '#5c4335'];
@@ -1211,8 +1430,9 @@ const HORSE: Build = { long: 5.9, back: 13.4, rump: 4, chest: 4.1, neck: [4.8, 5
 const NEAT: Build = { long: 7, back: 12.9, rump: 3.7, chest: 4.1, neck: [5, 1], graze: [6.2, -7.6], head: 4.1, neckW: 3.6, muzzle: 1.4, leg: 1.75, stride: 19, coat: COWS[0], legs: '#4a3526', tail: 7.5, horns: true };
 const EWE: Build = { long: 3.1, back: 7.7, rump: 2.8, chest: 2.75, neck: [2.6, 1], graze: [3.4, -4.2], head: 2.4, neckW: 1.6, muzzle: 0.6, leg: 0.8, stride: 9, coat: FLEECE[0], legs: '#4c443a', tail: 0, wool: true };
 const HOUND: Build = { long: 2.7, back: 5.7, rump: 1.2, chest: 1.5, neck: [2, 1.7], graze: [2.7, -2.8], head: 2.4, neckW: 1.2, muzzle: 0.5, leg: 0.75, stride: 9, coat: '#7b6650', legs: '#66543f', tail: -3.4 };
+const HOG: Build = { long: 3.7, back: 7.9, rump: 2.9, chest: 2.75, neck: [2.5, -0.9], graze: [3.1, -3.6], head: 3.1, neckW: 2.4, muzzle: 0.75, leg: 0.85, stride: 8, coat: '#a5806a', legs: '#5d4438', tail: 1.6, bristle: '#4a3a32' };
 
-interface Going { dx: number; dy: number; phase: number; pace: number; graze: number; nod: number; tail: number; t: number; pack?: readonly (Good | null)[]; yoke?: boolean; look?: number; stretch?: number }
+interface Going { dx: number; dy: number; phase: number; pace: number; graze: number; nod: number; tail: number; t: number; pack?: readonly (Good | null)[]; near?: boolean; yoke?: boolean; look?: number; stretch?: number }
 
 /** Any beast on four legs. Local: the ground under its middle is (0, 0). */
 function beast(g: Ctx, b: Build, m: Going): void {
@@ -1280,7 +1500,16 @@ function beast(g: Ctx, b: Build, m: Going): void {
     seg(g, [[H[0] - 0.3, H[1] - r0 * 0.55], [mid(H[0], M[0], 0.7) - 0.2, mid(H[1], M[1], 0.7) - r1 * 0.5]], L(c, 1.22 * v), r1 * 0.8);
     for (const i of [-1, 1]) { const e: P2 = [H[0] + (i * Math.abs(dy) * r0 * 0.8 - dx * r0 * 0.4 + i * 0.25), H[1] - r0 * 0.7]; if (b.mane) seg(g, [e, [e[0] - dx * 0.4, e[1] - 1.7]], L(c, i < 0 ? 0.95 : 0.7), 0.9); else seg(g, [e, [e[0] + (i * Math.abs(dy) - dx * 0.8) * b.muzzle * 1.7, e[1] + b.muzzle * 0.35]], L(c, i < 0 ? 1 : 0.7), b.muzzle * 0.95); }
     if (b.horns) for (const i of [-1, 1]) { const w = i * (0.6 + Math.abs(dy) * 0.9); const q: P2 = [H[0] + w - dx * 0.4, H[1] - r0 * 0.75]; g.beginPath(); g.moveTo(...q); g.quadraticCurveTo(q[0] + i * 1.7 * (0.3 + Math.abs(dy)) + dx, q[1] - 0.5, q[0] + i * 1.8 * Math.abs(dy) + dx * 2.1, q[1] - 2.8); g.strokeStyle = i < 0 ? '#d8ceb4' : '#a59b82'; g.lineWidth = 0.8; g.stroke(); }
-    if (dy > -0.35) { const q: P2 = [mid(H[0], M[0], 0.22) + s[0] * 0.2, mid(H[1], M[1], 0.22) - r0 * 0.15]; g.fillStyle = '#17110d'; g.fillRect(q[0] - 0.28, q[1] - 0.28, 0.6, 0.6); }
+    if (dy > -0.35) { const q: P2 = [mid(H[0], M[0], 0.22) + s[0] * 0.2, mid(H[1], M[1], 0.22) - r0 * 0.15]; g.fillStyle = '#17110d'; g.fillRect(q[0] - 0.28, q[1] - 0.28, 0.6, 0.6); if (m.near) { g.fillStyle = 'rgba(255,250,230,.9)'; g.fillRect(q[0] - 0.2, q[1] - 0.24, 0.2, 0.2); } }
+    if (m.near) {
+      oval(g, M[0] + (hx / hn) * r1 * 0.45, M[1] + (hy / hn) * r1 * 0.45 - 0.1, 0.24, 0.2, '#17110d');
+      if (m.pack || b.mane) {
+        // The halter: over the poll, down the cheek and round the nose, with a brass at each ear.
+        const on = (k: number, w: number): P2 => [mid(H[0], M[0], k) + s[0] * w, mid(H[1], M[1], k) + s[1] * w];
+        seg(g, [on(0.68, -r1 * 1.15), on(0.68, r1 * 1.15)], '#5b3d25', 0.42); seg(g, [on(0.02, r0 * 0.7), on(0.68, r1 * 0.8)], '#5b3d25', 0.36); seg(g, [on(0.02, -r0 * 0.7), on(0.68, -r1 * 0.8)], '#7a5535', 0.36); seg(g, [on(0.1, -r0), on(0.1, r0)], '#a2442f', 0.42);
+        oval(g, ...on(0.08, r0 * 0.85), 0.26, 0.26, '#d9b45c');
+      }
+    }
   };
   const drawTail = () => {
     if (!b.tail) return;
@@ -1312,9 +1541,23 @@ function beast(g: Ctx, b: Build, m: Going): void {
     barrel(1, 0, 0, L(b.coat, 0.6)); barrel(0.82, -0.35, -0.55, L(b.coat, 0.86)); barrel(0.52, -0.6, -b.rump * 0.4, L(b.coat, 1.06));
     if (b.patch) for (const [q, j, w, h, a] of [[0.1, -0.2, 2, 1.4, 0.5], [0.3, 0.7, 1.7, 1.6, -0.3], [0.42, -0.7, 1.3, 0.9, 0.2], [0.55, 1.9, 1.2, 0.7, 0]] as const) oval(g, mid(R[0], C[0], q), mid(R[1], C[1], q) + j, w, h, L(b.patch, j > 1 ? 0.72 : j > 0 ? 0.88 : 1.02), a);
   }
+  if (m.near) {
+    const spine = (q: number, k: number): P2 => [mid(R[0], C[0], q), mid(R[1], C[1], q) - mid(b.rump, b.chest, q) * k];
+    if (b.wool) {
+      // Locks of the fleece, curl on curl, and whose it is in red or blue on the rump.
+      for (let i = 0; i < 14; i++) { const p = spine(hash(i, 51), hash(i, 52) * 1.5 - 0.6); g.beginPath(); g.arc(p[0], p[1], 0.55, i, i + 3.5); g.strokeStyle = L(b.coat, i % 2 ? 1.3 : 0.62); g.lineWidth = 0.24; g.stroke(); }
+      if (b.smit) { const p = spine(0.1, 0.5); for (const i of [-0.4, 0.1, 0.5]) seg(g, [[p[0] + i - 0.3, p[1] - 0.35], [p[0] + i, p[1] + 0.5]], b.smit, 0.5); }
+    } else {
+      // Hair lies in short strokes along the barrel; the ribs and the haunch show under it.
+      for (let i = 0; i < 12; i++) { const p = spine(hash(i, 53), hash(i, 54) * 1.4 - 0.5); seg(g, [p, [p[0] - dx * 0.9, p[1] + 0.45]], L(b.coat, i % 2 ? 1.2 : 0.7), 0.2); }
+      if (b.udder) { const p = P(-b.long * 0.55, 0, b.back - b.rump * 1.95); oval(g, p[0], p[1], 1.5, 1, '#b98a78'); for (const i of [-0.6, 0.4]) seg(g, [[p[0] + i, p[1] + 0.6], [p[0] + i, p[1] + 1.4]], '#a87464', 0.4); }
+      if (b.bristle) for (let i = 0; i < 11; i++) { const p = spine(i / 10, 0.86); seg(g, [p, [p[0] - dx * 0.8, p[1] - 0.95]], b.bristle, 0.3); }
+    }
+  }
   legs.slice(2).forEach(q => drawLeg(q, 0.88));
   if (b.wool) barrelSkirt(g, R, C, b);
   if (m.pack) packs(g, m, P, b, rise);
+  if (m.near && b.collar) { const p: P2 = [mid(N[0], H[0], 0.55), mid(N[1], H[1], 0.55)]; seg(g, [[p[0] - 0.7, p[1] - 0.6], [p[0] + 0.5, p[1] + 0.9]], b.collar, 0.5); }
   if (m.yoke) { const q = P(b.long + 1.6, 0, b.back + 0.6); seg(g, [[q[0] - 1.6 - Math.abs(dy) * 2, q[1] + 0.2], [q[0] + 1.6 + Math.abs(dy) * 2, q[1] - 0.2]], '#6b4f31', 1.8); seg(g, [[q[0], q[1]], P(b.long + 1.2, 0, b.back - b.chest * 1.9)], '#54402a', 0.7); }
   if (dy < 0) drawTail(); else drawHead();
 }
@@ -1328,15 +1571,28 @@ function packs(g: Ctx, m: Going, P: Put, b: Build, rise: number): void {
   const sides = ([[-1, m.pack![0]], [1, m.pack![1]]] as const).slice().sort((p, q) => p[0] * m.dx - q[0] * m.dx);
   const pannier = (side: number, good: Good | null | undefined) => {
     const [x, y] = P(-0.4, side * (b.chest + 0.9), b.back - 4.7 + rise + lag * side + lag);
-    if (good && LONG[good]) { const n = LONG[good]! * 0.42; long(g, good, P(-0.6 - n, side * (b.chest + 0.8), b.back - 1.4 + rise + lag), P(-0.6 + n, side * (b.chest + 0.8), b.back - 1.1 + rise + lag)); return; }
-    if (good) { g.save(); g.translate(x, y - 0.2); g.scale(0.76, 0.76); drawLoad(g, good, 0, 0); g.restore(); }
-    basket(g, x, y + 2.6, 2.8, good ? 3.8 : 4.6);
+    if (good && LONG[good]) { const n = LONG[good]! * 0.42; long(g, good, P(-0.6 - n, side * (b.chest + 0.8), b.back - 1.4 + rise + lag), P(-0.6 + n, side * (b.chest + 0.8), b.back - 1.1 + rise + lag), m.near); return; }
+    if (good) { g.save(); g.translate(x, y - 0.2); g.scale(0.76, 0.76); drawLoad(g, good, 0, 0, !!m.near); g.restore(); }
+    basket(g, x, y + 2.6, 2.8, good ? 3.8 : 4.6, m.near);
   };
   pannier(...(sides[0] as [number, Good | null]));
+  if (m.near) {
+    // Breast strap and breeching keep the pack from sliding on a hill; the bells are on the breast.
+    const n = m.dx >= 0 ? 1 : -1;
+    const [u, v, w] = [P(1.6, n * b.chest * 0.8, b.back - 2.2 + rise), P(b.long + 1.2, n * b.chest * 0.75, b.back - 4.6 + rise), P(b.long + b.chest * 0.95, 0, b.back - 4.2 + rise)];
+    g.beginPath(); g.moveTo(...u); g.quadraticCurveTo(...v, ...w); g.strokeStyle = '#4a3020'; g.lineWidth = 0.62; g.stroke();
+    for (let i = 0; i < 4; i++) { const q = 0.3 + i * 0.22; const x = (1 - q) ** 2 * u[0] + 2 * q * (1 - q) * v[0] + q * q * w[0]; const y = (1 - q) ** 2 * u[1] + 2 * q * (1 - q) * v[1] + q * q * w[1] + 0.6 + Math.abs(Math.sin(m.phase * TAU * 2 + i)) * 0.25 * m.pace; oval(g, x, y, 0.42, 0.46, '#8a6424'); oval(g, x - 0.1, y - 0.14, 0.24, 0.24, '#efd083'); }
+    g.beginPath(); g.moveTo(...P(-2.2, n * b.chest * 0.8, b.back - 2 + rise)); g.quadraticCurveTo(...P(-b.long - 1, n * b.chest * 0.8, b.back - 4.4 + rise), ...P(-b.long - b.rump * 0.9, 0, b.back - 4.4 + rise)); g.strokeStyle = '#4a3020'; g.lineWidth = 0.55; g.stroke();
+  }
   const a = P(1.8, 0, b.back + 0.5 + rise); const c = P(-2.4, 0, b.back + 0.5 + rise);
   seg(g, [a, c], '#5c4a34', 2.6); seg(g, [[a[0] - 0.3, a[1] - 0.6], [c[0] - 0.3, c[1] - 0.6]], '#8e7753', 1.1);
   for (const f of [1.3, -1.9]) seg(g, [P(f, 0, b.back + 0.7 + rise), P(f, (m.dx >= 0 ? 1 : -1) * (b.chest + 0.5), b.back - 2.6 + rise + lag)], '#3f2f20', 0.6);
   pannier(...(sides[1] as [number, Good | null]));
+  if (m.near) for (const f of [1.5, -2.1]) {
+    // The crossed trees of the pack frame, and the cord that goes over all.
+    seg(g, [P(f, -1.5, b.back + 0.4 + rise), P(f, 1.3, b.back + 2.5 + rise)], '#6d5133', 0.7); seg(g, [P(f, 1.5, b.back + 0.4 + rise), P(f, -1.3, b.back + 2.5 + rise)], '#a07c50', 0.7);
+    seg(g, [P(f, 0, b.back + 1.5 + rise), P(f * 0.8, (m.dx >= 0 ? 1 : -1) * (b.chest + 1), b.back - 3 + rise + lag)], '#c2ab78', 0.3);
+  }
 }
 function castBeast(shade: Ctx, x: number, y: number, dx: number, dy: number, b: Build, k: number, graze: number): void {
   const at = (f: number, r: number, z: number): P2 => [x + (f * dx - r * dy + (z / K) * SHADOW[0]) * k, y + ((f * dy + r * dx) * 0.6 + (z / K) * SHADOW[1]) * k];
@@ -1374,8 +1630,13 @@ export function pony(g: Ctx | null, shade: Ctx | null, o: Pony): void {
   if (!g) return;
   g.save();
   g.translate(o.x, o.y); g.scale(k, k); g.lineCap = g.lineJoin = 'round';
-  beast(g, b, { dx, dy, phase, pace, graze: 0.12 + 0.1 * s, nod: Math.sin(phase * TAU * 2 + 0.8) * 0.55 * pace + s * 0.5, tail: o.t * 2.1 + o.id, t: o.t, stretch: o.stretch, pack: [o.loads[0] ?? null, o.loads[1] ?? null], look: s * 0.3 });
+  beast(g, b, { dx, dy, phase, pace, graze: 0.12 + 0.1 * s, nod: Math.sin(phase * TAU * 2 + 0.8) * 0.55 * pace + s * 0.5, tail: o.t * 2.1 + o.id, t: o.t, stretch: o.stretch, pack: [o.loads[0] ?? null, o.loads[1] ?? null], look: s * 0.3, near: o.near });
   g.restore();
+  if (o.hand && o.near) {
+    // The halter rope, slack between them.
+    const m: P2 = [o.x + dx * (b.long + b.neck[0] + 3.4) * k, o.y + (dy * (b.long + b.neck[0] + 3.4) * 0.6 - b.back + 0.4) * k];
+    if (Math.hypot(o.hand[0] - m[0], o.hand[1] - m[1]) < 26) { g.beginPath(); g.moveTo(...m); g.quadraticCurveTo((m[0] + o.hand[0]) / 2, Math.max(m[1], o.hand[1]) + 3.4, ...o.hand); g.strokeStyle = '#8f7547'; g.lineWidth = 0.6; g.stroke(); }
+  }
 }
 
 /** The plough and its yoke of oxen, ahead of the man. Drawn in his own space; the shadow in the world's. */
@@ -1430,24 +1691,27 @@ export function animal(g: Ctx | null, shade: Ctx | null, kind: Beast, o: Animal)
   const k0 = o.k ?? 1;
   if (g) { g.save(); g.lineCap = g.lineJoin = 'round'; }
   if (kind === 'hen' || kind === 'heron') { (kind === 'hen' ? hen : heron)(g, shade, o, flip, k0); g?.restore(); return; }
+  if (kind === 'goose' || kind === 'cat') { (kind === 'goose' ? goose : cat)(g, shade, o, flip, k0); g?.restore(); return; }
   const sheep = kind === 'sheep';
   const lamb = sheep && o.season === 0 && r(1) < 0.35;
-  const b: Build = sheep ? { ...EWE, coat: o.season === 1 && r(2) < 0.5 ? '#c9c2b0' : FLEECE[Math.floor(r(3) * 4)], legs: r(4) < 0.55 ? '#39332d' : '#8c8271' }
-    : kind === 'dog' ? { ...HOUND, coat: ['#b09468', '#3b3631', '#9a8a74'][Math.floor(r(3) * 3)] }
+  const b: Build = sheep ? { ...EWE, coat: o.season === 1 && r(2) < 0.5 ? '#c9c2b0' : FLEECE[Math.floor(r(3) * 4)], legs: r(4) < 0.55 ? '#39332d' : '#8c8271', smit: r(9) < 0.75 ? (r(10) < 0.5 ? 'rgba(168,58,42,.75)' : 'rgba(58,84,128,.75)') : undefined }
+    : kind === 'dog' ? { ...HOUND, coat: ['#b09468', '#3b3631', '#9a8a74'][Math.floor(r(3) * 3)], collar: '#8c4a3c' }
+      : kind === 'pig' ? { ...HOG, coat: ['#a5806a', '#8d6a55', '#b18d78'][Math.floor(r(3) * 3)] }
       : kind === 'pony' ? { ...HORSE, coat: BAY[Math.floor(r(3) * 5)] }
-        : { ...NEAT, coat: kind === 'ox' ? ['#7d5c3e', '#6b4630'][Math.floor(r(3) * 2)] : COWS[Math.floor(r(3) * 4)], patch: kind === 'cow' && r(5) < 0.4 ? '#b9ac94' : undefined, horns: kind === 'ox' || r(6) < 0.7 };
+        : { ...NEAT, coat: kind === 'ox' ? ['#7d5c3e', '#6b4630'][Math.floor(r(3) * 2)] : COWS[Math.floor(r(3) * 4)], patch: kind === 'cow' && r(5) < 0.4 ? '#b9ac94' : undefined, horns: kind === 'ox' || r(6) < 0.7, udder: kind === 'cow' };
   if (kind === 'cow') { b.back = 11.6; b.long = 6.6; b.chest = 3.5; b.rump = 3.4; }
   if (sheep && o.season < 2 && !lamb) { b.rump *= o.season ? 0.9 : 1; b.chest *= o.season ? 0.9 : 1; }
   const k = k0 * (lamb ? 0.6 : 0.95 + r(7) * 0.1);
-  const w = wander(o, kind === 'dog' ? 6 : sheep ? 9 : 15, (kind === 'dog' ? 14 : sheep ? 6 : 8) * (o.roam ?? 1), kind === 'dog' ? 0.22 : sheep ? 0.24 : 0.3);
+  const pig = kind === 'pig';
+  const w = o.go ? { x: 0, y: 0, dx: o.go.dx, dy: o.go.dy, pace: o.go.pace, dist: o.go.walk, n: 0, part: 0.3 } : wander(o, kind === 'dog' ? 6 : pig ? 8 : sheep ? 9 : 15, (kind === 'dog' ? 14 : sheep ? 6 : 8) * (o.roam ?? 1), kind === 'dog' ? 0.22 : sheep ? 0.24 : 0.3);
   // The head comes up to look round before each move, and now and then between.
   const lift = Math.max(ease((w.part - 0.62) * 9), 1 - ease((w.part - 0.08) * 9), hash(w.n, o.id) < 0.4 ? ease((w.part - 0.3) * 14) * ease((0.45 - w.part) * 14) : 0);
-  const graze = kind === 'dog' ? ease(Math.sin(o.t * 0.4 + o.id)) * 0.6 * (1 - w.pace) : 1 - lift;
+  const graze = kind === 'dog' ? ease(Math.sin(o.t * 0.4 + o.id)) * 0.6 * (1 - w.pace) : o.go ? 0 : pig ? 1 - lift * 0.35 : 1 - lift;
   const x = o.x + w.x * k; const y = o.y + w.y * k;
   if (shade) castBeast(shade, x, y, w.dx, w.dy, b, k, graze);
   if (!g) return;
   g.translate(x, y); g.scale(k, k);
-  beast(g, b, { dx: w.dx, dy: w.dy, phase: w.dist / b.stride + r(8), pace: w.pace, graze, nod: graze > 0.6 ? Math.sin(o.t * 5 + o.id) * 0.22 : Math.sin(o.t * 0.9 + o.id) * 0.15, tail: kind === 'dog' ? o.t * 9 : o.t * 1.4 + Math.sin(o.t * 0.5 + o.id) * 3, t: o.t, look: Math.sin(o.t * 0.7 + o.id * 2) * 0.5 * lift });
+  beast(g, b, { dx: w.dx, dy: w.dy, phase: w.dist / b.stride + r(8), pace: w.pace, graze, nod: graze > 0.6 ? Math.sin(o.t * 5 + o.id) * 0.22 : Math.sin(o.t * 0.9 + o.id) * 0.15, tail: kind === 'dog' ? o.t * 9 : o.t * 1.4 + Math.sin(o.t * 0.5 + o.id) * 3, t: o.t, look: Math.sin(o.t * 0.7 + o.id * 2) * 0.5 * lift, stretch: o.go?.run ? 1.9 : 1, near: o.near });
   g.restore();
 }
 
@@ -1469,8 +1733,50 @@ function hen(g: Ctx | null, shade: Ctx | null, o: Animal, flip: number, k: numbe
   path(g, [[-1.2, -3.4], [-3.3, -4.8 + peck * -0.5], [-3, -3.4], [-1.4, -2]], L(c, 0.6));
   ball(g, 0, -2.7, 2, 1.45, c);
   const hx = 1.9 + jerk * 0.8 + peck * 0.7; const hy = mid(-5, -0.8, peck);
+  if (o.near) { g.beginPath(); g.moveTo(1, -3.4); g.quadraticCurveTo(-0.6, -1.4, -1.9, -3); g.strokeStyle = L(c, 0.6); g.lineWidth = 0.4; g.stroke(); for (const i of [-1.1, -0.4, 0.3]) seg(g, [[i, -3.2], [i - 0.6, -2.4]], L(c, 1.35), 0.22); for (const i of [0, 0.5, 1]) seg(g, [[-1.6 - i * 0.4, -3.6 - i * 0.2], [-3.2, -4.9 + i * 0.6]], L(c, 0.42), 0.3); }
   seg(g, [[1, -3.1], [hx, hy]], L(c, 0.95), 1.3); oval(g, hx, hy, 0.75, 0.7, L(c, 1.05));
   oval(g, hx - 0.1, hy - 0.75, 0.5, 0.35, '#a83a2c'); seg(g, [[hx + 0.6, hy + 0.05], [hx + 1.3, hy + 0.25]], '#c9a04e', 0.5);
+  if (o.near) { oval(g, hx + 0.2, hy - 0.1, 0.15, 0.15, '#1a120c'); oval(g, hx + 0.5, hy + 0.65, 0.22, 0.34, '#a83a2c'); }
+}
+/** Geese go about together, necks up, and graze in turns. */
+function goose(g: Ctx | null, shade: Ctx | null, o: Animal, flip: number, k: number): void {
+  void flip;
+  const w = wander(o, 5, 8, 0.45, 0.6);
+  const s = w.dx < 0 ? -1 : 1;
+  const x = o.x + w.x; const y = o.y + w.y;
+  if (shade) { shade.fillStyle = SHADE; shade.beginPath(); shade.ellipse(x + 2.6 * k, y + 0.6, 4 * k, 1.4 * k, 0.22, 0, TAU); shade.fill(); }
+  if (!g) return;
+  const q = Math.sin(o.t * 0.5 + o.id * 1.9);
+  const eat = w.pace > 0.1 ? 0 : ease(q * 3 - 0.4);
+  const c = hash(o.id, 6) < 0.55 ? '#d5d0c2' : '#8e8878';
+  const p = w.dist * 1.1;
+  const roll = Math.sin(p) * 0.35 * w.pace;
+  g.translate(x, y); g.scale(s * k, k);
+  for (const i of [-1, 1]) seg(g, [[i * 0.5, -1.8], [i * 0.5 + Math.sin(p) * i * w.pace * 1.1, 0], [i * 0.5 + 0.8 + Math.sin(p) * i * w.pace * 1.1, 0]], '#c07a34', 0.42);
+  path(g, [[-2, -3.8], [-4.4, -4.6], [-4.1, -3.4], [-2, -2.4]], L(c, 0.75));
+  ball(g, 0, -3.4 + roll * 0.4, 3, 1.75, c, -0.12);
+  g.beginPath(); g.moveTo(1.4, -4.6); g.quadraticCurveTo(-1, -2.4, -3.3, -4); g.strokeStyle = L(c, 0.66); g.lineWidth = 0.4; g.stroke();
+  const h: P2 = [mid(3.4, 5.2, eat) + w.pace * 0.4, mid(-9.2 + q * 0.3, -0.9 + Math.sin(o.t * 7) * 0.25, eat)];
+  g.beginPath(); g.moveTo(2, -4); g.bezierCurveTo(3.6, mid(-5, -4.6, eat), mid(2, 4.6, eat), mid(-7, -4, eat), h[0], h[1]); g.strokeStyle = L(c, 0.95); g.lineWidth = 1.15; g.stroke();
+  oval(g, h[0] + 0.2, h[1], 0.95, 0.72, L(c, 1.05)); path(g, [[h[0] + 0.8, h[1] - 0.45], [h[0] + 2.2, h[1] + 0.2 + eat * 0.5], [h[0] + 0.8, h[1] + 0.45]], '#cf8436');
+  if (o.near) { oval(g, h[0] + 0.45, h[1] - 0.15, 0.15, 0.15, '#17110d'); for (const i of [-1.8, -0.8, 0.2]) seg(g, [[i, -3.9], [i - 1, -3.3]], L(c, 0.72), 0.22); }
+}
+/** A cat sits where the sun is, washes a paw, and lets its tail go. */
+function cat(g: Ctx | null, shade: Ctx | null, o: Animal, flip: number, k: number): void {
+  if (shade) { shade.fillStyle = SHADE; shade.beginPath(); shade.ellipse(o.x + 1.6 * k, o.y + 0.4, 2.2 * k, 0.8 * k, 0.2, 0, TAU); shade.fill(); }
+  if (!g) return;
+  const c = ['#8a7a64', '#4a4540', '#b5834c', '#d2c8b2'][Math.floor(hash(o.id, 5) * 4)];
+  const q = frac(o.t / 11 + hash(o.id, 6));
+  const lick = q > 0.55 && q < 0.85 ? 0.5 + 0.5 * Math.sin(o.t * 6) : 0;
+  const tail = Math.sin(o.t * 0.9 + o.id) * 0.8;
+  g.translate(o.x, o.y); g.scale(flip * k, k);
+  g.beginPath(); g.moveTo(-1.3, -0.5); g.quadraticCurveTo(-3, 0.5, -3.3, -0.6 + tail); g.strokeStyle = L(c, 0.8); g.lineWidth = 0.6; g.stroke();
+  ball(g, -0.4, -1.5, 1.35, 1.6, c); seg(g, [[0.6, -2], [0.8, -0.1]], L(c, 0.95), 0.6);
+  if (lick) seg(g, [[0.6, -2.2], [1.5, -2.9 - lick * 0.4]], L(c, 1), 0.5);
+  const h: P2 = [0.7, -3.7 + lick * 0.35];
+  path(g, [[h[0] - 0.8, h[1] - 0.4], [h[0] - 0.7, h[1] - 1.6], [h[0] - 0.05, h[1] - 0.8], [h[0] + 0.5, h[1] - 1.6], [h[0] + 0.7, h[1] - 0.4]], L(c, 0.8));
+  ball(g, h[0], h[1], 0.98, 0.85, c);
+  if (o.near) { for (const i of [-0.05, 0.5]) oval(g, h[0] + i, h[1] - 0.05, 0.14, 0.17, '#2a3320'); if (hash(o.id, 5) < 0.6) for (const i of [-1.2, -0.7, -0.2]) seg(g, [[i, -2.8], [i - 0.25, -1.4]], L(c, 0.6), 0.25); }
 }
 function heron(g: Ctx | null, shade: Ctx | null, o: Animal, flip: number, k: number): void {
   // Still for a long while, leaning; then a strike, too quick to follow.

@@ -48,6 +48,7 @@ export function scaffold(st: Stage, x: number, y: number, o: HouseShape, q = 1, 
 export function rising(st: Stage, x: number, y: number, o: HouseShape, p: number, r: () => number): void {
   const { l, d, h = 19, a = 0, wall = 'daub', roof = 'thatch' } = o;
   const rise = o.r ?? d * 0.62;
+  const look = o.tint ? { ...o.look, tint: o.tint } : o.look;
   const R = Stage.frame(x, y, a);
   const c = Math.cos(a);
   const n = Math.sin(a);
@@ -99,8 +100,8 @@ export function rising(st: Stage, x: number, y: number, o: HouseShape, p: number
       const [A, B] = inside ? [q, e] : [e, q];
       const Q: Quad = [up(R(...A, hi)), up(R(...B, hi)), up(R(...B, 0)), up(R(...A, 0))];
       const v = inside ? 0.6 : sun(nx, ny, 0);
-      if (heavy) st.face(Q, wall === 'lime' ? 'stone' : wall, v, w, hi, walls > 0.9 && !inside && w === l && Math.abs(Q[0][0] - Q[1][0]) > 12 ? { door: o.door, win: o.win } : {});
-      else st.face(Q, wall, v, w, hi, { clip: [Q[0], within(Q, walls, 0), within(Q, walls, 1), Q[3]] });
+      if (heavy) st.face(Q, wall === 'lime' ? 'stone' : wall, v, w, hi, walls > 0.9 && !inside && w === l && Math.abs(Q[0][0] - Q[1][0]) > 12 ? { door: o.door, win: o.win, look } : { look });
+      else st.face(Q, wall, v, w, hi, { clip: [Q[0], within(Q, walls, 0), within(Q, walls, 1), Q[3]], look });
     };
     const post = ([u, v]: P2, i: number) => { const k = part(f * posts.length, i, i + 1); if (k > 0) st.pole(up(R(u, v, 0)), up(R(u, v, h * k)), 1.25, OAK); };
     const far = ([u, v]: P2) => u * n + v * c < 0.1;
@@ -116,7 +117,7 @@ export function rising(st: Stage, x: number, y: number, o: HouseShape, p: number
     if (rafters >= 1) for (const [q, e, nx, ny, w] of sides) if (w === d && ny > 0.02 && l !== d) {
       const [A, B] = [up(R(...q, zR)), up(R(...e, zR))];
       const [fA, fB] = [up(R(...q, 0)), up(R(...e, 0))];
-      st.face([B, A, fA, fB], wall, sun(nx, ny, 0), w, zR, { clip: [up(R(...e, h)), up(R(q[0], 0, zR)), up(R(...q, h)), fA, fB], eaves: h, ...(Math.abs(A[0] - B[0]) > 12 ? { door: o.gdoor, win: o.gwin ?? [0.4] } : {}) });
+      st.face([B, A, fA, fB], wall, sun(nx, ny, 0), w, zR, { clip: [up(R(...e, h)), up(R(q[0], 0, zR)), up(R(...q, h)), fA, fB], eaves: h, look, ...(Math.abs(A[0] - B[0]) > 12 ? { door: o.gdoor, win: o.gwin ?? [0.4] } : {}) });
     }
     // Rafters go up in pairs from one end; then the ridge, and laths across them.
     const m = Math.max(4, Math.round(l / 6));
@@ -135,7 +136,7 @@ export function rising(st: Stage, x: number, y: number, o: HouseShape, p: number
           const t = Math.max(0, Math.min(1, cover * 1.45 - k * 0.15));
           if (t <= 0.02) continue;
           const [u0, u1] = [k / 4, (k + 1) / 4 + 0.004];
-          st.slope([within(Q, u0, 1 - t), within(Q, u1, 1 - t), within(Q, u1, 1), within(Q, u0, 1)], roof, v, Math.hypot(e, rise) * t, l / 4);
+          st.slope([within(Q, u0, 1 - t), within(Q, u1, 1 - t), within(Q, u1, 1), within(Q, u0, 1)], roof, v, Math.hypot(e, rise) * t, l / 4, 0, { tint: o.roofTint });
           if (t < 1) st.line(within(Q, u0, 1 - t), within(Q, u1, 1 - t), lit(ROOF[roof], v * 1.2), 1.2);
         }
       }

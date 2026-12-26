@@ -56,6 +56,8 @@ export class Ground {
   readonly moss: Float32Array;
   readonly crag: Float32Array;
   readonly ford: Float32Array;
+  /** Where the woods stood at first: their flowers and their leaf mould outlast the trees. */
+  readonly wood: Float32Array;
   readonly becks: Beck[];
   readonly stones: Stone[];
 
@@ -69,6 +71,7 @@ export class Ground {
     this.moss = this.field(map.ground.map(v => (v === 's' ? 1 : 0)), 3);
     this.crag = this.field(map.ground.map(v => (v === 'c' ? 1 : 0)), 2);
     this.ford = this.field(map.ford.map(v => (v ? 1 : 0)), 2);
+    this.wood = this.field(Array.from(map.trees, v => (v === '1' ? 1 : 0)), 3);
 
     // Light from the left and above: slopes toward it are lit, fells throw a shadow to the right, hollows are dim.
     const { cols, rows, height } = this;

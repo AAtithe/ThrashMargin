@@ -53,11 +53,15 @@ const LOOK: Look[] = [
 ];
 const SNOW: Rgb = [226, 232, 236];
 const SNOW_SHADE: Rgb = [137, 158, 184];
+const MOULD: Rgb[] = [hex('#5e4f2f'), hex('#4b4527'), hex('#80562c'), hex('#6b563c')];
+const FALLEN: Rgb[] = [hex('#8f5a2a'), hex('#b07c38'), hex('#6d4424'), hex('#a5672f'), hex('#5a4a2c')];
+/** The seed heads of grass. */
+const BENT: Rgb[] = [hex('#8f9558'), hex('#a89a72'), hex('#b8a06a'), hex('#a99a78')];
 const SHINGLE: Rgb[] = [hex('#93866b'), hex('#97896b'), hex('#8c7f67'), hex('#8d8b86')];
 
 // ---- Textures, made once where they are first wanted. 1024 texels to 512 pixels of the world, and they wrap. -----
 const SIDE = 1024;
-interface Tiles { blade: Int8Array; soil: Int8Array; wide: Int8Array; rock: Int8Array; heath: Int8Array }
+interface Tiles { blade: Int8Array; soil: Int8Array; wide: Int8Array; rock: Int8Array; heath: Int8Array; bed: Int8Array }
 type Mips = [Tiles, Tiles];
 let made: Mips | null = null;
 
@@ -179,6 +183,33 @@ function heathTile(soil: Int8Array): Int8Array {
   return bytes(f, 112);
 }
 
+/** Rounded stones lying close, the small washed in between the large: the bed of the river, and its shingle. */
+function bedTile(soil: Int8Array): Int8Array {
+  const f = new Float32Array(ROCKY * ROCKY).fill(-0.8);
+  const r = stream(907);
+  const N = 5200;
+  for (let i = 0; i < N; i++) {
+    // Many small, then some middling, and a few large last, that lie on the rest.
+    const a = i < N * 0.72 ? 1.8 + r() * 2.2 : i < N * 0.965 ? 3 + r() * 3.6 : 6 + r() * 5;
+    const b = a * (0.56 + r() * 0.2);
+    const x = r() * ROCKY;
+    const y = r() * ROCKY;
+    const turn = (r() - 0.5) * 0.9;
+    const tone = (r() - 0.45) * 0.85;
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    for (let q = Math.floor(y - a); q <= y + a; q++) for (let p = Math.floor(x - a); p <= x + a; p++) {
+      const k = (q & (ROCKY - 1)) * ROCKY + (p & (ROCKY - 1));
+      const u = ((p - x) * c + (q - y) * s) / a;
+      const v = ((q - y) * c - (p - x) * s) / b;
+      const d = u * u + v * v + soil[(k * 2 + 9) % soil.length] / 700;
+      if (d > 1) continue;
+      const l = tone - (u * 0.3 + v * 0.42) * (0.4 + d) - d * d * d * 0.5 + 0.1;
+      f[k] += (l - f[k]) * Math.min(1, (1 - d) * 4);
+    }
+  }
+  return bytes(f, 108);
+}
+
 /** The same at half the size, for squares painted at one pixel to one. */
 function half(t: Int8Array): Int8Array {
   const side = Math.sqrt(t.length);
@@ -186,25 +217,29 @@ function half(t: Int8Array): Int8Array {
   const o = new Int8Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const k = y * 2 * side + x * 2;
-    o[y * n + x] = (t[k] + t[k + 1] + t[k + side] + t[k + side + 1]) / 3.2;
+    // Held within what a byte can say: past it a pale place would come out as a dark one, with a hard edge.
+    o[y * n + x] = Math.max(-127, Math.min(127, (t[k] + t[k + 1] + t[k + side] + t[k + side + 1]) / 3.2));
   }
   return o;
 }
 function tiles(): Mips {
   if (!made) {
     const soil = noiseTile([[64, 0.4], [16, 0.32], [8, 0.2], [4, 0.2], [2, 0.16]], 330, 3);
-    const t = { soil, wide: noiseTile([[256, 0.3], [128, 0.36], [64, 0.26], [32, 0.2], [8, 0.1]], 330, 97), blade: bladeTile(soil), rock: rockTile(soil), heath: heathTile(soil) };
-    made = [{ soil: half(t.soil), wide: half(t.wide), blade: half(t.blade), rock: half(t.rock), heath: half(t.heath) }, t];
+    const t = { soil, wide: noiseTile([[256, 0.3], [128, 0.36], [64, 0.26], [32, 0.2], [8, 0.1]], 330, 97), blade: bladeTile(soil), rock: rockTile(soil), heath: heathTile(soil), bed: bedTile(soil) };
+    made = [{ soil: half(t.soil), wide: half(t.wide), blade: half(t.blade), rock: half(t.rock), heath: half(t.heath), bed: half(t.bed) }, t];
   }
   return made;
 }
 
 // ---- The slow fields. -----
-const F = 14;
+const F = 15;
 /** The steps of a crag: how much rock it takes, and how tall it stands. */
 const EDGE = [0.34, 0.74];
 const TALL = [10, 12];
-const [SHORE, LIGHT, PATCH, MOSS, UP, ROCK, WX, WY, BECK, WILD, CAST, FORD, POOL, MASS] = Array.from({ length: F }, (_, i) => i);
+/** In the order they are wanted: the first for every point, the next for land, and the last two only on moss and crag. */
+const WET = 8;
+const DRY = 13;
+const [SHORE, BECK, LIGHT, CAST, WX, WY, WILD, FORD, PATCH, UP, MOSS, ROCK, WOOD, POOL, MASS] = Array.from({ length: F }, (_, i) => i);
 
 /** The small swells of the ground, which the rules' heights are too coarse to hold. For its light only. */
 const swell = (x: number, y: number): number => noise(x * 0.011 + 3, y * 0.013) * 74 + noise(x * 0.031, y * 0.036 + 9) * 19;
@@ -243,6 +278,7 @@ function fields(gr: Ground, x: number, y: number, o: Float32Array, k: number): v
   o[k + CAST] = gr.read(gr.cast, x, y);
   o[k + POOL] = noise(x * 0.026 + 14, y * 0.06 + 3) * 0.75 + noise(x * 0.07, y * 0.13) * 0.25;
   o[k + FORD] = gr.read(gr.ford, x, y);
+  o[k + WOOD] = gr.read(gr.wood, x, y) + (b - 0.5) * 0.3;
 }
 
 /** The square whose top left corner is (cx, cy) in its own steps, as pixels ready for a canvas. */
@@ -333,7 +369,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
       const w10 = u * (1 - v);
       const w01 = (1 - u) * v;
       const w11 = u * v;
-      for (let f = 0; f < F; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
+      for (let f = 0; f < WET; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
 
       // The textures lie on the picture, so blades never stretch on a slope. A slow drift keeps their repeat out of sight.
       const tx = ((x + at[WX]) * res) & mask;
@@ -351,12 +387,27 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
       if (inside > 0) {
         // Water: the bed shows through at the edge, and the bank stands over it and shades it.
         const isBeck = beck > river;
-        const deep = isBeck ? smooth((beck + 1) / 8) * 0.72 : smooth((river + wide * 9 + soil * 2.5) / 21) * (1 - at[FORD] * 0.75);
+        let line = 0;
+        let weed = 0;
+        const deep = isBeck ? smooth((beck + 1) / 8) * 0.72 : smooth((river + wide * 11 + soil * 2 - 1) / 27) * (1 - at[FORD] * 0.75);
         const c = L.bed;
-        const g = 1 + soil * 0.62 + blade * 0.1;
-        C[0] = c[0] * g; C[1] = c[1] * g; C[2] = c[2] * g;
-        put(L.shallow, Math.min(0.88, 0.16 + deep * 1.3));
+        // Stones on the bed, each its own shade, until the water is too deep to see them.
+        const peb = T.bed[(ty & (N / 2 - 1)) * (N / 2) + (tx & (N / 2 - 1))] / 127;
+        const g = 1 + peb * 0.62 + soil * 0.24;
+        C[0] = c[0] * g; C[1] = c[1] * g; C[2] = c[2] * g * (1 - peb * 0.05);
+        if (!isBeck && !winter) {
+          // Weed, in long tresses the way the current goes.
+          const tress = T.wide[(((sy + at[WX] * 0.6) * 2.7 * res) & mask) * N + (((x * 0.42 + 90) * res) & mask)] / 127;
+          weed = smooth((at[WILD] - 0.46) * 9) * smooth((river - 2) / 5) * (1 - smooth((river - 20) / 14)) * (1 - at[FORD]) * smooth(tress * 3.4 + 0.25);
+          line = tress > 0.12 && deep < 0.8 ? Math.max(0, 1 - Math.abs(river + wide * 7 - 8)) * 0.3 * (1 - at[FORD]) : 0;
+        }
+        put(L.shallow, Math.min(0.88, 0.06 + deep * 1.3));
         put(L.deep, deep * 0.94);
+        if (weed > 0) tint(L.lush[0] * 0.5, L.lush[1] * 0.78, L.lush[2] * 0.95, weed * 0.5);
+        // The bed falls away at a shelf some way out.
+        if (!isBeck) tint(L.deep[0] * 0.8, L.deep[1] * 0.86, L.deep[2] * 0.9, smooth((river + wide * 9 + soil * 2 - 17) / 7) * 0.36 * (1 - at[FORD]));
+        // Where slack water and quick meet, froth draws out in a thread.
+        if (line > 0) tint(196, 208, 204, line);
         const t = 1 + wide * 0.09 + soil * 0.035;
         C[0] *= t; C[1] *= t; C[2] *= t;
         const reach = isBeck ? 3.2 : 11;
@@ -368,6 +419,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         if (winter && inside < 1.5 + wide * 8 + soil * 3.5) tint(176, 194, 206, 0.55);
         light *= 0.25;
       } else {
+        for (let f = WET; f < DRY; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
         const dry = at[PATCH] + wide * 0.34 + soil * 0.14;
         const up = at[UP] + wide * 26 + soil * 18;
         const wild = at[WILD] + wide * 0.09 + soil * 0.05;
@@ -391,6 +443,26 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
             grassy -= h * 0.8;
           }
         }
+        if (fell < 0.7) {
+          // Clover and other flat-leaved things crowd out the grass in patches, darker and closer than it.
+          const mat = smooth((T.wide[(((sy * 0.8 + at[WY] + 200) * res) & mask) * N + (((x * 0.8 - at[WX] + 60) * res) & mask)] / 127 - 0.26) * 6) * (1 - fell) * (winter ? 0.3 : 1);
+          if (mat > 0) {
+            const low = T.heath[(ty & (N / 2 - 1)) * (N / 2) + (tx & (N / 2 - 1))] / 127;
+            const g = 1 + low * 0.2 * mat;
+            tint(L.lush[0] * 1.04, L.lush[1] * 1.1, L.lush[2] * 1.1, mat * 0.36);
+            C[0] *= g; C[1] *= g; C[2] *= g;
+            grassy -= mat * 0.5;
+          }
+          // Leaf mould under the trees.
+          const wood = at[WOOD] + wide * 0.22 + soil * 0.1;
+          if (wood > 0.3) {
+            const m = smooth((wood - 0.3) * 2.4) * (season === 0 ? 0.42 : season === 1 ? 0.3 : 0.55);
+            const low = T.heath[(ty & (N / 2 - 1)) * (N / 2) + ((tx * 1.0 + 77) & (N / 2 - 1))] / 127;
+            const g = 1 + low * 0.3;
+            tint(MOULD[season][0] * g, MOULD[season][1] * g, MOULD[season][2] * g, m);
+            grassy -= m * 0.6;
+          }
+        }
         // Worn and stony places, never many.
         const bare = smooth((soil * 0.6 + wide * 0.75 - 0.5) * 5) * 0.5;
         put(L.soil, bare);
@@ -403,14 +475,18 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
           put(L.peat, m * (0.66 + wide * 0.3));
           if (wide > 0) put(L.rush[1], m * wide * 0.55);
           grassy -= m * 0.35;
+          for (let f = POOL; f < MASS; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
           still = (0.36 - at[POOL] - soil * 0.02 - wide * 0.06) * 6.5 - (1 - smooth((moss - 0.36) * 6)) * 1.4;
           pool = smooth(still * 1.5);
+          // Bog moss round the pools: bright, and red as the year goes on.
+          if (!winter) tint(season === 2 ? 128 : 112, season === 2 ? 88 : 122, 50, m * smooth(1 - Math.abs(still + 0.12) * 2.6) * smooth(0.6 + soil * 1.6) * 0.5);
         }
         // Crag stands up out of the turf in steps. Each step has a top, shown lifted, and a broken face below it.
         let stony = 0;
         let face = 0;
         if (at[ROCK] > 0.1 || bank(x, y + 12, ROCK) > 0.24) {
           const chip = T.rock[(ty & (N / 2 - 1)) * (N / 2) + (tx & (N / 2 - 1))] / 127;
+          for (let f = MASS; f < F; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
           // The edge follows only the slower fields: fine grain there would break it into specks.
           const rough = wide * 0.17;
           const c = L.rock;
@@ -463,7 +539,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         if (river2 > -34 || beck > -9) {
           const beach = smooth((at[WILD] - 0.5) * 9 + at[FORD] * 2.4) * smooth((river2 + 13 + wide * 9) / 5) + smooth((beck + 2.2 + soil * 3.4 + wide * 3) / 3) * 0.5;
           if (beach > 0) {
-            const s = 0.94 + soil * 0.62;
+            const s = 0.93 + (T.bed[(ty & (N / 2 - 1)) * (N / 2) + (tx & (N / 2 - 1))] / 127) * 0.5 + soil * 0.22;
             const e = Math.min(1, beach);
             C[0] += (shingle[0] * s - C[0]) * e; C[1] += (shingle[1] * s - C[1]) * e; C[2] += (shingle[2] * s - C[2]) * e;
           }
@@ -494,7 +570,9 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
           const lie = 0.66 + wide * 0.62 + soil * 0.3 + blade * 0.3 * grassy + at[PATCH] * -0.12 + smooth((up - 40) / 160) * 0.5 - light * 0.3
             - Math.min(1, moss > 0.3 ? 0.18 : 0) - wet * 1.1 - smooth(still * 1.7 - 0.5) * 0.9 - stony * (0.4 - face * 0.95);
           const sn = Math.max(0.16, smooth((lie - 0.2) * 1.9)) * (1 - smooth(still * 1.7 - 0.42) * 0.85);
-          const s = 0.955 + wide * 0.05 + soil * 0.07 + blade * 0.04;
+          // The wind has combed it into low ripples across its own way.
+          const comb = T.wide[(((sy * 1.7 - x * 0.25) * res) & mask) * N + (((x * 0.7 + sy * 0.3 + 40) * res) & mask)] / 127;
+          const s = 0.955 + wide * 0.05 + soil * 0.055 + blade * 0.03 + comb * 0.055;
           C[0] += (SNOW[0] * s - C[0]) * sn; C[1] += (SNOW[1] * s - C[1]) * sn; C[2] += (SNOW[2] * s - C[2]) * sn;
           // Snow goes blue in shade, where grass only goes dark.
           const dim = Math.max(0, Math.min(1, -light * 1.15 + cast * 0.8)) * sn;
@@ -547,6 +625,16 @@ class Pen {
       if (w > 1.2) this.dot(i + (u > 0.5 ? 2 : -1), j, c, k * (w - 1) * 0.6 * (1 - t));
     }
   }
+  /** A flat leaf lying any way: broadest a little past its middle, with a paler rib. */
+  leaf(x: number, y: number, dx: number, dy: number, w: number, c: Rgb, a: number): void {
+    const long = Math.hypot(dx, dy);
+    const n = Math.max(2, Math.ceil(long * this.res * 0.8));
+    for (let s = 0; s <= n; s++) {
+      const t = s / n;
+      const r = w * Math.sin(Math.PI * (0.12 + t * 0.86)) * 0.5;
+      this.dab(x + dx * t, y + dy * t - t * (1 - t) * long * 0.3, Math.max(0.35, r), Math.max(0.3, r * 0.8), c, a, 3);
+    }
+  }
   /** A soft spot. */
   dab(x: number, y: number, rx: number, ry: number, c: Rgb, a: number, hard = 2): void {
     const s = this.res;
@@ -580,6 +668,8 @@ class Pen {
       const l = tint * (0.86 - u * 0.36 - v * 0.42 + (bump - 0.5) * 0.7);
       const k = Math.max(0.3, Math.min(1.45, l));
       const top = snow && v < -0.02 + (bump - 0.5) * 0.7;
+      // Lichen, in grey and yellow rounds, on the old large ones.
+      if (!top && r > 2.1 && !afloat && noise(u * 2.6 + seed * 0.7, v * 2.6 + 3) > 0.68) { const g = noise(seed * 0.3 + u, 7) > 0.55; this.dot(i, j, g ? [168 * k, 158 * k, 96 * k] : [170 * k, 174 * k, 156 * k], e * 0.8); continue; }
       this.dot(i, j, top ? [214 + k * 14, 222 + k * 12, 230 + k * 8] : [c[0] * k + (k > 1 ? 8 : 0), c[1] * k + (k > 1 ? 4 : 0), c[2] * k], e);
     }
   }
@@ -602,6 +692,9 @@ function grow(pen: Pen, gr: Ground, season: number, l: number, r: number, far: n
     pen.dab(s.x + s.r * 0.7, y + s.r * 0.4, s.r * 1.7, s.r * 0.9, [12, 22, 28], 0.42, 1.5);
     pen.stone(s.x, y, s.r, s.seed, L.rock, winter, true);
   }
+  lilies(pen, gr, season, l, r, far, near);
+  falls(pen, gr, season, l, r, far, near);
+  wander(pen, gr, season, l, r, far, near);
   for (let j = Math.floor(far / CELL) - 1; j <= near / CELL + 1; j++) for (let i = Math.floor(l / CELL) - 1; i <= r / CELL + 1; i++) {
     if (i < 0 || j < 0) continue;
     const rand = stream(Math.imul(i, 73856093) ^ Math.imul(j, 19349663));
@@ -615,6 +708,7 @@ function grow(pen: Pen, gr: Ground, season: number, l: number, r: number, far: n
     if (shore > 5 || beck > -1) continue;
     if (gr.heightAt(x, y) > 40 && gr.hidden(x, y)) continue;
     const v = Math.max(-1, Math.min(1, f[LIGHT] - f[CAST] * 0.7));
+    const up = f[UP];
     const p = rand();
     const lean = 0.9 + rand() * 1.2;
     const spray = (n: number, h: number, wide: number, c: Rgb[], a: number, w = 1) => {
@@ -624,16 +718,138 @@ function grow(pen: Pen, gr: Ground, season: number, l: number, r: number, far: n
         pen.blade(x + u * wide, Y + rand() * 1.6 - Math.abs(u), u * wide * 1.3 + lean, h * (0.62 + rand() * 0.5), lit(pick(c, rand()), v + (rand() - 0.5) * 0.3), a, w);
       }
     };
+    /**
+     * The turf. Grasses stand in clumps with cropped lawn between, and each other thing keeps to the company it likes:
+     * clover and daisies in the lawns, dock and thistle on rough ground, ferns and bluebells where there are trees.
+     */
+    const sward = () => {
+      const wood = f[WOOD];
+      const near = (m: number): [number, number] => [x + (rand() - 0.5) * m, Y + (rand() - 0.5) * m * 0.66];
+      const tall = noise(x * 0.0105 + 11, y * 0.0125) * 0.62 + noise(x * 0.036 + 70, y * 0.044) * 0.38;
+      const kind = noise(x * 0.019 + 140, y * 0.022 + 9);
+      const high = f[UP] > 90;
+      if (wood > 0.34) { floor(near, kind); if (p > 0.42) return; }
+      if (p > 0.991) pen.stone(x, Y, 1.8 + rand() * 3.2, Math.floor(rand() * 999), L.rock, winter);
+      if (tall < 0.44) {
+        // Cropped close by the sheep: hardly a blade stands, and small flowers open flat in it.
+        if (winter || high) { if (p < 0.16) for (let q = 0; q < 2; q++) { const [X, Z] = near(16); pen.blade(X, Z, lean * 0.6, 2 + rand() * 2, lit(pick(L.blade, rand()), v), 0.5); } return; }
+        if (p < 0.3) for (let q = 0; q < 3; q++) { const [X, Z] = near(17); pen.blade(X, Z, lean * 0.4, 1.4 + rand() * 1.3, lit(pick(L.blade, rand()), v), 0.42); }
+        if (kind > 0.55 && p < 0.55 && season < 2) for (let q = 3 + Math.floor(rand() * 6); q > 0; q--) daisy(...near(15), season === 1 && kind > 0.68);
+        else if (kind < 0.4 && p < 0.34) plantain(x, Y);
+        return;
+      }
+      const thick = Math.min(1, (tall - 0.44) * 5);
+      if (p < 0.13 + thick * 0.3) {
+        const n = 4 + Math.floor(rand() * 5 + thick * 3);
+        // Four grasses: fine bent, broad cocksfoot, a wiry tussock, and short mixed blades.
+        const g = Math.floor(kind * 5.2 + rand() * 0.9 - 1);
+        if (g <= 0) {
+          pen.dab(x + 1, Y, 4.6, 1.8, [14, 18, 10], winter ? 0.1 : 0.17, 1.3);
+          for (let q = 0; q < n + 3; q++) { const u = (rand() - 0.5) * 10; const h = 4.5 + rand() * 4; const d = lean * 1.2 + u * 0.1; pen.blade(x + u, Y + (rand() - 0.5) * 4, d, h, lit(pick(L.blade, rand()), v), 0.5, 0.8); if (season > 0 && rand() < 0.55) pen.dab(x + u + d, Y - h * 0.9, 0.55, 1.1, lit(BENT[season], v), 0.55, 2); }
+        } else if (g === 1) {
+          spray(n, 4 + rand() * 3, 4.4, L.blade, 0.68, 1.35);
+          if (season === 1 || season === 2) for (let q = 0; q < 2; q++) { const u = (rand() - 0.5) * 4; const h = 7 + rand() * 3; pen.blade(x + u, Y, 1.2, h, lit(L.blade[0], v), 0.6); for (const [a, b] of [[1.2, 0], [0.6, 1], [1.9, 1.4]]) pen.dab(x + u + a * 0.7, Y - h * 0.86 + b, 0.42, 0.6, lit(BENT[season], v - 0.35), 0.7, 3); }
+        } else if (g === 2) for (let q = 0; q < 2 + n / 3; q++) { const [X, Z] = near(15); for (let b = 0; b < 5; b++) pen.blade(X + (b - 2) * 0.5, Z, (b - 2) * 1.1 + lean * 0.6, 2.6 + rand() * 2, lit(pick(L.blade, rand()), v), 0.58); }
+        else spray(n + 3, 4.6 + rand() * 3, 6.4, high ? L.rush : L.blade, 0.6, 0.9);
+      } else if (p < 0.62) for (let q = 0; q < 3; q++) { const [X, Z] = near(16); pen.blade(X, Z, lean, 2 + rand() * 2.6, lit(pick(L.blade, rand()), v), 0.5); }
+      else if (high) return;
+      else if (kind > 0.66 && p < 0.72) thistle(x, Y);
+      else if (kind < 0.33 && p < 0.72) dock(x, Y);
+      else if (p < 0.65) plantain(x, Y);
+      if (L.flowers.length && noise(x * 0.012 + 200, y * 0.014) > 0.58 && rand() < 0.62) {
+        // One kind to a drift: cowslips nod, buttercups stand up on wire.
+        const c = pick(L.flowers, noise(x * 0.004, y * 0.004 + 60) * 1.6 - 0.3);
+        for (let q = 3 + Math.floor(rand() * 5); q > 0; q--) {
+          const [X, Z] = near(18);
+          const h = 1.2 + rand() * 2.2;
+          pen.dab(X + 0.9, Z + 0.3, 0.9, 0.45, [20, 30, 12], 0.34);
+          pen.blade(X, Z, 0.4, h, L.blade[2], 0.5);
+          pen.dab(X + 0.4, Z - h, 0.4 + rand() * 0.32, 0.42, lit(c, v * 0.6 - rand() * 0.25), 0.9, 3);
+        }
+      }
+    };
+    const daisy = (X: number, Z: number, clover: boolean) => {
+      if (clover) { pen.dab(X, Z + 0.5, 1, 0.6, [34, 52, 26], 0.45, 2); pen.dab(X, Z - 0.5, 0.8, 0.7, rand() < 0.4 ? [178, 132, 146] : [206, 204, 184], 0.72, 2); return; }
+      pen.dab(X + 0.3, Z + 0.5, 0.8, 0.5, [22, 34, 14], 0.35); pen.dab(X, Z, 0.5 + rand() * 0.22, 0.45, lit([228, 226, 212], v * 0.5 - rand() * 0.2), 0.85, 3); pen.dab(X, Z, 0.24, 0.2, [208, 170, 60], 0.6, 3);
+    };
+    /** Ribbed leaves flat to the ground, and dark heads on bare stalks. */
+    const plantain = (X: number, Z: number) => {
+      const n = 5 + Math.floor(rand() * 3);
+      const turn = rand() * 6;
+      const s = 2.2 + rand() * 1.2;
+      pen.dab(X + 0.6, Z + 0.4, s, s * 0.6, [14, 20, 10], 0.24, 1.5);
+      for (let q = 0; q < n; q++) { const a = turn + (q / n) * 6.28; pen.leaf(X, Z, Math.cos(a) * s, Math.sin(a) * s * 0.6, 1.1, lit(winter ? L.fern[1] : rand() < 0.4 ? L.blade[0] : L.blade[2], v - Math.cos(a) * 0.3), 0.72); }
+      if (season === 1 || season === 2) for (let q = 0; q < 2; q++) { const d = (rand() - 0.3) * 2; const h = 3.6 + rand() * 1.6; pen.blade(X, Z, d, h, L.blade[2], 0.6); pen.dab(X + d, Z - h * 0.94, 0.45, 0.95, [76, 60, 40], 0.85, 3); }
+    };
+    /** Dock: broad leaves and, from summer on, a rusty spire of seed. */
+    const dock = (X: number, Z: number) => {
+      const s = 2.5 + rand() * 1.4;
+      pen.dab(X + 1.4, Z + 0.5, s * 1.1, s * 0.5, [14, 18, 10], winter ? 0.14 : 0.3, 1.4);
+      if (!winter) for (let q = 0; q < 6; q++) { const a = -2.9 + q * 0.62 + rand() * 0.4 + (q > 3 ? 1.1 : 0); pen.leaf(X, Z, Math.cos(a) * s, Math.sin(a) * s * 0.7, 1.7, lit(season === 2 && rand() < 0.5 ? L.fern[0] : rand() < 0.4 ? L.blade[0] : L.blade[2], v - Math.cos(a) * 0.4), 0.7); }
+      if (season > 0) for (let q = 0; q < 2; q++) { const h = 6.5 + rand() * 3; const d = 0.5 + rand(); pen.blade(X + q * 0.9, Z, d, h, [96, 62, 38], 0.75); for (let b = 0; b < 6; b++) { const t = 0.42 + b * 0.1; pen.dab(X + q * 0.9 + d * t * t + (b % 2 ? 0.4 : -0.4), Z - h * t, 0.42, 0.55, lit(season === 1 ? [128, 88, 58] : [98, 64, 42], v), 0.72, 3); } }
+    };
+    const thistle = (X: number, Z: number) => {
+      for (let q = 0, m = 1 + Math.floor(rand() * 3); q < m; q++) {
+        const x1 = X + (rand() - 0.5) * 9; const z1 = Z + (rand() - 0.5) * 5; const h = season === 0 ? 2.4 : 5 + rand() * 3;
+        const c: Rgb = winter ? [128, 112, 84] : season === 2 ? [132, 122, 78] : [98, 118, 78];
+        pen.dab(x1 + 1.2, z1 + 0.3, 2, 0.8, [14, 18, 10], 0.24, 1.4);
+        for (let b = 0; b < (season === 0 ? 7 : 5); b++) { const a = b * 1.26 + rand(); pen.blade(x1, z1, Math.cos(a) * 2.6, 0.8 + Math.max(0, -Math.sin(a)) * 1.4, lit(c, v - Math.cos(a) * 0.3), 0.75, 1.3); }
+        if (season === 0) continue;
+        pen.blade(x1, z1, 0.5, h, lit(c, v - 0.2), 0.85, 1.2);
+        for (let b = 1; b < 5; b++) { const t = b / 5.4; for (const side of [-1, 1]) pen.blade(x1 + 0.5 * t * t, z1 - h * t, side * (1.7 - t), 0.9, lit(c, v - side * 0.25), 0.75); }
+        for (const [a, b] of [[0.5, 0], [-0.7, 1.1], [1.6, 1.4]]) { pen.dab(x1 + a, z1 - h + b, 0.6, 0.6, lit(c, v - 0.3), 0.85, 3); if (!winter) pen.dab(x1 + a, z1 - h + b - 0.7, 0.7, 0.5, season === 1 ? [146, 98, 142] : [206, 200, 184], 0.85, 3); }
+      }
+    };
+    /** Under the trees. */
+    const floor = (near: (m: number) => [number, number], kind: number) => {
+      const leaves = season === 2 ? 11 : season === 3 ? 4 : 3;
+      for (let q = 0; q < leaves; q++) { const [X, Z] = near(21); const a = rand() * 3.14; pen.leaf(X, Z, Math.cos(a) * 1.3, Math.sin(a) * 0.8, 0.8, lit(pick(FALLEN, rand()), v), winter ? 0.5 : season === 2 ? 0.8 : 0.45); }
+      if (season === 0 && kind > 0.42 && p < 0.72) {
+        // Bluebells, thick in the middle of a drift and few at its edge.
+        for (let q = 0, m = 5 + (kind - 0.42) * 46; q < m; q++) { const [X, Z] = near(23); const h = 1.8 + rand() * 1.6; pen.blade(X, Z, 0.8, h, lit(L.blade[2], v), 0.55); pen.dab(X + 0.8, Z - h + 0.4, 0.62, 0.72, lit(rand() < 0.5 ? [98, 104, 172] : [80, 84, 150], v), 0.78, 3); }
+        return;
+      }
+      if (p < 0.13) { fern(x, Y, 4 + rand() * 2.4); return; }
+      if (p < 0.2) { const a = rand() * 3; const d = 3 + rand() * 5; twig(x, Y, Math.cos(a) * d, Math.sin(a) * d * 0.5); return; }
+      if (p < 0.27) { pen.stone(x, Y, 1.4 + rand() * 2.8, Math.floor(rand() * 999), [104, 108, 78], winter); return; }
+      if (season === 2 && p < 0.35) for (let q = 2 + Math.floor(rand() * 5); q > 0; q--) toadstool(...near(9), kind > 0.55);
+    };
+    const twig = (X: number, Z: number, dx: number, dy: number) => {
+      for (const [o, c] of [[0.6, [18, 16, 10]], [0, [112, 96, 74]]] as [number, Rgb][]) for (let t = 0; t <= 1; t += 0.06) { pen.dab(X + dx * t + o * 0.6, Z + dy * t + Math.sin(t * 5) * 0.5 + o, 0.5 - t * 0.15, 0.4, c, o ? 0.35 : 0.8); if (t > 0.45 && t < 0.8) pen.dab(X + dx * t + o * 0.6 + (t - 0.45) * 5, Z + dy * t - (t - 0.45) * 7 + o, 0.35, 0.35, c, o ? 0.25 : 0.7); }
+    };
+    const toadstool = (X: number, Z: number, red: boolean) => {
+      pen.dab(X + 0.7, Z + 0.3, 1.2, 0.5, [16, 14, 8], 0.4); pen.blade(X, Z, 0, 1.7, [214, 204, 180], 0.85);
+      const c: Rgb = red ? [168, 58, 36] : [176, 130, 76];
+      pen.dab(X, Z - 1.8, 1.25, 0.8, c, 0.92, 3); pen.dab(X - 0.35, Z - 2.1, 0.45, 0.3, red ? [232, 222, 206] : [216, 180, 126], 0.8, 3);
+    };
+    /** Fronds from one crown, arching out all round. */
+    const fern = (X: number, Z: number, s: number) => {
+      pen.dab(X + 1.2, Z + 0.6, s * 1.05, s * 0.5, [12, 16, 8], winter ? 0.16 : 0.32, 1.4);
+      const n = 8;
+      for (let q = 0; q < n; q++) {
+        const a = (q / n) * 6.28 + rand() * 0.5;
+        const c = lit(pick(season === 1 || season === 0 ? L.fern.slice(season === 0 ? 1 : 0, 3) : L.fern, rand()), v - Math.cos(a) * 0.4);
+        const l = s * (0.75 + rand() * 0.4);
+        for (let b = 1; b < 8; b++) { const t = b / 7.5; const w = (1 - t) * 1.5 + 0.3; const px = X + Math.cos(a) * l * t; const pz = Z + Math.sin(a) * l * 0.55 * t - Math.sin(t * 2.5) * s * 0.42; pen.dab(px, pz, w * (0.5 + Math.abs(Math.sin(a)) * 0.6), 0.45 + w * 0.22, c, 0.68, 2); }
+      }
+    };
     // Reeds, in beds along the slack water.
     if (shore > -11) {
       if (noise(x * 0.021 + 77, y * 0.03) > 0.47 && f[FORD] < 0.15 && p < 0.86) {
         spray(7 + Math.floor(rand() * 6), 10 + rand() * 7, 9, L.reed, 0.85, 1.1);
         if (season > 0 && rand() < 0.4) for (let q = 0; q < 2; q++) { const u = (rand() - 0.5) * 6; const h = 13 + rand() * 4; pen.blade(x + u, Y, 1.4, h, L.reed[2], 0.8); pen.dab(x + u + 1.3, Y - h + 0.8, 0.8, 2, [74, 50, 32], 0.9, 3); }
+      } else if (p > 0.955 && f[WILD] > 0.5 && shore < -3) {
+        // Drift left by the last flood.
+        const a = (rand() - 0.5) * 0.7;
+        const d = 6 + rand() * 7;
+        twig(x, Y, Math.cos(a) * d, Math.sin(a) * d);
+        for (let q = 0; q < 7; q++) pen.blade(x + (rand() - 0.5) * 12, Y + (rand() - 0.5) * 3, 3 + rand() * 3, 0.4, L.reed[1], 0.6);
       } else if (p < 0.5) for (let q = 0; q < 4; q++) pen.stone(x + (rand() - 0.5) * 16, Y + (rand() - 0.5) * 9, 0.8 + rand() * rand() * 2.6, Math.floor(rand() * 999), L.rock, winter);
       continue;
     }
     if (beck > -14 && p < 0.55) {
       if (p < 0.33) for (let q = 0; q < 3; q++) { const X = x + (rand() - 0.5) * 7; if (gr.beckAt(X, y) < -1) pen.stone(X, Y + (rand() - 0.5) * 6, 1.1 + rand() * rand() * 3, Math.floor(rand() * 999), L.rock, winter); }
+      else if (p < 0.4) fern(x, Y, 3.6 + rand() * 2);
       else spray(6, 7 + rand() * 4, 6, L.rush, 0.8);
       continue;
     }
@@ -642,18 +858,18 @@ function grow(pen: Pen, gr: Ground, season: number, l: number, r: number, far: n
         const n = 2 + Math.floor(rand() * 4);
         for (let q = 0; q < n; q++) pen.stone(x + (rand() - 0.5) * 17, Y + (rand() - 0.5) * 12, 0.9 + rand() * rand() * 4.2, Math.floor(rand() * 999), L.rock, winter);
       }
+      else if (p < 0.55 && f[ROCK] < 0.6 && up < 240) fern(x, Y, 3 + rand() * 1.8);
       continue;
     }
     if (f[MOSS] > 0.4) {
       if (p < 0.4) spray(6 + Math.floor(rand() * 6), 6 + rand() * 6, 7, L.rush, 0.82);
-      else if (p < 0.47 && season < 2) {
+      else if (p < 0.52 && season < 2) {
         // Cotton grass.
         spray(4, 6, 6, L.rush, 0.6);
-        for (let q = 0; q < 6; q++) { const u = (rand() - 0.5) * 13; const h = 5 + rand() * 4; pen.blade(x + u, Y + rand() * 4, 0.9, h, L.rush[2], 0.55); pen.dab(x + u + 0.9, Y + 1 - h, 1.05, 1.15, [226, 224, 212], 0.85, 2); }
+        for (let q = 0; q < 6; q++) { const u = (rand() - 0.5) * 13; const h = 5 + rand() * 4; pen.blade(x + u, Y + rand() * 4, 0.9, h, L.rush[2], 0.55); pen.dab(x + u + 0.9, Y + 1 - h, 0.62, 0.8, lit([220, 218, 204], v - 0.1), 0.8, 2); }
       }
       continue;
     }
-    const up = f[UP];
     if (up > 100 && f[WILD] < 0.47) {
       // Heather, in low cushions.
       if (p < 0.3) for (let q = 0; q < 2; q++) {
@@ -675,13 +891,142 @@ function grow(pen: Pen, gr: Ground, season: number, l: number, r: number, far: n
       }
       continue;
     }
-    if (p < 0.27) spray(5 + Math.floor(rand() * 5), 4 + rand() * 4, 5, L.blade, 0.7);
-    else if (p < 0.62) for (let q = 0; q < 3; q++) pen.blade(x + (rand() - 0.5) * 16, Y + (rand() - 0.5) * 12, lean, 3 + rand() * 3, lit(pick(L.blade, rand()), v), 0.6);
-    else if (p > 0.988) pen.stone(x, Y, 1.8 + rand() * 3.2, Math.floor(rand() * 999), L.rock, winter);
-    if (L.flowers.length && up < 90 && noise(x * 0.012 + 200, y * 0.014) > 0.6 && rand() < 0.62) {
-      // One kind to a drift.
-      const c = pick(L.flowers, noise(x * 0.004, y * 0.004 + 60) * 1.6 - 0.3);
-      for (let q = 3 + Math.floor(rand() * 4); q > 0; q--) { const X = x + (rand() - 0.5) * 17; const Z = Y + (rand() - 0.5) * 12; pen.dab(X + 0.3, Z + 0.7, 0.8, 0.5, [20, 30, 12], 0.4); pen.dab(X, Z, 0.62 + rand() * 0.3, 0.55, c, 0.92, 3); }
+    sward();
+  }
+}
+
+/** Lilies on slack water at the river's edge and in the bog pools, gathered in rafts. */
+function lilies(pen: Pen, gr: Ground, season: number, l: number, r: number, far: number, near: number): void {
+  if (season === 3) return;
+  const CELL = 58;
+  for (let j = Math.floor(far / CELL) - 1; j <= near / CELL + 1; j++) for (let i = Math.floor(l / CELL) - 1; i <= r / CELL + 1; i++) {
+    const rand = stream(Math.imul(i, 40503) ^ Math.imul(j, 69069) ^ 77);
+    if (rand() > 0.34) continue;
+    const x = (i + rand()) * CELL;
+    const y = (j + rand()) * CELL;
+    if (gr.shore(x, y) < 3 || gr.shore(x, y) > 13 || gr.read(gr.ford, x, y) > 0.05) continue;
+    for (let q = 5 + Math.floor(rand() * 9); q > 0; q--) {
+      const X = x + (rand() + rand() - 1) * 20;
+      const z = y + (rand() + rand() - 1) * 9;
+      const s = 1.3 + rand() * 1.1;
+      const c: Rgb = season === 2 && rand() < 0.45 ? [138, 118, 58] : rand() < 0.5 ? [88, 112, 62] : [70, 96, 54];
+      const flower = season === 1 && rand() < 0.2;
+      const d = gr.shore(X, z);
+      if (d < 2 || d > 17) continue;
+      const Y = TOP + z - gr.heightAt(X, z);
+      pen.dab(X + 0.5, Y + 0.6, s * 1.1, s * 0.6, [8, 20, 24], 0.4, 2);
+      pen.dab(X, Y, s, s * 0.55, c, 0.86, 4);
+      // The notch in the leaf, and the light on its near half.
+      pen.dab(X + s * 0.6, Y - s * 0.12, s * 0.4, 0.28, [20, 40, 40], 0.55, 2);
+      pen.dab(X - s * 0.3, Y - s * 0.14, s * 0.5, s * 0.2, [150, 166, 116], 0.4, 2);
+      if (flower) { pen.dab(X, Y - 0.7, 1, 0.7, [236, 232, 220], 0.95, 3); pen.dab(X, Y - 0.8, 0.4, 0.3, [214, 178, 70], 0.9, 3); }
+    }
+  }
+}
+
+/** Where a beck comes down steeply it breaks over a sill of stones, tumbled and full of gaps, with white water under. */
+function falls(pen: Pen, gr: Ground, season: number, l: number, r: number, far: number, near: number): void {
+  for (const b of gr.becks) for (let k = Math.max(1, Math.floor((far - b.y0) / 22) - 1); b.y0 + k * 22 < Math.min(b.y1, near + 20); k++) {
+    const rand = stream(Math.imul(k, 7919) ^ Math.round(b.xs[0]));
+    const y = b.y0 + (k + rand() * 0.7) * 22;
+    const x = gr.beckX(b, y);
+    if (x < l - 30 || x > r + 30) continue;
+    const half = gr.beckAt(x, y);
+    const Y = TOP + y - gr.heightAt(x, y);
+    if (half < 1.5 || gr.shore(x, y) > -2 || pen.off(x, Y, 24) || gr.hidden(x, y)) continue;
+    const drop = (gr.heightAt(x, y - 9) - gr.heightAt(x, y + 9)) / 18;
+    if (drop < 0.12 && rand() > 0.3) continue;
+    const steep = Math.min(1, drop * 2.4);
+    const n = 3 + Math.floor(half * 0.7);
+    const gap = Math.floor(rand() * n);
+    for (let q = 0; q < n; q++) {
+      const u = ((q + 0.5) / n - 0.5) * 2;
+      const X = x + u * (half + 1.6);
+      const at = Y + (rand() - 0.5) * (6 + half * 1.3);
+      const s = 1.2 + rand() * 1.8 + Math.abs(u) * 0.8;
+      const seed = Math.floor(rand() * 999);
+      const w = rand();
+      if (q === gap || q === gap + 1 || w < 0.24) continue;
+      pen.stone(X, at, s, seed, [122, 122, 112], season === 3 && w > 0.5);
+    }
+    // What pours through the gaps, and the froth it goes into.
+    for (let q = 0; q < 5 + steep * 9; q++) {
+      const X = x + (rand() - 0.5) * half * 1.7;
+      const h = 1.5 + rand() * (2 + steep * 6);
+      pen.blade(X, Y + 1.5 + h, 0.3, h, [214, 224, 224], 0.3 + steep * 0.35, 1);
+      if (q % 2) pen.dab(X + (rand() - 0.5) * 2, Y + 2 + h, 0.9 + rand() * 1.2, 0.5, [222, 230, 230], 0.28 + steep * 0.3, 1.5);
+    }
+  }
+}
+
+/** Things longer than a tuft of grass: molehills, the sheep's trods along the fell, tracks in the snow. */
+function wander(pen: Pen, gr: Ground, season: number, l: number, r: number, far: number, near: number): void {
+  // None of them runs further than two of these from where it starts, so every square finds all that cross it.
+  const CELL = 210;
+  const winter = season === 3;
+  const free = (x: number, y: number) => y > 215 && gr.shore(x, y) < -10 && gr.beckAt(x, y) < -4 && gr.read(gr.moss, x, y) < 0.3 && gr.read(gr.crag, x, y) < 0.15;
+  for (let j = Math.floor(far / CELL) - 2; j <= near / CELL + 2; j++) for (let i = Math.floor(l / CELL) - 2; i <= r / CELL + 2; i++) {
+    const rand = stream(Math.imul(i, 15731) ^ Math.imul(j, 789221) ^ 5);
+    let x = (i + rand()) * CELL;
+    let y = (j + rand()) * CELL;
+    const luck = rand();
+    let way = rand() * 6.28;
+    const h = gr.heightAt(x, y);
+    if (h > 74 && h < 330) {
+      if (luck > 0.7) continue;
+      // A trod keeps to one height along the slope, worn by a file of sheep.
+      for (let side = 0; side < 4; side++) {
+        let [px, py] = [x + side * 13 * (rand() - 0.5), y + (side - 1.5) * (20 + rand() * 9)];
+        for (let q = 0, n = 26 + rand() * 40; q < n; q++) {
+          const dx = gr.heightAt(px + 7, py) - gr.heightAt(px - 7, py);
+          const dy = gr.heightAt(px, py + 7) - gr.heightAt(px, py - 7);
+          const m = Math.hypot(dx, dy);
+          if (m < 0.6) break;
+          // Across the slope, always to the right.
+          const [tx, ty] = dy < 0 ? [-dy / m, dx / m] : [dy / m, -dx / m];
+          px += tx * 2.6; py += ty * 2.6;
+          const Y = TOP + py - gr.heightAt(px, py) + Math.sin(q * 0.21 + side) * 0.9;
+          if (!free(px, py) || pen.off(px, Y, 6)) continue;
+          const k = Math.min(1, q / 7, (n - q) / 7);
+          pen.dab(px, Y + 0.9, 2, 0.75, [28, 24, 14], 0.26 * k, 1.2);
+          pen.dab(px, Y, 2, 0.75, winter ? [226, 232, 236] : [142, 124, 84], 0.36 * k, 1.2);
+        }
+      }
+      continue;
+    }
+    if (winter) {
+      if (luck > 0.8) continue;
+      // A fox goes straight, one foot in front of another; a hare in threes and fours; a bird walks a little and is gone.
+      const who = luck < 0.3 ? 0 : luck < 0.58 ? 1 : 2;
+      const n = who === 0 ? 70 : who === 1 ? 24 : 26;
+      for (let q = 0; q < n; q++) {
+        way += (rand() - 0.5) * (who === 0 ? 0.16 : who === 1 ? 0.4 : 0.5);
+        const step = (who === 0 ? 3.7 : who === 1 ? 7.5 : 2.2) * (0.86 + rand() * 0.28);
+        const [tx, ty] = [Math.cos(way), Math.sin(way) * 0.8];
+        x += tx * step; y += ty * step;
+        const Y = TOP + y - gr.heightAt(x, y);
+        if (!free(x, y) || pen.off(x, Y, 8)) continue;
+        const mark = (a: number, b: number, s: number) => { const X = x + tx * a - ty * b; const Z = Y + ty * a + tx * b; pen.dab(X, Z, s, s * 0.75, [112, 134, 160], 0.36 + rand() * 0.2, 1.6); pen.dab(X + s * 0.8, Z + s * 0.6, s * 0.7, s * 0.4, [244, 248, 250], 0.5, 1.5); };
+        if (who === 0) mark(0, q % 2 ? 0.45 : -0.45, 0.72);
+        else if (who === 1) { mark(1.5, 0.95, 0.75); mark(1.5, -0.95, 0.75); mark(-0.9, 0.2, 0.5); mark(-2, -0.2, 0.5); }
+        else { mark(0, q % 2 ? 0.6 : -0.6, 0.36); mark(0.8, q % 2 ? 0.75 : -0.75, 0.3); }
+      }
+      continue;
+    }
+    if (luck < 0.36 && gr.read(gr.wood, x, y) < 0.3) for (let q = 4 + Math.floor(rand() * 7); q > 0; q--) {
+      // Molehills run in a line, the newest dark and crumbling, the old ones greened over.
+      way += (rand() - 0.5) * 2;
+      const step = 6 + rand() * rand() * 20;
+      x += Math.cos(way) * step; y += Math.sin(way) * step * 0.7;
+      const s = 1.8 + rand() * 1.9;
+      const old = rand() < 0.4;
+      const c: Rgb = old ? [92, 92, 50] : season === 2 ? [86, 67, 46] : [98, 77, 52];
+      const Y = TOP + y - gr.heightAt(x, y);
+      if (!free(x, y) || pen.off(x, Y, 12)) continue;
+      pen.dab(x + s * 0.8, Y + s * 0.2, s * 1.5, s * 0.6, [12, 14, 8], 0.4, 1.3);
+      // A heap in the round: the low rim, the body in half light, and the crown to the sun.
+      for (const [dx, dy, w, h, k] of [[0.1, 0, 1.25, 0.66, 0.62], [0, -0.3, 1.02, 0.66, 0.84], [-0.16, -0.5, 0.74, 0.5, 1.06], [-0.3, -0.66, 0.42, 0.26, 1.28]]) pen.dab(x + s * dx, Y + s * dy, s * w, s * h, [c[0] * k, c[1] * k, c[2] * k], 0.85, 2.2);
+      for (let k = 0; k < 11; k++) { const a = rand() * 6.28; const d = s * (0.3 + rand() * 1.15); pen.dab(x + Math.cos(a) * d, Y - s * 0.2 + Math.sin(a) * d * 0.5, 0.3 + rand() * 0.35, 0.3, rand() < 0.5 ? [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5] : [c[0] * 1.35, c[1] * 1.33, c[2] * 1.26], 0.7, 3); }
     }
   }
 }
