@@ -756,7 +756,7 @@ function offUnchanged(ok: Ok): void {
       createdAt: 0,
       difficulty: 'hard',
       autopilot: true,
-      setup: { ...DEFAULT_SETUP, factions: [army(a), army(b)], generalPicks: [a, b], generals: true, characters: ch, generalCommand: false },
+      setup: { ...DEFAULT_SETUP, factions: [army(a), army(b)], generalPicks: [a, b], generals: true, characters: ch, generalCommand: false, swiftAir: false },
     } as never);
     for (let t = 0; t < 6000 && s.winner === null; t += 50) s = processAction(s, { type: 'tick', n: 50 });
     ok(statePrint(s) === OFF_PRINTS[a], `without the command a ${GENERALS[a].name} battle${ch ? ' with characters' : ''} plays exactly as before D2 and D3 (${statePrint(s)})`);
@@ -1015,7 +1015,7 @@ function ambush(ok: Ok): void {
 
 function drawUnchanged(ok: Ok): void {
   for (const [seed, print] of Object.entries(DRAWN_PRINTS)) {
-    const got = playPrint(() => createInitialState(seed, seed, { seed, createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generals: true, heroes: true } } as never), 6000);
+    const got = playPrint(() => createInitialState(seed, seed, { seed, createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generals: true, heroes: true, swiftAir: false } } as never), 6000);
     ok(got === print, `Generals on, the command off, a computer seat left to the seed (${seed}): the battle plays exactly as before D6 (${got})`);
   }
 }

@@ -1386,7 +1386,7 @@ function renownSaves(ok: Ok): void {
 const OLDER_WAR_PRINT = '5622c4d8';
 
 function renownWars(ok: Ok): void {
-  const mk = (): GameState => createInitialState('gf-grandgen', 'gf-grandgen', { seed: 'gf-grandgen', createdAt: 0, autopilot: true, setup: { ...GRAND_PRESETS.frontier, generals: true, heroes: true } } as never);
+  const mk = (): GameState => createInitialState('gf-grandgen', 'gf-grandgen', { seed: 'gf-grandgen', createdAt: 0, autopilot: true, setup: { ...GRAND_PRESETS.frontier, generals: true, heroes: true, swiftAir: false } } as never); // aircraft at the speed the print was recorded at
   const older = (): GameState => {
     const s = mk();
     delete s.grand!.renown;

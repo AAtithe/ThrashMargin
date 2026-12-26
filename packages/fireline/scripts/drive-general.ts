@@ -1208,10 +1208,12 @@ export const fnv = (text: string): string => {
   }
   return h.toString(16);
 };
+// Each pins swiftAir off (main's swift aircraft, 2026-12-25, on in the presets since): these prints guard
+// round two's rules being off, recorded with aircraft at their old speed.
 export const R2_BATTLES: Record<string, () => GameState> = {
-  plain: () => createInitialState('gf-plain', 'gf-plain', { seed: 'gf-plain', createdAt: 0, difficulty: 'hard', autopilot: true, setup: { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generalPicks: ['voss', 'kade'], heroes: true, generals: false, generalCommand: false } } as never),
-  drawn: () => createInitialState('gf-drawn', 'gf-drawn', { seed: 'gf-drawn', createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, tech: 'advanced', map: 'plains', heroes: true } } as never),
-  grand: () => createInitialState('gf-grand', 'gf-grand', { seed: 'gf-grand', createdAt: 0, autopilot: true, setup: GRAND_PRESETS.frontier } as never),
+  plain: () => createInitialState('gf-plain', 'gf-plain', { seed: 'gf-plain', createdAt: 0, difficulty: 'hard', autopilot: true, setup: { ...DEFAULT_SETUP, factions: ['meridian', 'ashen'], generalPicks: ['voss', 'kade'], heroes: true, generals: false, generalCommand: false, swiftAir: false } } as never),
+  drawn: () => createInitialState('gf-drawn', 'gf-drawn', { seed: 'gf-drawn', createdAt: 0, autopilot: true, setup: { ...DEFAULT_SETUP, tech: 'advanced', map: 'plains', heroes: true, swiftAir: false } } as never),
+  grand: () => createInitialState('gf-grand', 'gf-grand', { seed: 'gf-grand', createdAt: 0, autopilot: true, setup: { ...GRAND_PRESETS.frontier, swiftAir: false } } as never),
 };
 /**
  * A whole battle's fingerprint. The setup's own `commandPost` key (F5's switch, stated false since F5) is
