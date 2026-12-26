@@ -31,7 +31,7 @@ export type Live =
   /** The iron basket of a beacon, alight while there is an alarm. */
   | { t: 'beacon'; x: number; y: number; s: number }
   /** The leaves of a gate, closed when all are within. */
-  | { t: 'leaves'; x: number; y: number; w: number; h: number }
+  | { t: 'leaves'; x: number; y: number; w: number; h: number; /** The open ones are in the building's own picture. */ only?: boolean }
   /** Faces at a parapet, or behind a slit. */
   | { t: 'heads'; at: P2[]; seed: number; slit?: boolean }
   | { t: 'steam'; x: number; y: number; s: number }

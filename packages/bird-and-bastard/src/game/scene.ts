@@ -877,7 +877,9 @@ export class Scene {
       let free = Math.max(0, totalHands(dale) - busyHands(dale)) * (season === 3 ? 0.5 : 1);
       if (this.trouble.alarm[house] || this.trouble.shut[house]) continue;
       // Every man of sixteen is to shoot on Sundays and holy days, by the King's own order.
-      if (free > 1 && season !== 3 && (s.tick % SEASON < 130 || Math.floor(s.tick / 60) % 3 === house % 3)) for (const b of dale.buildings) if (b.kind === 'butts' && b.up && free > 1) { const [x, y] = this.ground.flat(b.node); const n = Math.min(4, Math.ceil(free / 2)); practice.push({ x, y, level: b.level, n, id: b.id * 8 + house }); free -= n; }
+      // At the quarter days there is a feast, and somebody will always shoot for the ale.
+      const feast = s.tick % SEASON < 130;
+      if (season !== 3 && (feast || (free >= 1 && Math.floor(s.tick / 60) % 3 === house % 3))) for (const b of dale.buildings) if (b.kind === 'butts' && b.up) { const [x, y] = this.ground.flat(b.node); const n = Math.max(feast ? 2 : 1, Math.min(4, Math.ceil(free / 2))); practice.push({ x, y, level: b.level, n, id: b.id * 8 + house }); free -= n; }
       for (const b of dale.buildings) if (free >= 1 && isHome(b) && hash(b.id, Math.floor(s.tick / 400)) < 0.7) {
         const [x, y, d] = this.ground.at(b.node);
         const a = ANCHORS(b.kind, b.level, this.variant(b)).work;
@@ -1141,7 +1143,7 @@ export class Scene {
           drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived, alarm: alarm[house], shut: held });
           g.translate(-x, -y);
         }
-        if (fire > 0.01) { g.translate(x, y); drawFire(g, b.kind, b.level, v, fire, t + b.id, wind(t, x, y)); g.translate(-x, -y); }
+        if (fire > 0.01) { const down = b.up ? 0 : 15; g.translate(x, y + down); drawFire(g, b.kind, b.level, v, fire, t + b.id, wind(t, x, y)); g.translate(-x, -y - down); }
         g.globalAlpha = 1;
       });
       if (b.kind === 'bridge' && b.up) { const w = this.bridge(b, lies); add(w.d - 20, () => body(w.kept, w.x, w.y)); }
@@ -1297,7 +1299,7 @@ export class Scene {
         goers.push(who);
       }
     }
-    if (s.war && (s.war.bands.length || this.hosts.busy || this.lie.practice.length || all.some(q => q.d.guard?.shut || q.d.guard?.men.bill || q.d.guard?.men.bow || q.d.guard?.men.horse || (q.d.guard?.post ?? -1) >= 0))) this.hosts.muster({ s, dales: all.map(q => q.d), bands: this.trouble.bands, g, h, t, dt, clock, passed, season, size, near, frame: this.frame, seen, add, folk, beasts, ponies, smokes, splash, heap: goods => this.heap(goods, season), practice: close ? this.lie.practice : [] });
+    if (s.war && (s.war.bands.length || this.hosts.busy || this.lie.practice.length || all.some(q => q.d.guard?.shut || q.d.guard?.men.bill || q.d.guard?.men.bow || q.d.guard?.men.horse || (q.d.guard?.post ?? -1) >= 0))) this.hosts.muster({ s, dales: all.map(q => q.d), bands: this.trouble.bands, dry: [0, 0], g, h, t, dt, clock, passed, season, size, near, frame: this.frame, seen, add, folk, beasts, ponies, smokes, splash, heap: goods => this.heap(goods, season), practice: close ? this.lie.practice : [] });
     // Two who pass on the road look at each other and nod.
     if (near && !still) for (let i = 0; i < goers.length; i++) for (let j = i + 1; j < goers.length; j++) {
       const [a, b] = [goers[i], goers[j]];

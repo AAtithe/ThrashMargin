@@ -48,7 +48,7 @@ export function drawLivePart(g: G, l: Live, s: LiveState): void {
     case 'boat': boat(g, l, s); break;
     case 'beast': if (!l.shut || s.shut) beast(g, l, s); break;
     case 'beacon': if (s.alarm) beacon(g, l, s); break;
-    case 'leaves': leaves(g, l, s); break;
+    case 'leaves': if (s.shut || !l.only) leaves(g, l, s); break;
     case 'heads': if (s.shut) heads(g, l, s); break;
     case 'steam': if (s.on) steam(g, l, s); break;
     case 'ripple': ripple(g, l, s); break;

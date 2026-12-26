@@ -941,6 +941,8 @@ export function castPerson(shade: Ctx, o: Person): void {
   shade.moveTo(h[0] + 2 * k, h[1]); shade.ellipse(h[0], h[1], 2.2 * k, 1.8 * k, 0.3, 0, TAU);
   // His weight on the ground, close under him.
   if (!z) { shade.moveTo(o.x + 3 * k, o.y); shade.ellipse(o.x, o.y + 0.2, 3 * k, 1.3 * k, 0, 0, TAU); }
+  // A pole twice his own height throws the longest shadow of all.
+  if (o.arms && !load && !o.arms.plain && o.arms.arm !== 'bow') { if (o.act === 'guard' || o.arms.lead) quad(at(2.6, 2.4, 0), at(3, 2.4, o.arms.lead ? 33 : 22), 0.55, 0.45); else if (!o.act) quad(at(4.6, 2.4, 9), at(-5, 3, 25), 0.55, 0.5); }
   if (load) {
     const c = CARRY[load];
     if (c === 'long') { const n = LONG[load]! / 2; quad(at(-n, 2, 17), at(n, 2, 17), 1.4, 1.4); }

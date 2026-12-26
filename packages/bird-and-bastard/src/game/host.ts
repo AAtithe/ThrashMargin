@@ -43,7 +43,7 @@ interface Man extends Tread {
   /** On his way home, and gone when he gets there. */
   to?: P2; until?: number;
 }
-interface Host { men: Man[]; seen: number; fought: number; routed: boolean; prey: 'cow' | 'sheep'; next: number; cheer: number; who: number; house: number }
+interface Host { men: Man[]; seen: number; fought: number; routed: boolean; prey: 'cow' | 'sheep'; next: number; cheer: number; who: number; house: number; /** The last beat on which those within shot back. */ volley: number }
 /** Where a man should be, which way he looks, and what he does there. */
 interface Place { x: number; y: number; dx: number; dy: number; act?: Person['act']; lift?: number; over?: number; load?: Good | null; foot?: boolean; run?: boolean; hide?: boolean; aim?: number; march?: boolean }
 interface Fallen { x: number; y: number; id: number; arm: Arm; house: number; at: number; tick: number; dx: number }
@@ -64,6 +64,8 @@ export interface Muster {
   smokes: { x: number; y: number; k: number; id: number }[];
   splash: { x: number; y: number; id: number }[];
   heap: (goods: readonly Good[]) => Kept | null;
+  /** Where whoever is being placed has his middle, on dry land. */
+  dry: P2;
   /** The bands that may be seen (warread.ts, inView). */
   bands: readonly Band[];
   /** Those with nothing to do on a holy day, at each of the butts. */
@@ -157,12 +159,23 @@ export class Hosts {
     return [x, y];
   }
 
+  /** The nearest place to this one that is not in somebody's yard. */
+  private out(p: Place): Place {
+    for (const [bx, by, w, h] of this.walls.at) {
+      const [dx, dy] = [(p.x - bx) / w, (p.y - by) / h];
+      if (dx > 1 || dx < -1 || dy > 1 || dy < -1) continue;
+      const q = Math.hypot(dx, dy);
+      if (q < 1) { const k = 1.03 / Math.max(q, 0.05); p.x = bx + dx * k * w; p.y = by + dy * k * h; }
+    }
+    return p;
+  }
+
   // ------------------------------------------------------------------------------------------------------ who they are
 
   /** The men of a band by name, as near as may be the same as they were last frame. */
   private host(key: string, men: Men, who: number, c: Muster, at: P2, struck: boolean, from?: (i: number) => P2): Host {
     let h = this.hosts.get(key);
-    if (!h) { h = { men: [], seen: 0, fought: -99, routed: false, prey: 'cow', next: 0, cheer: 0, who, house: 0 }; this.hosts.set(key, h); }
+    if (!h) { h = { men: [], seen: 0, fought: -99, routed: false, prey: 'cow', next: 0, cheer: 0, who, house: 0, volley: -1 }; this.hosts.set(key, h); }
     h.seen = c.frame;
     for (const arm of ['horse', 'bill', 'bow'] as const) {
       const have = h.men.filter(m => m.arm === arm && !m.to);
@@ -297,11 +310,12 @@ export class Hosts {
 
   /** Standing about in one place, the banner in front. */
   private crowd(c: Muster, h: Host, house: number, [x, y]: P2, [fx, fy]: P2, here: (n: number) => boolean = () => true, tight = false): void {
+    c.dry = [x, y];
     const all = h.men.filter(m => !m.to);
     const wide = clamp(Math.ceil(Math.sqrt(all.length * 2.4)), 2, 10);
     const m0 = Math.hypot(fx, fy) || 1;
     const [ux, uy] = [fx / m0, fy / m0];
-    const sad = this.fallen.filter(q => q.house === house && Math.hypot(q.x - x, q.y - y) < 190 && c.s.tick - q.tick < 240 && c.t - q.at > 2);
+    const sad = this.fallen.filter(q => q.house === house && Math.hypot(q.x - x, q.y - y) < 190 && c.s.tick - q.tick < 240 && c.t - q.at > 2).slice(0, 3);
     // Loosely, and never quite square to us.
     const skew = Math.abs(ux) > 0.7 ? 0.42 : 0;
     let n = -1;
@@ -317,7 +331,7 @@ export class Hosts {
       const by = n ? sad[Math.floor((n - 1) / 2)] : undefined;
       if (by && m.arm !== 'horse' && n <= sad.length * 2) { const k = n % 2 ? -1 : 1; return { x: by.x + k * 11, y: by.y - 2 + (n % 2) * 3, dx: -k, dy: 0.2, act: 'kneel' }; }
       if (h.cheer > c.t) p.act = 'cheer';
-      return p;
+      return this.out(p);
     });
   }
 
@@ -328,7 +342,7 @@ export class Hosts {
     const key = `${f.node}/${f.a}/${f.b}/${f.sideB}`;
     let q = this.fields.get(key);
     if (!q) {
-      const [x, y] = this.open(c, ...this.ways.spot(f.node));
+      const [x, y] = this.open(...this.ways.spot(f.node));
       const foe = this.hosts.get(f.a === b.id ? (f.b ? `b${f.b}` : `g${f.sideB}`) : `b${f.a}`);
       const own = this.hosts.get(`b${b.id}`);
       let [ux, uy] = [here.dx, here.dy];
@@ -347,14 +361,14 @@ export class Hosts {
   }
 
   /** The clearest ground within a few paces: nobody draws up a line across a mill. */
-  private open(c: Muster, x: number, y: number): P2 {
-    const walls: P2[] = c.dales.flatMap(d => d.buildings.map(b => this.ground.flat(b.node))).filter(p => Math.hypot(p[0] - x, p[1] - y) < 380);
+  private open(x: number, y: number): P2 {
+    const walls = this.walls.at.filter(p => Math.hypot(p[0] - x, p[1] - y) < 380);
     let best: P2 = [x, y];
     let top = -1e9;
-    for (const r of [0, 40, 80]) for (let i = 0; i < (r ? 12 : 1); i++) {
+    for (const r of [0, 40, 80, 120, 160]) for (let i = 0; i < (r ? 12 : 1); i++) {
       const [px, py] = [x + Math.cos(i * 0.524) * r, y + Math.sin(i * 0.524) * r * 0.8];
       let q = -r * 0.7;
-      for (const [i2, j2] of [[0, 0], [-60, -45], [60, 45], [-60, 40], [60, -40]]) { if (this.ground.isWater(px + i2, py + j2)) q -= 70; for (const w of walls) { const m = Math.hypot((w[0] - px - i2) * 0.8, w[1] - py - j2); if (m < 78) q -= 78 - m; } }
+      for (const [i2, j2] of [[0, 0], [-60, -45], [60, 45], [-60, 40], [60, -40]]) { if (this.ground.isWater(px + i2, py + j2)) q -= 170; for (const [wx, wy, ww, wh] of walls) { const m = Math.hypot((wx - px - i2) / ww, (wy - py - j2) / wh); if (m < 1.6) q -= (1.6 - m) * 70; } }
       if (q > top) { top = q; best = [px, py]; }
     }
     return best;
@@ -362,6 +376,7 @@ export class Hosts {
 
   private line(c: Muster, h: Host, house: number, f: Fight, q: Field, way: -1 | 1): void {
     const { t, clock } = c;
+    c.dry = [q.x, q.y];
     const all = h.men.filter(m => !m.to);
     const arrows = f.round < 2;
     // The last of the shooting, and then they come on at a run.
@@ -380,18 +395,18 @@ export class Hosts {
     this.place(c, h, lead, house, m => {
       const i = seat.get(m.id) ?? -1;
       const shooter = arrows && m.arm === 'bow';
-      const spread = m.arm === 'horse' ? 17 : 14.6;
+      const spread = m.arm === 'horse' ? 22 : 14.6;
       const rank = i < 0 ? 1.5 : shooter ? 1.7 : Math.floor(i / front);
       const file = i < 0 ? 0 : shooter ? i - (order.length - bows) - (bows - 1) / 2 : (i % front) - (Math.min(front, order.length - Math.floor(i / front) * front) - 1) / 2;
       const push = near > 0.9 ? Math.sin(t * 0.9 + file * 0.7) * 4.5 * (way > 0 ? 1 : -1) : 0;
-      const back = gap + rank * 19 + (hash(m.id, 6) - 0.5) * 6;
+      const back = gap + (m.arm === 'horse' ? 5 : 0) + rank * (m.arm === 'horse' ? 30 : 19) + (hash(m.id, 6) - 0.5) * 6;
       const s = file * spread + (hash(m.id, 7) - 0.5) * 5;
       const p: Place = { x: q.x - ux * back + (vx + Math.sign(vy) * 0.42) * s + q.ux * push, y: q.y - uy * back + vy * s * 0.86 + q.uy * push, dx: ux, dy: uy + (hash(m.id, 8) - 0.5) * 0.3, run: near > 0.05 && near < 1 };
       if (shooter) { p.act = near > 0.3 ? 'hold' : 'loose'; p.aim = 0.5; this.loosed(c, m, p, [q.x + ux * (58 + hash(m.id, Math.floor(t)) * 40), q.y + uy * 60 + (hash(Math.floor(t * 3), m.id) - 0.5) * 100], 0); }
       else p.act = near < 1 && arrows ? 'brace' : rank < 1 ? 'strike' : 'brace';
       if (m.id === lead) p.act = 'guard';
       if (t - m.hit < 0.9 && t > m.hit) p.act = 'reel';
-      return p;
+      return this.out(p);
     });
   }
   /** Send off an arrow at the moment his string goes. */
@@ -408,24 +423,28 @@ export class Hosts {
   private work(c: Muster, b: Band, h: Host, house: number, x: Building): void {
     const { t, clock } = c;
     const [bx, by] = this.ground.flat(x.node);
-    const w = RULES[x.kind].size > 1 ? 54 : 38;
+    c.dry = [bx, by + 10];
+    const hall = x.kind === 'hall';
+    const w = hall ? 98 : RULES[x.kind].size > 1 ? 54 : 38;
+    // How far before its middle the ground is clear of it.
+    const fore = hall ? 66 : 25;
     const k = clamp((clock - b.t0) / Math.max(1, b.t1 - b.t0));
     const burn = b.aim === 'burn';
     const goods = GOODS.filter(g => x.stock[g] > 0 && g !== 'peat' && g !== 'stone' && g !== 'timber');
     const herd = !burn && (x.kind === 'vaccary' || x.kind === 'sheepfold') ? Math.min(10, 2 + x.level * 2) : 0;
-    const heap: P2 = [bx - w - 20, by + 34];
+    const heap: P2 = [bx - (hall ? 46 : w + 20), by + fore + (hall ? 34 : 9)];
     const n0 = h.men.filter(m => !m.to).length;
     let n = -1;
     let down = 0;
     this.place(c, h, h.men[0]?.id ?? 0, house, m => {
       n++;
-      const ring = (): Place => { const a = Math.PI * (0.05 + 0.9 * frac(n * 0.382 + 0.2)); const r = w + 26 + hash(m.id, 6) * 16; return { x: bx + Math.cos(a) * r * 1.15, y: by + 12 + Math.sin(a) * r * 0.72, dx: Math.cos(a), dy: Math.sin(a) * 0.6 + 0.2, act: 'guard' }; };
-      if (n === 0) return { x: bx + w * 0.5, y: by + w * 0.72 + 14, dx: 0.4, dy: 1, act: 'guard' };
+      const ring = (): Place => { const a = Math.PI * (0.05 + 0.9 * frac(n * 0.382 + 0.2)); const r = w + 26 + hash(m.id, 6) * 16; return { x: bx + Math.cos(a) * r * 1.15, y: by + 12 + Math.sin(a) * r * (hall ? 0.86 : 0.72), dx: Math.cos(a), dy: Math.sin(a) * 0.6 + 0.2, act: 'guard' }; };
+      if (n === 0) return { x: bx + w * 0.5, y: by + (hall ? 96 : w * 0.72 + 14), dx: 0.4, dy: 1, act: 'guard' };
       if (burn) {
         const torches = Math.min(5, Math.max(1, Math.ceil(n0 / 3)));
         if (n > torches || k > 0.72) return ring();
         const u = (n - 0.5) / torches;
-        const p: Place = { x: bx + (u - 0.5) * w * 1.7, y: by + 30 + Math.sin(u * Math.PI) * 12, dx: (0.5 - u) * 0.9, dy: -1, act: 'torch', foot: true };
+        const p: Place = { x: bx + (u - 0.5) * w * 1.7, y: by + fore + 5 + Math.sin(u * Math.PI) * 12, dx: (0.5 - u) * 0.9, dy: -1, act: 'torch', foot: true };
         if (m.arm === 'horse') down++;
         // The brand leaves his hand as his arm comes over.
         const T = 3.2 * (0.94 + offOf(m.id) * 0.12);
@@ -434,7 +453,7 @@ export class Hosts {
         if (c.dt > 0 && frac(q) > 0.46 && frac(q) < 0.6 && m.shot !== turn) { if (m.shot >= 0 && m.pace < 0.4) this.flights.push({ x0: m.x, y0: m.y - 3, z0: 20, x1: bx + (u - 0.5) * w * 0.9, y1: by - 2, z1: 26, at: t, long: 0.75, stay: 1.2, brand: true }); m.shot = turn; }
         return p;
       }
-      const door: P2 = [bx + 5, by + 25];
+      const door: P2 = [bx + 5, by + fore];
       if (n <= Math.ceil(n0 / 5) && k < 0.32) { if (m.arm === 'horse') down++; return { x: door[0] + (n % 2 ? -11 : 11) * (1 + Math.floor((n - 1) / 2)), y: door[1] + 3, dx: n % 2 ? 1 : -1, dy: -0.7, act: 'chop', foot: true }; }
       if (goods.length && n % 2 && n < 12) {
         // Out with a load, and back for another.
@@ -495,6 +514,7 @@ export class Hosts {
   private sit(c: Muster, h: Host, id: number, house: number, x: Building, siege: Siege | undefined): void {
     const { t, g } = c;
     const [bx, by] = this.ground.flat(x.node);
+    c.dry = [bx, by + 10];
     const n0 = h.men.filter(m => !m.to).length;
     const camp = this.camp(c, x, n0);
     const since = siege ? c.clock - siege.since : 999;
@@ -553,7 +573,7 @@ export class Hosts {
     const lord = camp.tents[1] ?? camp.tents[0];
     if (lord) for (let i = 0; i < mounts; i++) { const [px, py] = [lord.x - 30 + (i % 3) * 20, lord.y - 24 - Math.floor(i / 3) * 14]; const y = this.high(px, py); if (c.seen(px, y)) c.beasts.push({ kind: 'pony', x: px, y, d: py, id: id * 7 + i, roam: 0.25, t }); }
     // Those within shoot back.
-    if (c.dt > 0) { const q = Math.floor(t / 1.7); const p = h.men[Math.floor(hash(q, 5) * h.men.length)]; if (q !== h.next && p && hash(q, id) < 0.6 && c.seen(p.px, p.py)) this.flights.push({ x0: bx - 8, y0: by + 4, z0: 44 + x.level * 9, x1: p.x + (hash(q, 7) - 0.5) * 46, y1: p.y + (hash(q, 8) - 0.5) * 30 - 6, z1: 0, at: t, long: 0.8, stay: 7 }); h.next = Math.max(h.next, q); }
+    if (c.dt > 0) { const q = Math.floor(t / 1.7); const p = h.men[Math.floor(hash(q, 5) * h.men.length)]; if (q !== h.volley && p && hash(q, id) < 0.6 && c.seen(p.px, p.py)) this.flights.push({ x0: bx - 8, y0: by + 4, z0: 44 + x.level * 9, x1: p.x + (hash(q, 7) - 0.5) * 46, y1: p.y + (hash(q, 8) - 0.5) * 30 - 6, z1: 0, at: t, long: 0.8, stay: 7 }); h.volley = q; }
   }
 
   // -------------------------------------------------------------------------------------------------------- the levy
@@ -584,7 +604,7 @@ export class Hosts {
     if (!hall) return;
     const [hx, hy] = this.ground.flat(hall.node);
     const at: P2 = gd.post >= 0 && gd.post !== hall.node ? this.ways.spot(gd.post) : [hx + 6, hy + 92];
-    const camp = this.stand(c, house, at);
+    const camp = this.stand(house, at);
     // The place you chose is marked whether or not anybody has got there.
     if (house === 0 && gd.post >= 0 && gd.post !== hall.node) this.plant(c, at[0], at[1], 0);
     const f = fights.find(q => !q.b && q.sideB === house);
@@ -611,11 +631,11 @@ export class Hosts {
     this.crowd(c, h, house, camp, face, n => c.dt === 0 || in_ >= 1 || in_ * 1.3 > n / h.men.length, !!foe);
   }
   /** The open ground by a post, where so many can stand: worked out once for each place. */
-  private stand(c: Muster, house: number, at: P2): P2 {
+  private stand(house: number, at: P2): P2 {
     const key = `${at[0]}/${at[1]}/${this.walls.of}`;
     const old = this.stands.get(house);
     if (old?.key === key) return old.at;
-    const q = this.open(c, ...at);
+    const q = this.open(...at);
     this.stands.set(house, { key, at: q });
     return q;
   }
@@ -662,6 +682,8 @@ export class Hosts {
       const m = h.men[i];
       const p: Place = m.to ? { x: m.to[0], y: m.to[1], dx: 0, dy: 1, run: h.routed } : where(m) ?? { x: m.x, y: m.y, dx: 0, dy: 1 };
       if (p.hide) { m.hid = true; continue; }
+      // Nobody takes his stand in the river: he comes in toward the rest until he has grass under him.
+      if (!p.march && !m.to) for (let k = 0; k < 4 && this.ground.isWater(p.x, p.y); k++) { p.x += (c.dry[0] - p.x) * 0.3; p.y += (c.dry[1] - p.y) * 0.3; }
       let far = Math.hypot(p.x - m.x, p.y - m.y);
       // Turned out of his own door, he starts from there; anybody else who has not been seen before is simply where he is.
       if (dt === 0 || far > 700 || m.snap) { m.x = p.x; m.y = p.y; far = 0; m.pace = p.march ? 1 : 0; m.a = Math.atan2(p.dy, p.dx); m.lift = p.lift ?? 0; m.v = 0; }
@@ -788,6 +810,7 @@ export class Hosts {
       const go = Math.min(far, dt * v + Math.max(0, passed - dt * 10) * 5);
       if (far < 4) { this.runners.splice(i, 1); continue; }
       r.x += (dx / far) * go; r.y += (dy / far) * go;
+      [r.x, r.y] = this.round(r.x, r.y, r.to[0], r.to[1]);
       r.a = Math.atan2(dy, dx) + Math.sin(t * 1.1 + r.id) * 0.16;
       this.tread(r, go, STRIDE * c.size, dt);
       r.pace = 1;
