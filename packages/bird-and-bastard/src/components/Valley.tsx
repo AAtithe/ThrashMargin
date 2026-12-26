@@ -115,7 +115,7 @@ function HouseCard({ state: s, act, i, h, look, see, plan }: Props & { i: number
   );
 }
 
-export function ValleyPanel({ state: s, act, look, see }: Props & { look: (manor: number) => void; /** Show a node, and follow a band that stands there. */ see: (node: number, band?: number) => void }) {
+export function ValleyPanel({ state: s, act, look, see }: Props & { look: (manor: number) => void; /** Show a node, and follow a band that stands there. */ see: (node: number, band?: number, stay?: boolean) => void }) {
   // Planning a raid takes the panel over until it is ordered or thought better of.
   const [against, setAgainst] = useState<number | null>(null);
   const r = s.realm!;
@@ -124,7 +124,7 @@ export function ValleyPanel({ state: s, act, look, see }: Props & { look: (manor
   const near = l.manors.filter(m => r.owner[m.id] < 0 && borders(l, s.holds!, m.id));
   const forSale = near.filter(m => r.sale.some(x => x.manor === m.id));
   const waste = near.filter(m => r.owner[m.id] === WASTE && !r.walling.some(w => w.manor === m.id));
-  if (against !== null && s.war && !r.houses[against - 1].failed) return <RaidPlan state={s} act={act} house={against} back={() => setAgainst(null)} look={see} />;
+  if (against !== null && s.war && !r.houses[against - 1].failed) return <RaidPlan state={s} act={act} house={against} back={() => setAgainst(null)} look={n => see(n, undefined, true)} />;
   const go = (id: number, text: string) => <li key={`${id}${text}`}><button type="button" onClick={() => look(id)}>{text}</button></li>;
   return (
     <>

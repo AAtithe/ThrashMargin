@@ -9,20 +9,27 @@ import { refusal } from '../sim/orders';
 import { houseName } from '../sim/realm';
 import { RULES, yearOf } from '../sim/rules';
 import { when } from './Panels';
-import { count, feudWith, raidForecast, raidTargets, termsOf } from '../sim/war';
+import { count, feudWith, noMen, raidForecast, raidTargets, termsOf } from '../sim/war';
+import { kindName } from '../sim/warfare';
+import { percyAward } from '../sim/warpeace';
+import { PERCY_FEE, RAID_HEAT, SIEGE_HEAT, WAR_FROM, WAR_TIER } from '../sim/warrules';
 import type { BandAim, GameAction, GameState, Men } from '../sim/types';
 
 interface Order { state: GameState; act: (a: GameAction) => boolean | void }
 
 /** What a feud comes to as it heats: where it stands on the bar, and what follows. */
 export const HEATS: { at: number; says: string }[] = [
-  { at: 25, says: 'they may raid you' },
-  { at: 75, says: 'they may besiege you' },
+  { at: RAID_HEAT, says: 'they may raid you' },
+  { at: SIEGE_HEAT, says: 'they may besiege you' },
 ];
 
 export function FeudCard({ state: s, act, i, look, plan }: Order & { i: number; look: (node: number, band?: number) => void; plan: () => void }) {
   const f = feudWith(s, i);
   const terms = f ? termsOf(s, i) : null;
+  const award = f ? percyAward(s, f) : 0;
+  // What stands in the way whatever men were sent, told before anybody plans it.
+  const d = s.realm!.houses[i - 1];
+  const shy = s.tick < WAR_FROM || s.tier < WAR_TIER || d.dale.tier < WAR_TIER || d.wed > 0 || (!!f && (f.judged > s.tick || f.truce > s.tick)) ? refusal(s, { type: 'RAID', house: i, target: -1, men: noMen(), aim: 'lift' }) : null;
   const grudge = s.war!.grudge[i] ?? 100;
   const abroad = s.war!.bands.some(b => b.side === 0 && b.against === i);
   const next = f ? HEATS.find(h => f.heat < h.at) : undefined;
@@ -34,10 +41,10 @@ export function FeudCard({ state: s, act, i, look, plan }: Order & { i: number; 
           <h4>At feud since {yearOf(f.since)}</h4>
           <p>{upper(f.cause)}{/[.!?]$/.test(f.cause) ? '' : '.'}</p>
           <div className="bb-heat">
-            <Bar share={f.heat / 100} tone={f.heat >= 75 ? 'bad' : 'warn'} label={`Heat ${f.heat} of 100`} />
+            <Bar share={f.heat / 100} tone={f.heat >= SIEGE_HEAT ? 'bad' : 'warn'} label={`Heat ${f.heat} of 100`} />
             {HEATS.map(h => <i key={h.at} style={{ left: `${h.at}%` }} aria-hidden="true" />)}
           </div>
-          <p>Heat {f.heat} of 100{past ? `: ${past.says}` : ''}.{next ? ` At ${next.at}, ${next.says}.` : ''} Left alone, it cools a little each year.</p>
+          <p>Heat {f.heat} of 100{past ? `: ${past.says}` : ''}.{next ? ` At ${next.at}, ${next.says}.` : ''} Left alone, it cools by six a year.</p>
           <table className="bb-tally">
             <caption className="kit-sr-only">The tally of the feud</caption>
             <thead><tr><th scope="col">The tally</th><th scope="col">Done to them</th><th scope="col">Done to you</th></tr></thead>
@@ -49,20 +56,21 @@ export function FeudCard({ state: s, act, i, look, plan }: Order & { i: number; 
           </table>
           {f.truce > s.tick && <p className="bb-why" data-tone="good">There is a truce until {when(f.truce).toLowerCase()}. No blow is struck before then.</p>}
           {f.judged > s.tick && <p className="bb-why">Percy gives his word on it in {when(f.judged).toLowerCase()}.</p>}
-          {terms && (
+          {terms && f.truce <= s.tick && (
             <>
-              <p>{terms.says}</p>
+              {terms.willing && <p>{terms.says}</p>}
               <div className="bb-acts">
                 <Command state={s} act={act} order={{ type: 'SETTLE', house: i }} testid={`settle-${i}`}>{terms.pence === 0 ? 'Shake hands on it' : terms.youPay ? `Settle it: pay ${money(terms.pence)}` : `Settle it: they pay ${money(terms.pence)}`}</Command>
-                {!(f.judged > s.tick) && <Command state={s} act={act} order={{ type: 'ARBITRATE', house: i }} testid={`percy-${i}`}>Ask Percy to judge it</Command>}
+                <Command state={s} act={act} order={{ type: 'ARBITRATE', house: i }} testid={`percy-${i}`}>Put it to Percy, {money(PERCY_FEE)}</Command>
               </div>
+              <p className="bb-soft">He goes by the tally and leans to whoever stands well with him. As things are {award > 0 ? `you would pay ${money(award)}` : award < 0 ? `they would pay you ${money(-award)}` : 'neither would pay'}, at the next quarter day but one.</p>
             </>
           )}
         </>
       ) : <p className="bb-soft">There is no feud between you.</p>}
       {grudge < 100 && <p className="bb-soft">They remember a burning. Their favour can reach {grudge} and no more, until that fades.</p>}
       {abroad && <Abroad state={s} act={act} look={look} house={i} />}
-      <div className="bb-acts"><Button onClick={plan} data-testid={`raid-${i}`}>Ride against them</Button></div>
+      <div className="bb-acts"><Button disabled={shy !== null} disabledReason={shy ?? ''} onClick={plan} data-testid={`raid-${i}`}>Ride against them</Button></div>
     </div>
   );
 }
@@ -126,7 +134,7 @@ export function RaidPlan({ state: s, act, house, back, look }: Order & { house: 
       <div className="bb-orderbar">
         {sure && order ? (
           <>
-            <p><b>This cannot be taken back.</b> {upper(menWords(men))} against {name}.</p>
+            <p><b>This cannot be taken back.</b> {upper(menWords(men))} against {name}{f ? `, at a cost of ${costWords(f, name, true)}` : ''}.</p>
             <div className="bb-row">
               <Button tone="danger" disabled={no !== null} disabledReason={no ?? ''} onClick={() => { if (act(order) !== false) back(); else setSure(false); }} data-testid="raid-sure">Let them ride</Button>
               <Button onClick={() => setSure(false)}>Not yet</Button>
@@ -134,7 +142,7 @@ export function RaidPlan({ state: s, act, house, back, look }: Order & { house: 
           </>
         ) : (
           <>
-            <p>{f ? `${upper(menWords(men))}, ${f.odds} in 100.` : 'Nobody chosen yet.'}</p>
+            <p>{f ? `${upper(menWords(men))} to the ${kindName(at!)}: ${f.odds} in 100.` : 'Nobody chosen yet.'}</p>
             <Button tone="primary" disabled={!anyMen(men) || no !== null} disabledReason={no ?? ''} onClick={() => setSure(true)} data-testid="raid-send">{count(men) ? `Send ${count(men)}` : 'Send them'}</Button>
           </>
         )}
@@ -142,10 +150,11 @@ export function RaidPlan({ state: s, act, house, back, look }: Order & { house: 
     </>
   );
 }
-function costWords(f: { heat: number; favour: number; standing: number }, name: string): string {
+function costWords(f: { heat: number; favour: number; standing: number }, name: string, brief = false): string {
   const out: string[] = [];
   if (f.favour) out.push(`${Math.abs(f.favour)} of ${name}’s favour`);
   if (f.standing) out.push(`${Math.abs(f.standing)} of your standing with Percy`);
+  if (brief) return out.join(' and ') || 'nothing that anybody can see';
   const said = out.length ? `${out.join(', and ')}. ` : '';
   return `${said}${f.heat ? `The feud heats by ${f.heat}.` : ''}` || 'Nothing that anybody can see.';
 }

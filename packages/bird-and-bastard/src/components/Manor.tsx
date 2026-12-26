@@ -8,10 +8,8 @@ import { money } from '../sim/money';
 import { inStore } from '../sim/logistics';
 import { refusal } from '../sim/orders';
 import { GOOD_NAME, RENTS, WAGES, YEAR } from '../sim/rules';
-import type { Account, Building, GameAction, GameState, Good, PurseLine, Rent, Wage } from '../sim/types';
+import type { Account, Building, GameAction, GameState, Good, Rent, Wage } from '../sim/types';
 
-/** Men and war stand in the discharge like any other outlay, in the dales that have any. */
-const SPENT: readonly PurseLine[] = OUT.includes('war') ? OUT : [...OUT, 'war'];
 const quarter = (tick: number) => ['spring', 'summer', 'autumn', 'winter'][Math.floor((tick % YEAR) / 600)];
 
 function Stepper({ label, value, none, least, onChange }: { label: string; value: number; none: string; least: number; onChange: (n: number) => void }) {
@@ -103,7 +101,7 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
   if (!a) return null;
   const manor = s.setup.manor;
   const charge = IN.reduce((n, k) => n + a.purse[k], a.opened);
-  const spent = SPENT.reduce((n, k) => n + a.purse[k], 0);
+  const spent = OUT.reduce((n, k) => n + a.purse[k], 0);
   const road = a.held?.kind === 'path' && s.roads.some(r => r.id === a.held!.road) ? a.held.road : 0;
   const stock = a.stock.filter(l => l.had || l.made || l.in || l.left);
   return (
@@ -122,7 +120,7 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
             </tbody></table></div>
             <div><h3>Discharge</h3>
             <table><tbody>
-              {SPENT.filter(k => a.purse[k]).map(k => <tr key={k}><td>{LINE_NAME[k]}</td><td>{money(a.purse[k])}</td></tr>)}
+              {OUT.filter(k => a.purse[k]).map(k => <tr key={k}><td>{LINE_NAME[k]}</td><td>{money(a.purse[k])}</td></tr>)}
               <tr className="t"><td>Properly spent</td><td>{money(spent)}</td></tr>
               <tr className="t"><td>In the strongbox</td><td>{money(a.closed)}</td></tr>
             </tbody></table></div></div>

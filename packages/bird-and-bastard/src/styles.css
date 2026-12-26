@@ -225,6 +225,8 @@ body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--k
 .bb-rail { width: 82px; flex: none; border-right: 1px solid var(--oak-edge); padding: 8px 7px; overflow-y: auto; scrollbar-width: none; z-index: 4; }
 .bb-trades { display: grid; gap: 6px; }
 .bb-trade-btn { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 5px 2px 4px; border: 1px solid var(--rule); border-radius: 5px; background: var(--wood-2); text-align: center; font-weight: 700; font-size: 0.95rem; line-height: 1.15; transition: border-color var(--quick) ease, color var(--quick) ease, background-color var(--quick) ease, transform 0.09s ease; }
+.bb-trade-btn { position: relative; }
+.bb-trade-btn .bb-lamp { position: absolute; top: 5px; right: 6px; width: 11px; height: 11px; box-shadow: 0 0 0 1.5px var(--oak-deep); }
 .bb-trade-btn:hover { border-color: var(--oak-edge); background: var(--wood-3); }
 .bb-trade-btn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px var(--drop); }
 .bb-trade-btn[data-on] { border-color: var(--brass); color: var(--brass-ink); background: var(--well); box-shadow: inset 0 2px 4px var(--drop); }
@@ -440,17 +442,19 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-war { flex: none; z-index: 4; border-bottom: 1px solid var(--alarm-edge); max-height: 46%; overflow-y: auto; background-color: var(--alarm); --wood-2: rgba(0, 0, 0, 0.28); --kit-surface: rgba(0, 0, 0, 0.28); --kit-rule: var(--alarm-edge); --kit-text-soft: var(--news-ink); --ink-soft: var(--news-ink); --wood-3: rgba(0, 0, 0, 0.45); --bad: var(--mark); animation: bb-fade 0.25s ease; }
 .bb-war ul { list-style: none; margin: 0; padding: 0; }
 .bb-alarm { display: flex; align-items: center; gap: 8px 22px; padding: 9px 14px; }
-.bb-alarm + .bb-alarm { border-top: 1px solid var(--alarm-edge); }
+.bb-alarm + .bb-alarm, ul:not(:empty) + .bb-alarm { border-top: 1px solid var(--alarm-edge); }
 .bb-alarm-says { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 18px; align-items: baseline; }
 .bb-alarm-says p { margin: 0; line-height: 1.3; }
 .bb-alarm-says > .bb-warbar, .bb-alarm-says > .bb-fight { grid-column: 1 / -1; margin-top: 4px; }
 .bb-alarm-who { font-family: var(--fell); font-size: 1.32rem; }
 .bb-alarm-who b { font-weight: 400; }
 .bb-alarm-who span { font-family: var(--kit-font); font-size: 1.06rem; font-weight: 700; }
-.bb-alarm-acts { display: flex; gap: 6px; align-items: flex-start; flex: none; max-width: 58%; }
+.bb-alarm-acts { display: flex; gap: 6px; align-items: flex-start; flex: none; max-width: 60%; }
 .bb-alarm-acts .kit-btn { min-height: 40px; white-space: nowrap; }
 .bb-alarm-acts .kit-btn-wrap { flex: 0 1 auto; }
-.bb-alarm-acts .kit-reason { max-width: 21ch; }
+.bb-alarm-acts .kit-reason { max-width: 32ch; }
+.bb-war[data-first] { max-height: 66%; }
+.bb-alarm-locked { margin: 0; max-width: 26ch; line-height: 1.3; align-self: center; }
 .bb-alarm-note { margin: 0; padding: 0 14px 8px; }
 .bb-first { display: flex; gap: 8px 20px; align-items: center; padding: 11px 14px; background: var(--paper); color: var(--paper-ink); --kit-accent: var(--paper-ink); --kit-on-accent: var(--paper); --kit-focus: var(--paper-ink); }
 .bb-first p { margin: 0; max-width: 88ch; line-height: 1.4; }
@@ -461,12 +465,16 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-fight small { font-size: 0.95rem; }
 
 .bb-reckoning { pointer-events: auto; margin: 0 0 9px 10px; width: min(440px, calc(100% - 20px)); max-height: 40vh; overflow-y: auto; padding: 11px 14px 12px; border: 1px solid var(--rule-strong); border-radius: 7px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); animation: bb-in-left 0.3s var(--ease); }
+/* The same news is in the reckoning: it is not said twice in one corner. */
+.bb-reckoning + .bb-feed { display: none; }
+.bb-alarm-says > .bb-alarm-else { grid-column: 1 / -1; font-size: 0.96rem; }
+.bb-fight-ground { grid-column: 1 / -1; white-space: normal !important; font-size: 0.96rem; }
 .bb-reckoning h2 { font-family: var(--fell); font-weight: 400; font-size: 1.32rem; line-height: 1.1; margin: 0 0 4px; color: var(--title); }
+.bb-reckoning p { margin: 2px 0; }
 .bb-reckoning .kit-btn { min-height: 40px; margin-top: 8px; }
 
 /* A ring round the place or the band last asked after. */
 .bb-game[data-ring] .bb-mark::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--mark); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--on-mark), inset 0 0 0 1.5px var(--on-mark); animation: bb-ring 1.1s ease-out infinite; }
-.bb-game[data-posting] canvas.bb-dale { cursor: crosshair; }
 .bb-radar-band { position: absolute; width: 15px; height: 15px; margin: -8px 0 0 -8px; line-height: 0; pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7)); }
 
 /* The Guard panel. */
@@ -490,6 +498,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-cost-of-it dl { margin: 0; }
 .bb-cost-of-it dl > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 0 10px; padding: 6px 0; border-top: 1px solid var(--rule); line-height: 1.3; }
 .bb-cost-of-it dl > div:first-child { border-top: 0; }
+.bb-cost-of-it dl > [data-wide] { grid-template-columns: minmax(0, 1fr); }
+.bb-build [data-wide] ul.bb-leaves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 10px; margin-top: 2px; line-height: 1.15; }
 .bb-cost-of-it dt { color: var(--ink-soft); }
 .bb-cost-of-it dd { margin: 0; }
 .bb-cost-of-it dd p { margin: 0; }
@@ -515,7 +525,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-bands .bb-warbar { margin: 5px 0 7px; }
 
 /* A feud, as an account between two houses. */
-.bb-feud { margin-top: 10px; }
+.bb-feud { margin: 10px 0 14px; }
 .bb-feud h4 { font-family: var(--fell); font-weight: 400; font-size: 1.12rem; line-height: 1.1; margin: 10px 0 2px; color: var(--title); }
 .bb-heat { position: relative; margin: 7px 0; }
 .bb-heat > i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
@@ -526,6 +536,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-tally td { font-weight: 700; }
 
 /* The lobby. */
+.bb-page .kit-hint { font-size: 0.92rem; line-height: 1.35; }
 .bb-tale { border-top: 1px solid var(--ui-rule); margin-top: 40px; padding-top: 24px; max-width: 68ch; }
 .bb-tale p { margin: 0 0 12px; }
 .bb-page { background: var(--ui-ground); min-height: 100vh; display: flex; flex-direction: column; }
@@ -627,8 +638,6 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-more { border-radius: 0; border-width: 1px 0 0 1px; }
   .bb-game[data-sheet] .bb-zoom { display: none; }
   .bb-alert-bar { flex: none; margin: 0 !important; border-width: 0 0 2px; border-radius: 0; line-height: 1.3; }
-  .bb-trade-btn { position: relative; }
-  .bb-trade-btn .bb-lamp { position: absolute; top: 5px; right: 6px; width: 11px; height: 11px; }
   .bb-supply { flex: 1; min-width: 0; padding: 5px 5px 0; gap: 5px; border-width: 1px 0 0; border-radius: 0; scrollbar-width: none; }
   .bb-supply li { padding-bottom: 5px; }
   .bb-supply button { padding: 3px 10px 5px; min-height: 40px; }
@@ -639,9 +648,12 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-alarm-acts { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bb-alarm-acts .kit-btn, .bb-alarm-acts .kit-btn-wrap { width: 100%; }
   .bb-alarm-acts .kit-btn { padding-inline: 6px; }
-  .bb-alarm-acts .kit-reason { max-width: none; }
+  .bb-alarm-acts .kit-reason, .bb-alarm-locked { max-width: none; }
+  /* The ground matters more than the larder while there is trouble. */
+  .bb-war ~ .bb-body .bb-strip { display: none; }
   .bb-alarm-note { padding: 0 10px 7px; }
-  .bb-fight > div { grid-template-columns: auto minmax(20px, 1fr); }
+  .bb-build[data-testid="guard"] .bb-turnback + .bb-soft { display: none; }
+  .bb-fight > div { align-content: start; grid-template-columns: auto minmax(20px, 1fr); }
   .bb-fight p { grid-column: 1 / -1; }
   .bb-fight p + .bb-warbar { grid-column: 1 / -1; }
   .bb-first { flex-direction: column; align-items: stretch; padding: 9px 10px; }

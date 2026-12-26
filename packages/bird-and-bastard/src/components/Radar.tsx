@@ -13,9 +13,9 @@ import { manorsOf } from '../sim/land';
 import { mapFor } from '../sim/maps';
 import { dales } from '../sim/realm';
 import { seasonOf } from '../sim/rules';
-import { alarms } from '../sim/war';
+import { count, inView } from '../sim/war';
 import { SideMark, warKey } from './warwords';
-import type { Band, GameState } from '../sim/types';
+import type { GameState } from '../sim/types';
 
 /** What the map asks of the great view (Dale's handle): what it shows, in fractions of the ground, and going elsewhere. */
 export interface RadarView {
@@ -183,11 +183,16 @@ function paintLife(g: CanvasRenderingContext2D, s: GameState, G: Ground, land: H
 
 /** Bands abroad, over the small map: your own, and whoever a watch has seen. They go smoothly from step to step. */
 function Bands({ state: s }: { state: GameState }) {
-  const list = useMemo<Band[]>(() => [...s.war!.bands.filter(b => b.side === 0), ...alarms(s).map(a => a.band).filter(b => b.side !== 0)], [warKey(s)]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!list.length) return null;
+  const list = useMemo(() => inView(s), [warKey(s)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Your men at home, where they stand.
+  const g = s.guard!;
+  const post = count(g.men) && !g.shut ? (g.post >= 0 ? g.post : s.buildings[0].node) : -1;
+  if (!list.length && post < 0) return null;
   const G = groundFor(s.seed, s.setup.size);
+  const at = post < 0 ? null : G.at(post);
   return (
     <>
+      {at && <span className="bb-radar-band" data-testid="radar-post" style={{ left: `${(at[0] / G.w) * 100}%`, top: `${(at[1] / G.h) * 100}%`, /* Beside whoever they are fighting, and not under him. */ transform: s.war!.fights.some(f => f.sideB === 0 && !f.b) ? 'translateX(-11px)' : undefined }}><SideMark side={0} size={15} /></span>}
       {list.map(b => {
         const i = Math.min(b.i, b.path.length - 1);
         if (i < 0) return null;

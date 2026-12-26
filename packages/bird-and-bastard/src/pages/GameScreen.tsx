@@ -16,7 +16,7 @@ import { AccountSheet, ManorPanel } from '../components/Manor';
 import { ValleyPanel } from '../components/Valley';
 import { GuardPanel, Reckoning, WarStrip } from '../components/War';
 import { bandNode } from '../components/warwords';
-import { count } from '../sim/war';
+import { underArms, wouldSee } from '../sim/war';
 import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
@@ -227,8 +227,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   };
 
   /** Show a place, or a band where it stands now, and ring it for a moment. On a phone the panels stand aside. */
-  const see = (node: number, band?: number) => {
-    if (node < 0) return;
+  const see = (node: number, band?: number, /** The panel stays, and on a phone hides the place anyway. */ stay = false) => {
+    if (node < 0 || (stay && narrow)) return;
     if (narrow) { setPanel(null); setSheet(false); }
     dale.current?.look(node);
     setRing(r => ({ node, band, n: (r?.n ?? 0) + 1 }));
@@ -289,7 +289,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     return () => window.removeEventListener('keydown', key);
   }, [placing, from, posting, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const overlay: Overlay = { view, picked, placing, from, way, hover };
+  const overlay: Overlay = { view, picked, placing, from, way, hover, posting };
   const all = totalHands(state);
   const busy = Math.min(all, busyHands(state));
   const homes = households(state);
@@ -309,7 +309,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   );
 
   return (
-    <div className="bb-game" data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (posting && state.guard) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div className="bb-game" data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
         <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
         <h1 title={state.name}>{state.name}</h1>
@@ -317,7 +317,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         <ul className="bb-people" aria-label="People and silver">
           {state.setup.manor && <li data-testid="silver">{money(silver)}<span className="kit-sr-only"> in silver</span></li>}
           <li>{homes} <small>{homes === 1 ? 'household' : 'households'}</small></li>
-          {narrow && <li>{busy} <small>of {all} hands at work</small></li>}
+          {narrow && <li>{state.guard?.shut ? <small>All in the tower</small> : <>{busy} <small>of {all} hands at work</small></>}</li>}
         </ul>
         {!narrow && (
           <div className="bb-tools">
@@ -370,7 +370,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
           {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} /></section>}
           {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} /></section>}
-          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : ring ? ringed(state, ring) : posting && state.guard ? (state.guard.post >= 0 ? state.guard.post : state.buildings[0].node) : null} onTap={onTap} onHover={setHover} />
+          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : ring ? ringed(state, ring) : null} onTap={onTap} onHover={setHover} />
           <div className="bb-glass">
             <div className="bb-group bb-views bb-oak" role="group" aria-label="What to show">
               {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
@@ -384,13 +384,13 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </div>
           {posting && (
             <div className="bb-hint bb-oak" data-testid="hint">
-              <p>Tap where they are to stand: a ford, a path, your hall</p>
+              <p>Tap where they are to stand</p>
               <Button tone="quiet" size="small" onClick={stopAiming}>Cancel</Button>
             </div>
           )}
           {(placing || from !== null) && (
             <div className="bb-hint bb-oak" data-testid="hint">
-              <p>{placing ? `${RULES[placing].name}: tap a white mark` : 'Tap a flag, a path, or open ground'}</p>
+              <p>{placing ? `${RULES[placing].name}: tap a white mark${placing === 'watch' && hover !== null ? `. From here it would see ${wouldSee(state, hover)} steps` : ''}` : 'Tap a flag, a path, or open ground'}</p>
               {from !== null && home && <Button tone="primary" size="small" data-testid="join" onClick={() => layTo(home)}>Join it to the nearest path</Button>}
               <Button tone="quiet" size="small" onClick={stopAiming}>{placing ? 'Cancel' : 'Leave it'}</Button>
             </div>
@@ -410,7 +410,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             {saveError && !narrow && <p role="alert" className="bb-alert">{saveError}</p>}
             <div className="bb-boxes">
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
-              <Hands busy={busy} all={all} arms={state.guard ? count(state.guard.men) + state.war!.bands.filter(b => b.side === 0).reduce((n, b) => n + count(b.men), 0) : 0} />
+              <Hands busy={busy} all={all} shut={!!state.guard?.shut} arms={underArms(state)} />
             </div>
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">

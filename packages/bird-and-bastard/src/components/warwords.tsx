@@ -83,14 +83,14 @@ export function Counter({ label, value, most, onChange, testid }: { label: strin
 }
 
 /** A choice of men, arm by arm, each bounded by what there is. */
-export function MenPicker({ men, most, set, what }: { men: Men; most: Men; set: (m: Men) => void; what: string }) {
+export function MenPicker({ men, most, all = Infinity, set, what }: { men: Men; most: Men; /** The most there can be of all three together. */ all?: number; set: (m: Men) => void; what: string }) {
   return (
     <ul className="bb-men">
       {ARMS_KINDS.map(a => (
         <li key={a}>
           <ArmIcon arm={a} />
           <span><b>{upper(ARM_ONE[a][1])}</b><small>{most[a] ? `${most[a]} ${what}` : `none ${what}`}</small></span>
-          <Counter label={upper(ARM_ONE[a][1])} value={Math.min(men[a], most[a])} most={most[a]} onChange={n => set({ ...men, [a]: n })} testid={`men-${a}`} />
+          <Counter label={upper(ARM_ONE[a][1])} value={Math.min(men[a], most[a])} most={Math.min(most[a], men[a] + Math.max(0, all - count(men)))} onChange={n => set({ ...men, [a]: n })} testid={`men-${a}`} />
         </li>
       ))}
     </ul>
