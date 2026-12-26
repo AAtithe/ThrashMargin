@@ -10,6 +10,7 @@ import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './rou
 import { inStore, isStore } from './logistics';
 import { draft, tell } from './tick';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
+import { isWarOrder, warOrder, warRefusal } from './war';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
 import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, noStock } from './rules';
@@ -37,6 +38,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   if (isLandOrder(a)) return landRefusal(s, a);
+  if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
   switch (a.type) {
@@ -160,6 +162,7 @@ export function processAction(s: GameState, a: GameAction): GameState {
   const m = landOf(d);
   d.orders++;
   if (isLandOrder(a)) { landOrder(d, a); return d; }
+  if (isWarOrder(a)) { warOrder(d, a); return d; }
   switch (a.type) {
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));

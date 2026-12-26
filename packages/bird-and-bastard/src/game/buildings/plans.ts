@@ -317,6 +317,9 @@ export const PLANS: Record<Kind, Plan> = {
     p.work(wx, wy - 3.5, 'fish'); p.work(hx + 1, hy + 26, 'carry');
   },
 
+  pele(p, e, v) { PLANS.store(p, e, v); },
+  watch(p, e, v) { PLANS.woodcutter(p, e, v); },
+  butts(p, e, v) { PLANS.woodcutter(p, e, v); },
   store(p, e) {
     p.yard(0, 6, 40, 27);
     p.house(-3, -6, { l: 53 + e * 1.5, d: 30, h: 25 + e * 1.5, r: 19, a: -0.05, wall: wallOf(e), roof: (['shingle', 'thatch', 'slate', 'slate'] as const)[e], door: null, win: e ? [0.14, 0.8] : [] });

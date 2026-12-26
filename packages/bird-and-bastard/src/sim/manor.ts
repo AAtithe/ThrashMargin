@@ -29,7 +29,7 @@ export const IN: readonly PurseLine[] = ['rents', 'sales', 'fines', 'received'];
 export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax', 'land', 'law', 'gifts'];
 export const LINE_NAME: Record<PurseLine, string> = {
   rents: 'Rents of tenants', sales: 'Sold to the packmen', fines: 'Fines of new tenants', wages: 'Wages', tools: 'Tools, stones and gear', bought: 'Bought of the packmen', tax: 'The king’s tax',
-  received: 'Land and gifts, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts',
+  received: 'Land and gifts, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts', war: 'Men and war',
 };
 
 // ---------------------------------------------------------------------------------------------

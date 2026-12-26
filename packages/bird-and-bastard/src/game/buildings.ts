@@ -58,6 +58,7 @@ const ROOM: Record<Kind, [number, number, number]> = {
   meadow: [49, 50, 48], mill: [80, 68, 56], peat: [53, 36, 49], quarry: [61, 35, 46], quay: [80, 61, 60],
   sawpit: [57, 60, 50], sheepfold: [48, 44, 42], slate: [54, 34, 51], smithy: [70, 67, 45], stable: [64, 60, 51],
   store: [80, 63, 50], tannery: [69, 63, 48], vaccary: [65, 58, 52], weaver: [64, 66, 46], woodcutter: [53, 48, 43],
+  pele: [80, 63, 50], watch: [53, 48, 43], butts: [53, 48, 43],
 };
 /** Half the width a building's canvas needs, and how far it reaches above and below its node, in pixels at full size. */
 export function BUILDING_ROOM(kind: Kind, level: number): [number, number, number] {

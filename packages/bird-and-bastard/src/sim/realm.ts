@@ -52,7 +52,7 @@ export function foundRealm(s: GameState): void {
   const setup = { ...s.setup, neighbours: 0 as const, difficulty: 'gentle' as const };
   s.realm = {
     owner: l.manors.map(x => x.first), sale: [], leases: [], suits: [], walling: [], standing: 40, courted: 0,
-    gained: { walled: 0, bought: 0, leased: 0, married: 0, won: 0 },
+    gained: { walled: 0, bought: 0, leased: 0, married: 0, won: 0, taken: 0 },
     houses: HOUSES.map((h, i): House => ({
       key: h.key, favour: 50, deeds: [], courted: 0, wed: 0, failed: false, memo: {},
       dale: { ...settleDale({ id: `${s.id}/${h.key}`, name: h.seat, createdAt: s.createdAt, seed: s.seed, setup }, i + 1, null), news: [] },

@@ -366,6 +366,47 @@ is the last account: 1345 against 1485, line by line.
 Where sources disagree the game chooses and says so in the notes: the Stanley host is put at anywhere from 3,000 to 8,000 men; the battlefield is taken as Fenn Lane,
 following the 2005 to 2010 survey, not Ambion Hill.
 
+### D7 as it is to be built: the rules of raids and feuds
+
+Where this differs from the sketch above, this stands. The names are in `src/sim/war.ts` and `types.ts`.
+
+**When.** `setup.conflict`, on in Four Houses with a switch in the lobby, off everywhere else and in every older save. With it off, nothing whatever changes.
+No band sets out before 1351 or against a house below a township. Trouble is meant to be an event: on Gentle about one raid in four years, Fair one in three, Hard one in two, never two on you at once, and never more
+than a dale of its size can answer if it has prepared. The player may ignore war for the first six years and lose nothing by it.
+
+**Men.** A soldier is a grown hand taken out of the economy, by cottage. The idle go first, then those whose work matters least now, in an order that is fixed, shown before the call, and never empties the last farm, mill or
+oven while another trade can be spared. Work they leave stands open. Two billmen draw a load of arms, two archers a load of timber for bows and shafts, two horse a load of arms and a pony each; what comes home goes back into the
+stores, and what does not is `used`. Every load and penny goes through the book and the purse (`war`). A man costs a penny a week-season as a wage. Past a season's service in a year hearts fall. The dead are a household that has lost a hand.
+
+**Archers** cannot be hurried. `practice` grows about 8 a year with one pair of butts and people to use them, fades slowly without, and multiplies what a bow is worth.
+
+**Seeing them.** Without a beacon a band is seen when it is on your land. A beacon sees farther with each level and with height, and its warning at the first level is worth about half a minute at Normal. What is unseen is unseen on the
+screen too: the state holds it, the screens and the picture do not show it.
+
+**Answers.** Shut up in a pele, or a hall of the third level: people safe, what is in the tower's reach safe, all work stopped. Stand at the hall, a ford or any node. Ride after them. Or let them take it. `posture` answers for a
+player who is not looking, and is `hide` where there is a tower and `stand` where there is not. A tower holds so many mouths by its level.
+
+**A raid.** The band gathers in its own dale out of its own hands, walks there by land (fords cost time, deep water is not crossed but by a bridge), meets whoever stands in its way, works a while at the building (lifts goods and beasts,
+or burns), and goes home at a beast's pace if it drives any. Lifted goods leave one book and enter another. A vaccary or fold robbed of beasts makes nothing for a while. A burnt building is a site again at a level less, never simply gone;
+a cottage's people live, and are homeless until another has room or they leave.
+
+**Fighting** is by rounds of FIGHT_ROUND ticks: arrows first, then the line, with walls, ground, practice and numbers on the scale, and dice from `war.rng`. A side breaks when its heart is gone, usually after a fifth to a third have fallen; horse
+ride down some of those who run. Small numbers: a big raid is thirty men, not three hundred.
+
+**Feuds.** One begins with a killing, a burning, a lifting, or favour below 15. Heat is what drives raids. It cools about 6 a year. Three ways out: pay what you did more than they did (a dead man £2, a burnt building 10s, lifted stock its price); ask
+Percy, who judges by the tally and leans by your standing, at the next quarter day but one; or ruin. A burning takes 15 off the most their favour can ever reach again, and that comes back at one a year. Kin by marriage do not raid. The abbey never raids:
+it sues, and excommunicates, which costs you standing.
+
+**Sieges.** Only at a heat of 75, only one at a time, only of a tower or a strong hall, and gone home by harvest or when their own food fails. Within, mouths eat what the tower holds. If it runs out the tower yields: a ransom, or the
+manor it stands in, never the manor of your hall. You may do the same to them: a manor `taken` costs 15 of standing, and Percy may order it given back.
+
+**Neighbours** live by all of this: the same levy, arms, butts and towers, out of their own hands and stores. Their planner builds a tower and a beacon once they are a township and have been raided or are at feud, and calls men with sense.
+They raid you when feud and favour drive them, and each other now and then. Riders from over the Solway come in bad years and in 1388, against whoever is richest and worst guarded, and vanish over the fell with what they take.
+
+**Accepted when.** The harvest a levy costs is within a tenth, or two loads, of its forecast in 95 of 100 cases; books balance at every tick; any number of ticks at once is the same as one by one; a thousand played raids leave no band standing with nowhere
+to go; over 150 valleys of twelve years with nobody helped, at least 95 in 100 neighbours are alive and the valley's households are no fewer than nine tenths of what they are at peace; and over 150 seeds a scripted dale that prepares loses less than one
+that does not at every difficulty, and one that raids does not outgrow both.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |

@@ -11,7 +11,9 @@ export type Kind =
   | 'hall' | 'cottage' | 'woodcutter' | 'coppice' | 'sawpit' | 'quarry'
   | 'farm' | 'mill' | 'bakehouse' | 'peat' | 'fishery' | 'store'
   | 'chapel' | 'meadow' | 'sheepfold' | 'vaccary' | 'malthouse' | 'brewhouse' | 'weaver' | 'fulling' | 'tannery'
-  | 'slate' | 'ironpit' | 'charcoal' | 'bloomery' | 'smithy' | 'stable' | 'bridge' | 'market' | 'quay';
+  | 'slate' | 'ironpit' | 'charcoal' | 'bloomery' | 'smithy' | 'stable' | 'bridge' | 'market' | 'quay'
+  // Raids and feuds (D7): a tower that people and stock are shut up in, a beacon that sees trouble coming, and a place to shoot.
+  | 'pele' | 'watch' | 'butts';
 
 export type Mode = 'story' | 'plain';
 export type Difficulty = 'gentle' | 'fair' | 'hard';
@@ -32,6 +34,8 @@ export interface Setup {
   growth: boolean;
   /** Houses beside yours on the same ground, each a whole dale of its own (realm.ts): none, or three. */
   neighbours: 0 | 3;
+  /** Levies, raids, feuds and sieges (war.ts). Needs growth. */
+  conflict: boolean;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
@@ -164,7 +168,7 @@ export interface BookLine {
 export type Tenure = 'cottar' | 'husbandman' | 'customary';
 export type Wage = 'none' | 'custom' | 'good';
 export type Rent = 'low' | 'custom' | 'high';
-export type PurseLine = 'rents' | 'sales' | 'fines' | 'received' | 'wages' | 'tools' | 'bought' | 'tax' | 'land' | 'law' | 'gifts';
+export type PurseLine = 'rents' | 'sales' | 'fines' | 'received' | 'wages' | 'tools' | 'bought' | 'tax' | 'land' | 'law' | 'gifts' | 'war';
 export type Purse = Record<PurseLine, number>;
 /** A standing order with the packmen: sell what is over `sell` (-1: none), buy up to `buy` (0: none). */
 export interface TradeOrder {
@@ -237,7 +241,7 @@ export interface Chapter {
 export type Result = 'thriving' | 'held' | 'faded' | 'lost';
 
 export interface GameState {
-  schema: 4;
+  schema: 5;
   id: string;
   name: string;
   createdAt: number;
@@ -287,6 +291,128 @@ export interface GameState {
   seat: number;
   /** The other houses and all that passes between them and yours. Null in every dale without neighbours, and in the neighbours' own. */
   realm: Realm | null;
+  /** This house's men under arms and what it has suffered. Null where conflict is off. A neighbour's dale has its own. */
+  guard: Guard | null;
+  /** Bands abroad and feuds alive, whoever's they are. Held by your state only, and null where conflict is off. */
+  war: War | null;
+}
+
+/** How a man is armed. Billmen hold, archers break a line before it meets, horse are quick and ride down whoever runs. */
+export type Arm = 'bill' | 'bow' | 'horse';
+export type Men = Record<Arm, number>;
+/** What is done, without being told, when raiders are seen: shut up in the tower, stand at the hall, or neither. */
+export type Posture = 'hide' | 'stand' | 'none';
+export interface Guard {
+  /** Men called up, by how they are armed. They are hands the dale does not have until they are sent home. */
+  men: Men;
+  /** Of those, how many came from each cottage: [building, men]. Their dead are that household's dead. */
+  from: [number, number][];
+  /** Where those at home stand, or -1 when none are out. Bands of yours abroad carry their own men. */
+  post: number;
+  /** The tick the levy was called, or 0. Forty days' service is owed in a year; past that hearts fall. */
+  since: number;
+  /** Days' service given this year, in ticks. */
+  served: number;
+  posture: Posture;
+  /** People and stock are in the tower: nothing is worked while they are. */
+  shut: boolean;
+  /** How well the dale shoots, 0 to 100. It grows by the year at the butts, and never in a hurry. */
+  practice: number;
+  /** The dead in all, and buildings lost to fire. */
+  dead: number;
+  burnt: number;
+}
+
+/** Whose band it is: a house by number (0 is yours), or RIDERS, who belong to nobody (war.ts). */
+export type Side = number;
+export type BandAim = 'lift' | 'burn' | 'siege' | 'chase' | 'relieve';
+export type BandStage = 'gather' | 'out' | 'fight' | 'work' | 'sit' | 'home';
+export interface Band {
+  id: number;
+  side: Side;
+  /** The house it goes against. */
+  against: Side;
+  aim: BandAim;
+  stage: BandStage;
+  men: Men;
+  /** Men it set out with, for when it loses heart. */
+  began: number;
+  /** 0 to 100. It breaks and runs for home long before its last man. */
+  morale: number;
+  /** The building it is making for, in the dale of `against`; or the band, for a chase. */
+  target: number;
+  /** Walking as a walker does: at path[i], reaching path[i + 1] at t1. Bands keep to no path but fear the deep river. */
+  path: number[];
+  i: number;
+  t0: number;
+  t1: number;
+  /** Goods and beasts being driven home. Beasts go at a beast's pace. */
+  loot: [Good, number][];
+  beasts: number;
+  /** The tick `against` first saw it, or 0 while it comes unseen. */
+  seen: number;
+  /** The levied men in it, by cottage, as in Guard.from. Empty for riders. */
+  from: [number, number][];
+}
+/** A fight going on, for as long as it lasts: a round is fought every FIGHT_ROUND ticks. */
+export interface Fight {
+  node: number;
+  /** The bands in it; a dale's men at home are band 0 of their side. */
+  a: number;
+  b: number;
+  sideA: Side;
+  sideB: Side;
+  round: number;
+  next: number;
+  fellA: number;
+  fellB: number;
+}
+export interface Tally {
+  dead: number;
+  burnt: number;
+  lifted: number;
+}
+export interface Feud {
+  house: number;
+  cause: string;
+  since: number;
+  /** 0 to 100. It cools by the year, and flares with every wrong done. */
+  heat: number;
+  /** What you have done to them, and they to you. */
+  done: Tally;
+  had: Tally;
+  /** No blow is struck until this tick, under a truce or a settlement; 0 when there is none. */
+  truce: number;
+  /** Percy has been asked to judge it, and gives his word at this tick; 0 when he has not. */
+  judged: number;
+}
+/** A tower shut up with an enemy round it. It holds as long as its food does. */
+export interface Siege {
+  band: number;
+  side: Side;
+  against: Side;
+  building: number;
+  since: number;
+  /** Mouths within, and loads of food left to them. */
+  mouths: number;
+  food: number;
+}
+export interface War {
+  rng: number;
+  bands: Band[];
+  fights: Fight[];
+  sieges: Siege[];
+  feuds: Feud[];
+  /** What a house remembers past all mending, by house: the most its favour can reach. 100 when it has nothing to remember. */
+  grudge: number[];
+  /** The last things that happened, newest last, at most twelve: for the screen's account of a raid. */
+  reports: Report[];
+}
+export interface Report {
+  tick: number;
+  node: number;
+  text: string;
+  tone: Tone;
 }
 
 /** Who has a manor: a house by number (0 is yours), waste nobody has walled, or a freeholder. */
@@ -351,7 +477,7 @@ export interface Realm {
   gained: Record<Way, number>;
   houses: House[];
 }
-export type Way = 'walled' | 'bought' | 'leased' | 'married' | 'won';
+export type Way = 'walled' | 'bought' | 'leased' | 'married' | 'won' | 'taken';
 
 export type GameAction =
   | { type: 'ADVANCE'; ticks: number }
@@ -381,5 +507,24 @@ export type GameAction =
   | { type: 'MARRY'; house: number }
   /** To a house by number, or to the overlord (-1): silver, or loads of a good out of your stores. */
   | { type: 'GIFT'; house: number; good: Good | null; n: number }
+  /** Call up so many men so armed. They come from the cottages of the manors named, or from all. */
+  | { type: 'LEVY'; men: Men; manors: number[] | null }
+  | { type: 'STAND_DOWN' }
+  /** Send the men at home to stand at a node, or -1 for the hall. */
+  | { type: 'POST'; node: number }
+  | { type: 'POSTURE'; posture: Posture }
+  /** Into the tower with people and stock, or out again. */
+  | { type: 'SHUT'; shut: boolean }
+  /** Lift from, burn or besiege a building of a neighbour's. */
+  | { type: 'RAID'; house: number; target: number; men: Men; aim: 'lift' | 'burn' | 'siege' }
+  /** Ride after a band that is on your land or driving off your stock. */
+  | { type: 'CHASE'; band: number; men: Men }
+  /** March on the besiegers of your own tower. */
+  | { type: 'RELIEVE'; siege: number; men: Men }
+  | { type: 'RECALL'; band: number }
+  /** Pay the price of what you did more than they did, and shake hands. */
+  | { type: 'SETTLE'; house: number }
+  /** Put it to Percy. */
+  | { type: 'ARBITRATE'; house: number }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
   | { type: 'CONTINUE' };
