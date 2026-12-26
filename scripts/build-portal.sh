@@ -63,6 +63,9 @@ npm run build --workspace=packages/wedding -- --base=/wedding/
 echo "==> Building Mahjong (base /mahjong/)"
 npm run build --workspace=packages/mahjong -- --base=/mahjong/
 
+echo "==> Building Rise of The Bird and The Bastard (base /bird-and-bastard/)"
+npm run build --workspace=packages/bird-and-bastard -- --base=/bird-and-bastard/
+
 echo "==> Building Fireline (base /fireline/)"
 npm run build --workspace=packages/fireline -- --base=/fireline/
 
@@ -71,7 +74,7 @@ echo "==> Building Thrash Margin client (base /thrash-margin/)"
 
 echo "==> Assembling dist/"
 rm -rf dist
-mkdir -p dist/niccolo dist/house dist/tea-race dist/steady-eddie dist/founders-ledger dist/wedding dist/mahjong dist/fireline dist/thrash-margin
+mkdir -p dist/niccolo dist/house dist/tea-race dist/steady-eddie dist/founders-ledger dist/wedding dist/mahjong dist/bird-and-bastard dist/fireline dist/thrash-margin
 cp -r landing/. dist/
 # Link previews need absolute addresses: the Three Stag Race page's og:image and og:url are
 # written relative in the source and made absolute here when PORTAL_URL is set (DEPLOY.md).
@@ -87,6 +90,7 @@ cp -r packages/steady-eddie/dist/. dist/steady-eddie/
 cp -r packages/founders-ledger/dist/. dist/founders-ledger/
 cp -r packages/wedding/dist/. dist/wedding/
 cp -r packages/mahjong/dist/. dist/mahjong/
+cp -r packages/bird-and-bastard/dist/. dist/bird-and-bastard/
 cp -r packages/fireline/dist/. dist/fireline/
 cp -r packages/thrash-margin/client/dist/. dist/thrash-margin/
 

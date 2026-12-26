@@ -1,0 +1,182 @@
+/** A new dale, and the check a loaded one must pass. */
+import { unpackState } from './pack';
+import { distance, within } from './lattice';
+import { mapFor } from './maps';
+import { manorsOf } from './land';
+import { landOf } from './growth';
+import { foundRealm } from './realm';
+import { occupied, network, findRoad } from './route';
+import { siteProblem } from './build';
+import { place, layRoad } from './orders';
+import { settle } from './tick';
+import { openingSilver } from './manor';
+import { money } from './money';
+import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
+import { seedFromString } from './rng';
+import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
+
+/** Settings read key by key, so nothing unrecognised in a request reaches the game. */
+export function setupFrom(raw: unknown): Setup {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Partial<Record<keyof Setup, unknown>>) : {};
+  const mode: Mode = r.mode === 'plain' ? 'plain' : 'story';
+  const base = PRESETS[mode].setup;
+  const pick = <T extends string>(v: unknown, from: readonly T[], or: T): T => (typeof v === 'string' && (from as readonly string[]).includes(v) ? (v as T) : or);
+  const setup: Setup = {
+    mode,
+    size: pick(r.size, Object.keys(MAP_DIMS) as MapSize[], base.size),
+    difficulty: pick(r.difficulty, Object.keys(DIFFICULTY) as Difficulty[], base.difficulty),
+    // The story is the story: the pestilence comes. Plain play never has it.
+    pestilence: mode === 'story',
+    weather: typeof r.weather === 'boolean' ? r.weather : base.weather,
+    manor: mode === 'story' || (typeof r.manor === 'boolean' ? r.manor : base.manor),
+    growth: mode === 'plain' && (typeof r.growth === 'boolean' ? r.growth : base.growth),
+    neighbours: 0,
+  };
+  // Neighbours need the ground of four houses, and everything a house can do; that ground is of no use without them.
+  if (mode === 'plain' && r.neighbours === 3) return { ...setup, size: 'houses', manor: true, growth: true, neighbours: 3 };
+  return setup.size === 'houses' ? { ...setup, size: base.size } : setup;
+}
+
+export interface NewGameOptions {
+  setup?: unknown;
+  seed?: string;
+  createdAt: number;
+}
+
+const emptyPurse = (): Purse => ({ rents: 0, sales: 0, fines: 0, received: 0, wages: 0, tools: 0, bought: 0, tax: 0, land: 0, law: 0, gifts: 0 });
+const noOrders = (): GameState['trade'] => { const t = {} as GameState['trade']; for (const g of GOODS) t[g] = { sell: -1, buy: 0 }; return t; };
+const copyBook = (b: Record<Good, BookLine>) => { const c = {} as Record<Good, BookLine>; for (const g of GOODS) c[g] = { ...b[g] }; return c; };
+
+export const STORY_SEED = 'austhwaite';
+
+export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
+  const setup = setupFrom(opts.setup);
+  const seed = (opts.seed ?? '').trim().slice(0, 64) || (setup.mode === 'story' ? STORY_SEED : id);
+  const s = settleDale({ id, name, createdAt: opts.createdAt, seed, setup }, 0, null);
+  if (setup.neighbours) foundRealm(s);
+  return s;
+}
+
+/** One house's dale at its beginning: yours, or a neighbour's on the same ground at another of its seats. */
+export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState, 'id' | 'name' | 'createdAt' | 'seed' | 'setup'>, seat: number, holds: number[] | null): GameState {
+  const base = mapFor(seed, setup.size);
+  if (!holds && setup.size === 'houses') holds = manorsOf({ seed, setup }).manors.filter(x => x.first === seat).map(x => x.id);
+  const start = DIFFICULTY[setup.difficulty].start;
+  const book = {} as Record<Good, BookLine>;
+  for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, in: 0, used: 0, sold: 0 };
+  const silver = openingSilver({ setup });
+  const s: GameState = {
+    schema: 4, id, name, createdAt, seed, setup, mapSum: base.sum,
+    tick: 0, rng: seedFromString(seat ? `${seed}/dice/${seat}` : `${seed}/dice`), nextId: 1, status: 'active', result: null,
+    trees: base.trees, saplings: [], rocks: base.rocks.map(r => [r[0], r[1]]),
+    flags: [], roads: [], buildings: [], walkers: [], book, harvest: 4,
+    news: [{ tick: 0, text: 'You have married Constance of Austhwaite. The hall, a farm and six households are yours.', tone: 'plain' }],
+    chapter: { stage: 'before', choice: null, dead: 0, peak: 0, met: [] },
+    silver, purse: emptyPurse(), owed: 0, terms: { wage: 'custom', rent: 'custom', unpaid: false }, trade: noOrders(), idle: [],
+    since: { tick: 0, silver, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
+    tier: 0, ponies: 0, ale: false,
+    orders: 0,
+    holds, seat, realm: null,
+  };
+  const m = landOf(s);
+  // The hamlet as the marriage found it: raised by the player's own rules, then finished at once.
+  const raise = (kind: Kind, node: number) => {
+    const b = place(s, m, kind, node);
+    b.up = true;
+    return b;
+  };
+  const hall = raise('hall', m.hall);
+  for (const g of GOODS) hall.stock[g] = start[g] ?? 0;
+  const join = (flag: number) => {
+    const reached = network(s).to(hall.flag);
+    if (reached.has(flag)) return;
+    const o = occupied(s);
+    const from = s.flags.find(f => f.id === flag)!.node;
+    const path = findRoad(m, o, from, n => {
+      const f = o.flag.get(n);
+      const r = o.road.get(n);
+      return f ? reached.has(f.id) : !!r && reached.has(r.a);
+    });
+    if (path) layRoad(s, m, path);
+  };
+  const find = (kind: Kind, from: number, to: number) => {
+    const o = occupied(s);
+    return within(m, m.hall, to).find(n => distance(m, n, m.hall) >= from && siteProblem(m, o, s, kind, n) === null) ?? -1;
+  };
+  const farmAt = find('farm', 4, 14);
+  if (farmAt >= 0) {
+    const farm = raise('farm', farmAt);
+    farm.staff = 2;
+    farm.due = 1;
+    join(farm.flag);
+  }
+  for (let i = 0; i < 6; i++) {
+    const n = find('cottage', 3, 14);
+    if (n < 0) break;
+    const c = raise('cottage', n);
+    settle(s, c, i % 2 ? 3 : 2);
+    join(c.flag);
+  }
+  s.news.push({ tick: 0, text: setup.pestilence ? 'Bread for a year is in store. The oats will want a mill and an oven before it is gone.' : 'The dale is yours to build as you like.', tone: 'plain' });
+  if (setup.manor) s.news.push({ tick: 0, text: `The strongbox holds ${money(silver)}. Stones, saws and ploughs must be bought until the dale can make its own.`, tone: 'plain' });
+  s.orders = 0;
+  return s;
+}
+
+/** Whether a stored object is a game this build can play: right shape, and the ground it was made on. */
+export function isCurrentShape(raw: unknown): raw is GameState {
+  const s = raw as Partial<GameState> | null;
+  if (!s || typeof s !== 'object' || s.schema !== 4 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
+  if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
+  if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
+  const m = mapFor(s.seed, s.setup.size);
+  return m.sum === s.mapSum && s.trees.length === m.w * m.h;
+}
+
+type Old = Omit<GameState, 'schema'> & { schema: number };
+/**
+ * A save from an older build, brought up to date one step at a time. The first builds (schema 1) had no manor, and those
+ * with one (schema 2) no growth: each carries on without, exactly as it was. The first chapter gains growth when it is
+ * carried on past its end.
+ */
+export function migrateState(raw: unknown): GameState {
+  let s = unpackState(raw) as Old | null;
+  if (!s || typeof s !== 'object' || !s.setup || !s.book || !Array.isArray(s.buildings) || !Array.isArray(s.roads)) return raw as GameState;
+  if (s.schema === 1) s = withManor(s);
+  if (s.schema === 2) s = withGrowth(s);
+  if (s.schema === 3) s = withRealm(s);
+  return s as GameState;
+}
+/** Before the neighbours: nothing to add but the word that there are none, and the purse's new lines. */
+function withRealm(old: Old): Old {
+  const lines = (p: Purse): Purse => ({ ...emptyPurse(), ...p });
+  return {
+    ...old, schema: 4, setup: { ...old.setup, neighbours: 0 }, purse: lines(old.purse), since: { ...old.since, purse: lines(old.since.purse) },
+    accounts: old.accounts.map(a => ({ ...a, purse: lines(a.purse) })), holds: null, seat: 0, realm: null,
+  };
+}
+function withManor(old: Old): Old {
+  const book = {} as Record<Good, BookLine>;
+  for (const g of FIRST_GOODS) book[g] = { open: old.book[g]?.open ?? 0, made: old.book[g]?.made ?? 0, in: 0, used: old.book[g]?.used ?? 0, sold: 0 };
+  const since = {} as Record<Good, BookLine>;
+  for (const g of FIRST_GOODS) since[g] = { ...book[g] };
+  return {
+    ...old, schema: 2, setup: { ...old.setup, manor: false }, book,
+    buildings: old.buildings.map(b => ({ ...b, tenure: 'cottar', since: 0, heart: 60 })),
+    silver: 0, purse: emptyPurse(), owed: 0, terms: { wage: 'custom', rent: 'custom', unpaid: false }, trade: noOrders(), idle: [],
+    since: { tick: old.tick, silver: 0, purse: emptyPurse(), book: since }, accounts: [],
+  };
+}
+function withGrowth(old: Old): Old {
+  const wide = <T,>(from: Record<Good, T>, blank: () => T): Record<Good, T> => { const out = {} as Record<Good, T>; for (const g of GOODS) out[g] = from[g] ?? blank(); return out; };
+  const line = (): BookLine => ({ open: 0, made: 0, in: 0, used: 0, sold: 0 });
+  return {
+    ...old, schema: 3, setup: { ...old.setup, growth: false }, book: wide(old.book, line), trade: wide(old.trade, () => ({ sell: -1, buy: 0 })),
+    since: { ...old.since, book: wide(old.since.book, line) },
+    roads: old.roads.map(r => ({ ...r, pony: false, track: false, c: r.c && { ...r.c, second: null, jam: 0 } })),
+    buildings: old.buildings.map(b => ({
+      ...b, stock: wide(b.stock, () => 0), level: 1, pile: null, mason: 0, masonAt: 0, turn: 0, span: [], homes: b.adults > 0 ? 1 : 0, crop: 'oats', make: 'tools',
+    })),
+    tier: 0, ponies: 0, ale: false,
+  };
+}

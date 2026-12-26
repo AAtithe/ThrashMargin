@@ -1,0 +1,450 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { SESSION_EXPIRED } from '../hooks/useGameCloud';
+import { useGameHybrid } from '../hooks/useGameHybrid';
+import { clearToken, getStoredUser, hasGameAccess } from '../lib/portalAuth';
+import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
+import { Button, LiveRegion } from '../lib/Kit';
+import { useCountUp, usePace } from '../lib/motion';
+import Dale, { type DaleHandle } from '../components/Dale';
+import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
+import { BuildList, GROUPS, SidePanel, goodsSeen, groupsOpen, when } from '../components/Panels';
+import { Feed, Hands, Rail, RailButton, Works } from '../components/Console';
+import { SupplyStrip } from '../components/Supply';
+import Radar, { type RadarView } from '../components/Radar';
+import { AccountSheet, ManorPanel } from '../components/Manor';
+import { ValleyPanel } from '../components/Valley';
+import { manorsOf } from '../sim/land';
+import { dales } from '../sim/realm';
+import { money } from '../sim/money';
+import type { Overlay, Picked, View } from '../game/scene';
+import { landOf } from '../sim/growth';
+import { siteProblem } from '../sim/build';
+import { findRoad, network, occupied } from '../sim/route';
+import { refusal } from '../sim/orders';
+import { spotFor, wayToHall } from '../sim/suggest';
+import { busyHands, totalHands } from '../sim/logistics';
+import { households } from '../sim/tick';
+import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, TICKS_PER_SECOND } from '../sim/rules';
+import type { GameAction, GameState, Kind } from '../sim/types';
+
+/** The narrow screen's layout: the rail along the foot, and the console a sheet over the map. As in styles.css. */
+const NARROW = '(max-width: 900px)';
+function useNarrow(): boolean {
+  const [narrow, set] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const q = window.matchMedia(NARROW);
+    const on = () => set(q.matches);
+    q.addEventListener('change', on);
+    return () => q.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+const SPEEDS = [{ label: 'Pause', x: 0 }, { label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
+
+export default function GameScreen() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const user = getStoredUser();
+  const allowed = !!user && hasGameAccess(user, 'bird_bastard');
+  const { state, error, loadGame, dispatch, flush } = useGameHybrid();
+  useEffect(() => {
+    // The same gate as the lobby, which explains itself: nobody signed out sees a dale.
+    if (!allowed) { navigate('/', { replace: true }); return; }
+    if (id && state?.id !== id) loadGame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, allowed]);
+
+  if (!state || state.id !== id) {
+    const expired = error === SESSION_EXPIRED;
+    return (
+      <LoadingScreen
+        motif="ledger"
+        caption="Opening the dale"
+        error={expired ? SIGN_IN_AGAIN : error}
+        actions={expired
+          ? <Button tone="primary" onClick={() => { clearToken(); navigate('/'); }}>Sign in again</Button>
+          : <><Button tone="primary" onClick={() => id && loadGame(id)}>Try again</Button><Button onClick={() => navigate('/')}>Back to your dales</Button></>}
+      />
+    );
+  }
+  return <Game key={state.id} state={state} dispatch={dispatch} saveError={error} save={flush} leave={() => navigate('/')} />;
+}
+
+function Game({ state, dispatch, saveError, save, leave }: { state: GameState; dispatch: (a: GameAction) => void; saveError: string | null; save: () => void; leave: () => void }) {
+  const [speed, setSpeed] = useState(state.tick === 0 ? 1 : 0);
+  const [picked, setPicked] = useState<Picked>(null);
+  const [view, setView] = useState<View>('dale');
+  // One panel at a time beside the rail: a group of the build list by name, the manor or the valley.
+  const [panel, setPanel] = useState<string | null>(null);
+  const [group, setGroup] = useState('timber');
+  const building = GROUPS.some(g => g.id === panel);
+  const narrow = useNarrow();
+  // On a phone the console and the small map are put away until they are wanted.
+  const [sheet, setSheet] = useState(false);
+  const [charted, setCharted] = useState(false);
+  // The reeve's account opens by itself on the day it is made up, once, and by its button afterwards.
+  const lastAccount = state.accounts.length ? state.accounts[state.accounts.length - 1].tick : 0;
+  const readAccount = useRef(lastAccount);
+  const [account, setAccount] = useState(false);
+  useEffect(() => { if (lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount]);
+  const [placing, setPlacing] = useState<Kind | null>(null);
+  const [from, setFrom] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const [said, setSaid] = useState<{ text: string; n: number }>({ text: '', n: 0 });
+  const [tour, setTour] = useState<number | null>(() => (state.setup.mode === 'story' && state.tick === 0 && !tourDone(state.id) ? 0 : null));
+  const dale = useRef<DaleHandle>(null);
+  const pace = usePace();
+  const map = landOf(state);
+  const latest = useRef(state);
+  latest.current = state;
+
+  const choice = state.chapter.stage === 'warned' && state.chapter.choice === null;
+  const [closed, setClosed] = useState(false);
+  const over = state.status === 'ended' && !closed;
+  const held = choice || account || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
+
+  // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
+  const running = useRef({ x: 0, ahead: 0, tick: state.tick });
+  running.current.x = held ? 0 : speed;
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      const r = running.current;
+      const dt = Math.min(0.25, (now - last) / 1000);
+      last = now;
+      if (r.tick < latest.current.tick || r.tick - latest.current.tick > 20) r.tick = latest.current.tick;
+      if (!r.x) return;
+      r.ahead += dt * TICKS_PER_SECOND * r.x;
+      const n = Math.floor(r.ahead);
+      if (n > 0) { r.ahead -= n; r.tick += n; dispatch({ type: 'ADVANCE', ticks: n }); }
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [dispatch]);
+  const clock = useCallback(() => (running.current.x ? running.current.tick + running.current.ahead : latest.current.tick), []);
+
+  const say = useCallback((text: string) => setSaid(p => ({ text, n: p.n + 1 })), []);
+  useEffect(() => {
+    if (!said.text) return;
+    const t = window.setTimeout(() => setSaid(p => ({ ...p, text: '' })), 4200);
+    return () => window.clearTimeout(t);
+  }, [said]);
+
+  /** Give an order, or say why not. */
+  const act = useCallback((a: GameAction): boolean => {
+    const no = refusal(latest.current, a);
+    if (no) { say(no); return false; }
+    dispatch(a);
+    return true;
+  }, [dispatch, say]);
+
+  /** Open a panel, or put it away if it is the one that is open. */
+  const toggle = (id: string) => {
+    stopAiming();
+    setSheet(false);
+    setCharted(false);
+    if (GROUPS.some(g => g.id === id)) setGroup(id);
+    setPanel(p => (p === id ? null : id));
+  };
+  const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); }, []);
+  const lead = useCallback((flag: number) => {
+    const f = latest.current.flags.find(x => x.id === flag);
+    if (!f) return;
+    setPlacing(null);
+    setPanel(null);
+    setSheet(false);
+    setHover(null);
+    setFrom(f.node);
+  }, []);
+
+  // The way a new path would take: to where the pointer is, or to the nearest flag when it is nowhere useful.
+  const fromFlag = from === null ? undefined : state.flags.find(f => f.node === from);
+  const home = useMemo(() => (fromFlag ? wayToHall(state, fromFlag.id) : null), [state.orders, from]); // eslint-disable-line react-hooks/exhaustive-deps
+  const way = useMemo(() => {
+    if (from === null) return null;
+    if (hover === null || hover === from) return home;
+    return findRoad(map, occupied(state), from, n => n === hover, 700);
+  }, [state.orders, from, hover, home]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const layTo = (path: number[] | null) => {
+    if (!path) { say('No path can be led there. Try a nearer flag, or go round.'); return; }
+    if (!act({ type: 'ROAD', path })) return;
+    const end = path[path.length - 1];
+    const s = latest.current;
+    const reached = network(s).to(s.buildings[0].flag);
+    const o = occupied(s);
+    const f = o.flag.get(end);
+    const r = o.road.get(end);
+    // Ended on open ground: carry on from the new flag. Ended at a flag or a path: done.
+    if (!f && !r) { setFrom(end); setHover(null); } else { stopAiming(); if (f && reached.has(f.id)) say('The path is laid.'); }
+  };
+
+  const onTap = (node: number, hit: Picked) => {
+    const s = latest.current;
+    if (placing) {
+      const no = siteProblem(map, occupied(s), s, placing, node);
+      if (no) { say(no); return; }
+      if (!act({ type: 'PLACE', kind: placing, node })) return;
+      // Straight on to its path, from the flag at its door.
+      const door = occupied(s).flag.get(doorNode(node, map.w));
+      const reached = network(s).to(s.buildings[0].flag);
+      setPlacing(null);
+      setHover(null);
+      if (!door || !reached.has(door.id)) setFrom(doorNode(node, map.w)); else say('It stands at a flag that is joined already.');
+      return;
+    }
+    if (from !== null) {
+      if (node === from) { stopAiming(); return; }
+      layTo(findRoad(map, occupied(s), from, n => n === node, 700));
+      return;
+    }
+    setPanel(null);
+    setCharted(false);
+    // Where land is held by manors, open ground stands for its manor: in the land view all of it, else what is not yours.
+    const where = s.realm && (view === 'land' || !hit) ? manorsOf(s).of[node] : -1;
+    const now: Picked = where >= 0 && (view === 'land' || s.realm!.owner[where] !== 0) ? { type: 'manor', id: where } : hit;
+    setPicked(now);
+    setSheet(!!now);
+  };
+
+  /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
+  const begin = (k: Kind) => {
+    const at = spotFor(state, k, 70);
+    if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
+    setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k);
+    dale.current?.show(at);
+  };
+
+  const choose = (p: Picked, go = false) => {
+    setPicked(p);
+    if (p) { setPanel(null); setSheet(true); }
+    if (!go || !p) return;
+    const s = latest.current;
+    if (p.type === 'building') dale.current?.look(s.buildings.find(b => b.id === p.id)?.node ?? -1);
+    if (p.type === 'road') { const r = s.roads.find(x => x.id === p.id); if (r) dale.current?.look(r.path[r.path.length >> 1]); }
+  };
+
+  // On a phone the sheet covers the foot of the map, so what was chosen is brought to the middle of the part still seen.
+  const side = useRef<HTMLElement>(null);
+  const sheeted = narrow && sheet;
+  useEffect(() => {
+    // It stands on the rail, at the foot of the map, and is still sliding up: its height is what counts.
+    dale.current?.cover(sheeted ? side.current?.offsetHeight ?? 0 : 0);
+    if (sheeted && picked) dale.current?.look(nodeOf(latest.current, picked));
+  }, [sheeted, picked]);
+
+  // The guided start points at a good spot, worked out once when it is first needed.
+  const wantSpot = tour !== null && STEPS[tour].id === 'place';
+  const spot = useMemo(() => (wantSpot ? spotFor(latest.current, 'woodcutter') : -1), [wantSpot]);
+  useEffect(() => { if (spot >= 0) dale.current?.look(spot); }, [spot]);
+  useEffect(() => {
+    // A pulled-down building or a taken-up path is no longer chosen.
+    if (picked && !picked.house && picked.type !== 'manor' && !(picked.type === 'building' ? state.buildings : picked.type === 'road' ? state.roads : state.flags).some(x => x.id === picked.id)) setPicked(null);
+  }, [state.orders]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, select, textarea')) return;
+      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
+      if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setSpeed(x => (x ? 0 : 1)); }
+      if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [placing, from, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const overlay: Overlay = { view, picked, placing, from, way, hover };
+  const all = totalHands(state);
+  const busy = Math.min(all, busyHands(state));
+  const homes = households(state);
+  const silver = useCountUp(state.silver, 500);
+  const shown = !narrow || sheet || (tour !== null && STEPS[tour].id === 'ask');
+  const openGroup = groupsOpen(state).find(g => g.id === group) ?? groupsOpen(state)[0];
+  const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setTour(0); };
+  const keep = () => { save(); say(saveError ?? 'Saving the dale as it stands.'); };
+  const radar = <Radar state={state} dale={dale as RefObject<RadarView | null>} />;
+  const foot = (
+    <>
+      {picked && <Button tone="quiet" onClick={() => { setPicked(null); if (narrow) setSheet(false); }}>{narrow ? 'Done' : 'Back to the whole dale'}</Button>}
+      {!picked && state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)} data-testid="account-open">The reeve’s account</Button>}
+      {!picked && narrow && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
+      {!picked && narrow && <Button size="small" onClick={keep} data-testid="save"><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
+    </>
+  );
+
+  return (
+    <div className="bb-game" data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+      <header className="bb-bar bb-oak">
+        <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
+        <h1 title={state.name}>{state.name}</h1>
+        <div className="bb-when" data-testid="when">{when(state.tick)}</div>
+        <ul className="bb-people" aria-label="People and silver">
+          {state.setup.manor && <li data-testid="silver">{money(silver)}<span className="kit-sr-only"> in silver</span></li>}
+          <li>{homes} <small>{homes === 1 ? 'household' : 'households'}</small></li>
+          {narrow && <li>{busy} <small>of {all} hands at work</small></li>}
+        </ul>
+        {!narrow && (
+          <div className="bb-tools">
+            <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>
+            <Button size="small" data-testid="save" title={saveError ?? 'The dale saves itself as you play'} onClick={keep}><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>
+          </div>
+        )}
+        <div className="bb-speed" role="group" aria-label="Speed" data-testid="speed">
+          {SPEEDS.map(v => (
+            <Button key={v.label} size="small" aria-label={v.label} aria-pressed={speed === v.x} onClick={() => setSpeed(v.x)}>
+              {narrow ? <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{v.x === 0 ? <path d="M6 1h3.5v12H6zM12.5 1H16v12h-3.5z" /> : v.x === 1 ? <path d="m7 1 9 6-9 6z" /> : v.x === 2 ? <path d="m3 1 8 6-8 6zM11 1l8 6-8 6z" /> : <path d="m0 2 7 5-7 5zM7.5 2l7 5-7 5zM15 2l7 5-7 5z" />}</svg> : v.label}
+            </Button>
+          ))}
+        </div>
+      </header>
+      {narrow && saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+      <div className="bb-body">
+        <Rail
+          state={state}
+          group={panel}
+          open={toggle}
+          before={narrow && (
+            <>
+              <RailButton name="Dale" art="hall" on={sheet} bad={!!saveError} testid="sheet-open" onClick={() => { stopAiming(); setPanel(null); setCharted(false); setPicked(null); setSheet(x => !x); }} />
+              <RailButton name="Map" on={charted} testid="radar-open" onClick={() => { setPanel(null); setSheet(false); setCharted(x => !x); }}>
+                <svg viewBox="0 0 52 37" width="52" height="37" aria-hidden="true"><path d="M8 9.5 20 6l12 3.5L44 6v22l-12 3.5L20 28 8 31.5z" className="bb-map-sheet" /><path d="M20 6v22M32 9.5v22" fill="none" className="bb-map-fold" /><path d="M9 23c7-5 9 2 16-3s9-1 18-7" fill="none" className="bb-map-beck" /></svg>
+              </RailButton>
+            </>
+          )}
+          after={(
+            <>
+              {state.setup.manor && <RailButton name="Manor" art="hall" on={panel === 'manor'} onClick={() => toggle('manor')} testid="manor-open" />}
+              {state.realm && <RailButton name="Valley" art="chapel" on={panel === 'valley'} onClick={() => toggle('valley')} testid="valley-open" />}
+            </>
+          )}
+        />
+        <div className="bb-map">
+          {building && (
+            <section key={panel} className="bb-build bb-panel" aria-labelledby="build-title" data-testid="build-list">
+              <h2 id="build-title">{GROUPS.find(g => g.id === panel)!.name}</h2>
+              <BuildList state={state} group={panel!} pick={begin} />
+            </section>
+          )}
+          {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
+          {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} /></section>}
+          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : null} onTap={onTap} onHover={setHover} />
+          <div className="bb-glass">
+            <div className="bb-group bb-views bb-oak" role="group" aria-label="What to show">
+              {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
+                <Button key={v} size="small" aria-pressed={view === v} data-testid={`view-${v}`} onClick={() => setView(v)}>{label}</Button>
+              ))}
+            </div>
+            <div className="bb-group bb-zoom bb-oak">
+              <Button aria-label="Zoom in" onClick={() => dale.current?.zoom(1.3)}>+</Button>
+              <Button aria-label="Zoom out" onClick={() => dale.current?.zoom(1 / 1.3)}>−</Button>
+            </div>
+          </div>
+          {(placing || from !== null) && (
+            <div className="bb-hint bb-oak" data-testid="hint">
+              <p>{placing ? `${RULES[placing].name}: tap a white mark` : 'Tap a flag, a path, or open ground'}</p>
+              {from !== null && home && <Button tone="primary" size="small" data-testid="join" onClick={() => layTo(home)}>Join it to the nearest path</Button>}
+              <Button tone="quiet" size="small" onClick={stopAiming}>{placing ? 'Cancel' : 'Leave it'}</Button>
+            </div>
+          )}
+          {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
+          <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
+          <div className="bb-foot">
+            <Feed state={state} most={narrow ? 1 : 3} />
+            <SupplyStrip state={state} go={id => choose({ type: 'building', id }, true)} build={begin} />
+          </div>
+        </div>
+        {narrow && charted && <section className="bb-chart bb-panel" aria-label="The valley">{radar}</section>}
+        {shown && (
+          <aside ref={side} className="bb-side bb-panel" data-testid="side" aria-label="The dale, and what is chosen" data-chosen={picked ? '' : undefined}>
+            {narrow && <button type="button" className="bb-handle" aria-label="Close" onClick={() => { setSheet(false); setPicked(null); }} />}
+            {saveError && !narrow && <p role="alert" className="bb-alert">{saveError}</p>}
+            <div className="bb-boxes">
+              {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
+              <Hands busy={busy} all={all} />
+            </div>
+            {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
+            <section className="bb-goingup">
+              <h2 className="bb-rule">Building</h2>
+              {openGroup && <button type="button" className="bb-open" aria-expanded={building} data-testid="build-open" onClick={() => toggle(building ? panel! : openGroup.id)}><b>Build</b><span>{openGroup.name}</span></button>}
+              <Works state={state} choose={id => choose({ type: 'building', id }, true)} />
+            </section>
+            <section className="bb-chosen" key={picked ? `${picked.type}${picked.house ?? ''}/${picked.id}` : 'dale'}>
+              {picked && !narrow && <p className="bb-rule bb-h2">Chosen</p>}
+              <SidePanel state={state} picked={picked} act={act} choose={choose} lead={lead} begin={begin} />
+              <div className="bb-acts">{foot}</div>
+            </section>
+          </aside>
+        )}
+      </div>
+
+      {choice && (
+        <div className="bb-over">
+          <section className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="choice-title" data-testid="choice">
+            <h2 id="choice-title">A great pestilence is coming</h2>
+            <p>Packmen from the south tell of towns with nobody left to bury the dead. It will be here by spring. You can shut the road over the fell, or keep it open while there is trade to be had.</p>
+            <div className="bb-two">
+              <div>
+                <b>Shut the road</b>
+                <p>Fewer will die. Nobody new will settle until the winter of 1349.</p>
+                <Button tone="primary" onClick={() => dispatch({ type: 'CHOOSE', choice: 'shut' })}>Shut it</Button>
+              </div>
+              <div>
+                <b>Keep it open</b>
+                <p>{GOODS.filter(g => OPEN_GIFT[g]).map(g => `${OPEN_GIFT[g]} loads of ${GOOD_NAME[g]}`).join(' and ')} now, and households may still come until the spring. More will die.</p>
+                <Button onClick={() => dispatch({ type: 'CHOOSE', choice: 'open' })}>Keep it open</Button>
+              </div>
+            </div>
+            <p className="bb-soft">Either way, households that are fed and warm fare better.</p>
+          </section>
+        </div>
+      )}
+
+      {account && !choice && !over && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
+
+      {over && (
+        <div className="bb-over">
+          <section className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="end-title" data-testid="ending">
+            <h2 id="end-title">{state.result === 'lost' ? 'The dale is empty' : state.result === 'thriving' ? 'The dale has come through' : state.result === 'held' ? 'The dale has held' : 'The dale endures, barely'}</h2>
+            <p>
+              {state.result === 'lost'
+                ? 'The last household has gone. Look back at when the store first ran short, and at what stood idle in the season before.'
+                : `Lady Day, 1351. ${homes} households, against the ${DIFFICULTY[state.setup.difficulty].goal} you set out to have.${state.setup.manor ? ` ${money(state.silver)} in the strongbox.` : ''} The pestilence took ${state.chapter.dead} pairs of hands.`}
+            </p>
+            <table className="bb-table">
+              <thead><tr><th>Loads</th><th>Began with</th><th>Made</th>{state.setup.manor && <th>Came in</th>}<th>Used</th>{state.setup.manor && <th>Sold</th>}<th>Left</th></tr></thead>
+              <tbody>{goodsSeen(state).map(g => { const b = state.book[g]; return <tr key={g}><td>{GOOD_NAME[g]}</td><td>{b.open}</td><td>{b.made}</td>{state.setup.manor && <td>{b.in}</td>}<td>{b.used}</td>{state.setup.manor && <td>{b.sold}</td>}<td>{b.open + b.made + b.in - b.used - b.sold}</td></tr>; })}</tbody>
+            </table>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {state.result !== 'lost' && <Button tone="primary" onClick={() => { setClosed(true); dispatch({ type: 'CONTINUE' }); setSpeed(0); }}>Carry on in this dale</Button>}
+              <Button tone={state.result === 'lost' ? 'primary' : 'default'} onClick={leave}>Your dales</Button>
+              {state.result === 'lost' && <Button onClick={() => setClosed(true)}>Look at the dale</Button>}
+            </div>
+          </section>
+        </div>
+      )}
+      <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
+    </div>
+  );
+}
+
+/** The node a chosen thing stands at, or the middle of a path. */
+function nodeOf(s: GameState, p: NonNullable<Picked>): number {
+  if (p.type === 'manor') return s.realm ? manorsOf(s).manors[p.id].at : -1;
+  const d = dales(s)[p.house ?? 0] ?? s;
+  if (p.type === 'building') return d.buildings.find(b => b.id === p.id)?.node ?? -1;
+  if (p.type === 'flag') return d.flags.find(f => f.id === p.id)?.node ?? -1;
+  const r = d.roads.find(x => x.id === p.id);
+  return r ? r.path[r.path.length >> 1] : -1;
+}
+
+const NEEDS: Record<string, string> = {
+  water: 'It must stand by the water.', moss: 'It must stand by a moss.', rock: 'It must stand by an outcrop, and yours are worked out.', trees: 'It must stand near trees. A coppicer would plant some.',
+  crag: 'It must stand by crag or a steep fellside.', fell: 'It must stand at the fellside.', meadow: 'It must stand by open meadow at the water.',
+};
+
+/** The node at a building's door: one step to the south-east (sim/build.ts, doorOf). */
+const doorNode = (node: number, w: number) => { const y = Math.floor(node / w); return node + w + (y & 1); };

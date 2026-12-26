@@ -18,6 +18,9 @@ import path from 'path';
 import { Pool } from 'pg';
 import jwt from 'jsonwebtoken';
 import http from 'http';
+import { isDeepStrictEqual } from 'node:util';
+import { packState } from '../packages/bird-and-bastard/src/sim/pack';
+import { migrateState as migrateBird } from '../packages/bird-and-bastard/src/sim/state';
 
 const URL_ = process.env.API_TEST_DATABASE_URL ?? '';
 const host = (() => {
@@ -404,6 +407,10 @@ async function suite(mode: 'fresh' | 'legacy') {
   // between accounts and edited by operations rather than saved whole.
   ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: the planner turned on for ann');
   ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: and for tom');
+  // Rise of The Bird and The Bastard is opt-in while it is built; an account without it is refused first.
+  ok((await play('GET', 'bird-and-bastard', A2)).status === 403, 'bird and bastard: refused until an admin turns it on (403)');
+  ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'bird_bastard', enabled: true })).status === 200, 'access: the bird and the bastard for ann');
+  ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'bird_bastard', enabled: true })).status === 200, 'access: and for tom');
   // The games that keep a list of whole saves, which the checks below assume.
   const SAVE_GAMES = (GAMES as { key: string; slug: string; label: string }[]).filter(g => g.slug !== 'wedding');
   for (const g of SAVE_GAMES) {
@@ -547,6 +554,40 @@ async function suite(mode: 'fresh' | 'legacy') {
     ok((await play('PUT', 'mahjong', A2, made.body.gameId, {})).status === 400, 'mahjong: a save without state is refused');
     for (const g of [made, junk]) await play('DELETE', 'mahjong', A2, g.body.gameId);
     ok((await play('GET', 'mahjong', A2, made.body.gameId)).status === 404, 'mahjong: a deleted game is gone');
+  }
+  // Rise of The Bird and The Bastard: its setup is read key by key, the ground is never stored, and a
+  // finished chapter lists as finished with the year it reached.
+  {
+    const bird = 'bird-and-bastard';
+    const made = await play('POST', bird, A2, undefined, { name: 'api dale', setup: { mode: 'plain', size: 'dale', difficulty: 'hard', pestilence: true, weather: false }, seed: 'api' });
+    const st = made.body.state;
+    ok(made.status === 201 && st.setup.size === 'dale' && st.setup.difficulty === 'hard' && st.seed === 'api' && st.setup.pestilence === false, 'bird: the setup reaches the game, and plain play has no pestilence whatever is asked');
+    ok(st.buildings.length === 8 && !('height' in st) && JSON.stringify(st).length < 40000, 'bird: a hamlet is raised, and its ground is not in the save');
+    ok(st.setup.manor === false && st.silver === 0, 'bird: plain play has no silver unless asked');
+    const junk = await play('POST', bird, A2, undefined, { name: 7, setup: { mode: '__proto__', size: 'vast', difficulty: 1, extra: 1 }, seed: { a: 1 } });
+    ok(junk.status === 201 && junk.body.state.setup.mode === 'story' && junk.body.state.setup.size === 'hamlet' && !('extra' in junk.body.state.setup) && junk.body.state.seed === 'austhwaite' && junk.body.state.setup.manor === true && junk.body.state.silver === 480, 'bird: a junk setup falls back to the story');
+    ok((await play('PUT', bird, A2, made.body.gameId, { state: { ...st, tick: 14400, status: 'ended', result: 'held' }, version: 0 })).status === 200, 'bird: a save is stored');
+    const row = (await play('GET', bird, A2)).body.saves.find((r: { id: string }) => r.id === made.body.gameId);
+    ok(row?.status === 'victory' && row.turn === 1351 && row.name === 'api dale', `bird: a finished chapter lists as finished in its year (got ${JSON.stringify(row)})`);
+    ok((await play('PUT', bird, A2, made.body.gameId, {})).status === 400, 'bird: a save without state is refused');
+    // Growth is asked for by name, never in the story; and a grown dale's save goes up packed and comes back the same.
+    const long = await play('POST', bird, A2, undefined, { name: 'long', setup: { mode: 'plain', size: 'wide', difficulty: 'gentle', manor: true, growth: true, weather: true }, seed: 'q4' });
+    ok(long.status === 201 && long.body.state.setup.growth === true && st.setup.growth === false && long.body.state.tier === 0, 'bird: a long dale begins with growth, and a plain one without unless asked');
+    const tale = await play('POST', bird, A2, undefined, { setup: { mode: 'story', growth: true } });
+    ok(tale.body.state?.setup.growth === false, 'bird: the story cannot be begun with growth');
+    const packed = packState(long.body.state);
+    ok((await play('PUT', bird, A2, long.body.gameId, { state: packed, version: 0 })).status === 200, 'bird: a packed save is stored');
+    const back = migrateBird((await play('GET', bird, A2, long.body.gameId)).body.state);
+    ok(isDeepStrictEqual(back, long.body.state), 'bird: and opens as it was');
+    // Four houses: the neighbours' dales travel inside yours, packed, and nobody else's save is touched.
+    const four = await play('POST', bird, A2, undefined, { name: 'four', setup: { mode: 'plain', size: 'hamlet', neighbours: 3 }, seed: 'n4' });
+    ok(four.status === 201 && four.body.state.setup.size === 'houses' && four.body.state.realm?.houses.length === 3 && four.body.state.realm.houses.every((h: { dale: { buildings: unknown[] } }) => h.dale.buildings.length > 6), 'bird: neighbours come with their own ground and their own dales');
+    ok((await play('PUT', bird, A2, four.body.gameId, { state: packState(four.body.state), version: 0 })).status === 200, 'bird: a packed valley is stored');
+    ok(isDeepStrictEqual(migrateBird((await play('GET', bird, A2, four.body.gameId)).body.state), four.body.state), 'bird: and all four houses open as they were');
+    const odd = await play('POST', bird, A2, undefined, { setup: { mode: 'story', neighbours: 3 } });
+    ok(odd.body.state?.realm === null && odd.body.state.setup.neighbours === 0, 'bird: the story has no neighbours yet');
+    for (const g of [made, junk, long, tale, four, odd]) await play('DELETE', bird, A2, g.body.gameId);
+    ok((await play('GET', bird, A2, made.body.gameId)).status === 404, 'bird: a deleted dale is gone');
   }
   // The House of Niccolò's way to play travels in the create request, is cleaned on the server, and
   // the saves list reads it from each save (a save from before modes, with none, lists as classic).

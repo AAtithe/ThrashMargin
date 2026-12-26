@@ -44,7 +44,7 @@ npm run typecheck --workspace=packages/niccolo --silent
 step "Typecheck: The House of Niccolò"
 npm run typecheck --workspace=packages/house-of-niccolo --silent
 
-for game in tea-race steady-eddie founders-ledger wedding mahjong fireline; do
+for game in tea-race steady-eddie founders-ledger wedding mahjong bird-and-bastard fireline; do
   step "Typecheck: $game (client, then API)"
   "$TSC" --noEmit -p "packages/$game/tsconfig.json"
   "$TSC" --noEmit -p "packages/$game/api/tsconfig.json"
@@ -98,7 +98,7 @@ job "Test suite: house-of-niccolo" 3 "npm run drive --workspace=packages/house-o
 job "Test suite: fireline War for the Planet" 3 "npm run drive:planet --workspace=packages/fireline --silent"
 job "Test suite: fireline campaign (progression, the eight missions built and run)" 2 \
   "npm run campaign-check --workspace=packages/fireline --silent"
-for game in thrash-margin tea-race niccolo steady-eddie wedding founders-ledger mahjong; do
+for game in thrash-margin tea-race niccolo steady-eddie wedding founders-ledger mahjong bird-and-bastard; do
   job "Test suite: $game" 3 "npm run drive --workspace=packages/$game --silent"
 done
 # The relay over real sockets on this machine, two Fireline battles played through it included.

@@ -21,6 +21,8 @@ export const GAMES = [
   { key: 'fireline', slug: 'fireline', label: 'Fireline', short: 'Fireline' },
   { key: 'house_niccolo', slug: 'house-of-niccolo', label: 'The House of Niccolò', short: 'House' },
   { key: 'mahjong', slug: 'mahjong', label: 'Mahjong', short: 'Mahjong' },
+  // Being built (dalegarth-design.md): off until an admin turns it on, and public only at its release (D10).
+  { key: 'bird_bastard', slug: 'bird-and-bastard', label: 'Rise of The Bird and The Bastard', short: 'Bird & Bastard', optIn: true },
   // A personal CEO coaching game, not a game for the whole portal: off until an admin turns it on.
   { key: 'founders_ledger', slug: 'founders-ledger', label: "The Founder's Ledger", short: 'Ledger', optIn: true },
   // A private wedding planner, shared by the couple's accounts: off until an admin turns it on.

@@ -54,6 +54,7 @@ const GAMES = [
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5405, begin: /Begin with/ },
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },
   { key: 'mahjong', dir: 'packages/mahjong', port: 5411, begin: 'Begin the game' },
+  { key: 'bird-and-bastard', dir: 'packages/bird-and-bastard', port: 5412, begin: 'Begin the game' },
   // No lobby: it opens the account's one ledger directly (as in loading-check's checkLedger).
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5407, ledger: true },
   // No lobby either: it opens the account's one shared plan, a section per #hash.

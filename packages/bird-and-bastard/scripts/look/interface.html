@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf8">
+<style>body{margin:0;background:#1c1610;color:#eee;font:14px sans-serif;padding:16px;display:grid;grid-template-columns:repeat(4,300px);gap:16px;width:1300px}.bb-radar{position:relative}.bb-radar canvas{width:100%;height:100%;display:block}</style>
+<body></body>
+<script type="module">
+  // The small map in each season, on the ground of four houses and on a single dale.
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import Radar from '/src/components/Radar.tsx';
+  import { createInitialState } from '/src/sim/state.ts';
+  import { PRESETS, SEASON } from '/src/sim/rules.ts';
+  const save = p => createInitialState('x', 'x', { setup: PRESETS[p].setup, seed: 'austhwaite', createdAt: 0 });
+  const h = React.createElement;
+  const dale = { current: { view: () => ({ x: 0.3, y: 0.35, w: 0.12, h: 0.2 }), centre() {} } };
+  const t0 = performance.now();
+  createRoot(document.body).render(['houses', 'story', 'long'].flatMap(p => [0, 1, 2, 3].map(q => h(Radar, { key: p + q, state: { ...save(p), tick: q * SEASON }, dale }))));
+  const wait = () => (document.querySelectorAll('canvas[data-drawn]').length === 12 ? (console.error('ms', performance.now() - t0), setTimeout(() => { document.title = 'ok'; }, 200)) : setTimeout(wait, 100));
+  wait();
+</script>
