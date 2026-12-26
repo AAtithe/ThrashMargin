@@ -7,7 +7,8 @@
  * - Blown: a Spy who is unmasked, or who fires, has his cover blown to every enemy for SPY_BLOWN_TICKS.
  *   While it is blown anyone sees him, and the enemy's armed troops within SPY_ALERT_RADIUS turn on him.
  * - The order: a Spy hero told to attack an enemy structure walks to it and infiltrates it (tick.ts
- *   calls spyErrandStep), waiting beside it if Infiltrate is still recharging.
+ *   calls spyErrandStep, one of the hero errands of heroErrand.ts), waiting beside it if Infiltrate is
+ *   still recharging.
  *
  * Everything here reads only the state and the tick: no clock, no dice.
  */
@@ -17,6 +18,8 @@ import { canHit, isAir } from './air';
 import { isAlly, isEnemy, sidesOf } from './sides';
 import { log, tell } from './state';
 import { exposeTurn } from './grandDiplomacy';
+import { approach } from './heroErrand';
+import { wellGuarded } from './bodyguard';
 import { unitSpecOf } from './specs';
 import { workingIntel } from './structures';
 import { buildingSpecOf } from './specs';
@@ -25,8 +28,8 @@ import type { AiMemory, Building, GameState, Unit } from './types';
 /** True while this Spy's cover is blown. */
 export const coverBlown = (s: GameState, u: Unit): boolean => u.blown !== undefined && s.tick < u.blown;
 
-/** True when a Spy of `by`'s team stands within SPY_SPOT_RANGE of this one, or one of its working Intelligence Centres covers him. */
-function spottedBy(s: GameState, u: Unit, by: Owner): boolean {
+/** True when a Spy of `by`'s team stands within SPY_SPOT_RANGE of this one, or one of its working Intelligence Centres covers him. Also what sees through the Feint's phantoms (doctrine.ts). */
+export function spottedBy(s: GameState, u: Unit, by: Owner): boolean {
   for (const e of s.units) {
     if (e.kind !== 'spy' || e.hp <= 0 || e === u || !isAlly(s, e.owner, by)) continue;
     if (Math.abs(e.x - u.x) <= SPY_SPOT_RANGE && Math.abs(e.y - u.y) <= SPY_SPOT_RANGE && dist(e.x, e.y, u.x, u.y) <= SPY_SPOT_RANGE) return true;
@@ -109,7 +112,8 @@ const SPY_REALERT_TICKS = 20;
 
 /** Assassinate (§11): true for a unit a Spy of `owner` may kill, an enemy hero or General, alive and on the ground. */
 export function assassinTarget(s: GameState, owner: Owner, v: Unit): boolean {
-  return v.hp > 0 && (!!v.hero || v.kind === 'general') && isEnemy(s, owner, v.owner) && !isAir(v) && UNITS[v.kind].category !== 'naval';
+  // heroes:F5: never a General in his command post.
+  return v.hp > 0 && (!!v.hero || v.kind === 'general') && v.posted === undefined && isEnemy(s, owner, v.owner) && !isAir(v) && UNITS[v.kind].category !== 'naval';
 }
 
 /**
@@ -117,6 +121,15 @@ export function assassinTarget(s: GameState, owner: Owner, v: Unit): boolean {
  * Infiltrate's recharge for him (ASSASSIN_COOLDOWN_MUL times the usual). His cover is blown at once.
  */
 export function assassinate(s: GameState, u: Unit, v: Unit, cooldown: number, credit: () => void): void {
+  // heroes:F4. A General with GENERAL_GUARDS_FOIL guards round him (bodyguard.ts): the guards stop the
+  // Spy, his Infiltrate is spent all the same, and his cover is blown.
+  if (wellGuarded(s, v)) {
+    u.hero!.abilityCd = cooldown;
+    tell(s, v.owner, 'An enemy Spy went for our General: his guards stopped him. The Spy is in the open.', 'good');
+    if (coverBlown(s, u)) tell(s, u.owner, "The Spy could not get past the General's guards.", 'bad');
+    blowCover(s, u, null, "The Spy could not get past the enemy General's guards and gave himself away. Get him out.");
+    return;
+  }
   v.hp = 0;
   credit();
   u.hero!.abilityCd = cooldown;
@@ -166,14 +179,8 @@ export function spyErrandStep(
     done();
     return true;
   }
-  if (distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
-    const c = buildingCentre(b);
-    if (go(c.x, c.y) && distToBuilding(u.x, u.y, b) > HERO_ABILITY.spy.range) {
-      tell(s, u.owner, 'The Spy cannot find a way in.', 'info');
-      done();
-    }
-    return true;
-  }
+  // The walk is the hero errand's (heroErrand.ts), shared with the Engineer and the Commando.
+  if (!approach(s, u, b, HERO_ABILITY.spy.range, go, done, 'The Spy cannot find a way in.')) return true;
   stop();
   if (u.hero.abilityCd > 0) return true; // Waits beside it until Infiltrate is ready.
   const why = use(b.id);
@@ -233,8 +240,8 @@ function sweepBugs(s: GameState): void {
   }
 }
 
-/** A bug found and removed, in place: both sides hear of it, and a turned commander's turn is exposed. */
-function dropBug(s: GameState, b: Building): void {
+/** A bug found and removed, in place: both sides hear of it, and a turned commander's turn is exposed. The Engineer's sweep uses it too (engineers.ts). */
+export function dropBug(s: GameState, b: Building): void {
   const by = b.bug!;
   delete b.bug;
   const name = buildingSpecOf(s, b).name;
@@ -278,20 +285,33 @@ export function takenAlive(s: GameState, u: Unit): void {
   if (u.kind !== 'spy' || u.deserted) return;
   const by = captorOf(s, u);
   if (by === null) return;
+  talks(s, u.owner, by, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', posts =>
+    `An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`,
+  );
+}
+
+/**
+ * A man of side `of` taken by side `by` talks (the debrief path, shared by the Spy taken alive above and
+ * every prisoner of prisoners.ts), in place: every listening post his team has in the captor's team's
+ * structures is found, his side hears `ours`, the captor's team `theirs(posts found)`, and, his side
+ * being a commander, its next attack wave is shown to the captor (markDebriefs) until it is spent or
+ * DEBRIEF_TICKS pass.
+ */
+export function talks(s: GameState, of: Owner, by: Owner, ours: string, theirs: (posts: number) => string): void {
   let posts = 0;
   for (const b of s.buildings) {
-    if (b.bug === undefined || b.hp <= 0 || !isAlly(s, b.bug, u.owner) || !isAlly(s, b.owner, by)) continue;
+    if (b.bug === undefined || b.hp <= 0 || !isAlly(s, b.bug, of) || !isAlly(s, b.owner, by)) continue;
     dropBug(s, b);
     posts++;
   }
   // Only a computer commander has attack waves to give up: never a side a person plays (online).
-  const m = u.owner !== 0 && !s.humans?.includes(u.owner) ? s.ai[u.owner] : undefined;
+  const m = of !== 0 && !s.humans?.includes(of) ? s.ai[of] : undefined;
   // The captor's team hears what he says, each person their own (tell); against the computer, side 0 alone.
-  const captors = sidesOf(s).filter(o => o !== u.owner && isAlly(s, by, o));
+  const captors = sidesOf(s).filter(o => o !== of && isAlly(s, by, o));
   const told = captors.some(o => o === 0 || !!s.humans?.includes(o));
   const say = (text: string, tone: 'info' | 'good' | 'bad') => { for (const o of captors) tell(s, o, text, tone); };
-  tell(s, u.owner, 'Our Spy was taken alive at an enemy Intelligence Centre and has talked.', 'bad');
-  say(`An enemy Spy was taken at our Intelligence Centre and talked${posts ? `: he gave up ${posts === 1 ? 'a listening post' : `${posts} listening posts`} in our base` : ''}.`, 'good');
+  tell(s, of, ours, 'bad');
+  say(theirs(posts), 'good');
   if (!m) return;
   const out = m.wavePhase >= 1;
   const wave = out ? m.wave : m.wave + 1;
@@ -300,10 +320,10 @@ export function takenAlive(s: GameState, u: Unit): void {
     say('He says they plan no attack for now.', 'info');
     return;
   }
-  const entry: [number, number, number, number] = [by, u.owner, wave, s.tick + DEBRIEF_TICKS];
-  s.debriefs = [...(s.debriefs ?? []).filter(d => !(d[0] === by && d[1] === u.owner)), entry];
+  const entry: [number, number, number, number] = [by, of, wave, s.tick + DEBRIEF_TICKS];
+  s.debriefs = [...(s.debriefs ?? []).filter(d => !(d[0] === by && d[1] === of)), entry];
   if (!told) return;
-  const g = gatherPoint(s, u.owner);
+  const g = gatherPoint(s, of);
   if (out) say(`He gave up their attack wave of ${m.waveIds.length}: it is marked on the map.`, 'good');
   else say(`He gave up their next attack wave: it gathers at the marked point, due ${due <= 0 ? 'now' : `in about ${due} min`}.`, 'good');
   if (g) s.effects.push({ id: s.nextId++, kind: 'recon', x: g.x, y: g.y, at: s.tick, size: DEBRIEF_GATHER });

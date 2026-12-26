@@ -95,10 +95,14 @@ const preRound6 = (s: GameState): GameState => {
   if (s.units.some(u => u.kind === 'general' || u.squad !== undefined)) throw new Error('a General or a squad member on the field');
   if (s.buildings.some(b => b.kind === HERO_ACADEMY)) throw new Error('a Command Academy on the field');
   if (!s.setup) return { ...s, players };
-  const { factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, chains, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...setup } = s.setup;
+  const { factions, heroes, generals, generalPicks, generalCommand, commandPost, industry, supply, territory, production, upkeep, seasons, chains, victory, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...setup } = s.setup;
   // Long-game plans (2026-12-12): off, with no remembered foe, in these setups; the earlier battle exactly.
   if (longPlans !== undefined && longPlans !== false) throw new Error('setup long-game plans on');
   if (foe !== undefined && foe !== null) throw new Error('setup remembers a foe');
+  // Doctrine Generals' command (fireline-heroes-design.md §5): never in a planet battle; off is the earlier battle exactly.
+  if (generalCommand !== undefined && generalCommand !== false) throw new Error('setup Generals\' command on');
+  // The field General's command post (F5, setup.commandPost): never in a planet battle; off is the earlier battle exactly.
+  if (commandPost !== undefined && commandPost !== false) throw new Error('setup command post on');
   // Production chains (2026-12-18): never in a planet battle; off is the earlier battle exactly.
   if (chains !== undefined && chains !== false) throw new Error('setup production chains on');
   // Air Command (round 9): never in a planet battle; off is the earlier battle exactly.
@@ -804,10 +808,13 @@ const STORY_HASHES: Record<string, string> = {
   'hold-the-ford:default:600': 'e8d2d58642ff370c',
   'hold-the-ford:heroes:0': '26a4e11ff53a03e0',
   'hold-the-ford:heroes:600': 'e8d2d58642ff370c',
-  'demolition:default:0': '2fee103b7707df89',
-  'demolition:default:600': '4b22665d6a39adf5',
-  'demolition:heroes:0': '86b5194886c76d68',
-  'demolition:heroes:600': '61e9b6c3aebc4645',
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md C1): Demolition's briefing and summary now say
+  // "plant all three, then blow". With the mission's text as it was, all four hash exactly to their old
+  // values (2fee103b7707df89, 4b22665d6a39adf5, 86b5194886c76d68, 61e9b6c3aebc4645): no battle played differently.
+  'demolition:default:0': '9d7773d066fb9385',
+  'demolition:default:600': '87ade713c9fa5d1a',
+  'demolition:heroes:0': '8f1a99974f67209d',
+  'demolition:heroes:600': 'a5f647f0a66526ff',
   'borrowed-steel:default:0': '94ef218267577b5e',
   'borrowed-steel:default:600': '5f48eae5fd6c2561',
   'borrowed-steel:heroes:0': '195bf3bc3df8846f',
@@ -820,18 +827,28 @@ const STORY_HASHES: Record<string, string> = {
   'blackout:default:600': 'c642059495ac6a54',
   'blackout:heroes:0': 'f49e86566206fda3',
   'blackout:heroes:600': '0bd8fc4686c87ce0',
-  'fireline:default:0': 'cd0e02578cae62e2',
-  'fireline:default:600': '1f63850f989c36c3',
-  'fireline:heroes:0': '04604f12b9f67acd',
-  'fireline:heroes:600': '912b703355e7bfd1',
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md E2): the three heroes:600 hashes of Fireline,
+  // Bastion Line and Last Light, where the Engineer starts beside one of his own structures and so
+  // carries his sweep stamp (`Unit.sweep`). With that one field left out each state hashes exactly to
+  // its old value (912b703355e7bfd1, d1637d55e5e54a7d, 9a88202fe4b5a701): no battle played differently.
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md E3): the Combine's rigged Refinery (`GameState.rigs`)
+  // is on the state from tick 0. With that one field left out all four hash exactly to the values above them
+  // before (cd0e02578cae62e2, 1f63850f989c36c3, 04604f12b9f67acd, bc0da58468d366e4): no battle played differently.
+  'fireline:default:0': '8e2ec19f3b0707c6',
+  'fireline:default:600': 'e42214401e8c9f86',
+  'fireline:heroes:0': '3ffb06920bf5fe50',
+  'fireline:heroes:600': '22c017fc332abee6',
   'iron-coast:default:0': 'f66347983a9dc50b',
   'iron-coast:default:600': 'e0fb38e87d4023dc',
   'iron-coast:heroes:0': 'f66347983a9dc50b',
   'iron-coast:heroes:600': 'e0fb38e87d4023dc',
-  'convoy-north:default:0': 'c47404a3ffa6654e',
-  'convoy-north:default:600': '1302f969acb5ec17',
-  'convoy-north:heroes:0': '4c321309663c6f79',
-  'convoy-north:heroes:600': 'e8802d776ffc0d74',
+  // Re-recorded 2026-12-25 (fireline-heroes-design.md A4): Major Kessel is in Convoy North and the Bastion Line.
+  // Built without him (the spec's `kessel` left out), all eight hash exactly to their old values, held in
+  // KESSEL_FREE below and checked: nothing else in either battle moved.
+  'convoy-north:default:0': '9d82db22352fa412',
+  'convoy-north:default:600': 'bf9be9ba694c617f',
+  'convoy-north:heroes:0': 'e07be83ff5261437',
+  'convoy-north:heroes:600': '52ac4b9ad4234823',
   'the-long-hold:default:0': '7a7b7bf697e1a4c1',
   'the-long-hold:default:600': '0f629f8ac812684b',
   'the-long-hold:heroes:0': '7a7b7bf697e1a4c1',
@@ -840,14 +857,14 @@ const STORY_HASHES: Record<string, string> = {
   'firestorm:default:600': 'e8d922453a6cd3ce',
   'firestorm:heroes:0': '309dd21a42c3e690',
   'firestorm:heroes:600': '9c7824cb24369e17',
-  'bastion-line:default:0': '6fc5d2821128734f',
-  'bastion-line:default:600': '7bbcc5455662cef3',
-  'bastion-line:heroes:0': '810baba742293293',
-  'bastion-line:heroes:600': 'd1637d55e5e54a7d',
+  'bastion-line:default:0': 'e46600f54af76138',
+  'bastion-line:default:600': 'a4d9c925bd804806',
+  'bastion-line:heroes:0': 'e10d3d16a4c98cdc',
+  'bastion-line:heroes:600': '80f9275b595cbbba',
   'last-light:default:0': '06ce448aec1fdf35',
   'last-light:default:600': '1dfb4e88a48e88b1',
   'last-light:heroes:0': 'c964d53636dc6483',
-  'last-light:heroes:600': '9a88202fe4b5a701',
+  'last-light:heroes:600': 'eae09cb809877669',
 };
 
 const SKIRMISH_HASHES: Record<string, string> = {
@@ -925,6 +942,18 @@ const SKIRMISH_HASHES: Record<string, string> = {
   'legacy:1500': '0d0d7441bef53bca',
 };
 
+/** The eight story pins from before Major Kessel (A4): his two missions built without him still hash to these. */
+const KESSEL_FREE: Record<string, string> = {
+  'convoy-north:default:0': 'c47404a3ffa6654e',
+  'convoy-north:default:600': '1302f969acb5ec17',
+  'convoy-north:heroes:0': '4c321309663c6f79',
+  'convoy-north:heroes:600': 'e8802d776ffc0d74',
+  'bastion-line:default:0': '6fc5d2821128734f',
+  'bastion-line:default:600': '7bbcc5455662cef3',
+  'bastion-line:heroes:0': '810baba742293293',
+  'bastion-line:heroes:600': '4da91136717659b3',
+};
+
 /** The six map types before the naval war, in their order then: the seeds above follow it. */
 const PRE_NAVAL_MAPS: MapType[] = ['classic', 'river', 'highlands', 'lakes', 'plains', 'canyon'];
 
@@ -938,6 +967,14 @@ function storyTests(ok: Ok): void {
       ok(hash(s) === STORY_HASHES[`${m.id}:${tag}:0`], `${m.id} (${tag}) byte-identical at tick 0`);
       s = tick(s, 600);
       ok(hash(s) === STORY_HASHES[`${m.id}:${tag}:600`], `${m.id} (${tag}) byte-identical after 600 ticks`);
+      // Major Kessel (A4): without him, his missions are the battles they were.
+      if (m.kessel) {
+        const free = { ...m, kessel: undefined };
+        let f = createMissionState(free, missionContext(c, free, 'x', 0));
+        ok(hash(f) === KESSEL_FREE[`${m.id}:${tag}:0`], `${m.id} (${tag}) without Kessel byte-identical to before him at tick 0`);
+        f = tick(f, 600);
+        ok(hash(f) === KESSEL_FREE[`${m.id}:${tag}:600`], `${m.id} (${tag}) without Kessel byte-identical to before him after 600 ticks`);
+      }
     }
   }
   let k = 0;

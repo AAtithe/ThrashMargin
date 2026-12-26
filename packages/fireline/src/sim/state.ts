@@ -1,3 +1,4 @@
+import { migrateKessel, migratePlatoons } from './ace';
 import { eraCostMul, eraMul } from './eras';
 import { unpackState } from './pack';
 import { migrateAir } from './air';
@@ -47,6 +48,19 @@ import {
   START_CREDITS,
   difficultyForPace,
   heroLevelFor,
+  // The Ace's kill marks (ace.ts): the bounds a save is held to.
+  ACE_GIVEAWAY_HITS,
+  ACE_MARKS_MAX,
+  ACE_REMOUNT_TICKS,
+  ACE_CAPTURE_TICKS,
+  ACE_WHEEL_KINDS,
+  CHARGE_FUSE,
+  COMMANDO_SATCHELS,
+  // heroes:E4.
+  FIELDWORKS_LENGTH,
+  PAINT_COOLDOWN,
+  SNATCH_TICKS,
+  ACE_REPAINT_TICKS,
   UNITS,
   vetFor,
   // round6:B. Heroes in free play: the recruit numbers.
@@ -80,7 +94,7 @@ import {
   type Rank,
 } from './rules';
 import { frontDir, inwardDiagonal, isAlly, normaliseTeams, playedByPerson, sidesOf, startOf, teamsFor } from './sides';
-import type { AiMemory, AiMode, Building, GameState, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
+import type { AiMemory, AiMode, Building, Charge, Rig, GameState, Trap, HeroState, MissionRuntime, Perks, PlanetBattle, PlayerState, QueueItem, Squad, Stance, Unit } from './types';
 import { buildingSpec, buildingSpecOf, factionAllows, factionOf, isFaction, kindSpec, perksFor, unitSpec, unitSpecOf } from './specs';
 // round5:D. Neutral sites (fireline-round5-design.md, workstream D).
 import { migrateSites, placeArsenal, placeSites, relaysOf } from './sites';
@@ -96,9 +110,14 @@ import { territoryOn } from './territory';
 import { STRATEGIC_BUILDINGS, cloneStructureFields, markIntel, migrateStructures, strategicOn } from './structures';
 // Spies: the listening post's ground (fireline-spies-design.md §9).
 import { markBugs, markDebriefs } from './spies';
+import { migratePrisoners } from './prisoners';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
+import { migrateGeneralOrders } from './generalOrders';
+import { migratePost } from './commandPost';
+import { migrateGeneralRank } from './generalRank';
+import { grantDoctrinePowers, migrateDoctrine } from './doctrine';
 // round7:planet begin
 import { migratePlanetLinks, supportHeld } from './planetLinks';
 // round7:planet end
@@ -220,6 +239,11 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
     const pick = isGeneral(rg[i]) || rg[i] === null ? rg[i] : isGeneral(base.generalPicks?.[i]) ? base.generalPicks![i] : null;
     return pick && GENERAL_FACTION[pick] === factions[i] ? pick : null;
   });
+  // Doctrine Generals' command (fireline-heroes-design.md §5): on only when exactly true, with advanced
+  // tech, and only with a doctrine pick or Generals on (without either no side has a doctrine to command).
+  const generalCommand = tech === 'advanced' && r.generalCommand === true && (generals || generalPicks.some(g => g !== null));
+  // heroes:F5. The field General's command post: on only when exactly true, with Generals on and advanced tech.
+  const commandPost = tech === 'advanced' && generals && r.commandPost === true;
   // Industry (2026-11-21): on only when exactly true.
   const industry = typeof r.industry === 'boolean' ? r.industry : (base.industry ?? false);
   // Supply lines (2026-11-21): on only when exactly true, and only with industry.
@@ -287,7 +311,7 @@ export function normaliseSetup(raw: Partial<SkirmishSetup> | null | undefined, b
   const armourCommand = tech === 'advanced' && research === 'lines' && r.armourCommand === true;
   // Naval Command (round 12; navalcommand.ts): likewise.
   const navalCommand = tech === 'advanced' && research === 'lines' && r.navalCommand === true;
-  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(swiftAir ? { swiftAir } : {}), ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
+  return { map, tech, credits, ore, sides, mode, computerFocus, size, sites, victory, /* round7:fortification */ fortification, research, pace, factions, heroes, generals, generalPicks, generalCommand, commandPost, industry, supply, territory, production, upkeep, seasons, chains, structureUpgrades, strategicBuildings, adaptive, characters, events, highTiers, rank, eras, airCommand, infantryCommand, armourCommand, navalCommand, sharpCommander, longPlans, foe, ...(swiftAir ? { swiftAir } : {}), ...(grand ? { grand } : {}), ...(commanders ? { commanders } : {}), ...(survival ? { survival } : {}), ...(custom ? { custom } : {}) };
 }
 
 /** The research mode in force. A mission, a battle on standard tech and a save without the field: 'classic'. */
@@ -358,9 +382,11 @@ export const setupOf = (s: GameState): SkirmishSetup => s.setup ?? LEGACY_SETUP;
  * 'advanced' tech, the original game's with 'standard'.
  */
 export function techAllowed(s: GameState, owner: Owner, kind: BuildingKind | UnitKind): boolean {
-  if (owner === 0 && s.allowed && !s.allowed.includes(kind)) return false;
+  // heroes:E5. A unit the side's Engineer reverse-engineered is on its list whatever its army (engineers.ts).
+  const reversed = s.players[owner]?.reversed?.includes(kind as UnitKind) === true;
+  if (owner === 0 && s.allowed && !s.allowed.includes(kind) && !reversed) return false;
   // Round 6: an army fields only its own list (FACTION_MENUS); every kind for 'meridian' today.
-  if (!factionAllows(factionOf(s, owner), kind)) return false;
+  if (!factionAllows(factionOf(s, owner), kind) && !reversed) return false;
   // round6:B begin. Heroes in free play: heroes allowed in a skirmish only with setup.heroes (and advanced tech).
   // The Command Academy likewise, and the heroes themselves only once this side's Academy stands (so
   // they join the build lists with it). Never in a mission: its heroes are the campaign's own.
@@ -581,6 +607,8 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
     placeArsenal(s);
     // round6:C begin. Generals: the doctrine Generals' perks (perks for side 0, sidePerks for the rest).
     if (setup.generals || setup.generalPicks?.some(g => g)) applyDoctrines(s, setup);
+    // Doctrine Generals' command (fireline-heroes-design.md §5): each side's signature power, charging.
+    if (setup.generalCommand) grantDoctrinePowers(s);
     // round6:C end.
     // Industry (2026-11-21): every side's opening fuel and alloys.
     startIndustry(s);
@@ -781,6 +809,15 @@ export function cloneState(s: GameState): GameState {
     ...(s.reveals ? { reveals: s.reveals.slice() } : {}),
     // Double agent: debriefs, tuples never edited in place.
     ...(s.debriefs ? { debriefs: s.debriefs.slice() } : {}),
+    // Prisoners (prisoners.ts): replaced whole, never edited in place.
+    ...(s.prisoners ? { prisoners: s.prisoners.slice() } : {}),
+    // The Commando's charges (commandos.ts): each replaced, never changed in place.
+    ...(s.charges ? { charges: s.charges.slice() } : {}),
+    // heroes:E3. The Engineer's rigs (engineers.ts): each replaced, never changed in place.
+    ...(s.rigs ? { rigs: s.rigs.slice() } : {}),
+    // Doctrine Generals (doctrine.ts): effects replaced whole; phantoms one object deep (their paths never edited in place).
+    ...(s.doctrineFx ? { doctrineFx: s.doctrineFx.slice() } : {}),
+    ...(s.phantoms ? { phantoms: s.phantoms.map(p => ({ ...p })) } : {}),
     // round5:D begin. Neutral sites: s.sites copied one object deep, only when present.
     ...(s.sites ? { sites: s.sites.map(x => ({ ...x })) } : {}),
     // round5:D end.
@@ -1149,6 +1186,42 @@ export function alarm(s: GameState, key: string, text: string, gap: number, tone
  * queues and stances get those fields filled with their defaults (rookie, empty queue, guard), so
  * a battle in progress keeps loading. Returns a new object; the input is not modified.
  */
+/** The Ace's hero fields from a save (ace.ts), each kept only when sound; `out` is the hero being rebuilt. */
+function migrateAceHero(h: Partial<HeroState>, out: HeroState): void {
+  const whole = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+  if (whole(h.marks, 1, ACE_MARKS_MAX)) out.marks = h.marks;
+  if (h.painted === true) out.painted = true;
+  if (whole(h.repaint, 0, ACE_REPAINT_TICKS - 1)) out.repaint = h.repaint;
+  if (Array.isArray(h.hits) && h.hits.length > 0 && h.hits.length < ACE_GIVEAWAY_HITS && h.hits.every(x => whole(x, 0, Number.MAX_SAFE_INTEGER)) && !out.painted) out.hits = h.hits.slice();
+  if (whole(h.shown, 0, Number.MAX_SAFE_INTEGER)) out.shown = h.shown;
+  // A2 (ace.ts): on foot, with her remount and capture counts; her tank's fields go with the tank.
+  if (h.afoot === true) {
+    out.afoot = true;
+    delete out.active;
+    delete out.painted;
+    delete out.repaint;
+    delete out.hits;
+    delete out.shown;
+    if (whole(h.remount, 1, ACE_REMOUNT_TICKS - 1)) out.remount = h.remount;
+    if (whole(h.caught, 1, ACE_CAPTURE_TICKS - 1)) out.caught = h.caught;
+  } else if (typeof h.wheel === 'string' && ACE_WHEEL_KINDS.includes(h.wheel)) {
+    // A6: at the wheel of one of her side's tanks, counting toward her prototype at home.
+    out.wheel = h.wheel;
+    if (whole(h.remount, 1, ACE_REMOUNT_TICKS - 1)) out.remount = h.remount;
+  }
+  // A4: rivals sensed, a grudge, Major Kessel.
+  if (Array.isArray(h.sensed) && h.sensed.length > 0 && h.sensed.length <= 8 && h.sensed.every(x => whole(x, 1, Number.MAX_SAFE_INTEGER))) out.sensed = h.sensed.slice();
+  if (whole(h.grudge, 1, Number.MAX_SAFE_INTEGER)) out.grudge = h.grudge;
+  if (h.nemesis === 'kessel') out.nemesis = 'kessel';
+  // A5: a ram pending or spent, the last stand spent or under way (in her tank only).
+  if (!out.afoot) {
+    if (whole(h.ram, 1, Number.MAX_SAFE_INTEGER)) out.ram = h.ram;
+    if (h.rammed === true) out.rammed = true;
+    if (h.stood === true) out.stood = true;
+    if (out.stood && whole(h.stand, 0, Number.MAX_SAFE_INTEGER)) out.stand = h.stand;
+  }
+}
+
 export function migrateState(raw: unknown): GameState | null {
   // A vast battle's save has its per-tile fields packed (pack.ts): unpacked before anything reads them.
   const s = unpackState(raw) as Partial<GameState> | null;
@@ -1171,14 +1244,59 @@ export function migrateState(raw: unknown): GameState | null {
       else {
         const xp = Number.isFinite(h.xp) && h.xp! > 0 ? h.xp! : 0;
         const abilityCd = Number.isFinite(h.abilityCd) && h.abilityCd! > 0 ? Math.round(h.abilityCd!) : 0;
-        const active = h.active && (h.active.kind === 'overdrive' || h.active.kind === 'capture') ? { ...h.active } : undefined;
+        const act = migrateActive(h.active);
+        // A charge being planted, or a vehicle being taken (C4), only on the Commando (commandos.ts, C1).
+        // heroes:E3. Rigging and defusing a rig only on the Engineer (engineers.ts).
+        const active = ((act?.kind === 'plant' || act?.kind === 'hijack' || act?.kind === 'snatch' || act?.kind === 'carry') && u.kind !== 'commando') || ((act?.kind === 'rig' || act?.kind === 'unrig' || act?.kind === 'reverse') && u.kind !== 'engineer') ? undefined : act;
         out.hero = { level: heroLevelFor(xp), xp, abilityCd, ...(active ? { active } : {}) };
+        // Hero talents kept when sound ('a', 'b' or '-' per tier, at least one chosen); once dropped here, a reload lost them.
+        if (typeof h.talents === 'string' && /^[ab-]{1,2}$/.test(h.talents) && /[ab]/.test(h.talents)) out.hero.talents = h.talents;
+        // The Ace's kill marks, colours, repaint, recent hits and give-away (ace.ts): kept only when sound, on the Ace.
+        if (u.kind === 'ace') migrateAceHero(h, out.hero);
+        // The Commando's satchels (commandos.ts, C1): a whole number below the most he can carry, else full.
+        // heroes:E4. The Engineer's sandbag line: kept only when sound, on the Engineer.
+        if (u.kind === 'engineer') {
+          const w = h.works as Partial<NonNullable<HeroState['works']>> | undefined;
+          const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+          if (w && typeof w === 'object' && whole(w.x) && whole(w.y) && (w.v === 0 || w.v === 1) && whole(w.i) && w.i < FIELDWORKS_LENGTH && whole(w.n) && Number.isFinite(w.sx) && Number.isFinite(w.sy))
+            out.hero.works = { x: w.x, y: w.y, v: w.v, i: w.i, n: w.n, sx: w.sx!, sy: w.sy! };
+        }
+        if (u.kind === 'commando' && Number.isInteger(h.satchels) && h.satchels! >= 0 && h.satchels! < COMMANDO_SATCHELS + 1) out.hero.satchels = h.satchels;
+        // heroes:C3. The Commando's beam ([x, y, tick begun, health]) and Paint's cooldown, kept only when sound.
+        if (u.kind === 'commando') {
+          const p = h.paint as unknown;
+          if (Array.isArray(p) && p.length === 4 && p.every(Number.isFinite) && Number.isInteger(p[2]) && p[2] >= 0 && p[3] > 0 && p[0] >= 0 && p[1] >= 0) out.hero.paint = [p[0], p[1], p[2], p[3]];
+          if (Number.isInteger(h.paintCd) && h.paintCd! > 0 && h.paintCd! <= PAINT_COOLDOWN) out.hero.paintCd = h.paintCd;
+        }
       }
     }
+    if (u.dread !== undefined && !(Number.isInteger(u.dread) && u.dread >= 0)) delete out.dread;
+    // Stunned by the Ace's ram (ace.ts, A5): a whole tick, else dropped.
+    if (u.stun !== undefined && !(Number.isInteger(u.stun) && u.stun >= 0)) delete out.stun;
     if (u.maxHp !== undefined && !(Number.isFinite(u.maxHp) && u.maxHp > 0)) delete out.maxHp;
     if (u.core !== undefined && !(Number.isInteger(u.core) && u.core >= 0)) delete out.core;
     if (u.fromArsenal !== undefined && u.fromArsenal !== true) delete out.fromArsenal;
     if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
+    // The Engineer's sweep (fireline-heroes-design.md E2): only on the Engineer hero, as a whole tick.
+    if (u.sweep !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.sweep) && u.sweep >= 0)) delete out.sweep;
+    // His search for rigs (heroes:E3, RIG_SEARCH_TICKS): likewise.
+    if (u.search !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.search) && u.search >= 0)) delete out.search;
+    // heroes:C4. The Commando inside a hijacked vehicle: a sound Commando hero of the vehicle's side, at rest.
+    if (u.crewOf !== undefined) {
+      const c = u.crewOf as Partial<Unit> | null;
+      const sound =
+        !!c && typeof c === 'object' && c.kind === 'commando' && c.owner === u.owner && Number.isInteger(c.id) && c.id !== u.id && Number.isFinite(c.hp) && c.hp! > 0 &&
+        !!c.hero && typeof c.hero === 'object' && Number.isFinite(c.hero.xp) && Number.isInteger(c.hero.level) && UNITS[u.kind]?.category === 'vehicle';
+      if (!sound) delete out.crewOf;
+      else {
+        const { active: _a, ...hero } = c.hero as HeroState;
+        out.crewOf = { ...(c as Unit), hero: { ...hero, abilityCd: Number.isFinite(hero.abilityCd) && hero.abilityCd > 0 ? Math.round(hero.abilityCd) : 0 }, order: { type: 'idle' }, path: [], pathGoal: -1, queue: [], engage: 0 };
+      }
+    }
+    // heroes:C2/E4/C5. A job at a point (bridges.ts): kept only whole and sound, with the move order it rides on.
+    if (u.task !== undefined && !soundTask(out)) delete out.task;
+    // Prisoners (prisoners.ts): `taken` lives only within the tick that takes him; never kept.
+    if (u.taken !== undefined) delete out.taken;
     return out;
   });
   // Sides: saves from before 3 and 4 sides have two players, no teams and a 64 by 64 map.
@@ -1190,6 +1308,11 @@ export function migrateState(raw: unknown): GameState | null {
   const ai = s.ai.slice(0, n);
   for (let i = ai.length; i < n; i++) ai.push(newAiMemory(DIFFICULTIES[DEFAULT_DIFFICULTY].firstAttack));
   const out: GameState = { ...(s as GameState), units, mapW, mapH, teams: normaliseTeams(s.teams, n), ai };
+  // heroes:C6. A captive is held only by a Commando carrying him; anything else lets him go.
+  if (units.some(u => u.heldBy !== undefined)) {
+    const carrying = new Map(units.filter(u => u.kind === 'commando' && u.hero?.active?.kind === 'carry').map(u => [u.id, (u.hero!.active as { target: number }).target]));
+    for (const u of units) if (u.heldBy !== undefined && carrying.get(u.heldBy) !== u.id) delete u.heldBy;
+  }
   // Online seats: kept only when every one is a side of this battle other than 0 with an explored map of
   // the right size; anything else is dropped whole, and the computer plays those sides again.
   if ('humans' in out || 'exploredBy' in out) {
@@ -1290,7 +1413,21 @@ export function migrateState(raw: unknown): GameState | null {
   // round7:fortification begin. Counter-battery reveals and the commander's shelling counts.
   migrateFortification(out);
   migrateDebriefs(out);
+  // heroes:G0.5. Prisoners (prisoners.ts), kept only when well formed.
+  migratePrisoners(out);
+  // The Ace's platoon (ace.ts, A3): a mark kept only on a tank of a standing Ace's side.
+  migratePlatoons(out);
   // round7:fortification end.
+  // The Commando's remote charges (commandos.ts, C1), and an older save's fuse turned into one.
+  migrateCharges(out);
+  // heroes:E3. The Engineer's rigs (engineers.ts), kept only when well formed.
+  migrateRigs(out);
+  // heroes:E5. Reverse engineering: where a structure was taken from, and what a side has learned.
+  migrateReversed(out);
+  // heroes:C2. Blown bridges (bridges.ts).
+  migrateBrokenBridges(out);
+  // heroes:C5. Tripwires (commandos.ts).
+  migrateTraps(out);
   // Only two sides may fall back on the original start sites.
   if (n > 2 && !out.starts) return null;
   // A campaign battle: its mission must at least have its objective lists, or it is not trusted.
@@ -1303,6 +1440,8 @@ export function migrateState(raw: unknown): GameState | null {
       timeLimit: Number.isFinite(m.timeLimit) ? m.timeLimit! : null,
       result: m.result === 'won' || m.result === 'lost' ? m.result : null,
     };
+    // Major Kessel (ace.ts, A4): kept only when sound.
+    migrateKessel(out.mission);
     // Spies: copied plans, kept only as real, non-hero kinds.
     if (m.stolen !== undefined) {
       const stolen = Array.isArray(m.stolen) ? m.stolen.filter(k => typeof k === 'string' && k in UNITS && !UNITS[k].hero) : [];
@@ -1340,6 +1479,41 @@ export function migrateState(raw: unknown): GameState | null {
   // may be; without the toggle its kinds, the Dry Dock, the Coastal Gun and Shore bombardment are dropped.
   migrateNavalCommand(out, NAVAL_COMMAND_KINDS);
   return out;
+}
+
+/**
+ * A hero's ability in progress, from a save: Overdrive with a whole tick, a capture with a structure
+ * id, a progress from 0 to 1 and (fireline-heroes-design.md G0.1) the health it began at. Junk: none.
+ */
+function migrateActive(a: unknown): HeroState['active'] {
+  if (!a || typeof a !== 'object') return undefined;
+  const v = a as Record<string, unknown>;
+  if (v.kind === 'overdrive') return Number.isFinite(v.until) ? { kind: 'overdrive', until: v.until as number } : undefined;
+  // The Commando planting (commandos.ts, C1): a structure id, progress 0 to 1 and the health he began at.
+  if (v.kind === 'plant')
+    return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
+      ? { kind: 'plant', target: v.target as number, progress: v.progress as number, hp: v.hp as number }
+      : undefined;
+  // heroes:E3. The Engineer rigging or defusing a rig (engineers.ts): the same shape as a plant.
+  if (v.kind === 'rig' || v.kind === 'unrig' || v.kind === 'reverse')
+    return Number.isInteger(v.target) && Number.isFinite(v.progress) && (v.progress as number) >= 0 && (v.progress as number) < 1 && Number.isFinite(v.hp) && (v.hp as number) > 0
+      ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number }
+      : undefined;
+  // heroes:C6. The Commando snatching (whole ticks below SNATCH_TICKS) or carrying a man, and his health.
+  if (v.kind === 'snatch' || v.kind === 'carry') {
+    const ok = Number.isInteger(v.target) && Number.isInteger(v.progress) && (v.progress as number) >= 0 && (v.kind === 'carry' || (v.progress as number) < SNATCH_TICKS) && Number.isFinite(v.hp) && (v.hp as number) > 0;
+    return ok ? { kind: v.kind, target: v.target as number, progress: v.progress as number, hp: v.hp as number } : undefined;
+  }
+  // heroes:C4. The Commando getting into a vehicle: whole ticks below the need, a place and his health.
+  if (v.kind === 'hijack') {
+    const whole = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+    return whole(v.target) && whole(v.progress) && whole(v.need) && (v.progress as number) < (v.need as number) && Number.isFinite(v.hp) && (v.hp as number) > 0 && Number.isFinite(v.x) && Number.isFinite(v.y)
+      ? { kind: 'hijack', target: v.target as number, progress: v.progress as number, need: v.need as number, hp: v.hp as number, x: v.x as number, y: v.y as number }
+      : undefined;
+  }
+  if (v.kind !== 'capture' || !Number.isInteger(v.target) || !Number.isFinite(v.progress) || (v.progress as number) < 0 || (v.progress as number) > 1) return undefined;
+  const hp = Number.isFinite(v.hp) && (v.hp as number) > 0 ? { hp: v.hp as number } : {};
+  return { kind: 'capture', target: v.target as number, progress: v.progress as number, ...hp };
 }
 
 function migrateIndustry(out: GameState): void {
@@ -1451,6 +1625,153 @@ function migrateDebriefs(out: GameState): void {
   const kept = Array.isArray(out.debriefs) ? out.debriefs.filter(ok).map(d => d.slice() as [number, number, number, number]) : [];
   if (kept.length) out.debriefs = kept;
   else delete out.debriefs;
+}
+
+/**
+ * The Commando's remote charges (commandos.ts, fireline-heroes-design.md C1) from a save: each kept only
+ * when well formed (whole ids and ticks, a side that exists, a structure that stands, a point on the map);
+ * junk is dropped. A save from before C1 carries a structure's `chargeAt` fuse (and `chargedBy`, checked
+ * by G0.2): it becomes a charge that goes off at that tick, planted CHARGE_FUSE before it, by that
+ * Commando's side (else the first other side). The list stays once it was there, empty or not.
+ */
+/** heroes:C2/E4/C5. A unit's task (bridges.ts) is sound: a known job at a finite point its move order names, whole counts. */
+function soundTask(u: Unit): boolean {
+  const t = u.task as Partial<NonNullable<Unit['task']>> | null;
+  if (!t || typeof t !== 'object' || !['blow', 'rebuild', 'trap', 'defuse'].includes(t.act as string)) return false;
+  if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || u.order?.type !== 'move' || u.order.x !== t.x || u.order.y !== t.y) return false;
+  if (t.n !== undefined && !(Number.isInteger(t.n) && t.n >= 0)) return false;
+  if (t.hp !== undefined && !(Number.isFinite(t.hp) && t.hp > 0)) return false;
+  return (t.act !== 'blow' && t.act !== 'trap') || (u.kind === 'commando' && !!u.hero);
+}
+
+function migrateCharges(out: GameState): void {
+  const n = out.players.length;
+  const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+  const stands = new Map(out.buildings.filter(b => b && typeof b === 'object').map(b => [b.id, b]));
+  const raw = (out as { charges?: unknown }).charges;
+  const kept: Charge[] = [];
+  const ids = new Set<number>();
+  if (Array.isArray(raw)) {
+    for (const c of raw as Partial<Charge>[]) {
+      if (!c || typeof c !== 'object' || !whole(c.id, 1) || ids.has(c.id) || !whole(c.b, c.span !== undefined ? 0 : 1) || !whole(c.side) || c.side >= n || !whole(c.by) || !whole(c.at)) continue;
+      // heroes:C2. A charge on a bridge (bridges.ts): no structure, a bridge tile of this map.
+      const onSpan = c.span !== undefined;
+      if (onSpan && (c.b !== 0 || !whole(c.span) || out.tiles[c.span] !== 'b')) continue;
+      const b = onSpan ? undefined : stands.get(c.b);
+      if ((!onSpan && (!b || b.owner === c.side)) || !Number.isFinite(c.x) || !Number.isFinite(c.y) || c.x! < 0 || c.y! < 0 || c.x! > out.mapW || c.y! > out.mapH) continue;
+      if (c.fire !== undefined && !whole(c.fire)) continue;
+      ids.add(c.id);
+      kept.push({ id: c.id, b: c.b, ...(onSpan ? { span: c.span } : {}), side: c.side as Owner, by: c.by, x: c.x!, y: c.y!, at: c.at, ...(c.fire !== undefined ? { fire: c.fire } : {}) });
+    }
+  }
+  type Old = Building & { chargeAt?: unknown; chargedBy?: unknown };
+  if (out.buildings.some(b => b && typeof b === 'object' && ('chargeAt' in b || 'chargedBy' in b)))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object' || !('chargeAt' in b || 'chargedBy' in b)) return b;
+      const { chargeAt, chargedBy, ...rest } = b as Old;
+      if (whole(chargeAt)) {
+        const by = whole(chargedBy, 1) ? chargedBy : 0;
+        const k = by ? out.units.find(u => u.id === by) : undefined;
+        const side = (k && k.owner !== b.owner ? k.owner : b.owner === 0 ? 1 : 0) as Owner;
+        const spec = BUILDINGS[b.kind];
+        const w = spec?.w ?? 1;
+        const h = spec?.h ?? 1;
+        kept.push({ id: out.nextId++, b: b.id, side, by, x: b.x + w / 2, y: b.y + h / 2, at: Math.max(0, chargeAt - CHARGE_FUSE), fire: chargeAt });
+      }
+      return rest as Building;
+    });
+  if (kept.length || Array.isArray(raw)) out.charges = kept;
+  else delete out.charges;
+}
+
+// heroes:E3 begin.
+/**
+ * The Engineer's rigs (engineers.ts, fireline-heroes-design.md E3) from a save: each kept only on a
+ * standing structure of the side that rigged it, one per structure, with whole ids and ticks; junk is
+ * dropped. The list stays once it was there, empty or not.
+ */
+function migrateRigs(out: GameState): void {
+  const raw = (out as { rigs?: unknown }).rigs;
+  if (raw === undefined) return;
+  const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+  const n = out.players.length;
+  const stands = new Map(out.buildings.filter(b => b && typeof b === 'object').map(b => [b.id, b]));
+  const kept: Rig[] = [];
+  const seen = new Set<number>();
+  if (Array.isArray(raw)) {
+    for (const r of raw as Partial<Rig>[]) {
+      if (!r || typeof r !== 'object' || !whole(r.b, 1) || seen.has(r.b) || !whole(r.side) || r.side >= n || !whole(r.by) || !whole(r.at)) continue;
+      const b = stands.get(r.b);
+      if (!b || b.hp <= 0 || b.owner !== r.side || b.kind === 'hq' || BUILDINGS[b.kind]?.wall) continue;
+      if (r.fire !== undefined && !whole(r.fire)) continue;
+      seen.add(r.b);
+      kept.push({ b: r.b, side: r.side as Owner, by: r.by, at: r.at, ...(r.fire !== undefined ? { fire: r.fire } : {}), ...(r.fire !== undefined && r.big === true ? { big: true as const } : {}) });
+    }
+  }
+  out.rigs = kept;
+}
+// heroes:E3 end.
+
+// heroes:E5 begin.
+/**
+ * Reverse engineering (engineers.ts, fireline-heroes-design.md E5) from a save: a structure's `takenFrom`
+ * only as another side's number, a side's `reversed` only as distinct trainable unit kinds. Junk dropped.
+ */
+function migrateReversed(out: GameState): void {
+  const n = out.players.length;
+  if (out.buildings.some(b => b && typeof b === 'object' && 'takenFrom' in b))
+    out.buildings = out.buildings.map(b => {
+      if (!b || typeof b !== 'object' || !('takenFrom' in b)) return b;
+      const t = b.takenFrom as unknown;
+      if (Number.isInteger(t) && (t as number) >= 0 && (t as number) < n && t !== b.owner) return b;
+      const { takenFrom: _t, ...rest } = b;
+      return rest as Building;
+    });
+  out.players = out.players.map(p => {
+    if (!p || typeof p !== 'object' || !('reversed' in p)) return p;
+    const r = (p as { reversed?: unknown }).reversed;
+    const kept = Array.isArray(r) ? r.filter((k, i) => typeof k === 'string' && k in UNITS && !UNITS[k as UnitKind].hero && r.indexOf(k) === i) : [];
+    const { reversed: _r, ...rest } = p;
+    return (kept.length ? { ...rest, reversed: kept as UnitKind[] } : rest) as PlayerState;
+  });
+}
+// heroes:E5 end.
+/**
+ * heroes:C5. Tripwires (commandos.ts) from a save: each kept only when whole (fresh id, a side that exists,
+ * a unit id, a point on the map, a tick laid not after now); junk dropped. A field that is not a list goes.
+ */
+function migrateTraps(out: GameState): void {
+  const raw = (out as { traps?: unknown }).traps;
+  if (raw === undefined) return;
+  if (!Array.isArray(raw)) {
+    delete out.traps;
+    return;
+  }
+  const whole = (v: unknown, lo = 0): v is number => Number.isInteger(v) && (v as number) >= lo;
+  const ids = new Set<number>();
+  const kept: Trap[] = [];
+  for (const t of raw as Partial<Trap>[]) {
+    if (!t || typeof t !== 'object' || !whole(t.id, 1) || ids.has(t.id) || !whole(t.side) || t.side >= out.players.length || !whole(t.by) || !whole(t.at) || t.at > out.tick) continue;
+    if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || t.x! < 0 || t.y! < 0 || t.x! > out.mapW || t.y! > out.mapH) continue;
+    ids.add(t.id);
+    kept.push({ id: t.id, side: t.side as Owner, by: t.by, x: t.x!, y: t.y!, at: t.at });
+  }
+  out.traps = kept;
+}
+
+/**
+ * heroes:C2. Blown bridges (bridges.ts) from a save: a list of whole, distinct bridge tiles ('b') of this
+ * map, ascending; anything else in it is dropped. A field that is not a list goes.
+ */
+function migrateBrokenBridges(out: GameState): void {
+  const raw = (out as { brokenBridges?: unknown }).brokenBridges;
+  if (raw === undefined) return;
+  if (!Array.isArray(raw)) {
+    delete out.brokenBridges;
+    return;
+  }
+  const kept = [...new Set(raw.filter((k): k is number => Number.isInteger(k) && k >= 0 && k < out.tiles.length && out.tiles[k] === 'b'))].sort((a, b) => a - b);
+  out.brokenBridges = kept;
 }
 
 // round7:fortification begin.
@@ -1573,7 +1894,7 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   if (out.players.some(p => p.heroFallen !== undefined)) {
     out.players = out.players.map(p => {
       if (p.heroFallen === undefined) return p;
-      const kept: Partial<Record<HeroKind, { at: number; xp: number }>> = {};
+      const kept: Partial<Record<HeroKind, { at: number; xp: number; marks?: number }>> = {};
       let any = false;
       const raw = p.heroFallen as unknown;
       if (raw && typeof raw === 'object')
@@ -1581,6 +1902,9 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
           const e = (raw as Record<string, { at?: unknown; xp?: unknown } | undefined>)[k];
           if (!e || typeof e !== 'object' || !Number.isInteger(e.at)) continue;
           kept[k] = { at: e.at as number, xp: Number.isFinite(e.xp) && (e.xp as number) > 0 ? (e.xp as number) : 0 };
+          // The Ace's kill marks waiting for her return (ace.ts): a whole number from 1 to ACE_MARKS_MAX, else dropped.
+          const marks = (e as { marks?: unknown }).marks;
+          if (k === 'ace' && Number.isInteger(marks) && (marks as number) >= 1 && (marks as number) <= ACE_MARKS_MAX) kept[k]!.marks = marks as number;
           any = true;
         }
       const { heroFallen: _old, ...rest } = p;
@@ -1590,7 +1914,14 @@ function migrateRound6(raw: Partial<GameState>, out: GameState): void {
   // round6:B end.
   // round6:C begin. Generals: its PlayerState and Unit fields repaired or dropped.
   migrateGenerals(out);
+  // heroes:F1. The field General's orders: junk, and any order without Generals on, dropped.
+  migrateGeneralOrders(out);
+  migrateGeneralRank(out);
+  // heroes:F5. The command post: posted marks and cut lines kept only where they may be.
+  migratePost(out);
   // round6:C end.
+  // Doctrine Generals' command (doctrine.ts): signature powers, effects and phantoms kept only where they may be.
+  migrateDoctrine(out);
   // round6:D begin. Formations and squads: anything more on squads (dead members, a fallen leader).
   // Members must be standing units of the leader's side, each once; a fallen leader gives way to the
   // first member left; a squad of fewer than two is dissolved. Its optional fields are kept only when

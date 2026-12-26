@@ -4,7 +4,7 @@
  * totals. Workstream C adds its own sections after the groundwork's and keeps it.
  */
 import { createAsWritten } from './drive-factions';
-import { GENERAL_FACTION, GENERAL_IDS, UNITS } from '../src/sim/rules';
+import { GENERAL_FACTION, GENERAL_IDS, ORIGINAL_GENERAL_IDS, UNITS } from '../src/sim/rules';
 import { perksFor } from '../src/sim/specs';
 import { addUnit, costFor, costOf, createInitialState, migrateState } from '../src/sim/state';
 import type { GameState, Perks } from '../src/sim/types';
@@ -41,8 +41,10 @@ const copy = (s: GameState): GameState => JSON.parse(JSON.stringify(s));
 const NONE: Perks = { harvestMul: 1, buildSpeedMul: 1, costMul: 1, unitHpMul: 1, powerCooldownMul: 1, extraStartCredits: 0 };
 
 function perks(ok: Ok): void {
-  ok(GENERAL_IDS.length === 4, 'four doctrine Generals');
-  ok(GENERAL_IDS.filter(g => GENERAL_FACTION[g] === 'meridian').length === 2 && GENERAL_IDS.filter(g => GENERAL_FACTION[g] === 'ashen').length === 2, 'two to each army');
+  // heroes:D6: Marlow and Reyes make six, three to an army; the original four keep their place first.
+  ok(GENERAL_IDS.length === 6 && ORIGINAL_GENERAL_IDS.length === 4 && ORIGINAL_GENERAL_IDS.every((g, i) => GENERAL_IDS[i] === g), 'six doctrine Generals, the original four first');
+  ok(GENERAL_IDS.filter(g => GENERAL_FACTION[g] === 'meridian').length === 3 && GENERAL_IDS.filter(g => GENERAL_FACTION[g] === 'ashen').length === 3, 'three to each army');
+  ok(ORIGINAL_GENERAL_IDS.filter(g => GENERAL_FACTION[g] === 'meridian').length === 2 && ORIGINAL_GENERAL_IDS.filter(g => GENERAL_FACTION[g] === 'ashen').length === 2, 'the original four: two to each army');
   const s = createAsWritten('p', 'p', { seed: 'perks', createdAt: 0, setup: { tech: 'advanced', sides: 4 } });
   ok([0, 1, 2, 3].every(o => perksFor(s, o as 0) === undefined), 'a skirmish: no side has perks');
   // Side 0's perks are s.perks, exactly as the campaign has always set them.
@@ -146,14 +148,17 @@ function doctrines(ok: Ok): void {
       ok(s.players[seat].general === g && s.players[other].general === undefined, `${label}: the doctrine is on its side`);
       ok(samePerks(perksFor(s, seat), doctrinePerks(GENERALS[g])) && perksFor(s, other) === undefined, `${label}: its perks reach its side alone`);
       ok(seat === 0 ? s.sidePerks === undefined : s.perks === undefined, `${label}: stored where perksFor reads it`);
+      // Integration: "full price" is the side's own army's price (Ashen's infantry is 5% cheaper).
+      const bare = createAsWritten(`d-${g}`, 'd', { seed: `d-${g}`, createdAt: 0, setup: { tech: 'advanced', factions } });
       for (const [kind, mul] of Object.entries(GENERALS[g].costs) as [BuildingKind | UnitKind, number][]) {
-        ok(costFor(s, seat, kind) === Math.round(costOf(kind) * mul) && costFor(s, other, kind) === costOf(kind), `${label}: ${kind} at ${mul} of the price, its side only`);
+        // heroes:D6: against the side's own army's price (Reyes discounts Ashen infantry, already 5% off).
+        ok(Math.abs(costFor(s, seat, kind) - costFor(bare, seat, kind) * mul) <= 1 && costFor(s, other, kind) === costOf(kind), `${label}: ${kind} at ${mul} of the price, its side only`);
       }
       const air = GENERALS[g].airCostMul;
       ok(costFor(s, seat, 'gunship') === (air === 1 ? costOf('gunship') : Math.round(costOf('gunship') * air)), `${label}: aircraft at ${air} of the price`);
-      // Integration: "full price" is the side's own army's price (Ashen's infantry is 5% cheaper).
-      const bare = createAsWritten(`d-${g}`, 'd', { seed: `d-${g}`, createdAt: 0, setup: { tech: 'advanced', factions } });
-      ok(costFor(s, seat, 'rifleman') === costFor(bare, seat, 'rifleman') && costFor(s, seat, 'power') === costFor(bare, seat, 'power'), `${label}: other kinds at full price`);
+      // A kind this General does not discount (Reyes discounts the Rifleman: the Medic for him).
+      const plainKind: UnitKind = 'rifleman' in GENERALS[g].costs ? 'medic' : 'rifleman';
+      ok(costFor(s, seat, plainKind) === costFor(bare, seat, plainKind) && costFor(s, seat, 'power') === costFor(bare, seat, 'power'), `${label}: other kinds at full price`);
     }
   }
   ok(
@@ -218,7 +223,8 @@ function doctrines(ok: Ok): void {
     ok(a.rngSeed === off.rngSeed && a.tiles === off.tiles, `seed ${i}: the battle's own stream and map are untouched`);
     for (const o of [1, 2]) seen.add(a.players[o].general!);
   }
-  ok(GENERAL_IDS.every(g => seen.has(g)), `all four Generals are chosen across seeds (${[...seen].join(', ')})`);
+  // heroes:D6: without the Generals' command the draw is the original four's (Marlow and Reyes join it with the command).
+  ok(ORIGINAL_GENERAL_IDS.every(g => seen.has(g)) && [...seen].every(g => (ORIGINAL_GENERAL_IDS as string[]).includes(g)), `all four original Generals, and only they, are chosen across seeds (${[...seen].join(', ')})`);
 }
 
 function fieldRules(ok: Ok): void {
@@ -600,8 +606,9 @@ function generalLeadsSquad(ok: Ok): void {
 
 function generalsAndArmies(ok: Ok): void {
   ok(
-    FACTIONS.every(f => GENERAL_IDS.filter(g => GENERAL_FACTION[g] === f).length === 2) && GENERAL_IDS.every(g => FACTIONS.includes(GENERAL_FACTION[g])),
-    "GENERAL_FACTION names A's armies: two Generals to each, none to anything else",
+    // heroes:D6: three to each since Marlow and Reyes.
+    FACTIONS.every(f => GENERAL_IDS.filter(g => GENERAL_FACTION[g] === f).length === 3) && GENERAL_IDS.every(g => FACTIONS.includes(GENERAL_FACTION[g])),
+    "GENERAL_FACTION names A's armies: three Generals to each, none to anything else",
   );
   const pairs: [Faction, Faction][] = [];
   for (const a of FACTIONS) for (const b of FACTIONS) pairs.push([a, b]);

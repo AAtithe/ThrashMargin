@@ -2,7 +2,20 @@ import { CHARACTER_IDS, CHARACTERS } from '../sim/characters';
 import { DROP_VALUE, RELIEF_HOLD_TICKS } from '../sim/events';
 import type { CSSProperties, ReactNode } from 'react';
 import { INFANTRY_UPKEEP, UPKEEP_GRACE, VEHICLE_UPKEEP } from '../sim/upkeep';
+import { SNATCH_HP_SHARE, SNATCH_SPEED, SNATCH_TICKS } from '../sim/rules';
+import { HIJACK_GUARD_RANGE, HIJACK_MAX_COST, HIJACK_STILL_TICKS, HIJACK_TICKS, TRAP_DAMAGE, TRAP_MAX, TRAP_RADIUS, TRAP_TICKS } from '../sim/rules';
+import { AI_BRIDGE_WAVE, BRIDGE_REPAIR_TICKS, PAINT_COOLDOWN, PAINT_RANGE, PAINT_SALVO_TICKS, PAINT_SHELL_DAMAGE, PAINT_SHELLS, PAINT_TICKS } from '../sim/rules';
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
+import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
+// heroes:E3.
+import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SEARCH_TICKS, RIG_SPOT_RANGE, RIG_TICKS } from '../sim/rules';
+// heroes:E4.
+import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
+// heroes:E5.
+import { DISMANTLE_REFUND, DISMANTLE_TICKS } from '../sim/rules';
+// heroes:E6.
+import { DETONATE_BLAST, DETONATE_VALUE, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../sim/rules';
+import { ACE_WHEEL_RANGE, ACE_RAM_RANGE, ACE_RAM_SELF, ACE_RAM_SHARE, ACE_RAM_STUN_TICKS, ACE_STAND_AT, ACE_STAND_HEAL, ACE_STAND_MUL, ACE_STAND_TICKS, ACE_DUEL_MARKS, ACE_DUEL_MUL, ACE_DUEL_RANGE, ACE_GRUDGE_MUL, ACE_SENSE_RANGE, KESSEL_MARKS_PER_RETURN, ACE_PLATOON_LEADERLESS_TICKS, ACE_PLATOON_MAX, ACE_PLATOON_RANGE, ACE_PLATOON_RELOAD, ACE_AFOOT_HP, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_REMOUNT_COST, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_DREAD_RELOAD, ACE_GIVEAWAY_HITS, ACE_GIVEAWAY_TICKS, ACE_MARKS_MAX, ACE_REPAINT_TICKS, ACE_SHOWN_TICKS } from '../sim/rules';
 import { ASSASSIN_COOLDOWN_MUL, DEBRIEF_TICKS, FORGED_TICKS, SPY_BLOWN_TICKS, SPY_SABOTAGE_TICKS, SPY_SPOT_RANGE, TURN_COOL, TURN_EXPOSED, TURN_TICKS, TURN_TRUST } from '../sim/rules';
 import { GROWING_TICKS, HOARD_DECAY, HOARD_FREE, LEAN_ROT, SEASON_YEAR } from '../sim/seasons';
 import { Link } from 'react-router-dom';
@@ -320,6 +333,19 @@ export default function HowToPlay() {
               The letter keys work with the window open or closed, on the list the Build button names; <kbd>Tab</kbd> changes the
               list. A list's fifteenth item onwards has no key: click it in the tree.
             </li>
+            {/* fireline-heroes-design.md section 6: the Tech tree button and the right bar that never scrolls. */}
+            <li>
+              The <strong>Tech tree</strong> button at the top of the right bar lights when something opens: it names what is new
+              ("New: Tank"), says <strong>Research ready</strong> when a Research Lab first stands or an upgrade opens, and{' '}
+              <strong>Lab idle</strong> when research ends with more on offer. Press it, or <kbd>V</kbd>, and the tree opens on
+              the right on the advisor&apos;s suggestion, with why, and what was new. Opening it, looking at a list or queuing an
+              item puts the light out.
+            </li>
+            <li>
+              The right bar never scrolls. Under the radar, its tabs show the <strong>Selection</strong>, your{' '}
+              <strong>Forces</strong> and, in modes with gauges, their <strong>Status</strong>; when a selection will not fit, it
+              splits into Units, Orders and Info, and a long list turns pages.
+            </li>
             <li>
               When a structure is ready and you pick it up, the window steps aside while you place it and comes back afterwards.
               Under the Build button, the <strong>production strip</strong> shows everything under way; click a ready structure
@@ -449,8 +475,8 @@ export default function HowToPlay() {
             </li>
             <li>
               The hero bar sits at the bottom of the battlefield. <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> select heroes one
-              to four (press twice to jump to the hero). <kbd>F</kbd> uses the selected hero's ability; Infiltrate, Demolition charge
-              and Capture then want a click on an enemy structure. Right-click or <kbd>Esc</kbd> cancels.
+              to four (press twice to jump to the hero). <kbd>F</kbd> uses the selected hero's ability; Infiltrate and Capture then
+              want a click on an enemy structure, and the Commando's Detonate goes at once. Right-click or <kbd>Esc</kbd> cancels.
             </li>
             <li>
               The <strong>Spy</strong> needs no button: select him and right-click an enemy structure, and he walks there and slips
@@ -474,6 +500,170 @@ export default function HowToPlay() {
               garrison and talks: every listening post his side has in your base is found, and the computer's next attack
               wave is shown to you, first the point where it gathers and then every unit in it, until that wave is spent or{' '}
               {Math.round(DEBRIEF_TICKS / 600)} minutes pass. Theirs works the same on yours.
+            </li>
+            <li>
+              The <strong>Engineer</strong> and the <strong>Commando</strong> take the same right-click. Select the Engineer and
+              right-click an enemy structure (not a Command Yard): he walks there and takes it over, waiting beside it if Capture
+              is still recharging. Any wound, from a shot, a mine or a blast, breaks his grip and the capture must start again.
+              Right-click one of your own damaged structures and he walks there and mends it, free, {ENGINEER_STRUCT_REPAIR * TICKS_PER_SECOND}{' '}
+              health a second. Left standing beside your structures for {seconds(ENGINEER_SWEEP_TICKS)} he sweeps them: he finds
+              an enemy listening post in one, voids forged orders in a War Factory, and defuses any enemy Commando's charge
+              within {CHARGE_SPOT_RANGE} tiles of him, seen or not. Park him by your War Factory or Command Yard when he has
+              nothing else to do; the computer's Engineer patrols its own that way.
+            </li>
+            {/* heroes:E3 begin. The Engineer's booby traps (engineers.ts). */}
+            <li data-testid="howto-engineer-rigs">
+              The <strong>Engineer</strong> booby-traps your structures. Right-click one of your own whole structures (not a
+              Command Yard) with Capture ready: he rigs it in {seconds(RIG_TICKS)} beside it (a hit or a step stops him), and
+              Capture recharges. You may keep {RIG_MAX} rigged at once; they are marked RIGGED. The enemy cannot see a rig
+              unless their Engineer stands still within {RIG_SPOT_RANGE} tiles of it for {seconds(RIG_SEARCH_TICKS)}, looking, before
+              he starts a capture. An enemy Engineer who captures without looking first, and so finishes a capture there,
+              or an enemy Spy who goes in, sets it off: the structure is lost, every enemy unit within {RIG_RADIUS} tiles takes
+              up to {RIG_BLAST} damage, and the Spy dies without learning anything. Their rigs work the same on you: an Engineer
+              of yours finds one only if you walk him beside the structure and leave him standing there first; told to capture
+              at once, he goes straight in. Once he has seen it he defuses it, in {seconds(RIG_DEFUSE_TICKS)}, then takes it. On
+              Normal and Hard the computer's Engineer always looks first. The computer rigs the structures nearest its front, and its Spy keeps out of any its Engineer has found rigged.
+            </li>
+            {/* heroes:E3 end. */}
+            {/* heroes:E4 begin. The Engineer's field works (engineers.ts). */}
+            <li data-testid="howto-engineer-works">
+              The <strong>Engineer</strong> raises field works. Select him alone and Ctrl + right-click your own ground (anywhere
+              you could build a Sandbag Wall): he walks beside the spot and lays a line of {FIELDWORKS_LENGTH} Sandbag Walls
+              across his way there, one every {seconds(FIELDWORKS_TICKS)}, free. Any other order stops him; a tile he cannot
+              build on is skipped. The computer's Engineer lays one line in front of its Command Yard, toward you.
+            </li>
+            {/* heroes:E4 end. */}
+            {/* heroes:E5 begin. Reverse engineering (engineers.ts). */}
+            <li data-testid="howto-engineer-reverse">
+              The <strong>Engineer</strong> takes captured structures apart. Right-click a War Factory, Barracks, Research Lab or
+              Tech Centre your Engineer captured: he dismantles it in {seconds(DISMANTLE_TICKS)} beside it (a hit or a step stops
+              him). A War Factory or Barracks of the other army puts its best vehicle or soldier that your army cannot field on
+              your build list for the rest of the battle; in a campaign mission you keep its plans if you win. A Research Lab or
+              Tech Centre pays back {Math.round(DISMANTLE_REFUND * 100)}% of its price and gives you one technology they have
+              finished; anything with nothing to teach pays back the same share. A damaged one is mended first. The computer
+              takes apart the labs it captures, and a War Factory or Barracks when it has its own.
+            </li>
+            {/* heroes:E5 end. */}
+            {/* heroes:E6 begin. Detonating a rig (engineers.ts). */}
+            <li data-testid="howto-engineer-detonate">
+              A rig can also be the bait. While the Engineer who rigged a structure lives, select it and press{' '}
+              <strong>Detonate</strong>: next moment it goes up with up to {DETONATE_BLAST} damage on everything within{' '}
+              {RIG_DETONATE_RADIUS} tiles that is not yours. Capture their Refinery, rig it, let their army gather to take it
+              back, and blow it. The computer does the same once {DETONATE_VALUE} credits of your army stand round one of its
+              rigs. Allies are not spared: in a Grand War with diplomacy, an ally caught by your blast trusts you{' '}
+              {RIG_FRIENDLY_TRUST} less.
+            </li>
+            {/* heroes:E6 end. */}
+            <li>
+              The <strong>Commando</strong> plants remote charges. Select him and right-click an enemy structure: he walks there
+              and plants one, {seconds(CHARGE_PLANT_TICKS)} standing beside it (a hit or a step stops him). Shift-click more
+              structures to plant on each in turn. He carries {COMMANDO_SATCHELS} satchels (the hero bar counts them) and gets
+              one back every {seconds(SATCHEL_REFILL_TICKS)}; with none left he shoots like any soldier. A charge has no fuse:
+              press Detonate (<kbd>F</kbd>, or the button in the selection panel) and every charge of his within{' '}
+              {DETONATE_RANGE} tiles goes off at once. One destroys a structure; a Command Yard loses{' '}
+              {Math.round(CHARGE_HQ_SHARE * 100)}% of its health to each, and only {CHARGE_HQ_CHARGES} together bring it down. If
+              he falls, or walks more than {DETONATE_RANGE} tiles from a charge, it is dead. Their charges on your base are
+              hidden: you see one only with a unit of yours within {CHARGE_SPOT_RANGE} tiles of it or your working Intelligence
+              Centre close by. Select infantry and right-click the structure carrying a charge you have seen: they walk to it
+              and defuse it in {seconds(DEFUSE_TICKS)}, an Engineer at once. The computer plants two or three, then blows them as
+              its attack arrives; keep troops among your structures and you will find them first. Talents: Short fuse brings
+              each satchel back sooner, Extra satchel carries one more.
+            </li>
+            <li>
+              <strong>Painting a target.</strong> Select the Commando on his own, press <kbd>G</kbd> and click a point within{' '}
+              {PAINT_RANGE} tiles of him: he holds a beam on it for {seconds(PAINT_TICKS)}, standing still, and then{' '}
+              {PAINT_SHELLS} shells of {PAINT_SHELL_DAMAGE} come down on it over {seconds(PAINT_SALVO_TICKS)}, while every artillery
+              piece of yours with the point in range fires on it once, exactly there. Then {seconds(PAINT_COOLDOWN)} before he
+              paints again. The beam is plain to any enemy who sees him or the point: a step, any wound, or smoke at either end
+              loses it. The computer paints your structures and your clusters of three or more, and walks out from under a beam
+              it sees while its troops fire on him.
+            </li>
+            <li>
+              <strong>Hijacking.</strong> Right-click an enemy ground vehicle costing up to {HIJACK_MAX_COST} (never a hero,
+              a General, an aircraft or a ship, nor one with men aboard) with the Commando: he walks up to it and, once it
+              has stood still {seconds(HIJACK_STILL_TICKS)}, gets in over {seconds(HIJACK_TICKS)}. It is then yours, with him
+              inside; if it is destroyed he climbs out at half health, and Get him out (in its selection panel) lets him
+              out whenever you like. A vehicle on the move is safe, and so is one with enemy infantry within{' '}
+              {HIJACK_GUARD_RANGE} tiles of it: he shoots at it instead. A wound or a step stops him. The computer takes
+              an unguarded vehicle of yours left standing near its Commando, and drives off from him when it sees him at
+              one of its own.
+            </li>
+            <li>
+              <strong>Tripwires.</strong> <kbd>Ctrl</kbd> + right-click a point with the Commando: he walks there and lays a
+              hidden satchel in {seconds(CHARGE_PLANT_TICKS)}, a satchel spent, at most {TRAP_MAX} of his at a time. The first
+              enemy ground unit within {TRAP_RADIUS} tiles of it takes {TRAP_DAMAGE}; after {seconds(TRAP_TICKS)} it is gone.
+              Theirs are hidden like their charges: a unit within {CHARGE_SPOT_RANGE} tiles, or a working Intelligence Centre,
+              shows one, and infantry right-clicked on it defuse it in {seconds(DEFUSE_TICKS)} (an Engineer at once) without
+              setting it off. The Engineer's sweep finds them too. The computer lays its tripwires on the way in to its base.
+            </li>
+            <li>
+              <strong>Snatching.</strong> Right-click an enemy General or hero on foot below{' '}
+              {Math.round(SNATCH_HP_SHARE * 100)}% of his health with the Commando: he closes in and overpowers him in{' '}
+              {seconds(SNATCH_TICKS)}, then carries him at {Math.round(SNATCH_SPEED * 100)}% of his pace to your Command Yard
+              (a Barracks if you have none), where he becomes your prisoner and talks, as a General taken by your infantry
+              does. Any wound to the Commando and he drops him. Above that share he simply shoots. The computer snatches
+              your badly hurt heroes the same way, and throws everything near at a Commando carrying one of its own.
+            </li>
+            <li>
+              <strong>Bridges</strong> (vast maps). Select the Commando on his own and right-click a bridge: he walks onto it and
+              plants a charge there, a satchel spent, hidden and defused like any other. Detonate brings the whole span down:
+              everything standing on it falls into the ravine, and nothing crosses there again until it is rebuilt. Every army,
+              the computer's too, goes round by another bridge. Select an Engineer hero or Pioneers and right-click a blown
+              bridge: they rebuild it in {seconds(BRIDGE_REPAIR_TICKS)} standing beside it; any other order stops them. The
+              computer's Commando blows a bridge in front of an attack of {AI_BRIDGE_WAVE} or more coming at its base, the moment
+              the first of them is on it, and its Pioneers rebuild the bridges near home.
+            </li>
+            <li>
+              The <strong>Ace</strong> keeps a kill mark for every enemy unit she destroys, up to {ACE_MARKS_MAX}, and carries
+              them from mission to mission. She starts in plain colours: the enemy takes her for an ordinary Tank and the
+              computer's Spy leaves her alone, until {ACE_GIVEAWAY_HITS} hits within{' '}
+              {seconds(ACE_GIVEAWAY_TICKS)} give her away for {seconds(ACE_SHOWN_TICKS)}. An enemy Spy within {SPY_SPOT_RANGE}{' '}
+              tiles or an enemy Intelligence Centre sees through plain colours. Press Repaint (or her colours button on the hero
+              bar) and she paints her marks on, standing still for {seconds(ACE_REPAINT_TICKS)}: with {ACE_DREAD_MARKS} or more,
+              enemy troops within {ACE_DREAD_RADIUS} tiles who can see her waver (vehicles reload {Math.round((ACE_DREAD_RELOAD - 1) * 100)}%
+              slower, and with Infantry Command soldiers are pinned down), but every enemy knows her and the computer's troops go for her first. Elite
+              units, troops beside their own General, heroes and Generals do not waver, and smoke hides her. The computer paints
+              its own Ace for an attack: break its line of sight, or bring elite troops.
+            </li>
+            <li>
+              When her tank is destroyed the Ace <strong>bails out</strong> and walks on foot ({ACE_AFOOT_HP} health, her marks
+              halved): the enemy sees her only within {ACE_AFOOT_SPOT} tiles, or with a Spy or Intelligence Centre. Bring her within{' '}
+              {ACE_REMOUNT_RANGE} tiles of a War Factory or Command Yard and she remounts in a new prototype after{' '}
+              {seconds(ACE_REMOUNT_TICKS)} ({ACE_REMOUNT_COST} credits in a skirmish, free in a mission). Killed on foot, she falls.
+              Enemy infantry beside her for {seconds(ACE_CAPTURE_TICKS)} take her prisoner, held in their Barracks or Command Yard
+              like a General. On foot she still counts as alive for "must survive". The computer walks its own Ace home and sends
+              soldiers to take yours.
+            </li>
+            <li>
+              Select the Ace with up to {ACE_PLATOON_MAX} of your tanks within {ACE_PLATOON_RANGE} tiles of her and press{' '}
+              <strong>Form platoon</strong>: near her they reload {Math.round((1 - ACE_PLATOON_RELOAD) * 100)}% faster, take up
+              her target and keep up with her Overdrive. If she is knocked out the platoon breaks and wavers for{' '}
+              {seconds(ACE_PLATOON_LEADERLESS_TICKS)}. The computer forms one for an attack, and goes for an Ace it knows who leads
+              one: keep her plain.
+            </li>
+            <li>
+              Rival Aces <strong>sense each other</strong> within {ACE_SENSE_RANGE} tiles: you are told which way she is, and
+              you know her whatever her colours. Within {ACE_DUEL_RANGE} tiles, both in their tanks, they duel: each does{' '}
+              {Math.round((ACE_DUEL_MUL - 1) * 100)}% more to the other. Knocking out a rival Ace is worth {ACE_DUEL_MARKS} kill
+              marks, and the one knocked out holds a grudge: {Math.round((ACE_GRUDGE_MUL - 1) * 100)}% more to that rival at any
+              range, sensed from twice as far. In the campaign, Major Kessel of the Combine meets you in Convoy North and again
+              at the Bastion Line: knocked out, he walks home and gets away, to return a level stronger with{' '}
+              {KESSEL_MARKS_PER_RETURN} more marks. Destroy or take him on foot and he is gone for good.
+            </li>
+            <li>
+              In Overdrive the Ace can <strong>ram</strong> once (the Ram button): the nearest enemy vehicle within{' '}
+              {ACE_RAM_RANGE} tiles loses {Math.round(ACE_RAM_SHARE * 100)}% of its health and is stunned for{' '}
+              {seconds(ACE_RAM_STUN_TICKS)}, and she loses {Math.round(ACE_RAM_SELF * 100)}% of hers. The first time in a tank she
+              drops below {Math.round(ACE_STAND_AT * 100)}% of her health she makes a <strong>last stand</strong>: for{' '}
+              {seconds(ACE_STAND_TICKS)} her shots do {Math.round((ACE_STAND_MUL - 1) * 100)}% more and each kill gives back{' '}
+              {Math.round(ACE_STAND_HEAL * 100)}% of her health. The computer rams too, and finishes off an Ace it knows in her last stand.
+            </li>
+            <li>
+              On foot, the Ace can <strong>take the wheel</strong> of one of your own tanks within {ACE_WHEEL_RANGE} tiles (a
+              Battle Tank, Flame Tank, Bastion, Railgun Tank or Tank Destroyer) and fight it as herself: her level, talents,
+              marks and Overdrive on its numbers. Knocked out, she bails out again. Her prototype comes back only at home, by the
+              same rule as on foot, and the tank she borrowed is handed back there. She never takes an enemy's: that is the
+              Commando's trade.
             </li>
             <li>
               Support powers sit beside the heroes. Click one, then click the map: a Recon sweep reveals an area (never a Spy), an Artillery barrage shells it, Reinforcements arrive at the edge of the map nearest your base.
@@ -628,7 +818,7 @@ export default function HowToPlay() {
             Advanced tech only. A Helipad builds, rearms and repairs two aircraft: an aircraft out of ammunition flies home by
             itself, and <strong>Return to base</strong> in the selection panel sends one home at any time, to land, rearm, be
             repaired for nothing and stay parked. Aircraft are repaired only on their Helipad. To bring air cover into a fight,
-            click <strong>All aircraft</strong> or a kind in the sidebar's Forces list (wherever they are on the map), then
+            click <strong>All air</strong> or a kind on the right bar's Forces tab (wherever they are on the map), then
             right-click the enemy; click it again to go to them. They fly over water, rock and structures, and only
             anti-air (Skyhunters, Flak Tracks, Flak Cannons, Interceptors) and machine guns can reach them. Once a Research Lab
             stands, the build window's Research tab offers upgrades, one at a time, that last the rest of the battle: six with
@@ -1234,7 +1424,8 @@ function FreeHeroesPanel() {
           selected (otherwise <kbd>F</kbd> is the selection's own command, such as Deploy).
         </li>
         <li>
-          The computer recruits heroes too: its Engineer takes undefended structures and sites, its Commando goes with an escort
+          The computer recruits heroes too: its Engineer takes undefended structures and sites (and, with nothing to take, mends
+          its base and patrols its War Factory, Research Lab and Command Yard, sweeping each), its Commando goes with an escort
           for an outlying structure, its Ace rides with the attack, and its Spy slips into your base before an attack. Only your own Spy or an Intelligence Centre will see him coming.
         </li>
         <li>

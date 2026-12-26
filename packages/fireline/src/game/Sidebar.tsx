@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { upkeepDue, upkeepOn } from '../sim/upkeep';
 import { seasonAt, seasonLeft, seasonsOn } from '../sim/seasons';
+import { buggedSides } from '../sim/spies';
+import { fieldGenerals } from '../sim/generals';
 import { holdOn, holdTarget, teamScore, teamSites } from '../sim/victory';
 import { survivalTime } from '../sim/survival';
 import { citiesFullProblem, cityCounts, cityLevel, citiesOf, districtCap, districtsOf, grandOn, sitesFor } from '../sim/cities';
@@ -9,6 +11,13 @@ import { SIDE_NAMES as POWER_NAMES } from '../sim/rules';
 import { enemiesOf, isAlly } from '../sim/sides';
 import { arsenalHeld, arsenalOf } from '../sim/sites';
 import { ARSENAL_CAPTURE_TICKS, ARSENAL_HOLD_TICKS } from '../sim/rules';
+// The Ace's kill marks (ace.ts).
+import { ACE_STAND_MUL, ACE_DUEL_MUL, ACE_PLATOON_RANGE, ACE_AFOOT_SPOT, ACE_CAPTURE_TICKS, ACE_DREAD_MARKS, ACE_DREAD_RADIUS, ACE_REMOUNT_RANGE, ACE_REMOUNT_TICKS, ACE_REPAINT_TICKS } from '../sim/rules';
+import { aceShown, asSeen, duelRival, platoonOf, remountCost, standing } from '../sim/ace';
+import { abilityProblem } from '../sim/mission';
+import { Button } from '../lib/Kit';
+import { chargesSeenBy, liveCharges, satchelsMax, satchelsOf, trapsOf } from '../sim/commandos';
+import { taskLine } from '../sim/bridges';
 import { cutOff, isProducer, supplied, supplyOn } from '../sim/supply';
 import { crewNeed, crewWanted, housed, staffed, techNeed, technicians, territoryOn, unstaffed } from '../sim/territory';
 import { foodStore, munitionsStore, productionOn, projectProblem } from '../sim/production';
@@ -52,6 +61,11 @@ import {
   PROJECTS,
   PROJECT_ORDER,
   TICKS_PER_SECOND,
+  DETONATE_RANGE,
+  PAINT_RANGE,
+  PAINT_TICKS,
+  SNATCH_TICKS,
+  DEFUSE_TICKS,
   type Armor,
   type BuildingKind,
   type Category,
@@ -137,7 +151,7 @@ import { disbandQuestion, isSupport, selectionActions, type Selection } from './
 import { useConfirm } from './Confirm';
 import { canDisband } from '../sim/commands';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
-import { GeneralNote } from '../components/Generals';
+import { GeneralNote, OrderButtons } from '../components/Generals';
 // round7:fortification. The Fortification line: the sixth line, structures' full health, Point Defence.
 import { ARMOR_WORDS, ROLE_LABEL, affordWords, counters, groupLabel, rolesOf, scoutedArmor, type Group } from './buildPlan';
 import { FRESH_MS, fresh, incomePerSecond, pins, preview, scouted, togglePin, useStore } from './buildStores';
@@ -146,9 +160,11 @@ import { armourCommandOn, linesFor, structureMaxHp } from '../sim/fortify';
 import { erasOn } from '../sim/eras';
 import { EraPanel } from './EraPanel';
 // round7:structures begin.
-import { IntelPanel, StructureNotes } from './StructurePanel';
+import { IntelPanel, PrisonNote, StructureNotes } from './StructurePanel';
+// heroes:E3.
+import { EngineerHeroNote, EngineerNotes } from './EngineerNotes';
 import { structureStatRows } from './structureStats';
-import { apparentHp, apparentKind, apparentSpecOf, upgradesOn } from '../sim/structures';
+import { apparentHp, apparentKind, apparentSpecOf, intelActive, upgradesOn } from '../sim/structures';
 // round7:structures end.
 
 /**
@@ -237,8 +253,14 @@ export const menuFor = (tab: Tab, state?: GameState): (BuildingKind | UnitKind)[
   tab === 'research' || tab === 'upgrades'
     ? []
     : state
-      ? menuOf(factionOf(state, 0), tab).filter(k => STANDARD_TECH.includes(k) || techAllowed(state, 0, k))
+      ? withReversed(state, tab, menuOf(factionOf(state, 0), tab).filter(k => STANDARD_TECH.includes(k) || techAllowed(state, 0, k)))
       : menuOf('meridian', tab).slice();
+
+/** heroes:E5. Units our Engineer reverse-engineered from the other army, after the tab's own (engineers.ts). */
+const withReversed = (state: GameState, tab: Tab, list: (BuildingKind | UnitKind)[]): (BuildingKind | UnitKind)[] => {
+  const extra = (state.players[0]?.reversed ?? []).filter(k => UNITS[k].category === tab && !list.includes(k));
+  return extra.length ? [...list, ...extra] : list;
+};
 
 /** How many units a shift-click or shift+hotkey queues. */
 export const BATCH = 5;
@@ -638,44 +660,12 @@ function Credits({ value }: { value: number }) {
 }
 
 /**
- * Credits, power, the minimap, the Build button and the production strip. The build lists
- * themselves live in the build window (BuildWindow.tsx). Everything here reads the live state
- * handed in on each HUD refresh; every button sends an ordinary action through `dispatch`.
+ * Credits and power in one compact row (fireline-heroes-design.md, U1.2): 48 pixels, the power's
+ * used and made figures in its tooltip and a small line under the lamps. `stack` sets them one above
+ * the other (a phone on its side, where they sit beside the radar). Everything reads the live state
+ * handed in on each HUD refresh.
  */
-export function BuildPanel({
-  state,
-  tab,
-  dispatch,
-  placing,
-  setPlacing,
-  minimap,
-  buildOpen,
-  onToggleBuild,
-  onOpenTab,
-  compact = false,
-  touch = false,
-  group,
-  onOpenGrand,
-}: {
-  state: GameState;
-  /** The build window's tab, named on the Build button. */
-  tab: Tab;
-  /** Round 8: the active structure group, named on the Build button with Structures. */
-  group?: Group;
-  dispatch: (a: GameAction) => boolean;
-  placing: BuildingKind | null;
-  setPlacing: (k: BuildingKind | null) => void;
-  minimap: ReactNode;
-  buildOpen: boolean;
-  onToggleBuild: () => void;
-  /** Open the window on a tab (a tap on a production strip icon, touch). */
-  onOpenTab: (t: Tab) => void;
-  /** Grand War: open the war's panel (cities, diplomacy, trade). */
-  onOpenGrand?: () => void;
-  /** A short or narrow panel: the minimap sits beside credits and power. */
-  compact?: boolean;
-  touch?: boolean;
-}) {
+export function CashGauges({ state, stack = false }: { state: GameState; stack?: boolean }) {
   const p = state.players[0];
   const pw = powerOf(state, 0);
   const max = Math.max(pw.made, pw.used, 100);
@@ -699,42 +689,208 @@ export function BuildPanel({
   const changed = (i: number) => !!delta && lampOf(i, after) !== lampOf(i, pw);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
-      <div style={{ display: 'flex', alignItems: 'stretch', gap: 8, flex: 1, minWidth: 0, flexDirection: compact ? 'column' : 'row' }}>
-        <div className="fl-d-gauge fl-d-credits" id="fl-credits" data-testid="credits" title="Credits. Haulers bring ore to a refinery to earn more.">
-          <span className="fl-d-gauge-label">Credits</span>
-          <Credits value={p.credits} />
-        </div>
-        <div
-          id="fl-power"
-          className="fl-d-gauge fl-d-power"
-          data-low={pw.low ? '1' : '0'}
-          title={`Power: ${pw.made} made, ${pw.used} used${pw.low ? '. Short: production halves.' : ''}`}
-        >
-          <span className="fl-d-gauge-label">
-            Power
-            <span className="fl-d-gauge-state">{pw.low ? 'Low' : 'OK'}</span>
-          </span>
-          <span className="fl-d-meter" aria-hidden="true">
-            {Array.from({ length: LAMPS }, (_, i) => (
-              <span key={i} data-s={lamp(i)} data-preview={changed(i) ? '1' : '0'} />
-            ))}
-          </span>
-          <span className="fl-d-gauge-sub" data-preview={delta ? '1' : '0'} data-testid="power-sub">
-            <span>{delta ? after.used : pw.used} used</span>
-            <span>{delta ? after.made : pw.made} made</span>
-          </span>
-        </div>
+    <div className="fl-d-cash" data-stack={stack ? '1' : '0'}>
+      <div className="fl-d-gauge fl-d-credits" id="fl-credits" data-testid="credits" title="Credits. Haulers bring ore to a refinery to earn more.">
+        <span className="fl-d-gauge-label">Credits</span>
+        <Credits value={p.credits} />
       </div>
-
-      {compact && (
-        <div id="fl-minimap" className="fl-d-radar" style={{ width: 104, flex: '0 0 104px' }}>
-          {minimap}
-        </div>
-      )}
+      <div
+        id="fl-power"
+        className="fl-d-gauge fl-d-power"
+        data-low={pw.low ? '1' : '0'}
+        title={`Power: ${delta ? after.made : pw.made} made, ${delta ? after.used : pw.used} used${pw.low ? '. Short: production halves.' : ''}`}
+      >
+        <span className="fl-d-gauge-label">
+          Power
+          <span className="fl-d-gauge-state">{pw.low ? 'Low' : 'OK'}</span>
+        </span>
+        <span className="fl-d-meter" aria-hidden="true">
+          {Array.from({ length: LAMPS }, (_, i) => (
+            <span key={i} data-s={lamp(i)} data-preview={changed(i) ? '1' : '0'} />
+          ))}
+        </span>
+        <span className="fl-d-gauge-sub" data-preview={delta ? '1' : '0'} data-testid="power-sub">
+          {delta ? after.used : pw.used}/{delta ? after.made : pw.made}
+        </span>
       </div>
+    </div>
+  );
+}
 
+/** The Build button, naming the build window's list (and the structure group with Structures). */
+export function BuildOpenButton({
+  tab,
+  group,
+  buildOpen,
+  onToggleBuild,
+  touch = false,
+}: {
+  tab: Tab;
+  group?: Group;
+  /** The build window is open on the left (the Tech tree button's window, on the right, does not count). */
+  buildOpen: boolean;
+  onToggleBuild: () => void;
+  touch?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      id="fl-build-open"
+      data-testid="build-open"
+      className="fl-build-open"
+      aria-expanded={buildOpen}
+      aria-controls="fl-build-window"
+      aria-keyshortcuts={touch ? undefined : 'Backquote'}
+      title={buildOpen ? 'Close the build window' : 'Open the build window: every structure, unit and upgrade, laid out by what each needs'}
+      onClick={onToggleBuild}
+      data-open={buildOpen ? '1' : '0'}
+    >
+      <span className="fl-build-open-label">
+        <span className="fl-d-build-word">Build</span> <strong>{tabLabel(tab)}</strong>
+        {tab === 'building' && group && <span className="fl-d-build-group">: {groupLabel(group)}</span>}
+      </span>
+      {!touch && <kbd>`</kbd>}
+    </button>
+  );
+}
+
+/** The mode gauges this battle shows, in the order the status strip lists them. */
+export type StatusId = 'grand' | 'industry' | 'hold' | 'survival' | 'arsenal' | 'intel';
+export function statusOf(state: GameState): StatusId[] {
+  const out: StatusId[] = [];
+  if (grandOn(state)) out.push('grand');
+  if (industryOn(state)) out.push('industry');
+  if (holdOn(state)) out.push('hold');
+  if (state.survival) out.push('survival');
+  if (arsenalOf(state)) out.push('arsenal');
+  if (intelActive(state, 0) || buggedSides(state, 0).length) out.push('intel');
+  return out;
+}
+
+/**
+ * The status strip (U1.2): one 24 pixel line per mode gauge, at most `rows` of them; the rest, and
+ * every gauge in full, are on the deck's Status tab (`onMore`). Grand War's line keeps the ids the
+ * guided run points at (`fl-grand-gauge`, `fl-grand-sites`, `fl-grand-open`).
+ */
+export function StatusStrip({ state, rows, onMore, onOpenGrand }: { state: GameState; rows: number; onMore: () => void; onOpenGrand?: () => void }) {
+  const ids = statusOf(state);
+  if (!ids.length) return null;
+  const shown = ids.slice(0, rows);
+  const more = ids.length - shown.length;
+  return (
+    <div className="fl-d-status" data-testid="status-strip">
+      {shown.map((id, i) => (
+        <div key={id} className="fl-d-status-line" data-status={id}>
+          <StatusLine state={state} id={id} onOpenGrand={onOpenGrand} />
+          {i === shown.length - 1 && (
+            <button type="button" className="fl-d-status-more" data-testid="status-more" onClick={onMore} title="Every gauge in full, on the Status tab">
+              {more > 0 ? `+${more}` : 'More'}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StatusLine({ state, id, onOpenGrand }: { state: GameState; id: StatusId; onOpenGrand?: () => void }) {
+  if (id === 'grand') {
+    const g = state.setup!.grand!;
+    const { total, byTeam } = cityCounts(state);
+    const sites = sitesOf(state, 0);
+    const crew = sites.reduce((n, b) => n + b.crew, 0);
+    const dom = state.grand?.dominion;
+    const offers = state.grand?.offers?.length ?? 0;
+    return (
+      <span className="fl-d-status-body" id="fl-grand-gauge" data-testid="grand-gauge" title={`Grand War. Dominion: hold ${g.dominionShare}% of the cities and towns for ${g.dominionMinutes} minutes.`}>
+        <span className="fl-d-status-name">War</span>
+        <span>
+          Cities <b>{byTeam.get(0) ?? 0}</b>/{total}
+        </span>
+        {dom && <span data-cut={isAlly(state, 0, dom.team) ? '0' : '1'}>{isAlly(state, 0, dom.team) ? 'dominion' : 'enemy dominion'}</span>}
+        {offers > 0 && <span>{offers} {offers === 1 ? 'offer' : 'offers'}</span>}
+        {constructionOn(state) && sites.length > 0 && (
+          <span id="fl-grand-sites" data-testid="grand-sites" title="Free workers from your cities build each site, up to four a site, oldest site first.">
+            {crew ? `${crew} on site` : 'no workers'}
+          </span>
+        )}
+        {onOpenGrand && (
+          <button type="button" className="fl-d-status-btn" id="fl-grand-open" data-testid="grand-open" onClick={onOpenGrand} title="Cities, diplomacy, trade" aria-label="War: cities, diplomacy, trade">
+            War
+          </button>
+        )}
+      </span>
+    );
+  }
+  if (id === 'industry') {
+    const p = state.players[0];
+    const cut = cutOff(state, 0).length;
+    return (
+      <span className="fl-d-status-body" title="Industry: fuel and alloys in store, against what you may hold. In full on the Status tab.">
+        <span className="fl-d-status-name">Industry</span>
+        <span>
+          Fuel <b>{Math.floor(p.fuel ?? 0)}</b>/{fuelStore(state, 0)}
+        </span>
+        <span>
+          Alloys <b>{Math.floor(p.alloys ?? 0)}</b>/{alloyStore(state, 0)}
+        </span>
+        {cut > 0 && <span data-cut="1">{cut} cut off</span>}
+      </span>
+    );
+  }
+  if (id === 'hold') {
+    const target = holdTarget(state);
+    const enemies = enemiesOf(state, 0);
+    const best = enemies.reduce<number>((b, o) => Math.max(b, teamScore(state, o)), 0);
+    return (
+      <span className="fl-d-status-body" title={`Hold ground: the first side to ${target} points wins.`}>
+        <span className="fl-d-status-name">Hold</span>
+        <span>
+          Us <b>{teamScore(state, 0)}</b>/{target}
+        </span>
+        <span>
+          Enemy <b>{best}</b>/{target}
+        </span>
+      </span>
+    );
+  }
+  if (id === 'survival') {
+    const sv = state.survival!;
+    return (
+      <span className="fl-d-status-body" title="Survival: waves come until the base falls.">
+        <span className="fl-d-status-name">Survival</span>
+        <span>
+          Wave <b>{sv.wave}</b>, next {survivalTime(Math.max(0, sv.nextAt - state.tick))}
+        </span>
+      </span>
+    );
+  }
+  if (id === 'arsenal') {
+    const a = arsenalOf(state)!;
+    const ours = a.owner !== null && isAlly(state, 0, a.owner);
+    return (
+      <span className="fl-d-status-body" title="The Arsenal on the island. In full on the Status tab.">
+        <span className="fl-d-status-name">Arsenal</span>
+        <span data-cut={a.owner !== null && !ours ? '1' : '0'}>{a.owner === null ? 'nobody holds it' : ours ? 'ours' : 'the enemy holds it'}</span>
+        {a.capture && <span data-cut="1">being taken</span>}
+      </span>
+    );
+  }
+  const watched = enemiesOf(state, 0).filter(o => state.buildings.some(b => b.owner === o) && (intelActive(state, 0) || buggedSides(state, 0).includes(o))).length;
+  return (
+    <span className="fl-d-status-body" title="Intelligence: every enemy's research and production. In full on the Status tab.">
+      <span className="fl-d-status-name">Intel</span>
+      <span>
+        {watched} {watched === 1 ? 'side' : 'sides'} watched
+      </span>
+    </span>
+  );
+}
+
+/** The deck's Status tab: every mode gauge in full. */
+export function StatusPanel({ state }: { state: GameState }) {
+  return (
+    <div className="fl-d-status-panel" data-testid="status-panel">
       {/* Industry (2026-11-21): fuel and alloys in store, against what this side may hold. */}
       {industryOn(state) && <IndustryGauge state={state} />}
       {/* Hold victory (2026-11-27): the race to hold the neutral sites. */}
@@ -743,39 +899,8 @@ export function BuildPanel({
       {arsenalOf(state) && <ArsenalGauge state={state} />}
       {/* round7:structures: every enemy's research and production, while an Intelligence Centre of yours works. */}
       <IntelPanel state={state} />
-      {/* Grand War (fireline-grand-war-design.md): cities and the dominion race, offers waiting, and the war's panel. */}
-      {grandOn(state) && <GrandGauge state={state} onOpen={onOpenGrand} />}
-
-      {!compact && (
-        <section className="fl-d-block" aria-label="Radar">
-          <h3 className="fl-d-sect">Radar</h3>
-          <div id="fl-minimap" className="fl-d-radar">
-            {minimap}
-          </div>
-        </section>
-      )}
-
-      {!compact && <h3 className="fl-d-sect">Production</h3>}
-      <button
-        type="button"
-        id="fl-build-open"
-        data-testid="build-open"
-        className="fl-build-open"
-        aria-expanded={buildOpen}
-        aria-controls="fl-build-window"
-        aria-keyshortcuts={touch ? undefined : 'Backquote'}
-        title={buildOpen ? 'Close the build window' : 'Open the build window: every structure, unit and upgrade, laid out by what each needs'}
-        onClick={onToggleBuild}
-        data-open={buildOpen ? '1' : '0'}
-      >
-        <span className="fl-build-open-label">
-          <span className="fl-d-build-word">Build</span> <strong>{tabLabel(tab)}</strong>
-          {tab === 'building' && group && <span className="fl-d-build-group">: {groupLabel(group)}</span>}
-        </span>
-        {!touch && <kbd>`</kbd>}
-      </button>
-
-      <ProductionStrip state={state} dispatch={dispatch} placing={placing} setPlacing={setPlacing} touch={touch} onOpenTab={onOpenTab} />
+      {/* Grand War (fireline-grand-war-design.md): cities and the dominion race, offers waiting. */}
+      {grandOn(state) && <GrandGauge state={state} />}
     </div>
   );
 }
@@ -785,7 +910,7 @@ export function BuildPanel({
  * way): the item at its head with its progress bar and the queue's count. A click cancels the last
  * one queued (touch: the ×); a ready structure pulses, and a click on it picks it up to place.
  */
-function ProductionStrip({
+export function ProductionStrip({
   state,
   dispatch,
   placing,
@@ -1525,101 +1650,99 @@ export function BuildTipFooter({
   );
 }
 
-/** For the first three minutes of a battle the Orders card opens itself; after that it stays folded. */
-const LEGEND_OPEN_TICKS = 3 * 60 * TICKS_PER_SECOND;
-const LEGEND_KEY = 'fl_orders_open';
-
 /**
- * The key bindings, folded into one line once the player has had time to learn them. Opening or
- * closing it is remembered on this device (a convenience only: the default is fine without it).
+ * The deck's Selection tab with nothing selected (U1.5). The key bindings that once sat here, open
+ * for the first minutes of a battle, are in the Controls dialog (the ? key) and nowhere else.
  */
-function OrdersLegend({ early }: { early: boolean }) {
-  const [open, setOpen] = useState<boolean>(() => {
-    try {
-      const v = localStorage.getItem(LEGEND_KEY);
-      if (v === '1' || v === '0') return v === '1';
-    } catch {
-      // Storage blocked: fall back to the battle's age.
-    }
-    return early;
-  });
-  return (
-    <div className="fl-d-legend-box">
-      <p className="fl-d-legend-prompt">Nothing selected: click a unit or drag a box.</p>
-      <details
-        className="fl-d-legend-wrap"
-        open={open}
-        onToggle={e => {
-          const now = (e.currentTarget as HTMLDetailsElement).open;
-          if (now === open) return;
-          setOpen(now);
-          try {
-            localStorage.setItem(LEGEND_KEY, now ? '1' : '0');
-          } catch {
-            // Not remembered; nothing else changes.
-          }
-        }}
-      >
-        <summary>Key bindings</summary>
-          <dl className="fl-d-legend" aria-label="Orders">
-            <div>
-              <dt>Click, drag a box</dt>
-              <dd>Select</dd>
-            </div>
-            <div>
-              <dt>Right-click</dt>
-              <dd>Move or attack</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>A</kbd>
-              </dt>
-              <dd>Attack-move</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>S</kbd>
-              </dt>
-              <dd>Stop</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd>
-              </dt>
-              <dd>Make a group</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>.</kbd>
-              </dt>
-              <dd>Formation: line, column, wedge, box</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd>…
-              </dt>
-              <dd>Build the item with that letter</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>Tab</kbd>
-              </dt>
-              <dd>Next build list</dd>
-            </div>
-            <div>
-              <dt>
-                <kbd>Space</kbd>
-              </dt>
-              <dd>Jump to the last alert</dd>
-            </div>
-          </dl>
-      </details>
-    </div>
-  );
+function NothingSelected() {
+  return <p className="fl-d-legend-prompt">Nothing selected: click a unit or drag a box. Press ? for keys.</p>;
 }
 
 // round6:D. Formations and squads: the formation row and the touch group chips (fireline-round6-design.md).
 import { FormationControls } from './Formations';
+
+/** The Commando's satchels and charges, and his Detonate button (commandos.ts, C1). */
+function CommandoNote({ state, u, dispatch }: { state: GameState; u: Unit; dispatch: (a: GameAction) => boolean }) {
+  const n = satchelsOf(u);
+  const set = liveCharges(state, u);
+  const why = abilityProblem(state, 0, u.id);
+  const act = u.hero!.active;
+  const plant = act?.kind === 'plant' ? act.progress : null;
+  // heroes:C4. Getting into a vehicle.
+  const hijack =
+    act?.kind === 'hijack'
+      ? `Getting into the vehicle: ${Math.floor((act.progress / act.need) * 100)}%. `
+      : // heroes:C6. Snatching, then carrying his captive home.
+        act?.kind === 'snatch'
+        ? `Overpowering him: ${Math.floor((act.progress / SNATCH_TICKS) * 100)}%. `
+        : act?.kind === 'carry'
+          ? 'Carrying his prisoner to our Command Yard: a wound and he drops him. '
+          : '';
+  const refill = n < satchelsMax(u) && u.hero!.abilityCd > 0 ? ` Next in ${Math.ceil(u.hero!.abilityCd / TICKS_PER_SECOND)}s.` : '';
+  return (
+    <span style={{ fontSize: '0.72rem', color: UI.textSoft, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="commando-note">
+      <span>
+        {n} of {satchelsMax(u)} satchels.{refill} {plant !== null ? `Planting: ${Math.round(plant * 100)}%. ` : ''}
+        {hijack}
+        {trapsOf(state, u).length ? `${trapsOf(state, u).length} tripwire${trapsOf(state, u).length === 1 ? '' : 's'} laid. ` : 'Ctrl + right-click to lay a tripwire. '}
+        {set.length ? `${set.length} charge${set.length === 1 ? '' : 's'} set; they die if he goes more than ${DETONATE_RANGE} tiles away.` : 'Right-click an enemy structure to plant a charge.'}
+      </span>
+      <Button size="small" data-testid="commando-detonate" disabled={why !== null} disabledReason={why ?? undefined} onClick={() => dispatch({ type: 'ability', id: u.id })}>
+        Detonate <kbd>F</kbd>
+      </Button>
+      {/* heroes:C3. Paint: the key G, then a click on the point. */}
+      <span data-testid="commando-paint">
+        {u.hero!.paint
+          ? `Painting: shells in ${Math.max(0, Math.ceil((PAINT_TICKS - (state.tick - u.hero!.paint[2])) / TICKS_PER_SECOND))}s. Hold still.`
+          : u.hero!.paintCd
+            ? `Paint ready in ${Math.ceil(u.hero!.paintCd / TICKS_PER_SECOND)}s.`
+            : `Paint ready: press G, then click a point within ${PAINT_RANGE} tiles.`}
+      </span>
+    </span>
+  );
+}
+
+/** The Ace's kill marks and colours, in a line (ace.ts); `mine` for our own Ace, else an enemy Ace we know. */
+function aceLine(state: GameState, u: Unit, mine: boolean): string {
+  const h = u.hero!;
+  // A4: Major Kessel by name; the duel and the grudge.
+  const name = h.nemesis === 'kessel' ? 'Major Kessel of the Combine. ' : '';
+  const rival = duelRival(state, u);
+  const grudge = h.grudge !== undefined && state.units.some(v => v.id === h.grudge && v.hp > 0) ? ' Holds a grudge against the Ace who knocked her out.' : '';
+  const duel = rival ? ` Duelling the enemy Ace: each does ${Math.round((ACE_DUEL_MUL - 1) * 100)}% more to the other.` : '';
+  // A5: her last stand.
+  const stand = standing(state, u) ? ` Last stand: ${Math.round((ACE_STAND_MUL - 1) * 100)}% harder hitting for ${Math.ceil((h.stand! - state.tick) / 10)}s, each kill patching her up.` : '';
+  // A6: at the wheel of one of her side's tanks.
+  const wheel = h.wheel && mine ? ` At the wheel of a ${UNITS[h.wheel].name}: her prototype comes back only at home${h.remount ? ` (remounting: ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%)` : ''}.` : '';
+  return name + aceLineBody(state, u, mine) + wheel + duel + grudge + stand;
+}
+
+function aceLineBody(state: GameState, u: Unit, mine: boolean): string {
+  const h = u.hero!;
+  const n = h.marks ?? 0;
+  const marks = `${n} kill mark${n === 1 ? '' : 's'}`;
+  // A2: on foot, walking home (ace.ts).
+  if (h.afoot) {
+    if (!mine) return `${marks}. On foot: infantry beside her for ${ACE_CAPTURE_TICKS / 10} seconds take her prisoner.`;
+    const cost = remountCost(state);
+    const caught = h.caught ? ` Enemy infantry are on her: taken in ${Math.ceil((ACE_CAPTURE_TICKS - h.caught) / 10)}s unless she gets away.` : '';
+    const home = h.remount ? ` Remounting: ${Math.round((h.remount / ACE_REMOUNT_TICKS) * 100)}%.` : ` Walk her within ${ACE_REMOUNT_RANGE} tiles of a War Factory or Command Yard to remount (${ACE_REMOUNT_TICKS / 10}s${cost ? `, ${cost} credits` : ''}).`;
+    return `${marks}. Bailed out and on foot: the enemy sees her only within ${ACE_AFOOT_SPOT} tiles.${home}${caught}`;
+  }
+  // A3: her platoon.
+  const n2 = platoonOf(state, u).length;
+  const platoon = n2 ? ` Leads a platoon of ${n2}.` : '';
+  if (!mine) return (h.painted ? `${marks}, painted on${n >= ACE_DREAD_MARKS ? ': our troops near her waver' : ''}.` : `${marks}. Plain colours, but we know her.`) + platoon;
+  const repaint = h.repaint !== undefined ? ` Repainting: ${Math.round((h.repaint / ACE_REPAINT_TICKS) * 100)}%, standing still.` : '';
+  if (h.painted) return `${marks}, painted on.${n >= ACE_DREAD_MARKS ? ` Enemy troops within ${ACE_DREAD_RADIUS} tiles who see her waver.` : ` At ${ACE_DREAD_MARKS} the enemy near her wavers.`} The enemy knows her and goes for her.${platoon}${repaint}`;
+  const shown = aceShown(state, u) ? ' Given away: the enemy knows her for now.' : ' The enemy takes her for an ordinary Tank.';
+  return `${marks}. Plain colours.${shown}${platoon}${repaint}`;
+}
+/**
+ * Which part of the selection to show: all of it, or (the deck's tightest fit, U1.4) the units
+ * themselves, their orders, or the notes about them.
+ */
+export type SelectionPart = 'all' | 'units' | 'orders' | 'info';
 
 export function SelectionPanel({
   state,
@@ -1627,6 +1750,7 @@ export function SelectionPanel({
   dispatch,
   touch = false,
   onSelect,
+  part = 'all',
 }: {
   state: GameState;
   selected: Set<number>;
@@ -1634,8 +1758,11 @@ export function SelectionPanel({
   touch?: boolean;
   /** Replaces the selection with these ids (the chips use it to take a kind out). */
   onSelect?: (ids: number[]) => void;
+  part?: SelectionPart;
 }) {
-  const units = state.units.filter(u => selected.has(u.id));
+  const show = (p: SelectionPart) => part === 'all' || part === p;
+  // The Ace in plain colours (ace.ts): an enemy Ace we do not know reads as an ordinary Tank here too.
+  const units = state.units.filter(u => selected.has(u.id)).map(u => (u.kind === 'ace' && u.owner !== 0 ? asSeen(state, u, 0) : u));
   const building = state.buildings.find(b => selected.has(b.id));
   const { tip, bind } = useTip<BuildingKind | UnitKind>();
   // Sell and Disband ask inside the page: window.confirm would throw the player out of fullscreen.
@@ -1650,7 +1777,7 @@ export function SelectionPanel({
         </p>
       );
     }
-    return <OrdersLegend early={state.tick < LEGEND_OPEN_TICKS} />;
+    return <NothingSelected />;
   }
   if (building) {
     // round7:structures: an enemy Decoy shows as what it passes for (apparentSpecOf; the spec itself otherwise).
@@ -1660,8 +1787,8 @@ export function SelectionPanel({
     const fullHp = structureMaxHp(state, building);
     const refund = Math.floor((spec.cost * 0.5 * (building.hp / fullHp)) / 10) * 10;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <Portrait kind={building.kind} enemy={!mine} repairing={building.repairing} />
+      <div className="fl-sel" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {part === 'all' && <Portrait kind={building.kind} enemy={!mine} repairing={building.repairing} />}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <strong tabIndex={0} className="fl-has-tip" style={{ fontSize: '0.85rem', color: mine ? UI.text : UI.enemy }} {...bind(mine ? building.kind : apparentKind(state, building, 0))}>
             {mine ? '' : 'Enemy '}
@@ -1676,16 +1803,28 @@ export function SelectionPanel({
         {tipCard}
         {mine && (
           <>
-            <p style={{ margin: 0, fontSize: '0.72rem', color: UI.textSoft, lineHeight: 1.4 }}>
+            {show('info') && (
+            <>
+            <p className="fl-sel-blurb" style={{ margin: 0, fontSize: '0.72rem', color: UI.textSoft, lineHeight: 1.4 }}>
               {spec.blurb}
               {(building.kind === 'barracks' || building.kind === 'factory') && (touch ? ' Tap the map to set where new units gather.' : ' Right-click the map to set where new units gather.')}
             </p>
+            {/* A Commando's charge spotted on it (commandos.ts, C1): how to defuse it. */}
+            {chargesSeenBy(state, 0).some(c => c.b === building.id && c.side !== 0) && (
+              <p style={{ margin: 0, fontSize: '0.72rem', color: UI.bad, lineHeight: 1.4 }} data-testid="charge-spotted">
+                An enemy charge is on it. {touch ? 'Tap it' : 'Right-click it'} with infantry selected: they defuse it in {Math.round(DEFUSE_TICKS / TICKS_PER_SECOND)} seconds, an Engineer at once.
+              </p>
+            )}
             {supplyOn(state) && isProducer(building.kind) && <SupplyNote state={state} building={building} />}
             {territoryOn(state) && CREW[building.kind] !== undefined && <CrewNote state={state} building={building} />}
             {/* round7:structures: its level and the next, a Bunker's garrison, a Cache being taken, a Decoy's look. */}
             <StructureNotes state={state} building={building} dispatch={dispatch} touch={touch} />
             {territoryOn(state) && (CREW[building.kind] !== undefined || techNeed(state, building.kind) > 0) && <CrewNote state={state} building={building} />}
             {productionOn(state) && building.kind === 'trainingcentre' && <ProjectsPanel state={state} dispatch={dispatch} />}
+            </>
+            )}
+            {show('orders') && (
+            <>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 className="fl-d-sbtn"
@@ -1707,8 +1846,14 @@ export function SelectionPanel({
               </button>
             </div>
             <ActionButtons state={state} sel={{ units: [], building }} dispatch={dispatch} touch={touch} />
+            </>
+            )}
           </>
         )}
+        {/* Prisoners (prisoners.ts): an enemy structure holding one of ours, or one of theirs. */}
+        {!mine && <PrisonNote state={state} building={building} />}
+        {/* heroes:E3. The Engineer's rig on it, ours or theirs once seen (EngineerNotes.tsx). */}
+        <EngineerNotes state={state} building={building} dispatch={dispatch} touch={touch} />
       </div>
     );
   }
@@ -1719,8 +1864,10 @@ export function SelectionPanel({
   const mine = units[0].owner === 0;
   const one = units.length === 1 ? units[0] : null;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {one && <Portrait kind={one.kind} enemy={!mine} rank={one.hero ? 'hero' : one.vet > 0 ? one.vet : 0} />}
+    <div className="fl-sel" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {show('units') && (
+      <>
+      {one && part === 'all' && <Portrait kind={one.kind} enemy={!mine} rank={one.hero ? 'hero' : one.vet > 0 ? one.vet : 0} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
         {[...counts].map(([kind, n]) =>
           mine && onSelect && counts.size > 1 ? (
@@ -1760,14 +1907,18 @@ export function SelectionPanel({
         )}
       </div>
       <Bar frac={hp / Math.max(1, max)} />
-      {mine && onSelect && units.length >= 2 && units.length <= GRID_MAX && <UnitGrid units={units} counts={counts} onSelect={onSelect} touch={touch} />}
+      {mine && onSelect && units.length >= 2 && units.length <= GRID_MAX && <UnitGrid units={units} counts={counts} onSelect={onSelect} touch={touch} paged={part === 'units'} />}
       {mine && onSelect && counts.size > 1 && (
-        <span style={{ fontSize: '0.68rem', color: UI.textFaint }}>
+        <span className="fl-sel-note" style={{ fontSize: '0.68rem', color: UI.textFaint }}>
           {touch ? 'Tap a kind to take it out of the selection.' : 'Click a kind to take it out of the selection; Ctrl+click to keep only that kind.'}
           {units.some(isSupport) && units.some(u => !isSupport(u)) ? ' On an attack, Medics and Repair Trucks hold back behind the fighting.' : ''}
         </span>
       )}
+      </>
+      )}
       {tipCard}
+      {show('info') && (
+      <>
       {one && one.kind === 'hauler' && mine && (
         <span style={{ fontSize: '0.72rem', color: UI.textSoft }}>
           Carrying {one.cargo} of {cargoMaxOf(one)} ore.{' '}
@@ -1788,6 +1939,35 @@ export function SelectionPanel({
           {units.some(u => u.auto === 'hunt') &&
             (units.some(u => u.auto === 'hunt' && u.autoGoal !== undefined) ? 'Hunting enemy structures. ' : 'Hunting: no enemy structures found yet, waiting. ')}
           Any other order, or Stop, ends it.
+        </span>
+      )}
+      {/* heroes:C4. A hijacked vehicle carries the Commando: Unload gets him out (commandos.ts). */}
+      {one && mine && one.crewOf && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="vehicle-crew">
+          <span>Taken by the Commando, who is inside. If it is destroyed he gets out at half health.</span>
+          <Button size="small" data-testid="crew-eject" onClick={() => dispatch({ type: 'unload', id: one.id })}>
+            Get him out
+          </Button>
+        </span>
+      )}
+      {/* heroes:C2/E4/C5. A job at a point: a bridge blown or rebuilt, a tripwire laid, a defusal (bridges.ts). */}
+      {one && mine && one.task && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="unit-task">
+          {taskLine(one)}. Any other order stops it.
+        </span>
+      )}
+      {/* The Commando's satchels, charges and Detonate (commandos.ts, C1). */}
+      {one && mine && one.kind === 'commando' && one.hero && <CommandoNote state={state} u={one} dispatch={dispatch} />}
+      {/* heroes:E4 to E6. The Engineer's own lines (EngineerNotes.tsx). */}
+      {one && mine && one.kind === 'engineer' && one.hero && <EngineerHeroNote state={state} u={one} touch={touch} />}
+      {one && mine && one.platoon !== undefined && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-platoon">
+          In the Ace's platoon: within {ACE_PLATOON_RANGE} tiles of her it reloads faster, takes up her target and keeps up with her Overdrive.
+        </span>
+      )}
+      {one && one.kind === 'ace' && one.hero && (
+        <span style={{ fontSize: '0.72rem', color: UI.textSoft }} data-testid="ace-marks">
+          {aceLine(state, one, mine)}
         </span>
       )}
       {one && one.modules && one.modules.length > 0 && (
@@ -1856,7 +2036,17 @@ export function SelectionPanel({
             .join(' · ')}
         </span>
       )}
+      {/* round6:C begin. Generals: anything of C's in the selection panel. */}
+      {mine && <GeneralNote units={units} state={part === 'all' ? state : undefined} dispatch={part === 'all' ? dispatch : undefined} />}
+      {/* round6:C end. */}
       {mine && (
+        <span className="fl-sel-note" style={{ fontSize: '0.68rem', color: UI.textFaint }}>
+          <kbd>Shift</kbd>+right-click queues waypoints.
+        </span>
+      )}
+      </>
+      )}
+      {show('orders') && mine && (
         <div style={{ display: 'flex', gap: 6 }}>
           <button className="fl-d-sbtn" onClick={() => dispatch({ type: 'stop', ids: units.map(u => u.id) })}>
             {touch ? 'Stop' : 'Stop (S)'}
@@ -1875,8 +2065,8 @@ export function SelectionPanel({
           </button>
         </div>
       )}
-      {mine && <ActionButtons state={state} sel={{ units, building: null }} dispatch={dispatch} touch={touch} />}
-      {mine && units.some(u => UNITS[u.kind].weapon) && (
+      {show('orders') && mine && <ActionButtons state={state} sel={{ units, building: null }} dispatch={dispatch} touch={touch} />}
+      {show('orders') && mine && units.some(u => UNITS[u.kind].weapon) && (
         <div className="fl-d-seg fl-d-stance" role="group" aria-label="Stance">
           {STANCE_BUTTONS.map(([stance, label, title]) => {
             const armed = units.filter(u => UNITS[u.kind].weapon);
@@ -1897,18 +2087,14 @@ export function SelectionPanel({
         </div>
       )}
       {/* round6:D begin. Formations and squads (fireline-round6-design.md): the formation button row, beside Stance. */}
-      {mine && <FormationControls state={state} units={units} dispatch={dispatch} touch={touch} />}
+      {show('orders') && mine && <FormationControls state={state} units={units} dispatch={dispatch} touch={touch} />}
+      {/* heroes:F1. Split, the field General's orders go with the other orders (his note stays in Info). */}
+      {part === 'orders' && mine && fieldGenerals(state) && units.some(u => u.kind === 'general' && u.owner === 0) && (
+        <OrderButtons s={state} onOrder={order => dispatch({ type: 'generalOrder', order })} panel />
+      )}
       {/* round6:D end. */}
       {/* round6:B begin. Heroes in free play: anything of B's in the selection panel. */}
       {/* round6:B end. */}
-      {/* round6:C begin. Generals: anything of C's in the selection panel. */}
-      {mine && <GeneralNote units={units} />}
-      {/* round6:C end. */}
-      {mine && (
-        <span style={{ fontSize: '0.68rem', color: UI.textFaint }}>
-          <kbd>Shift</kbd>+right-click queues waypoints.
-        </span>
-      )}
     </div>
   );
 }
@@ -1992,7 +2178,7 @@ export function ForcesPanel({
   };
   const isSel = (units: Unit[]) => units.every(u => selected.has(u.id));
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }} data-testid="forces">
+    <div className="fl-d-forces" data-testid="forces">
       {air.length > 0 && kinds.filter(k => UNITS[k].category === 'air').length > 1 && (
         <button
           type="button"
@@ -2003,7 +2189,7 @@ export function ForcesPanel({
           title="Select every aircraft you have. Click again to go to them."
           onClick={e => pick(air, e.shiftKey)}
         >
-          All aircraft ({air.length})
+          All air {air.length}
         </button>
       )}
       {kinds.map(k => {
@@ -2016,12 +2202,12 @@ export function ForcesPanel({
             data-enemy="0"
             data-kind={k}
             aria-pressed={isSel(units)}
-            title={`Select all ${units.length} ${UNITS[k].name} on the map (Shift adds them). Click again to go to them.`}
+            aria-label={`${units.length} ${UNITS[k].name}`}
+            title={`${UNITS[k].name}: select all ${units.length} on the map (Shift adds them). Click again to go to them.`}
             onClick={e => pick(units, e.shiftKey)}
           >
             <img className="fl-d-chip-pic" src={iconFor(k)} alt="" width={24} height={16} draggable={false} />
-            {units.length > 1 ? `${units.length}× ` : ''}
-            {UNITS[k].name}
+            <span className="fl-d-chip-n">{units.length}</span>
           </button>
         );
       })}
@@ -2047,6 +2233,8 @@ const STANCE_BUTTONS: ['aggressive' | 'guard' | 'hold', string, string][] = [
 
 /** The most units the selection shows one by one; a bigger selection keeps to the kind chips. */
 const GRID_MAX = 24;
+/** Units on one page of the grid at the deck's tightest fit. */
+const GRID_PAGE = 12;
 
 /** good, warn or bad, by the same thresholds as Bar. */
 function hpTone(f: number): 'good' | 'warn' | 'bad' {
@@ -2071,12 +2259,31 @@ function Portrait({ kind, enemy, rank = 0, repairing = false }: { kind: Building
  * wounded tank stands out from a healthy one. Click: that unit alone. Ctrl or Cmd: that kind alone.
  * Shift: take that one unit out.
  */
-function UnitGrid({ units, counts, onSelect, touch }: { units: Unit[]; counts: Map<UnitKind, number>; onSelect: (ids: number[]) => void; touch: boolean }) {
+function UnitGrid({ units, counts, onSelect, touch, paged = false }: { units: Unit[]; counts: Map<UnitKind, number>; onSelect: (ids: number[]) => void; touch: boolean; paged?: boolean }) {
   const order = [...counts.keys()];
   const sorted = [...units].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.id - b.id);
+  // The deck's tightest fit (U1.4): GRID_PAGE at a time, "1-12 of 24", never a scroll.
+  const [page, setPage] = useState(0);
+  const pages = paged ? Math.ceil(sorted.length / GRID_PAGE) : 1;
+  const at = Math.min(page, pages - 1);
+  const shown = paged ? sorted.slice(at * GRID_PAGE, (at + 1) * GRID_PAGE) : sorted;
   return (
+    <>
+    {pages > 1 && (
+      <div className="fl-sel-pager" data-testid="selection-pager">
+        <button type="button" className="fl-d-sbtn" aria-label="Earlier units" disabled={at === 0} onClick={() => setPage(at - 1)}>
+          ‹
+        </button>
+        <span>
+          {at * GRID_PAGE + 1}-{Math.min(sorted.length, (at + 1) * GRID_PAGE)} of {sorted.length}
+        </span>
+        <button type="button" className="fl-d-sbtn" aria-label="Later units" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>
+          ›
+        </button>
+      </div>
+    )}
     <div className="fl-sel-grid" role="group" aria-label="Selected units" data-testid="selection-grid">
-      {sorted.map(u => {
+      {shown.map(u => {
         const f = Math.max(0, Math.min(1, u.hp / Math.max(1, maxHpOf(u))));
         const name = UNITS[u.kind].name;
         const rank = u.hero ? '★' : u.vet > 0 ? '›'.repeat(u.vet) : '';
@@ -2108,6 +2315,7 @@ function UnitGrid({ units, counts, onSelect, touch }: { units: Unit[]; counts: M
         );
       })}
     </div>
+    </>
   );
 }
 
@@ -2128,7 +2336,10 @@ function goodsWords(g: { alloys: number; fuel: number; food?: number; parts?: nu
   return parts.length ? ` and ${parts.join(' and ')}` : '';
 }
 
-/** Grand War: the cities we hold against the dominion share, offers waiting, and the button to the war's panel. */
+/**
+ * Grand War in full, on the deck's Status tab: the cities we hold against the dominion share, offers
+ * waiting, districts, sites. The ids the guided run points at are on the status strip's line instead.
+ */
 function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }) {
   const g = state.setup!.grand!;
   const { total, byTeam } = cityCounts(state);
@@ -2139,7 +2350,7 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
   const crew = sites.reduce((n, b) => n + b.crew, 0);
   const districts = citiesOf(state, 0).reduce((a, c) => ({ used: a.used + districtsOf(state, c).length + sitesFor(state, c), cap: a.cap + districtCap(cityLevel(c.pop!)) }), { used: 0, cap: 0 });
   return (
-    <div className="fl-d-gauge" id="fl-grand-gauge" data-testid="grand-gauge" title={`Dominion: hold ${g.dominionShare}% of the cities and towns for ${g.dominionMinutes} minutes.`}>
+    <div className="fl-d-gauge" data-testid="grand-gauge-full" title={`Dominion: hold ${g.dominionShare}% of the cities and towns for ${g.dominionMinutes} minutes.`}>
       <span className="fl-d-gauge-label">
         Grand War
         {dom && (
@@ -2168,7 +2379,7 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
       </span>
       {/* Construction by workers (construction.ts): sites going up and the workers on them. */}
       {constructionOn(state) && sites.length > 0 && (
-        <span className="fl-d-goods" id="fl-grand-sites" data-testid="grand-sites" title="Free workers from your cities build each site, up to four a site, oldest site first. Quarters house more workers.">
+        <span className="fl-d-goods" data-testid="grand-sites-full" title="Free workers from your cities build each site, up to four a site, oldest site first. Quarters house more workers.">
           <span>
             Building <span className="fl-d-goods-n">{sites.length}</span>
           </span>
@@ -2176,7 +2387,7 @@ function GrandGauge({ state, onOpen }: { state: GameState; onOpen?: () => void }
         </span>
       )}
       {onOpen && (
-        <button type="button" className="fl-d-btn" id="fl-grand-open" data-testid="grand-open" onClick={onOpen}>
+        <button type="button" className="fl-d-btn" data-testid="grand-open-full" onClick={onOpen}>
           Cities, diplomacy, trade
         </button>
       )}

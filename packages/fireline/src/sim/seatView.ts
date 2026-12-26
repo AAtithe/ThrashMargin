@@ -16,6 +16,7 @@
  * Pure: a copy, the state passed in untouched.
  */
 import type { Owner } from './rules';
+import { asSeen } from './ace';
 import type { GameState } from './types';
 
 export function seatView(s: GameState, seat: number): GameState {
@@ -52,13 +53,21 @@ export function seatView(s: GameState, seat: number): GameState {
     ...(exploredBy ? { exploredBy } : {}),
     humans: people,
     teams: pair(s.teams)!,
-    units: s.units.map(unit),
+    // heroes:C4. A hijacked vehicle's Commando swapped with it.
+    units: s.units.map(u => (u.crewOf ? { ...unit(u), crewOf: unit(u.crewOf) } : unit(u))),
     buildings: s.buildings.map(b => ({
       ...unit(b),
       ...(b.capture ? { capture: { ...b.capture, by: sw(b.capture.by) } } : {}),
       ...(b.garrison ? { garrison: b.garrison.map(unit) } : {}),
     })),
-    players: pair(s.players)!.map(p => ({ ...p, owner: sw(p.owner) })),
+    players: pair(s.players)!.map(p => ({
+      ...p,
+      owner: sw(p.owner),
+      // heroes:F1. Who saw the field General's last order: a bit per side, swapped with the sides.
+      ...(p.fieldOrder ? { fieldOrder: { ...p.fieldOrder, seen: s.players.reduce((m, _, o) => (p.fieldOrder!.seen & (1 << o) ? m | (1 << sw(o)) : m), 0) } } : {}),
+      // heroes:D4. Who read the computer's committed plan: a bit per side, swapped with the sides.
+      ...(p.sigPlan ? { sigPlan: { ...p.sigPlan, read: s.players.reduce((m, _, o) => (p.sigPlan!.read & (1 << o) ? m | (1 << sw(o)) : m), 0) } } : {}),
+    })),
     projectiles: s.projectiles.map(unit),
     ai: pair(s.ai)!,
     winner: s.winner === null ? null : sw(s.winner),
@@ -73,6 +82,10 @@ export function seatView(s: GameState, seat: number): GameState {
       ...(s.setup.generalPicks ? { generalPicks: pair(s.setup.generalPicks as never[]) as never } : {}),
     };
   }
+  // The Ace's plain colours (ace.ts): an enemy Ace this seat does not know is an ordinary Tank on its view,
+  // as she is on side 0's screen (the renderer's asSeen). Only with an Ace on the field; the one loss in a
+  // view swapped twice, and harmless, since a view is never stepped, saved or sent.
+  if (s.units.some(u => u.kind === 'ace' && u.hero)) v.units = v.units.map(u => asSeen(v, u, 0));
   if (s.starts) v.starts = pair(s.starts);
   if (s.powers) v.powers = pair(s.powers);
   if (s.blackoutUntil) v.blackoutUntil = pair(s.blackoutUntil);
@@ -85,7 +98,26 @@ export function seatView(s: GameState, seat: number): GameState {
     });
   if (s.domes) v.domes = tuples(s.domes, 4);
   if (s.smokes) v.smokes = tuples(s.smokes, 4);
+  // Doctrine Generals (doctrine.ts): the caller and the side jammed swapped; phantoms like units.
+  // heroes:D6: and who has found an Ambush, a bit per side.
+  if (s.doctrineFx)
+    v.doctrineFx = s.doctrineFx.map(e => ({
+      ...e,
+      owner: sw(e.owner),
+      ...(e.target !== undefined ? { target: sw(e.target) } : {}),
+      ...(e.known !== undefined ? { known: s.players.reduce((m, _, o) => (e.known! & (1 << o) ? m | (1 << sw(o)) : m), 0) } : {}),
+    }));
+  // heroes:D4: and who knows a phantom for one, a bit per side.
+  if (s.phantoms) v.phantoms = s.phantoms.map(ph => ({ ...unit(ph), ...(ph.named !== undefined ? { named: s.players.reduce((m, _, o) => (ph.named! & (1 << o) ? m | (1 << sw(o)) : m), 0) } : {}) }));
   if (s.reveals) v.reveals = tuples(s.reveals, 4);
+  // Prisoners (prisoners.ts): whose man and who holds him, swapped with the sides.
+  if (s.prisoners) v.prisoners = s.prisoners.map(p => ({ ...p, of: sw(p.of), by: sw(p.by) }));
+  // The Commando's remote charges (commandos.ts): the planting side swapped.
+  if (s.charges) v.charges = s.charges.map(c => ({ ...c, side: sw(c.side) }));
+  // heroes:E3. The Engineer's rigs (engineers.ts): the rigging side swapped.
+  if (s.rigs) v.rigs = s.rigs.map(r => ({ ...r, side: sw(r.side) }));
+  // heroes:C5. Tripwires: the laying side swapped.
+  if (s.traps) v.traps = s.traps.map(t => ({ ...t, side: sw(t.side) }));
   if (s.mines) v.mines = s.mines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.seaMines) v.seaMines = s.seaMines.map(m => ({ ...unit(m), ...(m.by !== undefined ? { by: sw(m.by) } : {}) }));
   if (s.wrecks) v.wrecks = s.wrecks.map(w => ({ ...unit(w), ...(w.by !== undefined ? { by: sw(w.by) } : {}) }));

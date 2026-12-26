@@ -1,3 +1,6 @@
+// heroes:F1. The field General's orders.
+import { orderTakenMul } from './generalOrders';
+import { generalTakenMul } from './generalRank';
 import {
   AIRFRAMES_HP,
   FIELD_TRAINING_HP,
@@ -336,6 +339,10 @@ export function damageTakenMul(s: GameState, u: Unit, kind: WeaponKind): number 
     }
   }
   if (u.modules && u.modules.includes('smoke') && u.order.type === 'move') mul *= SMOKE_TAKEN;
+  // heroes:F1. The field General's Hold the line or Charge (generalOrders.ts); the fields exist only with Generals on.
+  if (u.holdUntil !== undefined || u.chargeUntil !== undefined) mul *= orderTakenMul(s, u);
+  // heroes:F2. Iron will and Dig in (generalRank.ts); the aura mark exists only with Generals on.
+  if (u.aura !== undefined) mul *= generalTakenMul(s, u);
   return mul;
 }
 

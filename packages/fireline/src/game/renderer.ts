@@ -1,6 +1,10 @@
+import { chargesSeenBy, paintSeenBy, trapsSeenBy } from '../sim/commandos';
+// heroes:E3.
+import { rigsSeenBy } from '../sim/engineers';
+import { brokenSet } from '../sim/bridges';
 import { chainsOn, chainWorking } from '../sim/chains';
 import { fuelMaxOf } from '../sim/air';
-import { dockTile } from '../sim/grid';
+import { distToBuilding, dockTile } from '../sim/grid';
 import { centreOf, cutOff, isProducer, linkedHubs, supplyOn } from '../sim/supply';
 import { SUPPLY_LINK_RANGE, SUPPLY_SERVE_RANGE } from '../sim/rules';
 import { drawBadge, drawBorders, drawConstruction, drawCutBadge, drawSupplyLines } from './art';
@@ -11,11 +15,19 @@ import { alloyStore, fuelStore, industryOn, wellDry } from '../sim/industry';
 import { FOUNDRY_ALLOYS, FOUNDRY_CREDITS, FOUNDRY_FUEL, FOUNDRY_RESERVE } from '../sim/rules';
 import { cargoMaxOf } from '../sim/loadout';
 import { isDetected } from '../sim/mission';
+import { phantomSeenThrough } from '../sim/doctrine';
 import { buggedFor, coverBlown, forgedHeld } from '../sim/spies';
+import { aceAfoot, aceLook, acePainted, asSeen, duelRival } from '../sim/ace';
+import { ACE_CAPTURE_TICKS, ACE_PLATOON_RANGE, ACE_REMOUNT_TICKS } from '../sim/rules';
+import { ACE_DREAD_MARKS, ACE_REPAINT_TICKS } from '../sim/rules';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
   CHARGE_FUSE,
+  PAINT_SPLASH,
+  PAINT_TICKS,
+  SNATCH_TICKS,
+  TRAP_RADIUS,
   ENGINEER_REPAIR_RANGE,
   MAP_H as DEFAULT_MAP_H,
   MAP_W as DEFAULT_MAP_W,
@@ -69,6 +81,16 @@ import { seaMineSeen } from '../sim/navalcommand';
 import { drawSeaMine } from './fx/naval';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { drawGeneralAuras } from './art';
+import { drawGeneralOrders } from './art';
+// heroes:F2/F3. The rank badge and the waver mark.
+import { drawGeneralRanks, drawGuardShields } from './art';
+import { auraRangeOf } from '../sim/generals';
+import { generalRankOf } from '../sim/generalRank';
+import { wellGuarded } from '../sim/bodyguard';
+import { postSeenBy, postShut } from '../sim/commandPost';
+import { plansReadBy } from '../sim/rivals';
+import { ambushKnown } from '../sim/doctrine';
+import { GENERAL_WAVER_TICKS } from '../sim/rules';
 // round7:fortification. Point Defence intercepts, counter-battery marks, concrete's full health.
 import { drawBatteryMark, drawIntercept, INTERCEPT_LIFT } from './fx/fortification';
 import { structureMaxHp } from '../sim/fortify';
@@ -623,6 +645,8 @@ export class Renderer {
     const supplyHubs = supplyOn(cur) ? linkedHubs(cur, 0) : null;
     const cutIds = new Set(supplyHubs ? cutOff(cur, 0).map(b => b.id) : []);
     const idleIds = new Set(territoryOn(cur) ? unstaffed(cur, 0).map(b => b.id) : []);
+    // heroes:E3. Rigged structures side 0 knows of (engineers.ts). Empty without any rig.
+    const riggedIds = new Set(cur.rigs?.length ? rigsSeenBy(cur, 0).map(r => r.b) : []);
     if (supplyHubs) drawSupplyLines(ctx, supplyHubs, t);
     // Grand War construction (construction.ts): building sites, yours always, a rival's where you see it.
     for (const site of cur.grand?.builds ?? []) {
@@ -719,14 +743,16 @@ export class Renderer {
       if (cutIds.has(b.id)) drawCutBadge(ctx, px + (spec.w * TILE) / 2, py - 4, b.held ?? 0, b.kind, t);
       else if (idleIds.has(b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'NO CREW', t);
       else if (b.owner === 0 && b.hungry) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'HUNGRY', t);
+      // Prisoners (prisoners.ts): a Barracks or Command Yard holding a General or a hero, ours or theirs.
+      else if (cur.prisoners && cur.prisoners.some(p => p.prison === b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'PRISONER', t);
+      // heroes:E3. A rigged structure: ours always, theirs only once our Engineer has seen the rig (engineers.ts).
+      else if (riggedIds.has(b.id)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'RIGGED', t);
       // Spies: our listening post in an enemy structure.
       // Forged orders of ours waiting in an enemy War Factory come first: they are about to pay out.
       else if (b.owner !== 0 && forgedHeld(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'FORGED', t);
       else if (b.owner !== 0 && buggedFor(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, 'BUGGED', t);
-      if (b.chargeAt !== undefined && b.chargeAt + 1 > rt) {
-        const left = Math.max(0, Math.min(1, (b.chargeAt - rt) / CHARGE_FUSE));
-        drawChargeOnBuilding(ctx, px, py, spec.w * TILE, spec.h * TILE, left, t);
-      }
+      // heroes:F5. A General's command post: its flag flies for its own side and for anyone who sees it.
+      else if (cur.setup?.commandPost && (b.kind === 'hq' || b.kind === 'uplink') && postSeenBy(cur, b, 0)) drawBadge(ctx, px + (spec.w * TILE) / 2, py - 4, postShut(cur, b.owner) ? 'POST SHUT' : 'COMMAND POST', t);
       if (selected && b.owner === 0 && b.rally) {
         const cx = px + (spec.w * TILE) / 2;
         const cy = py + spec.h * TILE;
@@ -741,6 +767,109 @@ export class Renderer {
         flag(ctx, b.rally.x * TILE, b.rally.y * TILE);
       }
     }
+    // heroes:C2. Blown bridges (bridges.ts): the deck gone, the gorge open beneath, splintered timber at the
+    // edges. Drawn over the painted ground, which never changes (the tiles string keeps its 'b').
+    if (cur.brokenBridges?.length) {
+      const gone = brokenSet(cur)!;
+      for (const k of cur.brokenBridges) {
+        const x = (k % MAP_W) * TILE;
+        const y = Math.floor(k / MAP_W) * TILE;
+        if (!inView(x + TILE / 2, y + TILE / 2, TILE)) continue;
+        const g = ctx.createLinearGradient(x, y, x, y + TILE);
+        g.addColorStop(0, '#0e0f10');
+        g.addColorStop(1, '#262a2c');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, TILE, TILE);
+        // Splinters where the deck broke off: on each edge that meets ground or a standing deck.
+        ctx.fillStyle = '#6b4f2e';
+        const r = (k * 2654435761) >>> 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const n = k + dx + dy * MAP_W;
+          if (gone.has(n) || cur.tiles[n] === 'v') continue;
+          for (let i = 0; i < 3; i++) {
+            const o = ((r >> (i * 5 + (dx + 2) * 3 + (dy + 2))) & 15) / 16;
+            const len = 3 + ((r >> (i * 3)) & 3) * 2;
+            if (dx !== 0) ctx.fillRect(dx > 0 ? x + TILE - len : x, y + 4 + o * (TILE - 10), len, 2);
+            else ctx.fillRect(x + 4 + o * (TILE - 10), dy > 0 ? y + TILE - len : y, 2, len);
+          }
+        }
+      }
+    }
+    // heroes:C3. A Commando's beam on a painted target (commandos.ts): ours always, an enemy's once we see either
+    // end of it. A red line, and a ring on the point closing as the shells come nearer.
+    for (const u of cur.units) {
+      const p = u.hero?.paint;
+      if (!p || u.hp <= 0 || (u.owner !== 0 && !paintSeenBy(cur, u, 0))) continue;
+      const ux = u.x * TILE;
+      const uy = u.y * TILE;
+      const px = p[0] * TILE;
+      const py = p[1] * TILE;
+      if (!inView(ux, uy, 400) && !inView(px, py, 60)) continue;
+      const left = Math.max(0, Math.min(1, 1 - (rt - p[2]) / PAINT_TICKS));
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,40,30,${0.55 + 0.35 * Math.sin(t * 18)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ux, uy);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, (PAINT_SPLASH * left + 0.3) * TILE, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,40,30,0.9)';
+      ctx.fillRect(px - 2, py - 2, 4, 4);
+      ctx.restore();
+    }
+    // heroes:C5. Tripwires: ours always, an enemy's once spotted (commandos.ts). A satchel and its wire.
+    if (cur.traps?.length)
+      for (const w of trapsSeenBy(cur, 0)) {
+        const x = w.x * TILE;
+        const y = w.y * TILE;
+        if (!inView(x, y, 40)) continue;
+        ctx.save();
+        ctx.strokeStyle = w.side === 0 ? 'rgba(200,200,200,0.7)' : 'rgba(255,80,60,0.85)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x - TRAP_RADIUS * TILE * 0.6, y + 2);
+        ctx.lineTo(x + TRAP_RADIUS * TILE * 0.6, y - 2);
+        ctx.stroke();
+        ctx.fillStyle = '#4a5530';
+        ctx.fillRect(x - 3, y - 3, 6, 6);
+        ctx.fillStyle = Math.sin(t * 6 + w.id) > 0 ? '#ff3b2f' : '#5a1510';
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+        ctx.restore();
+      }
+    // heroes:C4/C6. A Commando getting into a vehicle, or overpowering a man (then carrying him): a ring round
+    // the target, filling as he works, full while he carries him; where we see it.
+    for (const u of cur.units) {
+      const a = u.hero?.active;
+      if ((a?.kind !== 'hijack' && a?.kind !== 'snatch' && a?.kind !== 'carry') || u.hp <= 0) continue;
+      const v = cur.units.find(x => x.id === a.target);
+      if (!v || (u.owner !== 0 && v.owner !== 0 && !vis[Math.floor(v.y) * MAP_W + Math.floor(v.x)])) continue;
+      const vx = v.x * TILE;
+      const vy = v.y * TILE;
+      if (!inView(vx, vy, 40)) continue;
+      ctx.save();
+      ctx.strokeStyle = v.owner === 0 ? ART.hpBad : ART.select;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const share = a.kind === 'hijack' ? a.progress / a.need : a.kind === 'snatch' ? a.progress / SNATCH_TICKS : 1;
+      ctx.arc(vx, vy, TILE * (a.kind === 'hijack' ? 0.7 : 0.45), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // The Commando's remote charges (commandos.ts, C1): ours always, an enemy's on our structures only
+    // once spotted. Waiting, the ring is full; set off (or an old save's fuse), it empties to the blast.
+    if (cur.charges?.length) {
+      for (const c of chargesSeenBy(cur, 0)) {
+        const cx = c.x * TILE;
+        const cy = c.y * TILE;
+        if (!inView(cx, cy, 40)) continue;
+        const left = c.fire === undefined ? 1 : Math.max(0, Math.min(1, (c.fire - rt) / CHARGE_FUSE));
+        drawChargeOnBuilding(ctx, cx, cy, 0, 0, left, t + c.id * 0.31);
+      }
+    }
 
     // 5. Units, interpolated, back to front.
     const prevById = new Map(prev.units.map(u => [u.id, u]));
@@ -753,6 +882,8 @@ export class Renderer {
       const x = (p.x + (u.x - p.x) * alpha) * TILE;
       const y = (p.y + (u.y - p.y) * alpha) * TILE;
       if (!inView(x, y)) continue;
+      // heroes:F5. A General in his command post is inside it: the post's flag stands for him.
+      if (u.posted !== undefined) continue;
       if (u.owner !== 0) {
         // Air Command: radar shows enemy aircraft through the fog.
         if (!vis[Math.floor(u.y) * MAP_W + Math.floor(u.x)] && !(radarOn && radarSees(cur, u, 0))) continue;
@@ -760,10 +891,13 @@ export class Renderer {
         // Infantry Command: a settled, quiet Marksman hides by the same rule (canHide).
         // Armour Command: a Tank Destroyer in ambush, and anything inside enemy smoke, likewise (veiled).
         if ((canHide(u.kind) || veiled(cur, u)) && !stealthSeen(cur, u, 0)) continue;
+        // The Ace on foot (ace.ts, A2): seen only close up, or by a Spy or Intelligence Centre.
+        if (aceAfoot(u) && !stealthSeen(cur, u, 0)) continue;
       }
       // Aircraft are drawn in their own pass, after every ground unit (below).
       if (UNITS[u.kind].category === 'air') aloft.push({ u, x, y });
-      else drawn.push({ u, x, y });
+      // The Ace in plain colours (ace.ts): to us an ordinary Tank, unless we know her.
+      else drawn.push({ u: u.kind === 'ace' && u.owner !== 0 ? asSeen(cur, u, 0) : u, x, y });
     }
     // Armour Command (round 11): wrecks on ground side 0 sees, and the mines side 0 knows of, under the units.
     if (cur.wrecks)
@@ -839,7 +973,9 @@ export class Renderer {
     for (const { u, x, y } of drawn) {
       const p = prevById.get(u.id) ?? u;
       const moving = Math.abs(u.x - p.x) + Math.abs(u.y - p.y) > 0.001;
-      const spec = UNITS[u.kind];
+      // The Ace is drawn as what she is in (ace.ts aceLook): a soldier on foot.
+      const look = aceLook(u);
+      const spec = UNITS[look];
       const w = spec.weapon;
       const sinceShot = w && u.cooldown > 0 ? (w.cooldown - u.cooldown) / TICKS_PER_SECOND : 9;
       const upose: UnitPoseX = {
@@ -871,15 +1007,15 @@ export class Renderer {
       }
       // Your own Spy is cloaked: drawn at about half strength, at full strength once his cover is blown.
       // Infantry Command: your own Marksman likewise while it is hidden.
-      const cloaked = ((u.kind === 'spy' && !coverBlown(cur, u)) || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u))) && u.owner === 0;
+      const cloaked = ((u.kind === 'spy' && !coverBlown(cur, u)) || !!spec.stealth || (!!spec.camo && camoHidden(cur, u)) || /* Armour Command */ (!!spec.ambush && ambushHidden(cur, u)) || aceAfoot(u)) && u.owner === 0;
       if (cloaked) ctx.globalAlpha = 0.55;
-      drawUnit(ctx, u.kind, u.owner, x, y, upose);
+      drawUnit(ctx, look, u.owner, x, y, upose);
       // Hit: the same stamp again, added on top for a moment, so the unit under fire flashes.
       const hf = this.sparkle ? this.flashOf(u.id, now) : Infinity;
       if (hf < 1) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = (cloaked ? 0.4 : 0.7) * (1 - hf);
-        drawUnit(ctx, u.kind, u.owner, x, y, upose);
+        drawUnit(ctx, look, u.owner, x, y, upose);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
       }
@@ -899,8 +1035,37 @@ export class Renderer {
       const prog = act.progress > 1 || Number.isInteger(act.progress) ? act.progress / CAPTURE_TICKS : act.progress;
       drawCaptureRing(ctx, x, y, b.x * TILE, b.y * TILE, bs.w * TILE, bs.h * TILE, Math.max(0, Math.min(1, prog)), TEAM[u.owner].main, t);
     }
+    // The Ace's platoon (ace.ts, A3): a faint dashed tie from each of our Ace's tanks to her, within range.
+    if (cur.units.some(u => u.platoon !== undefined)) {
+      const at = new Map(drawn.map(d => [d.u.id, d]));
+      ctx.save();
+      ctx.setLineDash([3, 4]);
+      ctx.lineWidth = 1.2;
+      for (const { u, x, y } of drawn) {
+        if (u.platoon === undefined || !isAlly(cur, u.owner, 0)) continue;
+        const a = at.get(u.platoon);
+        if (!a || Math.hypot(a.u.x - u.x, a.u.y - u.y) > ACE_PLATOON_RANGE) continue;
+        ctx.strokeStyle = TEAM[u.owner].main;
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(a.x, a.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // The Engineer hero mending one of his side's structures (fireline-heroes-design.md E1): the same
+    // tether, its ring filling as the structure's health comes back. Only once he is beside it.
     for (const { u, x, y } of drawn) {
-      const spec = UNITS[u.kind];
+      if (u.kind !== 'engineer' || !u.hero || u.order.type !== 'attack' || u.path.length) continue;
+      const id = u.order.target;
+      const b = cur.buildings.find(v => v.id === id);
+      if (!b || !isAlly(cur, b.owner, u.owner) || distToBuilding(u.x, u.y, b) > 1) continue;
+      const bs = BUILDINGS[b.kind];
+      drawCaptureRing(ctx, x, y, b.x * TILE, b.y * TILE, bs.w * TILE, bs.h * TILE, Math.max(0, Math.min(1, b.hp / structureMaxHp(cur, b))), TEAM[u.owner].main, t);
+    }
+    for (const { u, x, y } of drawn) {
+      const spec = UNITS[aceLook(u)];
       const frac = u.hp / maxHpOf(u);
       const r = spec.category === 'infantry' ? 9 : u.kind === 'bastion' ? 20 : 14;
       const ghost = this.ghostOf(u.id, frac, now);
@@ -917,10 +1082,124 @@ export class Renderer {
       const group = u.owner === 0 ? ov.groupOf?.get(u.id) : undefined;
       if (group !== undefined) groupBadge(ctx, x, y + r + 1, group);
       if (u.hero) drawHeroBadge(ctx, x - r + 4, y - r - 13, u.hero.level);
+      // The Ace's kill marks: painted, a tally anyone may read; plain, only on our own, faint.
+      // The Ace on foot (A2): a bar filling as she remounts at home, red as enemy soldiers close to take her.
+      if (u.kind === 'ace' && u.hero?.afoot && (u.hero.remount || u.hero.caught)) {
+        const k = u.hero.caught ? u.hero.caught / ACE_CAPTURE_TICKS : (u.hero.remount ?? 0) / ACE_REMOUNT_TICKS;
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(x - r, y + r + 2, r * 2, 3);
+        ctx.fillStyle = u.hero.caught ? '#e0533d' : '#7fc4ff';
+        ctx.fillRect(x - r, y + r + 2, r * 2 * Math.min(1, k), 3);
+      }
+      // A4: rival Aces in a duel ringed red; Major Kessel named.
+      if (u.kind === 'ace' && u.hero && !u.hero.afoot && duelRival(cur, u)) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(224,83,61,0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // A5: her last stand, a pulsing red ring; a vehicle she rammed, a yellow star while it is stunned.
+      if (u.kind === 'ace' && u.hero?.stand !== undefined && u.hero.stand > cur.tick) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,90,60,0.9)';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.5 + 0.4 * Math.sin(t * 8);
+        ctx.beginPath();
+        ctx.arc(x, y, r + 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (u.stun !== undefined && u.stun > cur.tick) {
+        ctx.save();
+        ctx.fillStyle = '#ffd84a';
+        ctx.translate(x, y - r - 4);
+        ctx.rotate(t * 6);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const rr = i % 2 ? 2 : 5;
+          ctx.lineTo(Math.cos((i * Math.PI) / 5) * rr, Math.sin((i * Math.PI) / 5) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      if (u.hero?.nemesis === 'kessel') {
+        ctx.font = '600 9px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillText('KESSEL', x + 1, y + r + 12);
+        ctx.fillStyle = '#ffd7c9';
+        ctx.fillText('KESSEL', x, y + r + 11);
+      }
+      if (u.kind === 'ace' && u.hero && (u.hero.marks || u.hero.repaint !== undefined)) drawKillMarks(ctx, x + r - 2, y - r - 13, u.hero.marks ?? 0, acePainted(u), u.hero.repaint, cur.tick);
     }
 
     // round6:C. Generals (fireline-round6-design.md): the command aura's ring round each General drawn.
-    drawGeneralAuras(ctx, drawn, t);
+    drawGeneralAuras(ctx, drawn, t, cur.players.some(p => p.generalTalents) ? cur.players.map((_, o) => auraRangeOf(cur, o as Owner)) : undefined);
+    // heroes:F2/F3. A rank badge over each ranked General, and a mark over each wavering unit.
+    if (cur.players.some(p => p.generalMerit) || cur.units.some(u => u.waver !== undefined))
+      drawGeneralRanks(ctx, drawn, cur.players.map((_, o) => generalRankOf(cur, o as Owner)), cur.tick + alpha, GENERAL_WAVER_TICKS);
+    // heroes:F4. A shield beside each General with GENERAL_GUARDS_FOIL guards round him (bodyguard.ts).
+    {
+      const guarded = new Set<number>();
+      for (const d of drawn) if (d.u.kind === 'general' && d.u.squad !== undefined && wellGuarded(cur, d.u)) guarded.add(d.u.id);
+      if (guarded.size) drawGuardShields(ctx, drawn, guarded);
+    }
+    // heroes:F1. The field General's orders: the order's ring round him, and a mark on each unit under one.
+    if (cur.players.some(p => p.fieldOrder)) drawGeneralOrders(ctx, drawn, cur.players.map(p => p.fieldOrder), cur.tick + alpha);
+
+    // Doctrine Generals (doctrine.ts): the Feint's phantom tanks. To an enemy who cannot see through
+    // them they are Battle Tanks like any other, on ground it watches; to their own side, and to an
+    // enemy whose Spy or Intelligence Centre has them in reach, they are ghosts with a broken outline.
+    if (cur.phantoms) {
+      const prevPh = new Map((prev.phantoms ?? []).map(p => [p.id, p]));
+      for (const ph of cur.phantoms) {
+        const p = prevPh.get(ph.id) ?? ph;
+        const x = (p.x + (ph.x - p.x) * alpha) * TILE;
+        const y = (p.y + (ph.y - p.y) * alpha) * TILE;
+        if (!inView(x, y)) continue;
+        const own = ph.owner === 0 || isAlly(cur, ph.owner, 0);
+        if (!own && !vis[Math.floor(ph.y) * MAP_W + Math.floor(ph.x)]) continue;
+        const ghost = own || phantomSeenThrough(cur, ph, 0);
+        const hull = Math.atan2(p.fy + (ph.fy - p.fy) * alpha, p.fx + (ph.fx - p.fx) * alpha);
+        const pose: UnitPoseX = { hull, turret: hull, t: t + ph.id * 0.37, moving: true, cargo: 0, sinceShot: 9, hp: 1, firing: false };
+        if (ghost) ctx.globalAlpha = 0.38 + 0.08 * Math.sin(t * 4 + ph.id);
+        drawUnit(ctx, 'tank', ph.owner, x, y, pose);
+        if (ghost) {
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(220,230,255,0.7)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(x, y + 2, 15, 10.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+
+    // heroes:D4. The enemy's committed signature power, read by our Intelligence Centre (rivals.ts): a
+    // dashed ring at the point with what is coming and when.
+    if (cur.players.some(p => p.sigPlan)) {
+      for (const plan of plansReadBy(cur, 0)) {
+        const x = plan.x * TILE;
+        const y = plan.y * TILE;
+        if (!inView(x, y)) continue;
+        ctx.save();
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = 'rgba(255,214,120,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 3 * TILE, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawBadge(ctx, x, y - 3 * TILE - 14, `INTERCEPTED: ${POWERS[plan.power].name} ${Math.ceil(plan.left / 10)}s`, t);
+      }
+    }
 
     // 5b. Aircraft, in one pass over every ground unit: the shadow on the ground, then the craft
     // lifted above it with its rotor turning or a contrail behind it.
@@ -1351,6 +1630,28 @@ export class Renderer {
       for (const [cx, cy, r, until] of cur.smokes) {
         if (until <= cur.tick) continue;
         drawSmoke(ctx, cx * TILE, cy * TILE, r * TILE, t, (until - rt) / TICKS_PER_SECOND, Math.round(cx * 31 + cy * 17));
+      }
+    // Doctrine Generals (doctrine.ts): Radar Jamming, every side's, above the fog: a ring of static over
+    // the point, brightest for the side jammed. The flicker is the screen's own (the simulation has none).
+    if (cur.doctrineFx)
+      for (const e of cur.doctrineFx) {
+        if (e.kind !== 'jamming' || e.until <= cur.tick || e.x === undefined || e.y === undefined) continue;
+        drawJamming(ctx, e.x * TILE, e.y * TILE, (e.r ?? 0) * TILE, t, (e.until - rt) / TICKS_PER_SECOND, e.target === 0);
+      }
+    // heroes:D6. Reyes's Ambush: drawn only for its own team and for a side whose Spy or Intelligence Centre found it.
+    if (cur.doctrineFx)
+      for (const e of cur.doctrineFx) {
+        if (e.kind !== 'ambush' || e.until <= cur.tick || e.x === undefined || e.y === undefined || !ambushKnown(cur, e, 0)) continue;
+        const own = isAlly(cur, e.owner, 0);
+        ctx.save();
+        ctx.setLineDash([2, 6]);
+        ctx.strokeStyle = own ? 'rgba(140,220,120,0.8)' : 'rgba(255,120,90,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(e.x * TILE, e.y * TILE, (e.r ?? 0) * TILE, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawBadge(ctx, e.x * TILE, e.y * TILE - (e.r ?? 0) * TILE - 14, own ? `AMBUSH ${Math.ceil((e.until - cur.tick) / 10)}s` : 'ENEMY AMBUSH', t);
       }
     // round7:fortification: counter-battery marks on enemy batteries traced by side 0's team, above the fog.
     if (cur.reveals)
@@ -2003,6 +2304,44 @@ function chevrons(ctx: CanvasRenderingContext2D, x: number, y: number, n: number
   }
 }
 
+/**
+ * The Ace's kill marks (ace.ts): a tally plate, a stroke per mark (a slash through each five), left of
+ * the plate's right edge at (x, y). Painted it is bright (red once dread is on); plain, faint. A repaint
+ * under way draws its progress as a thin bar under the plate.
+ */
+function drawKillMarks(ctx: CanvasRenderingContext2D, x: number, y: number, marks: number, painted: boolean, repaint: number | undefined, tick: number) {
+  const shown = Math.min(marks, 20);
+  const groups = Math.ceil(shown / 5);
+  const w = Math.max(10, groups * 9 + 3);
+  const left = x - w;
+  ctx.globalAlpha = painted ? 1 : 0.55;
+  ctx.fillStyle = 'rgba(8,12,10,0.78)';
+  ctx.fillRect(left, y, w, 8);
+  ctx.strokeStyle = painted ? (marks >= ACE_DREAD_MARKS ? '#ff6b57' : '#f2efe6') : '#c8c4b8';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < shown; i++) {
+    const g = Math.floor(i / 5);
+    const k = i % 5;
+    const gx = left + 2 + g * 9;
+    if (k < 4) {
+      ctx.moveTo(gx + k * 2 + 0.5, y + 1.5);
+      ctx.lineTo(gx + k * 2 + 0.5, y + 6.5);
+    } else {
+      ctx.moveTo(gx - 0.5, y + 5.5);
+      ctx.lineTo(gx + 7.5, y + 2.5);
+    }
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (repaint !== undefined) {
+    ctx.fillStyle = 'rgba(8,12,10,0.78)';
+    ctx.fillRect(left, y + 9, w, 2.5);
+    ctx.fillStyle = (tick & 4) === 0 ? '#f2efe6' : '#c8c4b8';
+    ctx.fillRect(left, y + 9, w * Math.min(1, repaint / ACE_REPAINT_TICKS), 2.5);
+  }
+}
+
 /** The control-group digit under a grouped unit. */
 function groupBadge(ctx: CanvasRenderingContext2D, x: number, y: number, digit: number) {
   ctx.fillStyle = 'rgba(8,12,10,0.78)';
@@ -2046,5 +2385,33 @@ function repairFlash(ctx: CanvasRenderingContext2D, x: number, y: number, f: num
   g.addColorStop(1, 'rgba(80,140,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(x - 12, y - 12, 24, 24);
+  ctx.restore();
+}
+
+/**
+ * Radar Jamming (doctrine.ts): a ring of static over the jammed point, broken arcs and specks that
+ * flicker, fading out over its last two seconds. Stronger for the side jammed.
+ */
+function drawJamming(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, t: number, left: number, ours: boolean): void {
+  if (r <= 0) return;
+  const fade = Math.max(0, Math.min(1, left / 2));
+  ctx.save();
+  ctx.globalAlpha = (ours ? 0.85 : 0.55) * fade;
+  ctx.strokeStyle = ours ? 'rgba(255,120,90,0.9)' : 'rgba(170,200,255,0.8)';
+  ctx.lineWidth = 1.5;
+  const arcs = 14;
+  for (let i = 0; i < arcs; i++) {
+    if (Math.sin(t * 9 + i * 2.3) < -0.2) continue;
+    const a0 = (i / arcs) * Math.PI * 2 + t * 0.4;
+    ctx.beginPath();
+    ctx.arc(x, y, r * (0.96 + 0.04 * Math.sin(t * 13 + i)), a0, a0 + (Math.PI * 2) / arcs / 1.6);
+    ctx.stroke();
+  }
+  ctx.fillStyle = ours ? 'rgba(255,170,150,0.8)' : 'rgba(200,220,255,0.7)';
+  for (let i = 0; i < 40; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * r;
+    ctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 2, 1);
+  }
   ctx.restore();
 }

@@ -359,11 +359,16 @@ recruits and uses heroes in a long battle with heroes on; missions unchanged.
 ### Doctrine Generals (the first layer)
 
 - `GENERALS: Record<GeneralId, GeneralSpec>` in C's block: name, army (must match
-  `GENERAL_FACTION`), blurb, its perks and its one support-power tweak. Starting numbers:
-  - Hale (Meridian, Fortress): structures +10% health, turrets build 20% faster.
-  - Voss (Meridian, Armour): tanks and Bastions 10% cheaper, slower harvest.
-  - Kade (Ashen, Blitz): vehicles +10% speed, power cooldowns 15% shorter.
-  - Ilse (Ashen, Air): Helipad 25% cheaper, aircraft rearm 20% faster.
+  `GENERAL_FACTION`), blurb, its perks and its one support-power tweak. The numbers as built
+  (`GENERALS` in `rules.ts` is the authority; corrected 2026-12-25, the first draft here gave Hale
+  +10% structure health and Kade +10% vehicle speed, which never shipped):
+  - Hale (Meridian, Fortress): defences (Gun and Rocket Turrets, Flak Cannons, the Fortress and
+    walls) 20% cheaper; support powers recharge 10% sooner.
+  - Voss (Meridian, Armour): Tanks, Flame Tanks, Rail Tanks and Bastions 15% cheaper; support powers
+    recharge 5% sooner; harvesting 10% slower.
+  - Kade (Ashen, Blitz): every queue works 10% faster; support powers recharge 15% sooner.
+  - Ilse (Ashen, Air): Helipads 25% cheaper, aircraft 10% cheaper, aircraft rearm 20% faster;
+    support powers recharge 5% sooner.
 - `setup.generalPicks[seat]` chooses; `null` is none (and the default, so no line moves). A
   "Random" choice in the setup screen, if offered, is resolved when the battle is made, from a
   generator seeded from `s.rngSeed` and a constant (section 1). At `createInitialState` (C's marker)

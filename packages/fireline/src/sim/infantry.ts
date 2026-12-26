@@ -18,6 +18,8 @@
  * before round 10 without the toggle (1, false, or nothing done), so battles without it replay as before.
  * The cover mask is a cache of a pure function of the map's tiles.
  */
+// heroes:F1. The field General's orders.
+import { holding } from './generalOrders';
 import { infantryCommandOn } from './fortify';
 import { isWalkable } from './map';
 import {
@@ -26,6 +28,7 @@ import {
   COVER_TILES,
   DIG_TAKEN,
   DIG_TICKS,
+  GENERAL_STEADY_DECAY,
   HOLD_DIG_TAKEN,
   HOLD_DIG_TICKS,
   INFANTRY_TAKEN_FLOOR,
@@ -163,6 +166,8 @@ const steady = (u: Unit): boolean => {
  */
 export function suppressHit(s: GameState, u: Unit, kind: WeaponKind, points: number | undefined): void {
   if (u.hp <= 0 || !isFoot(u) || !SUPPRESS_KINDS.includes(kind) || steady(u) || !infantryCommandOn(s)) return;
+  // heroes:F1. Under the field General's Hold the line, no hit pins him (generalOrders.ts).
+  if (u.holdUntil !== undefined && holding(s, u)) return;
   let add = points ?? SUPPRESS_HIT;
   if (dugIn(s, u)) add = Math.ceil(add / 2);
   u.suppress = Math.min(SUPPRESS_MAX, (u.suppress ?? 0) + add);
@@ -173,7 +178,9 @@ export function infantryStep(s: GameState): void {
   if (!infantryCommandOn(s)) return;
   for (const u of s.units) {
     if (u.suppress === undefined) continue;
-    const left = u.suppress - (has(s, u.owner, 'assault') ? 2 * SUPPRESS_DECAY : SUPPRESS_DECAY);
+    // heroes:F3. Steady inside a General's aura: it wears off GENERAL_STEADY_DECAY times as fast (the mark exists only with Generals on).
+    const steadied = u.aura !== undefined && u.aura > s.tick ? GENERAL_STEADY_DECAY : 1;
+    const left = u.suppress - (has(s, u.owner, 'assault') ? 2 * SUPPRESS_DECAY : SUPPRESS_DECAY) * steadied;
     if (left > 0) u.suppress = left;
     else delete u.suppress;
   }

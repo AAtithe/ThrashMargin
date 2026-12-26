@@ -1,4 +1,4 @@
-import { HERO_KINDS, type HeroKind } from '../sim/rules';
+import { ACE_MARKS_MAX, HERO_KINDS, type HeroKind } from '../sim/rules';
 import { migrateState } from '../sim/state';
 import { isCampaignLevel } from './difficulty';
 import { MISSIONS } from './missions';
@@ -35,6 +35,8 @@ function migrateCampaignState(raw: unknown, fallbackName: string): CampaignState
       const t = [0, 1].map(i => (h.talents![i] === 'a' || h.talents![i] === 'b' ? h.talents![i] : null));
       if (t.some(x => x)) heroes[k].talents = t;
     }
+    // The Ace's kill marks (2026-12-25, ace.ts): a whole number from 1 to ACE_MARKS_MAX, on the Ace only.
+    if (k === 'ace' && Number.isInteger(h.marks) && h.marks! >= 1) heroes[k].marks = Math.min(ACE_MARKS_MAX, h.marks!);
   }
 
   const missions: Record<string, MissionRecord> = {};
@@ -76,6 +78,8 @@ function migrateCampaignState(raw: unknown, fallbackName: string): CampaignState
     lastMission: typeof c.lastMission === 'string' ? c.lastMission : null,
     // Campaigns from before difficulty settings play at Normal, which is how they were written.
     difficulty: isCampaignLevel(c.difficulty) ? c.difficulty : 'normal',
+    // Major Kessel (fireline-heroes-design.md §3 A4): a whole count of missions he got away from, and whether he is destroyed.
+    ...cleanKessel(c.kessel),
   };
 }
 
@@ -119,3 +123,12 @@ export function campaignSaveTurn(s: CampaignSave): number {
 }
 /** Number of missions in the campaign, for "3 of 8" in the saves list. */
 export const CAMPAIGN_LENGTH = MISSIONS.length;
+
+/** The campaign's record of Major Kessel, kept only when sound (A4). */
+function cleanKessel(raw: unknown): { kessel?: CampaignState['kessel'] } {
+  if (!raw || typeof raw !== 'object') return {};
+  const k = raw as { beaten?: unknown; destroyed?: unknown };
+  const beaten = Number.isInteger(k.beaten) && (k.beaten as number) >= 0 && (k.beaten as number) <= 99 ? (k.beaten as number) : null;
+  if (beaten === null) return {};
+  return { kessel: { beaten, ...(k.destroyed === true ? { destroyed: true as const } : {}) } };
+}

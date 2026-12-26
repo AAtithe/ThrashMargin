@@ -1663,10 +1663,11 @@ import { GENERAL_AURA_RANGE } from '../sim/rules';
  * renderer drew, at GENERAL_AURA_RANGE tiles, with a faint wash inside. Called once by the renderer
  * after the units pass.
  */
-export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: Owner }; x: number; y: number }[], t: number) {
-  const r = GENERAL_AURA_RANGE * TILE;
+export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: Owner }; x: number; y: number }[], t: number, ranges?: number[]) {
   for (const { u, x, y } of drawn) {
     if (u.kind !== 'general') continue;
+    // heroes:F2: Wide command's reach, per side; GENERAL_AURA_RANGE otherwise.
+    const r = (ranges?.[u.owner] ?? GENERAL_AURA_RANGE) * TILE;
     const team = TEAM[u.owner];
     ctx.save();
     ctx.globalAlpha = 0.07;
@@ -1684,6 +1685,148 @@ export function drawGeneralAuras(ctx: Ctx, drawn: { u: { kind: UnitKind; owner: 
   }
 }
 // round6:C end.
+
+// heroes:F1 begin. The field General's orders (generalOrders.ts): the order's ring and the marks it leaves.
+import { CHARGE_TICKS, GENERAL_ORDER_RANGE, GENERAL_ORDER_RING_TICKS, HOLD_TICKS } from '../sim/rules';
+
+/**
+ * For GENERAL_ORDER_RING_TICKS after a General drawn gives an order, a ring round him: Hold the line
+ * closes in to his reach, Charge and Rally spread out to it (Rally doubled). Then a small mark over each
+ * unit drawn still under one: a bar for Hold, a forward chevron for Charge, fading as it runs out.
+ * `tick` is the battle's tick (with the frame's share), so the ring follows the game clock.
+ */
+export function drawGeneralOrders(
+  ctx: Ctx,
+  drawn: { u: { kind: UnitKind; owner: Owner; holdUntil?: number; chargeUntil?: number }; x: number; y: number }[],
+  orders: ({ kind: 'hold' | 'charge' | 'rally'; tick: number } | undefined)[],
+  tick: number,
+) {
+  const reach = GENERAL_ORDER_RANGE * TILE;
+  for (const { u, x, y } of drawn) {
+    if (u.kind === 'general') {
+      const f = orders[u.owner];
+      const age = f ? tick - f.tick : Infinity;
+      if (f && age >= 0 && age < GENERAL_ORDER_RING_TICKS) {
+        const k = age / GENERAL_ORDER_RING_TICKS;
+        const team = TEAM[u.owner];
+        ctx.save();
+        ctx.strokeStyle = team.light;
+        ctx.globalAlpha = 0.85 * (1 - k);
+        ctx.lineWidth = f.kind === 'hold' ? 4 : 2.5;
+        if (f.kind === 'charge') ctx.setLineDash([14, 6]);
+        circle(ctx, x, y, f.kind === 'hold' ? reach * (1.4 - 0.4 * k) : reach * (0.2 + 0.8 * k));
+        ctx.stroke();
+        if (f.kind === 'rally') {
+          circle(ctx, x, y, reach * (0.1 + 0.6 * k));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    const holdLeft = u.holdUntil !== undefined ? u.holdUntil - tick : 0;
+    const chargeLeft = u.chargeUntil !== undefined ? u.chargeUntil - tick : 0;
+    if (holdLeft <= 0 && chargeLeft <= 0) continue;
+    const team = TEAM[u.owner];
+    ctx.save();
+    ctx.strokeStyle = team.light;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.4 + 0.5 * Math.min(1, holdLeft > 0 ? holdLeft / HOLD_TICKS : chargeLeft / CHARGE_TICKS);
+    ctx.beginPath();
+    if (holdLeft > 0) {
+      ctx.moveTo(x - 5, y - 15);
+      ctx.lineTo(x + 5, y - 15);
+    } else {
+      ctx.moveTo(x - 4, y - 13);
+      ctx.lineTo(x, y - 17);
+      ctx.lineTo(x + 4, y - 13);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+// heroes:F1 end.
+
+// heroes:F2/F3 begin. The field General's rank badge, and the mark over a wavering unit (generalRank.ts).
+/**
+ * Over each General drawn whose side has reached a rank, a small plate with one star per rank above his
+ * health bar. Over each unit drawn still wavering since its General fell (`waver` past `tick`), a broken
+ * zigzag, fading as it runs out.
+ */
+export function drawGeneralRanks(
+  ctx: Ctx,
+  drawn: { u: { kind: UnitKind; owner: Owner; waver?: number }; x: number; y: number }[],
+  ranks: number[],
+  tick: number,
+  waverTicks: number,
+) {
+  for (const { u, x, y } of drawn) {
+    if (u.kind === 'general') {
+      const rank = ranks[u.owner] ?? 0;
+      if (rank > 0) {
+        const team = TEAM[u.owner];
+        const w = 8 * rank + 4;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(x - w / 2, y - 30, w, 10);
+        ctx.fillStyle = team.light;
+        for (let i = 0; i < rank; i++) star(ctx, x - w / 2 + 6 + i * 8, y - 25, 3.4);
+        ctx.restore();
+      }
+    }
+    const left = u.waver !== undefined ? u.waver - tick : 0;
+    if (left <= 0) continue;
+    ctx.save();
+    ctx.strokeStyle = '#e8c547';
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.35 + 0.55 * Math.min(1, left / waverTicks);
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y - 19);
+    ctx.lineTo(x - 3, y - 22);
+    ctx.lineTo(x, y - 19);
+    ctx.moveTo(x + 1, y - 22);
+    ctx.lineTo(x + 4, y - 19);
+    ctx.lineTo(x + 7, y - 22);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** heroes:F4. A small shield beside each General his guards box in (bodyguard.ts): a Spy cannot reach him. */
+export function drawGuardShields(ctx: Ctx, drawn: { u: { id: number; kind: UnitKind; owner: Owner }; x: number; y: number }[], guarded: Set<number>) {
+  for (const { u, x, y } of drawn) {
+    if (u.kind !== 'general' || !guarded.has(u.id)) continue;
+    const team = TEAM[u.owner];
+    const cx = x + 12;
+    const cy = y - 12;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.strokeStyle = team.light;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, cy - 4);
+    ctx.lineTo(cx + 4, cy - 4);
+    ctx.lineTo(cx + 4, cy);
+    ctx.quadraticCurveTo(cx + 4, cy + 4, cx, cy + 6);
+    ctx.quadraticCurveTo(cx - 4, cy + 4, cx - 4, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function star(ctx: Ctx, cx: number, cy: number, r: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? r * 0.45 : r;
+    if (i === 0) ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    else ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+// heroes:F2/F3 end.
 
 // ---- The naval war (2026-11-11) ----------------------------------------------------------------
 

@@ -368,6 +368,107 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   his side's listening posts in the captor's base are found and his commander's next attack wave is shown until it is
   spent (`GameState.debriefs`, `markDebriefs`; absent until a Spy is taken). At a War Factory he also leaves forged orders
   (`Building.forged`, `forgedFor` read by `spawnFromQueue`): after the stop, its next vehicle comes out on his side.
+- **Fireline's field General's orders** (`fireline-heroes-design.md` §4, `src/sim/generalOrders.ts`, behind
+  `setup.generals`): Hold the line, Charge and Rally on his ground units within `GENERAL_ORDER_RANGE`, one
+  shared cooldown, kept as `PlayerState.fieldOrder` with a bit per side that saw it; the marks
+  (`holdUntil`, `chargeUntil`) are read only where they exist, so battles without Generals replay unchanged.
+  The computer's use and its answer to a seen Charge are in `aiGeneralOrders.ts`; the Grand War lobby's
+  Generals switch brings the field General without doctrines. Tested in `scripts/drive-general.ts`.
+- **Fireline's field General's rank and morale** (`fireline-heroes-design.md` §4 F2, F3, `src/sim/generalRank.ts`,
+  behind `setup.generals`): merit from enemy units killed inside his aura, ranks at 1500, 4500 and 10000, a
+  pick of two talents at each (the `generalRank` action); his units waver when he falls, until a Rally. Every
+  way a side loses its General goes through `generalFalls` (`generals.ts`), which drops the rank and sets the
+  waver: a capture must call it too, never delete the unit and leave the fall check to notice. The computer's
+  picks, pull-back and focus are in `aiGeneralRank.ts`. Tested in `scripts/drive-general.ts`.
+- **Fireline's field General's bodyguard** (`fireline-heroes-design.md` §4 F4, `src/sim/bodyguard.ts`, behind
+  `setup.generals`): his guards are read, never stored (`guardsOf`: his own squad's members within
+  `GENERAL_GUARD_RANGE`), take `GENERAL_GUARD_SHARE` of each hit on him in `hurt`, and with `GENERAL_GUARDS_FOIL`
+  of them a Spy's assassination fails and blows the Spy (`assassinate`). The computer boxes its General after it
+  sees an enemy Spy (`boxGeneral`, `aiGenerals.ts`). Tested in `scripts/drive-general.ts`, which also holds
+  fingerprints of battles with Generals off (`OFF_PRINTS_R2`): round two of the Generals must not move them.
+- **Fireline's command post** (`setup.commandPost`, stated false in every preset and kept only with Generals;
+  `fireline-heroes-design.md` §4 F5, `src/sim/commandPost.ts`): a General posted in his Command Yard or an Uplink
+  (`Unit.posted`) is out of every fight, so every way of hitting or targeting a unit (`canHit`, `acquire`, splash,
+  `blast`, `hurt`) must pass a posted unit by; his aura and radio work only while the post has power and its line
+  is whole (`postShut`). Tested in `scripts/drive-general.ts`.
+- **Fireline's hero errand and Engineer** (`fireline-heroes-design.md` §0 and §2, `src/sim/heroErrand.ts`,
+  `src/sim/engineers.ts`): a hero's `attack` order on a structure is walked and used in the simulation, never
+  the browser (the old `pendingAbility` walk forgot itself on a reload): the Spy goes in, the Engineer captures
+  an enemy's or mends his own team's damaged one (`commands.ts` lets him take that order without a weapon),
+  the Commando plants a remote charge while he has a satchel and otherwise shoots. A capture keeps the Engineer's health and
+  any loss breaks it. Standing still beside his structures (`Unit.sweep`, the tick he began) he finds listening
+  posts, voids forged orders and defuses charges within `CHARGE_SPOT_RANGE`. Tested in
+  `scripts/drive-engineer.ts` (inside `npm run drive`).
+- **Fireline's booby-trapped structures** (`fireline-heroes-design.md` §2.1, the `heroes:E3` block of
+  `src/sim/engineers.ts`): the Engineer's right-click on his own whole structure rigs it (`GameState.rigs`, one per
+  structure, keyed by it and taking no id); hidden from all but an enemy Engineer who has stood still within `RIG_SPOT_RANGE`
+  for `RIG_SEARCH_TICKS`, not capturing (`Unit.search`, `searched`, `rigSeen`; the computer looks first on Normal and Hard), set off only through `rigTrip` (a finished capture, a Spy going in), defused through `startUnrig`
+  before a capture. Fireline's Combine rigs a Refinery (`MissionSpec.rigged`). His sandbag line (the `fieldworks`
+  action, `hero.works`, `heroes:E4`) lays Sandbag Walls only where the side may build one (`placementProblem`).
+  Reverse engineering (`heroes:E5`): a captured structure (`Building.takenFrom`) taken apart puts the other army's
+  unit in `PlayerState.reversed`, which `techAllowed` reads; in a mission it goes through `mission.stolen`.
+  Detonate (`heroes:E6`, the `detonateRig` action) only while `Rig.by` lives; an ally caught in any rig's blast is
+  hurt without a kill booked and, in a Grand War, trusts the side less (`friendlyFire`, `grandDiplomacy.ts`).
+  Tested in `scripts/drive-engineer.ts`.
+- **Fireline's Commando plants remote charges** (`fireline-heroes-design.md` §1, `src/sim/commandos.ts`): each
+  charge is an entry in `s.charges` (never a field on the structure), planted by the hero errand in
+  `CHARGE_PLANT_TICKS` (any wound stops him), from satchels that refill on his `abilityCd`; his ability is
+  Detonate, which sets off every charge of his within `DETONATE_RANGE` on the next tick. Its owner sees one only by
+  `chargeSeen` (the renderer draws only those); infantry told to attack their own structure defuse a seen one, and
+  every defusal, the Engineer's sweep included, goes through `defuseCharge`. An old save's `chargeAt` fuse migrates
+  to a charge that fires at that tick. Tested in `scripts/drive-commando.ts` (inside `npm run drive`).
+- **Fireline's blown bridges** (`fireline-heroes-design.md` §1.2, `src/sim/bridges.ts`): a blown span's tiles are
+  `s.brokenBridges`, never a change to `tiles`; `occupancy` marks them -1 and the route map and the land labels key
+  their caches by `brokenSig`, so anything new that reads walkability from `tiles` alone must check `isBroken` too.
+  Jobs at a map point (blow, rebuild, trap, defuse) are `Unit.task` riding a move order to the point (the `task`
+  action), dropped by any other order. Packed as gaps in vast saves (`packBroken`). The Commando's Paint is the
+  `mark` action (the Ace owns `paint`), `HeroState.paint`, read for the enemy only through `paintSeenBy`. A
+  hijacked vehicle carries him as `Unit.crewOf`, off `s.units`: anything that counts a side's heroes must count
+  crews too (`heroCount` does). Tripwires are `s.traps`, seen by `chargeSeen` and gone only through `defuseTrap`.
+  A snatched man (`Unit.heldBy`) does nothing of his own until his Commando lets go, and is taken only through
+  `takePrisoner`.
+- **Fireline's doctrine Generals' command** (`setup.generalCommand`, `fireline-heroes-design.md` §5): each
+  doctrine General's signature power (Hale's Last Stand, Voss's Iron Column, Kade's Feint, Ilse's Radar
+  Jamming) as a support power, logic in `src/sim/doctrine.ts`, the computer's in `aiDoctrine.ts`. The Feint's
+  phantoms are `s.phantoms`, never units, so nothing counts them; what sees through them is the Spy's
+  unmasking rule (`spottedBy`). Off, nothing reads it. Tested in `scripts/drive-doctrine.ts` (inside `npm run drive`).
+  Its talents (`src/sim/doctrineTalents.ts`, §5.2): two milestones, one of two talents each, read through
+  `talentSpec` (applied by `doctrineOf`) and the power readers in `doctrine.ts`, each the old constant without
+  the talent; with the command a computer General with no lobby pick fights as its doctrine's character
+  (`DOCTRINE_LEAN`, `characters.ts`). `drive-doctrine.ts` holds fingerprints of battles with the command off.
+  Rivalries and intercepted orders (`src/sim/rivals.ts`, §5.3): a rival's General killed readies the killer's
+  power (`rivalKill`, from `credit`); the computer commits its aimed powers a minute ahead (`PlayerState.sigPlan`),
+  read by an enemy's working Intelligence Centre, and a Feint read so is seen through (`Phantom.named`).
+  Marlow and Reyes (§5.5, D6) were appended to `GENERAL_IDS`: the seeded draw for a computer seat uses
+  `ORIGINAL_GENERAL_IDS` unless the command is on, so a new General never moves an older battle's draw.
+  Renown in a Grand War begun with field Generals (`src/sim/renown.ts`, §5.4) lives in `s.grand.renown`, made
+  at the war's start only: every reader is gated on the table, so a war begun before it plays on unchanged.
+- **Fireline's Ace keeps kill marks** (`fireline-heroes-design.md` §3 A1, `src/sim/ace.ts`): one per enemy unit,
+  carried between missions in her hero record. Plain (the default), the enemy sees an ordinary Tank (`asSeen`, used
+  by the renderer, the selection panel and `seatView`; never by the rules) and the computer's Spy leaves her alone
+  until three hits in ten seconds give her away. Painted, the computer's troops go for her first, and with five or
+  more marks enemy ground units near her that see her waver (`Unit.dread`). Anything a screen shows of an enemy Ace
+  goes through `asSeen`, or plain colours leak. Her tank destroyed, she bails out on foot (A2: `HeroState.afoot`, her
+  kind still `'ace'`, so every hero record finds her; `unitSpecOf` gives her the on-foot spec, never read `UNITS.ace`
+  for her numbers) and remounts at home; a second death is the old fall, and enemy infantry beside her take her
+  through `takePrisoner`. Her platoon (A3) is `Unit.platoon` on each member, her id; knocked out, it wavers through the
+  same dread mark. Rival Aces sense and duel (A4, `aceFireMul` where she fires); the campaign's Major Kessel is
+  `MissionSpec.kessel` and `CampaignState.kessel`, his mission record replaced whole. A ram (A5) stuns through `Unit.stun`, which the unit loop skips. At the wheel of one of her own tanks (A6, `HeroState.wheel`) she fights on its spec, again through `unitSpecOf`. All of it is a no-op without an Ace; `scripts/drive-ace.ts` (inside `npm run drive`).
+- **Fireline's right bar never scrolls** (`fireline-heroes-design.md` §6, `src/game/RightBar.tsx`): Tech tree
+  button, Credits and Power, a status line per mode gauge (at most two), Build and its queue, the radar, and
+  a tabbed deck (Selection, Forces, Status) taking the rest. `useDeckFit` folds the deck before paint
+  (compact rows, a smaller radar, the selection split into Units, Orders and Info, then pages): never add a
+  scroll box or a block that only fits by scrolling. Grand War's tour ids live on its status line. Run
+  `node scripts/tours/fireline-sidebar.cjs` (inside `npm run tours -- fireline`) after touching the bar
+  or the selection panel. The Tech tree button's news rules are pure (`src/game/techNews.ts`, tested in
+  `scripts/drive-technews.ts`); V opens the tree docked on the right on the advisor's suggestion.
+- **Fireline's prisoners** (`src/sim/prisoners.ts`, `fireline-heroes-design.md` §0.1): one module for every
+  capture. `takePrisoner(s, unit, by, prison?)` holds a field General or a hero in the captor's nearest Barracks
+  or Command Yard (`s.prisoners`), sets `Unit.taken` so `removeDead` lets him go without a boom or a fallen
+  record, and he talks through the Spy's debrief path (`talks`, `spies.ts`). The prison destroyed or taken, or
+  a Commando's attack order on it (`rescueErrandStep`, the hook `rescue`), frees him; another of him trained
+  gives him up. The field General falling alone among enemy infantry is its first user (`takenOnFall`);
+  tested in `scripts/drive-prisoners.ts` (inside `npm run drive`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

@@ -1,7 +1,22 @@
+import { ambushDamageMul, ambushSpeedMul, columnSpeedMul, doctrineStep, doctrineTakenMul } from './doctrine';
+import { talentStructureKill } from './doctrineTalents';
 import { autoStep } from './autoOrders';
 import { runAi } from './ai';
 import { abilityCooldown, hasTalent } from './mission';
+import { guardSplit } from './bodyguard';
+import { lightAura, postStep } from './commandPost';
+import { rivalKill } from './rivals';
+import { creditRenown } from './renown';
 import { assassinate, blowCover, forgedFor, spiesStep, spyErrandStep, takenAlive, tellForged } from './spies';
+import { type ErrandHooks } from './heroErrand';
+import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
+import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep, snatchErrandStep, trapsStep } from './commandos';
+import { taskStep } from './bridges';
+import { engineerErrandStep, engineerSearchStep, engineerSweepStep } from './engineers';
+// heroes:E3.
+import { engineerTick, rigsStep, worksStep } from './engineers';
+// The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
+import { aceFireMul, platoonReloadMul, platoonSpeedMul, aceAfoot, aceBailOut, aceFallen, aceFocusBonus, aceHit, aceMark, aceTick, dreadLapse, dreadReloadMul } from './ace';
 import { ASSASSIN_COOLDOWN_MUL, TALENT_REGEN_PER_SECOND, TICKS_PER_SECOND } from './rules';
 import { survivalStep, survivalVictory } from './survival';
 // round6:B. Heroes in free play: the hero tick in a skirmish with heroes on.
@@ -60,13 +75,13 @@ import {
   VET_REPAIR_SHARE,
   VET_REPAIR_TICKS,
   vetFor,
-  CHARGE_HQ_SHARE,
   ENGINEER_REPAIR_PER_TICK,
   ENGINEER_REPAIR_RANGE,
   CAPTURE_TICKS,
   HERO_ABILITY,
   OVERDRIVE_RELOAD,
   OVERDRIVE_SPEED,
+  SNATCH_SPEED,
   MEDIC_HEAL,
   MEDIC_HEAL_TICKS,
   MEDIC_RANGE,
@@ -153,7 +168,11 @@ import { seenBy, sitesStep } from './sites';
 // Round 6 groundwork: per-side specs and perks (fireline-round6-design.md).
 import { buildingSpec, buildingSpecOf, perksFor, unitSpec, unitSpecOf } from './specs';
 // round6:C. Generals (fireline-round6-design.md, workstream C).
-import { auraWeapon, generalsStep, inAura } from './generals';
+import { auraWeapon, fieldGenerals, generalFalls, generalHas, generalsStep, inAura } from './generals';
+// heroes:F2/F3. The field General's rank and morale.
+import { generalKill, generalRankStep, waverReload } from './generalRank';
+// heroes:F1. The field General's orders.
+import { generalOrdersStep, orderDamageMul, orderSpeedMul } from './generalOrders';
 import { lostAboard, transportStep } from './transport';
 import { canReach, isShip, launchTile, navalStep } from './naval';
 // round7:planet begin
@@ -312,7 +331,8 @@ export function step(s: GameState): void {
     pathBudget: pathBudgetFor(s.setup?.size ?? 'standard'),
     power: sidesOf(s).map(o => powerOf(s, o).low),
     keepClear: new Set(),
-    vehicleSpeed: sidesOf(s).map(o => vehicleSpeedOf(s, o)),
+    // Doctrine Generals (doctrine.ts): Iron Column's speed, exactly 1 without it.
+    vehicleSpeed: sidesOf(s).map(o => vehicleSpeedOf(s, o) * columnSpeedMul(s, o)),
     infantrySpeed: sidesOf(s).map(o => infantrySpeedOf(s, o)),
     air: null as unknown as AirHooks,
   };
@@ -350,6 +370,12 @@ export function step(s: GameState): void {
 
   // round6:C begin. Generals (fireline-round6-design.md): the command aura scan, one call under this line.
   generalsStep(s);
+  // heroes:F1. The field General's orders: spent Hold and Charge marks taken off (generalOrders.ts).
+  generalOrdersStep(s);
+  // heroes:F2/F3. Waver marks run out, wavering infantry pinned, an Old soldier mending (generalRank.ts).
+  generalRankStep(s);
+  // heroes:F5. The command post: a General given an order walks out, one whose post is gone is thrown out (commandPost.ts).
+  if (s.setup?.commandPost) postStep(s);
   // round6:C end.
   {
     const arr = s.units;
@@ -389,6 +415,8 @@ export function step(s: GameState): void {
   }
   // round6:B end.
   for (const b of s.buildings) if (b.hp > 0) updateBuilding(s, ctx, b);
+  // Doctrine Generals' signature powers (doctrine.ts): charging, Iron Column, Jamming, the Feint's phantoms. Only with the command.
+  if (s.setup?.generalCommand) doctrineStep(s);
   // Industry (2026-11-21): Fuel Wells pump and Foundries smelt. A no-op without setup.industry.
   // Supply lines (2026-11-21): producers cut off from every yard work for their own site, and what
   // they hold flows home once they are linked again. No-ops without setup.supply.
@@ -425,7 +453,11 @@ export function step(s: GameState): void {
   // round7:planet begin. A planet battle on battle rules 3: reinforcement waves arrive. A no-op otherwise.
   planetReinforce(s);
   // round7:planet end
-  charges(s);
+  if (s.charges?.length) chargesStep(s, chargeHooks(s));
+  // heroes:E3. The Engineer's rigs (engineers.ts): those set off go up. A no-op without any.
+  if (s.rigs?.length) rigsStep(s, rigHooks(s));
+  // heroes:C5. The Commando's tripwires: run out, or set off by an enemy walking into one (commandos.ts).
+  if (s.traps?.length) trapsStep(s, chargeHooks(s));
   // round7:fortification begin. Counter-battery and Point Defence, after every shot of the tick and
   // before any lands. A no-op in a battle without the Fortification line.
   fortificationStep(s);
@@ -437,6 +469,8 @@ export function step(s: GameState): void {
   // High tiers: Atomic Tanks and Reactor Complexes destroyed this tick blow up before they go.
   if (s.setup?.highTiers) breaches(s);
   removeDead(s);
+  // heroes:G0.5. Prisoners freed by a prison taken or destroyed, or given up for a replacement. A no-op without any.
+  prisonersStep(s);
   // Skirmish powers go with the last of their structures, at once.
   syncSkirmishPowers(s);
 
@@ -505,12 +539,19 @@ function heroes(s: GameState, ctx: Ctx): void {
       const max = maxHpOf(u);
       if (u.hp < max) u.hp = Math.min(max, u.hp + Math.max(1, Math.round(max * TALENT_REGEN_PER_SECOND)));
     }
+    // The Ace: a lapsed give-away, the repaint, and her dread while painted (ace.ts).
+    if (u.kind === 'ace') aceTick(s, u, v => credit(s, u.owner, v.owner, u, { unit: v }));
+    // The Commando: a satchel back, and a charge being planted (commandos.ts, C1).
+    else if (u.kind === 'commando') commandoTick(s, u);
     const a = h.active;
     if (a?.kind === 'overdrive' && s.tick >= a.until) delete h.active;
     else if (a?.kind === 'capture') {
       const b = ctx.buildings.get(a.target);
       const moved = u.order.type !== 'idle' || u.path.length > 0;
-      if (!b || b.hp <= 0 || isAlly(s, b.owner, u.owner) || moved || distToTarget(u.x, u.y, { building: b }) > HERO_ABILITY.engineer.range + 0.6) {
+      // Hurt by anything (a shell, a mine, a burst, a bomb) since it began: interrupted (G0.1). Healed: the mark rises.
+      const hurt = a.hp !== undefined && u.hp < a.hp;
+      if (a.hp !== undefined && u.hp > a.hp) a.hp = u.hp;
+      if (!b || b.hp <= 0 || isAlly(s, b.owner, u.owner) || moved || hurt || distToTarget(u.x, u.y, { building: b }) > HERO_ABILITY.engineer.range + 0.6) {
         delete h.active;
         tell(s, u.owner, 'Capture interrupted.', 'bad');
       } else {
@@ -519,8 +560,14 @@ function heroes(s: GameState, ctx: Ctx): void {
         if (n >= CAPTURE_TICKS) completeCapture(s, u, b);
       }
     }
-    // The Engineer patches up friendly vehicles beside him.
+    // The Engineer patches up friendly vehicles beside him, and sweeps his side's structures (engineers.ts, E2).
     if (u.kind === 'engineer') {
+      // heroes:E3. Rigging his own structure or defusing an enemy's rig.
+      if (h.active?.kind === 'rig' || h.active?.kind === 'unrig' || /* heroes:E5 */ h.active?.kind === 'reverse') engineerTick(s, u);
+      // heroes:E4. A sandbag line he is raising.
+      if (h.works) worksStep(s, u);
+      engineerSweepStep(s, u);
+      engineerSearchStep(s, u);
       for (const v of s.units) {
         if (v.owner !== u.owner || v.hp <= 0 || UNITS[v.kind].category !== 'vehicle') continue;
         const max = maxHpOf(v);
@@ -531,26 +578,26 @@ function heroes(s: GameState, ctx: Ctx): void {
   }
 }
 
-/** Demolition charges whose fuse has run out. */
-function charges(s: GameState): void {
-  for (const b of s.buildings) {
-    if (b.chargeAt === undefined || b.hp <= 0 || s.tick < b.chargeAt) continue;
-    const by = b.chargedBy ?? 0;
-    delete b.chargeAt;
-    delete b.chargedBy;
-    const spec = buildingSpecOf(s, b);
-    const damage = b.kind === 'hq' ? Math.round(spec.hp * CHARGE_HQ_SHARE) : b.hp;
-    b.hp -= damage;
-    s.effects.push({ id: s.nextId++, kind: 'boom', x: b.x + spec.w / 2, y: b.y + spec.h / 2, at: s.tick, size: 2 });
-    const commando = s.units.find(v => v.id === by);
-    if (b.hp <= 0) {
-      b.hp = 0;
-      // The Commando's side takes the kill; if he has fallen since, the first enemy of the owner.
-      const side: Owner = commando && isEnemy(s, commando.owner, b.owner) ? commando.owner : (enemiesOf(s, b.owner)[0] ?? b.owner);
-      credit(s, side, b.owner, commando && commando.owner === side ? commando : undefined, { building: b });
-    } else alarmTo(s, b.owner, 'base', 'Our base is under attack.', 300);
-  }
-}
+/** The Commando's remote charges (commandos.ts, C1): dead ones dropped, those set off going off. */
+const chargeHooks = (s: GameState) => ({
+  // The Commando's side takes the kill, and he the credit while he stands.
+  credit: (side: Owner, b: Building, commando: Unit | undefined) => credit(s, side, b.owner, commando && commando.hp > 0 && commando.owner === side ? commando : undefined, { building: b }),
+  alarm: (owner: Owner) => alarmTo(s, owner, 'base', 'Our base is under attack.', 300),
+  // heroes:C2. A unit lost on a blown bridge: a kill for the Commando's side when it is an enemy's.
+  kill: (side: Owner, v: Unit, commando: Unit | undefined) => {
+    if (isEnemy(s, side, v.owner)) credit(s, side, v.owner, commando && commando.hp > 0 && commando.owner === side ? commando : undefined, { unit: v });
+  },
+});
+
+// heroes:E3 begin.
+/** The Engineer's rigs (engineers.ts): an enemy hurt as by a shell of the rigging side, the kill booked as any other. */
+const rigHooks = (s: GameState) => ({
+  hurt: (side: Owner, killer: Unit | undefined, v: Unit, damage: number) => {
+    const p: Projectile = { id: 0, owner: side, weapon: 'artillery', fromX: v.x, fromY: v.y, toX: v.x, toY: v.y, firedAt: s.tick, hitAt: s.tick, target: 0, damage, splash: 0, shooter: killer?.id ?? 0 };
+    hurt(s, { unit: v }, damage, p, killer?.id ?? 0);
+  },
+});
+// heroes:E3 end.
 
 /** A kill: the sides' tallies, and the killer's rank and (for a hero) experience. */
 function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | undefined, t: Target): void {
@@ -559,6 +606,12 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   // round7:review end.
   s.players[by].stats.killed++;
   s.players[victimOwner].stats.lost++;
+  // heroes:D2. A side's first enemy structure opens its first doctrine talent (doctrineTalents.ts). Only with the command.
+  if (t.building && s.setup?.generalCommand && isStructure(t.building)) talentStructureKill(s, by);
+  // heroes:D4. A field General killed by his doctrine's rival (rivals.ts). Only with the command.
+  if (t.unit && t.unit.kind === 'general' && s.setup?.generalCommand) rivalKill(s, by, victimOwner);
+  // heroes:D5. Renown in a Grand War begun with field Generals (renown.ts): absent, nothing.
+  if (s.grand?.renown) creditRenown(s, by, victimOwner, killer, t);
   // Salvage crews (development lines): paid for every enemy vehicle or aircraft destroyed.
   if (t.unit && salvageOf(s, by)) {
     const cat = UNITS[t.unit.kind].category;
@@ -566,12 +619,16 @@ function credit(s: GameState, by: Owner, victimOwner: Owner, killer: Unit | unde
   }
   if (!killer) return;
   killer.kills++;
+  // heroes:F2. A kill inside a General's aura earns him merit (and, with Old soldier, counts twice). Generals on only.
+  if (killer.aura !== undefined && t.unit) generalKill(s, killer, t.unit);
   const rank = vetFor(killer.kills);
   if (rank > killer.vet) {
     killer.vet = rank;
     tell(s, killer.owner, `${unitSpecOf(s, killer).name} promoted to ${VET_NAMES[rank]}.`, 'good');
   }
   if (killer.hero) gainHeroXp(s, killer, t.building ? killXp(t.building, true) : killXp(t.unit!, false));
+  // The Ace: a kill mark for each enemy unit (ace.ts).
+  if (killer.kind === 'ace' && killer.hero && t.unit) aceMark(s, killer, t.unit);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -722,7 +779,8 @@ function spawnFromQueue(s: GameState, ctx: Ctx, owner: Owner, cat: Category, ite
   const kind = head.kind as UnitKind;
   const MAP_W = s.mapW;
   // Forged orders (spies.ts): a War Factory a Spy has been into may build this one for his side.
-  const to = producer.forged ? forgedFor(s, producer, owner) : owner;
+  // Never a hero: one forged Ace gave a side two of them (drive-heroes "never more than one", seed b); the orders wait for the next vehicle.
+  const to = producer.forged && !UNITS[kind].hero ? forgedFor(s, producer, owner) : owner;
   const u = addUnit(s, to, kind, (k % MAP_W) + 0.5, ((k / MAP_W) | 0) + 0.5);
   u.fx = 0;
   u.fy = frontDir(s, to);
@@ -773,6 +831,8 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
     const fuel = moduleSpeedOf(u);
     if (fuel !== 1) sp *= fuel;
   }
+  // The Ace's platoon (ace.ts, A3): a member near her keeps up with her Overdrive.
+  if (u.platoon !== undefined) sp *= platoonSpeedMul(s, u);
   // round6:D begin. Formations and squads: a squad member's speed capped at its squad's slowest
   // (one lookup; no pathing change). After every other speed, so the cap is the last word; the
   // squad's pace counts the same research and modules (formations.ts, paceOf). Nothing else in
@@ -781,6 +841,12 @@ function stepAlong(s: GameState, ctx: Ctx, u: Unit, tx: number, ty: number, popO
   // round6:D end.
   // Infantry Command (round 10): a pinned-down soldier crawls (u.suppress exists only with it).
   if (u.suppress !== undefined && suppressed(u)) sp *= SUPPRESS_SPEED;
+  // heroes:F1. The field General's Hold the line (half speed) or Charge (faster); generalOrders.ts.
+  if (u.holdUntil !== undefined || u.chargeUntil !== undefined) sp *= orderSpeedMul(s, u);
+  // heroes:C6. The Commando carrying a captive goes at SNATCH_SPEED of his pace.
+  if (u.hero?.active?.kind === 'carry') sp *= SNATCH_SPEED;
+  // heroes:D6. Reyes's Ambush slows the enemy inside it (doctrine.ts); 1 without an effect in force.
+  if (s.doctrineFx) sp *= ambushSpeedMul(s, u);
   // Armour Command (round 11): Breakthrough's vehicles on an attack-move (1 without it).
   if (s.setup?.armourCommand && u.order.type === 'attackMove') {
     const bt = breakthroughSpeed(s, u);
@@ -901,6 +967,21 @@ function travel(s: GameState, ctx: Ctx, u: Unit, gx: number, gy: number): boolea
   return false;
 }
 
+/**
+ * heroes:C6. A captive's tick: true (he does nothing) while his Commando stands carrying him; otherwise the
+ * mark is dropped and false, and he goes on as any unit.
+ */
+function heldStill(s: GameState, ctx: Ctx, u: Unit): boolean {
+  const k = ctx.units.get(u.heldBy!);
+  const a = k && k.hp > 0 ? k.hero?.active : undefined;
+  if (a?.kind === 'carry' && a.target === u.id) {
+    u.engage = 0;
+    return true;
+  }
+  delete u.heldBy;
+  return false;
+}
+
 function halt(u: Unit): void {
   u.path = [];
   u.pathGoal = -1;
@@ -966,12 +1047,16 @@ function acquire(s: GameState, owner: Owner, x: number, y: number, range: number
     const cat = UNITS[e.kind].category;
     // High tiers: the Stratos flies above every weapon.
     if (UNITS[e.kind].untouchable) return;
+    // heroes:F5. A General in his command post is out of the fight (commandPost.ts).
+    if (e.posted !== undefined) return;
     if (cat === 'air' ? !air : cat === 'naval' ? !naval : !ground) return;
     const d = dist(x, y, e.x, e.y);
     if (d > range) return;
     // A Spy nobody has spotted is never picked as a target.
-    if ((e.kind === 'spy' || canHide(e.kind) || (s.smokes !== undefined && veiled(s, e))) && !seenBy(s, e, owner)) return;
-    const score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
+    if ((e.kind === 'spy' || canHide(e.kind) || aceAfoot(e) || (s.smokes !== undefined && veiled(s, e))) && !seenBy(s, e, owner)) return;
+    let score = d + (unitSpecOf(s, e).weapon ? 0 : 1.5);
+    // The Ace (ace.ts): a computer side goes for an enemy Ace it knows; in plain colours she is any Tank.
+    if (e.kind === 'ace') score -= aceFocusBonus(s, owner, e);
     if (score < bestScore) {
       bestScore = score;
       best = e.id;
@@ -1073,7 +1158,7 @@ function hit(s: GameState, p: Projectile, shooter = 0): void {
     for (const u of s.units) {
       if (u.hp <= 0 || !isEnemy(s, p.owner, u.owner)) continue;
       if ((UNITS[u.kind].category === 'air') !== antiAir) continue;
-      if (UNITS[u.kind].untouchable) continue;
+      if (UNITS[u.kind].untouchable || u.posted !== undefined) continue;
       const d = dist(p.toX, p.toY, u.x, u.y);
       if (d > p.splash) continue;
       hurt(s, { unit: u }, p.damage * (1 - (0.5 * d) / p.splash), p, shooter);
@@ -1107,6 +1192,8 @@ function hit(s: GameState, p: Projectile, shooter = 0): void {
 }
 
 function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: number): void {
+  // heroes:F5. Nothing reaches a General in his command post (commandPost.ts); the field exists only with the post on.
+  if (t.unit && t.unit.posted !== undefined) return;
   const armor = t.unit ? unitSpecOf(s, t.unit).armor : 'building';
   // Armour forks, armoured cockpits and smoke (development lines).
   if (t.unit) {
@@ -1135,6 +1222,11 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   if (armor === 'aircraft' && (p.weapon === 'flak' || p.weapon === 'aamissile')) raw *= antiAirTakenMulOf(s, t.unit!.owner);
   // round7:structures: a structure with an upgrade under way takes more (UPGRADE_DAMAGE_TAKEN).
   if (t.building?.upgrade) raw *= upgradeTakenOf(t.building);
+  // Doctrine Generals (doctrine.ts): Hale's Last Stand on its side's own ground (1 without it, and the product is not taken).
+  if (s.doctrineFx) {
+    const stand = doctrineTakenMul(s, (t.unit ?? t.building!).owner, t.unit);
+    if (stand !== 1) raw *= stand;
+  }
   // High tiers (hightiers.ts): nothing touches a Stratos; a squad out of its carrier takes less;
   // whatever a Stratos marks takes more from its side. No-ops without high tiers.
   if (s.setup?.highTiers) {
@@ -1149,7 +1241,12 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
   const amount = Math.max(1, Math.round(raw * DAMAGE_VS[p.weapon][armor]));
   const victim = t.unit ?? t.building!;
   if (victim.hp <= 0) return;
-  victim.hp -= amount;
+  // heroes:F4. The field General's guards take their share of a hit on him (bodyguard.ts). A General
+  // outside a squad, and any other unit, goes no further than this test.
+  if (t.unit && t.unit.kind === 'general' && t.unit.squad !== undefined) victim.hp -= guardHit(s, t.unit, amount, p, shooter);
+  else victim.hp -= amount;
+  // The Ace in plain colours: three hits in ten seconds give her away (ace.ts).
+  if (t.unit && t.unit.kind === 'ace' && t.unit.hero) aceHit(s, t.unit, p.owner);
   // Infantry Command (round 10): bullets and shells pin infantry down; a Shock Trooper's burst burns
   // a soldier inside the Bunker it hits. No-ops without it.
   if (s.setup?.infantryCommand) {
@@ -1175,7 +1272,7 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
       const from = s.units.find(v => v.id === shooter);
       if (from && !canHit(unitSpecOf(s, vu).weapon!, { unit: from })) {
         // Out of its reach: it cannot answer.
-      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind) && !(s.smokes !== undefined && veiled(s, from))) || seenBy(s, from, vu.owner)) vu.engage = shooter;
+      } else if (!from || (from.kind !== 'spy' && !canHide(from.kind) && !aceAfoot(from) && !(s.smokes !== undefined && veiled(s, from))) || seenBy(s, from, vu.owner)) vu.engage = shooter;
     }
   }
   // An Engineer under fire loses his grip on a capture.
@@ -1187,6 +1284,19 @@ function hurt(s: GameState, t: Target, raw: number, p: Projectile, shooter: numb
     victim.hp = 0;
     credit(s, p.owner, victim.owner, s.units.find(v => v.id === shooter), t);
   }
+}
+
+/** heroes:F4. A hit of `amount` on the General shared with his guards: each guard takes his share (a kill for the shooter's side if it finishes him), and the General's own part is returned. */
+function guardHit(s: GameState, g: Unit, amount: number, p: Projectile, shooter: number): number {
+  const split = guardSplit(s, g, amount);
+  for (const [u, n] of split.shares) {
+    u.hp -= n;
+    if (u.hp <= 0) {
+      u.hp = 0;
+      credit(s, p.owner, u.owner, s.units.find(v => v.id === shooter), { unit: u });
+    }
+  }
+  return split.kept;
 }
 
 /**
@@ -1211,7 +1321,11 @@ function burnGarrison(s: GameState, b: Building, raw: number, p: Projectile, sho
 // Units
 
 function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
+  // heroes:F5. Inside his command post he neither moves nor fires (commandPost.ts).
+  if (u.posted !== undefined) return;
   const spec = unitSpecOf(s, u);
+  // The Ace's dread lapses (ace.ts).
+  if (u.dread !== undefined) dreadLapse(s, u);
   if (spec.category === 'air') {
     updateAircraft(s, u, ctx.air);
     return;
@@ -1224,8 +1338,15 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   // Armour Command (round 11): every ground vehicle counts its stillness (hull-down, the ambush).
   else if (spec.category === 'vehicle' && s.setup?.armourCommand && armourCommandOn(s)) countVehicleStill(u);
   if (u.spin && !u.engage && (s.tick + u.id) % SPIN_DECAY_TICKS === 0) u.spin--;
+  // heroes:C6. Carried off by an enemy Commando: he does nothing of his own accord, until the Commando lets go.
+  if (u.heldBy !== undefined && heldStill(s, ctx, u)) return;
   const w = weaponOf(s, u);
   if (u.cooldown > 0) u.cooldown--;
+  // Rammed by the Ace (ace.ts, A5): stunned, it neither moves nor fires. u.stun exists only after a ram.
+  if (u.stun !== undefined) {
+    if (u.stun > s.tick) return;
+    delete u.stun;
+  }
 
   if (u.order.type === 'harvest') {
     harvestStep(s, ctx, u);
@@ -1267,6 +1388,34 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
     )
   )
     return;
+  // heroes:C2/E4/C5. A job at a map point (bridges.ts): blowing or rebuilding a bridge, a tripwire, a defusal.
+  if (u.task && taskStep(s, u, { go: (x, y) => travel(s, ctx, u, x, y), stop: () => halt(u), done: () => nextOrder(u) })) return;
+  // The hero errand (fireline-heroes-design.md G0.4, heroErrand.ts): the Engineer told to attack a
+  // structure walks there and captures or mends it; the Commando, with a satchel, walks there and plants a charge.
+  // Defusing (commandos.ts, C1): anyone told to attack his own structure walks to a charge he has seen there.
+  const own = s.charges !== undefined && u.order.type === 'attack' ? ctx.buildings.get(u.order.target) : undefined;
+  if (u.defuse !== undefined && !(own && isAlly(s, u.owner, own.owner))) delete u.defuse;
+  if ((own && isAlly(s, u.owner, own.owner)) || (u.hero && u.order.type === 'attack' && (u.kind === 'engineer' || u.kind === 'commando'))) {
+    const hooks: ErrandHooks = {
+      go: (x, y) => travel(s, ctx, u, x, y),
+      stop: () => halt(u),
+      done: () => nextOrder(u),
+      use: target => {
+        const why = abilityProblem(s, u.owner, u.id, target);
+        if (why === null) doAbility(s, u.owner, u.id, target);
+        return why;
+      },
+    };
+    if (own && isAlly(s, u.owner, own.owner) && defuseErrandStep(s, u, own, hooks, u.kind === 'engineer' && !!u.hero)) return;
+    if (u.hero && u.kind === 'engineer' && engineerErrandStep(s, u, hooks)) return;
+    // heroes:G0.5. A Commando sent at a prison holding his side's men gets in and frees them (prisoners.ts).
+    if (u.kind === 'commando' && rescueErrandStep(s, u, hooks)) return;
+    // heroes:C6. A Commando told to attack an enemy General or hero he may snatch takes him instead (commandos.ts).
+    if (u.hero && u.kind === 'commando' && snatchErrandStep(s, u, hooks)) return;
+    // heroes:C4. A Commando told to attack an enemy vehicle he may take gets in instead (commandos.ts).
+    if (u.hero && u.kind === 'commando' && hijackErrandStep(s, u, hooks)) return;
+    if (u.hero && u.kind === 'commando' && commandoErrandStep(s, u, hooks)) return;
+  }
 
   const order = u.order;
   if (order.type === 'attack') {
@@ -1283,7 +1432,7 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
   } else if (w && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
     let current = u.engage ? lookup(ctx, u.engage) : null;
     // A Spy that has slipped out of sight is dropped as a target.
-    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind) || (s.smokes !== undefined && veiled(s, current.unit))) && !seenBy(s, current.unit, u.owner)) current = null;
+    if (current?.unit && (current.unit.kind === 'spy' || canHide(current.unit.kind) || aceAfoot(current.unit) || (s.smokes !== undefined && veiled(s, current.unit))) && !seenBy(s, current.unit, u.owner)) current = null;
     if (!current) u.engage = 0;
     // The Spy never picks targets of its own: it fires only when ordered to.
     if (u.kind !== 'spy' && (s.tick + u.id) % 4 === 0 && (!current || u.order.type === 'idle')) {
@@ -1332,10 +1481,12 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // this block-scoped `w` stands for the unit's own weapon for the rest of this block.
           // Since the merge with development lines the unit's own weapon is weaponOf's (a long barrel
           // counts), as main fires it; without a module it is spec.weapon, as before.
-          const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!) : weaponOf(s, u)!;
+          // heroes:F2: under an Inspiring General, the stronger copy.
+          // heroes:F5: from a working command post, the lighter copy.
+          const w = inAura(s, u) ? auraWeapon(weaponOf(s, u)!, generalHas(s, u.owner, 'inspiring'), s.setup?.commandPost === true && lightAura(s, u.owner)) : weaponOf(s, u)!;
           // round6:C end.
           // Advanced production: a heavy gun without a munition holds fire (and reloads as if it had fired).
-          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
+          if (spendMunition(s, u)) fire(s, u.owner, u.x + u.tx * 0.35, u.y + u.ty * 0.35, w, t, u.id, (VET_DAMAGE[vet] ?? 1) * (u.hero ? heroDamageMul(u) : 1) * (u.chargeUntil !== undefined ? orderDamageMul(s, u) : 1) * (s.doctrineFx ? ambushDamageMul(s, u) : 1) * (u.kind === 'ace' && u.hero ? aceFireMul(s, u, t) : 1), spec.suppress || spec.burnsGarrison ? spec : undefined);
           // Infantry Command (round 10): a Marksman's shot gives it away (its bullet lands at once, so
           // stealthStep, which reads shots still in the air, never sees it).
           if (spec.camo) u.lastShot = s.tick;
@@ -1344,6 +1495,8 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           // Armour Command (round 11): so does a Tank Destroyer's (its shell may land before stealthStep looks).
           if (spec.ambush) u.lastShot = s.tick;
           u.cooldown = vet ? Math.round(w.cooldown * (VET_RELOAD[vet] ?? 1)) : w.cooldown;
+          // heroes:F3. Wavering since its General fell: slower to fire. The mark exists only with Generals on.
+          if (u.waver !== undefined && u.waver > s.tick) u.cooldown = waverReload(u.cooldown);
           if (u.hero && overdrive(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * OVERDRIVE_RELOAD));
           // Autoloaders (development lines): ground vehicles.
           const reload = reloadMulOf(s, u);
@@ -1362,6 +1515,16 @@ function updateUnit(s: GameState, ctx: Ctx, u: Unit): void {
           }
           // Infantry Command (round 10): a pinned-down soldier reloads slower (u.suppress exists only with it).
           if (u.suppress !== undefined && suppressed(u)) u.cooldown = Math.max(1, Math.round(u.cooldown * SUPPRESS_RELOAD));
+          // The Ace's dread: a unit wavering near her reloads slower (u.dread exists only near a painted Ace).
+          if (u.dread !== undefined) {
+            const dm = dreadReloadMul(s, u);
+            if (dm !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * dm));
+          }
+          // The Ace's platoon (ace.ts, A3): a member near her reloads faster (u.platoon exists only in one).
+          if (u.platoon !== undefined) {
+            const pm = platoonReloadMul(s, u);
+            if (pm !== 1) u.cooldown = Math.max(1, Math.round(u.cooldown * pm));
+          }
         }
       } else if (
         u.order.type === 'attack' ||
@@ -1733,7 +1896,7 @@ function updateBuilding(s: GameState, ctx: Ctx, b: Building): void {
   const cy = b.y + spec.h / 2;
   let t = b.engage ? lookup(ctx, b.engage) : null;
   if (t && (distToTarget(cx, cy, t) > w.range || !canHit(w, t))) t = null;
-  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
+  if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || aceAfoot(t.unit) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
   if (!t && (s.tick + b.id) % 4 === 0) {
     const found = acquire(s, b.owner, cx, cy, w.range, true, w, ctx);
     t = found ? lookup(ctx, found) : null;
@@ -1789,7 +1952,7 @@ function bunkerFire(s: GameState, ctx: Ctx, b: Building): void {
     const range = w.range + BUNKER_RANGE;
     let t = g.engage ? lookup(ctx, g.engage) : null;
     if (t && (distToTarget(cx, cy, t) > range || distToTarget(cx, cy, t) < (w.minRange ?? 0) || !canHit(w, t))) t = null;
-    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
+    if (t?.unit && (t.unit.kind === 'spy' || canHide(t.unit.kind) || aceAfoot(t.unit) || (s.smokes !== undefined && veiled(s, t.unit))) && !seenBy(s, t.unit, b.owner)) t = null;
     if (!t && (s.tick + g.id) % 4 === 0) {
       const found = acquire(s, b.owner, cx, cy, range, false, w, ctx);
       t = found ? lookup(ctx, found) : null;
@@ -1822,8 +1985,8 @@ function separate(s: GameState, ctx: Ctx): void {
   const buckets = new Map<number, Unit[]>();
   const MAP_W = s.mapW;
   for (const u of s.units) {
-    // Aircraft are never pushed and never push: they are not in the crowd at all.
-    if (u.hp <= 0 || UNITS[u.kind].category === 'air') continue;
+    // Aircraft are never pushed and never push: they are not in the crowd at all. Nor a captive being carried (heroes:C6).
+    if (u.hp <= 0 || UNITS[u.kind].category === 'air' || u.heldBy !== undefined) continue;
     const k = tileOf(s, u);
     const list = buckets.get(k);
     if (list) list.push(u);
@@ -1842,7 +2005,7 @@ function separate(s: GameState, ctx: Ctx): void {
     } else push.set(u.id, [x, y]);
   };
   for (const u of s.units) {
-    if (u.hp <= 0 || UNITS[u.kind].category === 'air') continue;
+    if (u.hp <= 0 || UNITS[u.kind].category === 'air' || u.heldBy !== undefined) continue;
     const ux = Math.floor(u.x);
     const uy = Math.floor(u.y);
     for (let dy = -1; dy <= 1; dy++)
@@ -1928,7 +2091,7 @@ function blast(s: GameState, owner: Owner, x: number, y: number, damage: number,
   const p: Projectile = { id: 0, owner, weapon: 'artillery', fromX: x, fromY: y, toX: x, toY: y, firedAt: s.tick, hitAt: s.tick, target: 0, damage, splash: radius, shooter: 0 };
   const team = teamOf(s, owner);
   for (const u of s.units) {
-    if (u.hp <= 0 || teamOf(s, u.owner) === team || UNITS[u.kind].untouchable) continue;
+    if (u.hp <= 0 || teamOf(s, u.owner) === team || UNITS[u.kind].untouchable || u.posted !== undefined) continue;
     const d = dist(x, y, u.x, u.y);
     if (d <= radius) hurt(s, { unit: u }, damage * (1 - (0.5 * d) / radius), p, 0);
   }
@@ -1945,9 +2108,22 @@ function removeDead(s: GameState): void {
   if (s.units.some(u => u.hp <= 0)) {
     for (const u of s.units) {
       if (u.hp > 0) continue;
+      // heroes:F6. A field General falling alone among enemy infantry is taken prisoner (prisoners.ts).
+      if (u.kind === 'general') takenOnFall(s, u);
+      // Taken prisoner (takePrisoner): off the field without a boom or a fallen hero's record, a loss in the history.
+      if (u.taken) {
+        if (s.history) noteUnitDeath(s, u);
+        continue;
+      }
+      // heroes:A2. The Ace's tank destroyed: she bails out on foot instead of falling (ace.ts).
+      if (u.kind === 'ace' && u.hero && aceBailOut(s, u)) continue;
       if (u.hero) noteFallen(s, u);
+      // The Ace: in free play her kill marks wait on the fallen record for her return (ace.ts).
+      if (u.kind === 'ace' && u.hero) aceFallen(s, u);
       // Double agent: a Spy falling in reach of an enemy Intelligence Centre is taken and talks.
       if (u.kind === 'spy') takenAlive(s, u);
+      // heroes:F2/F3. The field General falls where he stands: rank lost, his units near him waver (generals.ts).
+      if (u.kind === 'general' && fieldGenerals(s) && s.players[u.owner]?.generalUnit === u.id) generalFalls(s, u.owner, { x: u.x, y: u.y });
       // round7:review begin. The after-action review: the loss and any riders aboard, for the history
       // (reads only; before lostAboard, which empties the carrier).
       if (s.history) noteUnitDeath(s, u);
@@ -1960,6 +2136,8 @@ function removeDead(s: GameState): void {
       // Naval Command (round 12): a sunk Landing Craft's riders swim for a beach close by.
       if (s.setup?.navalCommand && u.carried && isShip(u) && navalCommandOn(s)) survivors(s, u);
       if (u.carried) lostAboard(s, u);
+      // heroes:C4. A hijacked vehicle's Commando gets out of the wreck at half his health (commandos.ts).
+      if (u.crewOf) ejectCrew(s, u, true);
       const size = UNITS[u.kind].category === 'infantry' ? 0 : 1;
       // Army upkeep: a deserter walks away and an abandoned machine stands empty; neither explodes.
       if (!u.deserted) s.effects.push({ id: s.nextId++, kind: 'boom', x: u.x, y: u.y, at: s.tick, size: size === 0 ? 0.5 : 1 });

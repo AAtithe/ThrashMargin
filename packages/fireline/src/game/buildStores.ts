@@ -11,6 +11,7 @@ import { isEnemy } from '../sim/sides';
 import type { GameState } from '../sim/types';
 import type { Kind } from './buildPlan';
 import type { Tab } from './Sidebar';
+import { NO_NEWS, type TechNews } from './techNews';
 
 // ---- A small store -------------------------------------------------------------------------------
 
@@ -147,6 +148,13 @@ export function seenTab(tab: Tab): void {
 export function clearFresh(): void {
   fresh.set({ kinds: new Map(), tabs: new Set() });
 }
+
+// ---- The Tech tree button's news (techNews.ts) ----------------------------------------------------
+
+/** What the Tech tree button says is new; the rules are the pure functions in techNews.ts. */
+export const techNews = store<TechNews>(NO_NEWS);
+/** Applies one of techNews.ts's functions to the store. */
+export const updateNews = (f: (n: TechNews) => TechNews): void => techNews.set(f(techNews.get()));
 
 /** How long a new card glows. */
 export const FRESH_MS = 6000;

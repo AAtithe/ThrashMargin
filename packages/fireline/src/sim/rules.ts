@@ -581,7 +581,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 7,
     weapon: { kind: 'bullet', damage: 30, range: 5, cooldown: 7 },
     requires: [],
-    blurb: 'A one-man army against infantry. Plants demolition charges that bring a structure down.',
+    blurb: 'A one-man army against infantry. Plants hidden remote charges and blows them together.',
     hero: true,
   },
   engineer: {
@@ -594,7 +594,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     speed: 0.065,
     sight: 5,
     requires: [],
-    blurb: 'Repairs damaged vehicles beside them and captures enemy structures (not a Command Yard).',
+    blurb: 'Repairs damaged vehicles beside them, mends your structures, sweeps them for enemy listening posts and charges, and captures enemy structures (not a Command Yard).',
     hero: true,
   },
   ace: {
@@ -608,7 +608,7 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     sight: 6,
     weapon: { kind: 'shell', damage: 70, range: 5.25, cooldown: 22 },
     requires: [],
-    blurb: 'A veteran tank commander in a prototype tank. Overdrive: faster and firing faster for a while.',
+    blurb: 'A veteran tank commander in a prototype tank. Overdrive: faster and firing faster for a while. Keeps a kill mark for every enemy unit: in plain colours she passes for a Tank, painted the enemy near her wavers.',
     hero: true,
   },
   // ---- Air power (round 4, workstream A): advanced tech only --------------------------------
@@ -2524,15 +2524,17 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
     range: 1,
   },
   commando: {
-    name: 'Demolition charge',
-    blurb: 'Plant a charge on an enemy structure. It goes off 3 seconds later: destroys anything but a Command Yard, which loses 60% of its health.',
+    name: 'Detonate',
+    blurb:
+      'Right-click an enemy structure: the Commando walks there and plants a remote charge, two seconds beside it (a hit stops him). He carries three satchels and gets one back every 30 seconds. Detonate sets off every charge of his within 20 tiles on the next tick: a charge destroys anything but a Command Yard, which loses 60% of its health to each, and three going off together destroy it. Their owner sees a charge only with a unit within 3 tiles of it or a working Intelligence Centre close by; then infantry ordered to it defuse it in 3 seconds, an Engineer at once. Kill him and his charges are dead; drive him more than 20 tiles off and they wait.',
+    // Ticks between satchels (SATCHEL_REFILL_TICKS): Detonate itself never waits.
     cooldown: 300,
-    target: 'building',
+    target: 'none',
     range: 1,
   },
   engineer: {
     name: 'Capture',
-    blurb: 'Take over an enemy structure (not a Command Yard) after 5 seconds beside it. Interrupted if the Engineer moves or is hurt.',
+    blurb: 'Right-click an enemy structure: the Engineer walks there and takes it over (not a Command Yard) after 5 seconds beside it, interrupted if he moves or is hurt. Right-click one of your own damaged structures: he walks there and mends it, free. Standing still beside your own structures for 3 seconds he sweeps them: he finds a listening post, voids forged orders and defuses any enemy charge within 3 tiles of him, seen or not. Right-click your own structure where a charge has been spotted: he walks to it and defuses it at once. Right-click one of your own whole structures with Capture ready: he rigs it to blow (at most 3), set off by an enemy capture or Spy, hidden from all but an enemy Engineer within 4 tiles, who defuses it before he captures.',
     cooldown: 200,
     target: 'building',
     range: 1,
@@ -2546,10 +2548,284 @@ export const HERO_ABILITY: Record<HeroKind, AbilitySpec> = {
   },
 };
 
-/** Ticks from planting a charge to its explosion; from starting a capture to owning the structure. */
+/**
+ * The old demolition charge's fuse: a save from before remote charges (C1) keeps its charge, which goes
+ * off at the tick it was due (the renderer draws the fuse over this many ticks). Then the ticks from
+ * starting a capture to owning the structure.
+ */
 export const CHARGE_FUSE = 30;
 export const CAPTURE_TICKS = 50;
 export const OVERDRIVE_TICKS = 100;
+/**
+ * The Engineer (fireline-heroes-design.md §2). E1: told to his own side's damaged structure (a
+ * right-click), he walks there and mends it, free, this many hit points a tick.
+ * E2: standing still ENGINEER_SWEEP_TICKS within ENGINEER_SWEEP_REACH tiles of one of his own side's
+ * structures, he sweeps it: a listening post in it is found, forged orders in it are voided, and a
+ * Commando's charge on any of his side's structures within CHARGE_SPOT_RANGE tiles of him is defused.
+ * CHARGE_SPOT_RANGE is also the Commando's remote charges' spotting range (§1, C1).
+ */
+export const ENGINEER_STRUCT_REPAIR = 1;
+export const ENGINEER_SWEEP_TICKS = 30;
+export const ENGINEER_SWEEP_REACH = 1;
+export const CHARGE_SPOT_RANGE = 3;
+/**
+ * The Commando's remote charges (commandos.ts, fireline-heroes-design.md §1 C1). Told to attack an enemy
+ * structure he walks within his reach of it and plants a charge in CHARGE_PLANT_TICKS standing beside it
+ * (any loss of health stops him). He carries COMMANDO_SATCHELS (one more with the Extra satchel talent)
+ * and gets one back every SATCHEL_REFILL_TICKS (his ability's cooldown, so his level and the Short fuse
+ * talent shorten it). Detonate sets off every charge of his within DETONATE_RANGE on the next tick; one
+ * destroys a structure, a Command Yard loses CHARGE_HQ_SHARE of its full health to each, and
+ * CHARGE_HQ_CHARGES going off together destroy it (fewer never take its last hit point). A charge is
+ * hidden from its structure's side unless one of its team's units stands within CHARGE_SPOT_RANGE of it
+ * or a working Intelligence Centre of the team is within INTEL_SWEEP_RADIUS. Seen, infantry ordered to
+ * the structure defuse it in DEFUSE_TICKS within DEFUSE_REACH of it; an Engineer defuses it at once.
+ * When the Commando dies his charges are dead.
+ */
+export const CHARGE_PLANT_TICKS = 20;
+export const COMMANDO_SATCHELS = 3;
+export const SATCHEL_REFILL_TICKS = 300;
+export const DETONATE_RANGE = 20;
+export const CHARGE_HQ_CHARGES = 3;
+export const DEFUSE_TICKS = 30;
+export const DEFUSE_REACH = 1.5;
+// heroes:E3 begin. The Engineer's booby-trapped structures (engineers.ts, fireline-heroes-design.md §2 E3).
+/**
+ * Told to one of his own side's whole structures (not a Command Yard) with Capture ready, the Engineer
+ * rigs it in RIG_TICKS standing beside it (any wound stops him; Capture's recharge starts when it is
+ * done). A side keeps at most RIG_MAX. A rig is hidden from every other team except by an enemy
+ * Engineer within RIG_SPOT_RANGE tiles of the structure. An enemy capture completed there, or an enemy
+ * Spy going in, sets it off: the structure is destroyed and every unit not of the rigging side within
+ * RIG_RADIUS tiles of it takes RIG_BLAST (less toward the edge); the Spy dies and plants no listening
+ * post. An enemy Engineer who sees it defuses it in RIG_DEFUSE_TICKS beside it before he captures.
+ */
+export const RIG_TICKS = 50;
+export const RIG_MAX = 3;
+export const RIG_SPOT_RANGE = 1.5;
+/**
+ * A rig is hard to spot (the owner's call, 2026-12-26): an enemy Engineer finds one only standing still
+ * within RIG_SPOT_RANGE of the structure for RIG_SEARCH_TICKS, not capturing (`Unit.search`). A capture
+ * ordered in a hurry trips it; one who looks first defuses it. The computer looks first on Normal and Hard.
+ */
+export const RIG_SEARCH_TICKS = 30;
+export const RIG_BLAST = 250;
+export const RIG_RADIUS = 2.5;
+export const RIG_DEFUSE_TICKS = 40;
+// heroes:E3 end.
+// heroes:E4 begin. The Engineer's field works (engineers.ts, fireline-heroes-design.md §2 E4, the sandbag half).
+/**
+ * Told to a point of his own ground (where his side may build a Sandbag Wall), the Engineer walks beside
+ * it and raises a line of FIELDWORKS_LENGTH Sandbag Walls across his way there, one every FIELDWORKS_TICKS,
+ * free, each laid within FIELDWORKS_REACH tiles of where he stands. A tile he cannot build on is skipped.
+ */
+export const FIELDWORKS_LENGTH = 3;
+export const FIELDWORKS_TICKS = 30;
+export const FIELDWORKS_REACH = 2;
+// heroes:E4 end.
+// heroes:E5 begin. The Engineer's reverse engineering (engineers.ts, fireline-heroes-design.md §2 E5).
+/**
+ * (The design's REVERSE_TICKS: that name is the Armour Command's reverse.) Told to a structure his side captured (`Building.takenFrom`), a War Factory, Barracks, Research Lab or
+ * Tech Centre, the Engineer dismantles it in DISMANTLE_TICKS standing beside it (any wound stops him). A War
+ * Factory or Barracks adds the other army's best unit of its kind that his side cannot field to his side's
+ * build list for the battle; a Research Lab or Tech Centre pays back DISMANTLE_REFUND of its price and gives
+ * one technology the other side has finished. With nothing to learn, the structure pays back DISMANTLE_REFUND.
+ */
+export const DISMANTLE_TICKS = 200;
+export const DISMANTLE_REFUND = 0.5;
+// heroes:E5 end.
+// heroes:E6 begin. Detonating a rig by hand (engineers.ts, fireline-heroes-design.md §2 E6).
+/**
+ * While the Engineer who rigged a structure lives, his side may set it off by hand (the bait: let the
+ * enemy gather to retake it): on the next tick it goes up with DETONATE_BLAST, less toward the edge, on
+ * every ground unit not of the side within RIG_DETONATE_RADIUS tiles of it. The computer sets one off
+ * when enemy units worth DETONATE_VALUE credits stand in reach and none of its allies' do. In a Grand War
+ * with diplomacy, a blast that catches an ally's units costs RIG_FRIENDLY_TRUST of that ally's trust.
+ */
+export const DETONATE_BLAST = 400;
+export const RIG_DETONATE_RADIUS = 3;
+export const DETONATE_VALUE = 2000;
+export const RIG_FRIENDLY_TRUST = 10;
+// heroes:E6 end.
+/**
+ * heroes:C2. Blowing bridges (bridges.ts, fireline-heroes-design.md §1 C2; vast maps, the only size with
+ * bridges). Told to a bridge (the `task` order), the Commando walks onto it and plants a charge in
+ * CHARGE_PLANT_TICKS, a satchel spent; Detonate sets it off with his others. The whole span (the bridge
+ * tiles joined to it four ways) goes into `s.brokenBridges` and is read as ravine from then on; every
+ * ground unit on it dies. E4: an Engineer hero or Pioneers told to a broken span rebuild it in
+ * BRIDGE_REPAIR_TICKS standing beside it. The computer's Commando blows a bridge in front of an enemy
+ * wave of AI_BRIDGE_WAVE ground units or more within AI_BRIDGE_WATCH tiles of it.
+ */
+export const BRIDGE_REPAIR_TICKS = 400;
+/** How close to a span's tile the rebuilder must stand (and the Commando to plant on it). */
+export const BRIDGE_REACH = 1.5;
+export const AI_BRIDGE_WAVE = 6;
+export const AI_BRIDGE_WATCH = 16;
+/**
+ * heroes:C3. Painting a target (commandos.ts, §1 C3). The Commando's Paint (key G, the `mark` action): he
+ * holds a beam on a point within PAINT_RANGE for PAINT_TICKS, standing still; then PAINT_SHELLS shells of
+ * PAINT_SHELL_DAMAGE (splash PAINT_SPLASH) land on it over PAINT_SALVO_TICKS, and every artillery piece of his
+ * side with the point in range fires on it once, exactly there. PAINT_COOLDOWN before he paints again. The
+ * beam is seen by every enemy who sees either end; moving, any wound, or smoke at either end cancels it.
+ */
+export const PAINT_RANGE = 8;
+export const PAINT_TICKS = 40;
+export const PAINT_SHELLS = 5;
+export const PAINT_SHELL_DAMAGE = 110;
+export const PAINT_SPLASH = 1.5;
+export const PAINT_SALVO_TICKS = 20;
+export const PAINT_COOLDOWN = 1200;
+/**
+ * heroes:C4. Hijacking a vehicle (commandos.ts, §1 C4; the design's one vehicle theft). Told to attack an
+ * enemy ground vehicle costing up to HIJACK_MAX_COST (no hero, General, aircraft or ship, nobody aboard), the
+ * Commando walks within HIJACK_REACH and, once it has stood still HIJACK_STILL_TICKS (Armour Command's own count
+ * of stillness where it keeps one, else his watch beside it), takes HIJACK_TICKS to get in: it changes side
+ * with him inside (`Unit.crewOf`). He ejects at half health if it is destroyed, or on Unload. Enemy infantry
+ * within HIJACK_GUARD_RANGE of it, a wound, or the vehicle moving stops him.
+ */
+export const HIJACK_MAX_COST = 1600;
+export const HIJACK_STILL_TICKS = 20;
+export const HIJACK_TICKS = 30;
+export const HIJACK_GUARD_RANGE = 3;
+export const HIJACK_REACH = 1.2;
+/**
+ * heroes:C5. Tripwires (commandos.ts, §1 C5). Ctrl + right-click a point: the Commando walks there and lays a
+ * hidden satchel in CHARGE_PLANT_TICKS (a satchel spent; any wound stops him), at most TRAP_MAX of his at a time.
+ * It goes off on the first enemy ground unit within TRAP_RADIUS for TRAP_DAMAGE, or is gone after TRAP_TICKS.
+ * Seen and defused like a charge (chargeSeen, DEFUSE_TICKS, an Engineer at once, the Engineer's sweep); a man
+ * defusing it never sets it off.
+ */
+export const TRAP_RADIUS = 1.5;
+export const TRAP_DAMAGE = 180;
+export const TRAP_TICKS = 3000;
+export const TRAP_MAX = 2;
+/**
+ * heroes:C6. Snatching a General or a hero (commandos.ts, §1 C6). Told to attack an enemy field General or hero
+ * on foot below SNATCH_HP_SHARE of his health, the Commando closes to SNATCH_REACH and takes SNATCH_TICKS to
+ * overpower him; then he carries him at SNATCH_SPEED of his pace, and within SNATCH_DELIVER of his own side's
+ * Command Yard (a Barracks if he has none) the captive goes into the prisoners module (takePrisoner). Any wound
+ * to the Commando and he drops him.
+ */
+export const SNATCH_HP_SHARE = 0.25;
+export const SNATCH_TICKS = 20;
+export const SNATCH_SPEED = 0.6;
+export const SNATCH_REACH = 1.2;
+export const SNATCH_DELIVER = 2;
+/**
+ * The Ace's kill marks (ace.ts, fireline-heroes-design.md §3 A1). Each enemy unit she destroys adds a
+ * mark, up to ACE_MARKS_MAX, carried between campaign missions in her hero record.
+ *
+ * - Painted, with ACE_DREAD_MARKS or more, enemy ground units within ACE_DREAD_RADIUS that can see her
+ *   (within their own sight) waver: reload ACE_DREAD_RELOAD times slower, and with Infantry Command a
+ *   soldier is pinned down. The mark is refreshed every ACE_DREAD_SCAN ticks and lasts ACE_DREAD_TICKS.
+ *   Elite units, units in their own General's aura, heroes and Generals are immune.
+ * - Plain (the default), the enemy sees an ordinary Tank and the computer's Spy leaves her alone, until
+ *   ACE_GIVEAWAY_HITS hits within ACE_GIVEAWAY_TICKS give her away for ACE_SHOWN_TICKS. An enemy Spy within SPY_SPOT_RANGE or a working enemy Intelligence Centre within
+ *   INTEL_SWEEP_RADIUS sees through plain colours.
+ * - Repainting either way takes ACE_REPAINT_TICKS standing still; moving stops it.
+ * - The computer's units prefer an enemy Ace wearing her marks painted as if she stood ACE_FOCUS_TILES
+ *   nearer, and switch to her within ACE_FOCUS_RANGE.
+ */
+export const ACE_MARKS_MAX = 20;
+export const ACE_DREAD_MARKS = 5;
+export const ACE_DREAD_RADIUS = 6;
+export const ACE_DREAD_RELOAD = 1.2;
+export const ACE_DREAD_SCAN = 5;
+export const ACE_DREAD_TICKS = 10;
+export const ACE_REPAINT_TICKS = 50;
+export const ACE_GIVEAWAY_HITS = 3;
+export const ACE_GIVEAWAY_TICKS = 100;
+export const ACE_SHOWN_TICKS = 300;
+export const ACE_FOCUS_TILES = 2;
+export const ACE_FOCUS_RANGE = 8;
+/**
+ * The Ace bailed out (ace.ts, fireline-heroes-design.md §3 A2). Her tank destroyed, she climbs out on foot
+ * (ACE_AFOOT_UNIT: ACE_AFOOT_HP at level 1, her marks halved) instead of falling; on foot no enemy sees her
+ * beyond ACE_AFOOT_SPOT tiles (an enemy Spy or Intelligence Centre still does). Standing within
+ * ACE_REMOUNT_RANGE of her side's War Factory or Command Yard for ACE_REMOUNT_TICKS, she remounts in a new
+ * prototype (ACE_REMOUNT_COST credits in free play, free in a mission). Enemy infantry within
+ * ACE_CAPTURE_RANGE of her for ACE_CAPTURE_TICKS take her prisoner (prisoners.ts). Killed on foot, she falls
+ * as before.
+ */
+export const ACE_AFOOT_HP = 60;
+export const ACE_AFOOT_SPOT = 3;
+export const ACE_REMOUNT_RANGE = 2;
+export const ACE_REMOUNT_TICKS = 300;
+export const ACE_REMOUNT_COST = 800;
+export const ACE_CAPTURE_TICKS = 40;
+export const ACE_CAPTURE_RANGE = 1.5;
+/** The computer sends at most this many soldiers to take an enemy Ace it has found on foot. */
+export const ACE_CAPTURE_SQUAD = 2;
+/**
+ * The Ace's platoon (ace.ts, fireline-heroes-design.md §3 A3). In her tank, with up to ACE_PLATOON_MAX of her
+ * side's tanks (ACE_TANK_KINDS) within ACE_PLATOON_RANGE: members within that range of her reload in
+ * ACE_PLATOON_RELOAD of the time, take up her target and share Overdrive's speed. Knocked out, the platoon is
+ * broken and its members waver (the dread mark) for ACE_PLATOON_LEADERLESS_TICKS.
+ */
+export const ACE_PLATOON_MAX = 3;
+export const ACE_PLATOON_RANGE = 6;
+export const ACE_PLATOON_RELOAD = 0.9;
+export const ACE_PLATOON_LEADERLESS_TICKS = 150;
+/** The kinds the Ace counts as tanks: a platoon's members (A3) and what she may take the wheel of (A6, less the Atomic Tank). */
+export const ACE_TANK_KINDS: readonly UnitKind[] = ['tank', 'flametank', 'bastion', 'railtank', 'atomictank', 'tankdestroyer'];
+/**
+ * The nemesis (ace.ts, fireline-heroes-design.md §3 A4). Rival Aces sense each other within ACE_SENSE_RANGE (twice
+ * that for one holding a grudge): each side is told where, and knows the other for what she is. Both in their
+ * tanks within ACE_DUEL_RANGE, they duel: each does ACE_DUEL_MUL damage to the other. Knocking out a rival Ace
+ * in her tank is worth ACE_DUEL_MARKS kill marks, and the one knocked out holds a grudge: her shots at that rival
+ * do ACE_GRUDGE_MUL at any range. A computer Ace under ACE_DUEL_RETREAT of her health in a duel pulls back.
+ */
+export const ACE_SENSE_RANGE = 12;
+export const ACE_DUEL_RANGE = 7;
+export const ACE_DUEL_MUL = 1.3;
+export const ACE_DUEL_MARKS = 3;
+export const ACE_GRUDGE_MUL = 1.3;
+export const ACE_DUEL_RETREAT = 0.4;
+/**
+ * The campaign's Major Kessel of the Combine (A4): an enemy Ace in the missions that name him (MissionSpec.kessel),
+ * at KESSEL_LEVEL with KESSEL_MARKS painted on, each one level and KESSEL_MARKS_PER_RETURN marks more for every
+ * mission he has got away from. Beaten in his tank he walks home and escapes; destroyed (or taken) on foot he is
+ * gone from the campaign for good.
+ */
+export const KESSEL_LEVEL = 2;
+export const KESSEL_MARKS = 4;
+export const KESSEL_MARKS_PER_RETURN = 3;
+/**
+ * Ram and last stand (ace.ts, fireline-heroes-design.md §3 A5). In Overdrive, once per Overdrive, the Ace rams an
+ * enemy ground vehicle within ACE_RAM_RANGE: it loses ACE_RAM_SHARE of its full health and is stunned (neither
+ * moves nor fires) for ACE_RAM_STUN_TICKS; she loses ACE_RAM_SELF of hers. The first time in a life (since she last
+ * mounted a tank) she drops below ACE_STAND_AT of her health, she makes a last stand for ACE_STAND_TICKS: her shots
+ * do ACE_STAND_MUL, and each kill gives back ACE_STAND_HEAL of her health.
+ */
+export const ACE_RAM_RANGE = 1.6;
+export const ACE_RAM_SHARE = 0.3;
+export const ACE_RAM_STUN_TICKS = 20;
+export const ACE_RAM_SELF = 0.1;
+export const ACE_STAND_AT = 0.2;
+export const ACE_STAND_TICKS = 150;
+export const ACE_STAND_MUL = 1.3;
+export const ACE_STAND_HEAL = 0.1;
+/**
+ * Taking the wheel (ace.ts, fireline-heroes-design.md §3 A6). On foot, the Ace climbs into one of her own side's
+ * tanks (ACE_WHEEL_KINDS) within ACE_WHEEL_RANGE and fights it as herself: her level, talents, marks and Overdrive on
+ * its numbers. Her prototype comes back only at home (the remount rule, A2), and the tank she borrowed is handed
+ * back there. Never an enemy's: the Commando's hijack is the one theft in the design.
+ */
+export const ACE_WHEEL_RANGE = 1.6;
+export const ACE_WHEEL_KINDS: readonly UnitKind[] = ACE_TANK_KINDS.filter(k => k !== 'atomictank');
+/** The Ace on foot: a pistol and a rifleman's pace. Read through unitSpecOf (specs.ts), never UNITS. */
+export const ACE_AFOOT_UNIT: UnitSpec = {
+  name: 'The Ace (on foot)',
+  category: 'infantry',
+  cost: 0,
+  buildTicks: 0,
+  hp: ACE_AFOOT_HP,
+  armor: 'infantry',
+  speed: 0.065,
+  sight: 6,
+  weapon: { kind: 'bullet', damage: 8, range: 3, cooldown: 12 },
+  requires: [],
+  blurb: 'The Ace, bailed out of her tank and walking home to remount.',
+  hero: true,
+};
 /**
  * Spies (fireline-spies-design.md). A Spy is unseen by everything but the other side's Spies: an enemy
  * Spy within SPY_SPOT_RANGE tiles unmasks him (and he unmasks it), and so does a working enemy
@@ -2630,7 +2906,8 @@ export const HERO_XP_STRUCTURE = 40;
  * chosen between missions (campaign/progression.ts chooseTalent) and carried in the save. Each talent is
  * one of four plain effects, named for the hero. A hero with no talents plays exactly as before.
  */
-export type TalentEffect = 'hp' | 'cooldown' | 'damage' | 'regen';
+/** 'satchel': the Commando's Extra satchel, one more carried (commandos.ts, C7). */
+export type TalentEffect = 'hp' | 'cooldown' | 'damage' | 'regen' | 'satchel';
 export interface TalentSpec {
   name: string;
   blurb: string;
@@ -2650,8 +2927,8 @@ export const HERO_TALENTS: Record<HeroKind, [[TalentSpec, TalentSpec], [TalentSp
     [T('Sharpshooter', 'damage', '15% more damage.'), T('Field kit', 'regen', 'Recovers 0.5% of full health a second.')],
   ],
   commando: [
-    [T('Hardened', 'hp', '15% more health.'), T('Short fuse', 'cooldown', 'Demolition charges ready again 20% sooner.')],
-    [T('Close quarters', 'damage', '15% more damage.'), T('Second wind', 'regen', 'Recovers 0.5% of full health a second.')],
+    [T('Hardened', 'hp', '15% more health.'), T('Short fuse', 'cooldown', 'A satchel back 20% sooner.')],
+    [T('Extra satchel', 'satchel', 'Carries four satchels instead of three.'), T('Second wind', 'regen', 'Recovers 0.5% of full health a second.')],
   ],
   engineer: [
     [T('Plated vest', 'hp', '15% more health.'), T('Efficient', 'cooldown', 'Capture is ready again 20% sooner.')],
@@ -2679,7 +2956,7 @@ export function heroLevelFor(xp: number): number {
   return l;
 }
 
-export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard';
+export type SupportPower = 'recon' | 'barrage' | 'reinforce' | 'missile' | 'cruise' | 'irondome' | 'paradrop' | /* Air Command (round 9) */ 'airstrike' | /* Infantry Command (round 10) */ 'rangers' | /* Armour Command (round 11) */ 'smoke' | /* Naval Command (round 12) */ 'bombard' | /* Doctrine Generals' signatures (fireline-heroes-design.md §5, D1) */ 'laststand' | 'ironcolumn' | 'feint' | 'jamming' | /* heroes:D6 */ 'airlift' | 'ambush';
 
 export interface PowerSpec {
   name: string;
@@ -2745,7 +3022,168 @@ export const POWERS: Record<SupportPower, PowerSpec> = {
     cooldown: 2400,
     radius: 3,
   },
+  // Doctrine Generals' signature powers (fireline-heroes-design.md §5, D1; doctrine.ts): granted with
+  // setup.generalCommand to a side fighting under the General (DOCTRINE_POWER), first charged after
+  // DOCTRINE_FIRST_CHARGE. The blurbs are written out from the constants below by doctrineBlurb.
+  laststand: { name: 'Last Stand', blurb: 'General Hale: on your own ground your units and structures take less damage for a while.', cooldown: 3600, radius: 0 },
+  ironcolumn: { name: 'Iron Column', blurb: 'General Voss: your vehicles move faster and repair as they go for a while.', cooldown: 3000, radius: 0 },
+  feint: { name: 'Feint', blurb: 'General Kade: phantom tanks march on the point and set off the enemy\'s alert. An enemy Spy or Intelligence Centre sees through them.', cooldown: 3000, radius: 0 },
+  jamming: { name: 'Radar Jamming', blurb: 'General Ilse: the target\'s radar and recon go dark and its anti-air near the point reloads slowly.', cooldown: 3000, radius: 8 },
+  // heroes:D6.
+  airlift: { name: 'Airlift', blurb: 'General Marlow: troops at home are flown to the point you choose, clear of enemy structures.', cooldown: 3600, radius: 0 },
+  ambush: { name: 'Ambush', blurb: 'General Reyes: an unseen ambush at the point: your infantry there hit harder and the enemy is slowed.', cooldown: 3000, radius: 8 },
 };
+
+// ---- Doctrine Generals' signature powers (fireline-heroes-design.md §5, D1; src/sim/doctrine.ts) --
+/** Each doctrine General's signature power. */
+export const DOCTRINE_POWER: Record<GeneralId, SupportPower> = { hale: 'laststand', voss: 'ironcolumn', kade: 'feint', ilse: 'jamming', marlow: 'airlift', reyes: 'ambush' };
+/** The signature powers, in General order. */
+export const DOCTRINE_POWERS: SupportPower[] = ['laststand', 'ironcolumn', 'feint', 'jamming', 'airlift', 'ambush'];
+/** A signature power is first ready this many ticks into the battle (five minutes). */
+export const DOCTRINE_FIRST_CHARGE = 3000;
+/** Signature powers that need no point: they fire at once from the power bar. */
+export const DOCTRINE_INSTANT: SupportPower[] = ['laststand', 'ironcolumn'];
+/** Last Stand: how long it holds (30 seconds). */
+export const LAST_STAND_TICKS = 300;
+/** Last Stand: damage taken times this by the side's units and structures on its own ground. */
+export const LAST_STAND_TAKEN = 0.6;
+/** "Your own ground": within this many tiles of one of the side's structures (walls do not count). */
+export const DOCTRINE_GROUND_RANGE = 12;
+/** Iron Column: how long it lasts (20 seconds). */
+export const IRON_COLUMN_TICKS = 200;
+/** Iron Column: the side's vehicles' speed times this. */
+export const IRON_COLUMN_SPEED = 1.25;
+/** Iron Column: every IRON_COLUMN_REPAIR_TICKS each of the side's vehicles mends this share of its health. */
+export const IRON_COLUMN_REPAIR = 0.015;
+export const IRON_COLUMN_REPAIR_TICKS = 10;
+/** Feint: how many phantom tanks march. */
+export const FEINT_PHANTOMS = 8;
+/** Feint: they appear this many tiles short of the point (or at the side's own base, if nearer) and march on it. */
+export const FEINT_SPAWN_DISTANCE = 24;
+/** Feint: a phantom fades after this long (60 seconds), on reaching the point, or on contact. */
+export const PHANTOM_TICKS = 600;
+/** Feint: an enemy unit or structure within this many tiles of a phantom dispels it. */
+export const PHANTOM_FADE_RANGE = 2.5;
+/** Feint: phantoms within this many tiles of an enemy structure set off that side's alert (unless it sees through them). */
+export const PHANTOM_ALERT_RANGE = 14;
+/** Radar Jamming: how long the target's radar and recon stay dark (30 seconds). */
+export const JAMMING_TICKS = 300;
+/** Radar Jamming: the target's anti-air within POWERS.jamming.radius of the point reloads this many times slower. */
+export const JAMMING_RELOAD = 2;
+/** Radar Jamming: a target with a working Intelligence Centre suffers this share of it (time and reload alike). */
+export const JAMMING_INTEL_SHARE = 0.5;
+/** A signature power charges at this rate while its side's field General is down. */
+export const DOCTRINE_DOWN_RATE = 0.5;
+
+// ---- Doctrine talents (fireline-heroes-design.md §5, D2; src/sim/doctrineTalents.ts) -------------
+/** The first talent is offered at the side's first enemy structure destroyed, or at this tick (ten minutes), whichever comes first. */
+export const TALENT_FIRST_TICKS = 6000;
+/** The second is offered at TALENT_SECOND_KILLS kills, or at this tick (25 minutes), once the first is taken. */
+export const TALENT_SECOND_TICKS = 15000;
+export const TALENT_SECOND_KILLS = 30;
+/** An offer left unchosen this long (90 seconds) takes its first talent. */
+export const TALENT_CHOOSE_TICKS = 900;
+/** Hale, Unbroken: Last Stand holds this long (45 seconds) instead of LAST_STAND_TICKS. */
+export const HALE_UNBROKEN_TICKS = 450;
+/** Hale, Mortar and stone: while Last Stand holds, every MORTAR_MEND_TICKS each of the side's structures mends this share of its health. */
+export const MORTAR_MEND = 0.01;
+export const MORTAR_MEND_TICKS = 10;
+/** Hale, Masons: defences cost this times their price (instead of the doctrine's 0.8). */
+export const HALE_MASONS_COST = 0.65;
+/** Hale, Staff college: support powers recharge in this times the time (instead of the doctrine's 0.9). */
+export const HALE_STAFF_COOLDOWN = 0.8;
+/** Voss, Field workshops: Iron Column mends this many times IRON_COLUMN_REPAIR. */
+export const VOSS_WORKSHOP_REPAIR_MUL = 2;
+/** Voss, Long column: Iron Column lasts this long (30 seconds) instead of IRON_COLUMN_TICKS. */
+export const VOSS_LONG_COLUMN_TICKS = 300;
+/** Voss, Heavy foundries: the doctrine's armour costs this times its price (instead of 0.85). */
+export const VOSS_FOUNDRIES_COST = 0.75;
+/** Voss, Supply lines: harvesting at this rate (the doctrine's 0.9 lifted). */
+export const VOSS_SUPPLY_HARVEST = 1;
+/** Kade, Grand deception: this many phantom tanks march instead of FEINT_PHANTOMS. */
+export const KADE_DECEPTION_PHANTOMS = 12;
+/** Kade, Long shadows: phantoms last this long (90 seconds) and set off the alert from KADE_SHADOWS_ALERT_RANGE tiles. */
+export const KADE_SHADOWS_TICKS = 900;
+export const KADE_SHADOWS_ALERT_RANGE = 20;
+/** Kade, Lightning: every queue works this much faster (instead of the doctrine's 1.1). */
+export const KADE_LIGHTNING_BUILD = 1.2;
+/** Kade, Tempo: support powers recharge in this times the time (instead of the doctrine's 0.85). */
+export const KADE_TEMPO_COOLDOWN = 0.75;
+/** Ilse, Deep jamming: the radar stays dark this long (45 seconds) instead of JAMMING_TICKS. */
+export const ILSE_DEEP_JAM_TICKS = 450;
+/** Ilse, Wide jamming: the anti-air within this many tiles of the point is slowed, instead of POWERS.jamming.radius. */
+export const ILSE_WIDE_JAM_RADIUS = 12;
+/** Ilse, Air wing: aircraft cost this times their price (instead of the doctrine's 0.9). */
+export const ILSE_AIRWING_COST = 0.8;
+/** Ilse, Quick turnaround: aircraft rearm in this times the time (instead of the doctrine's 0.8). */
+export const ILSE_TURNAROUND_REARM = 0.65;
+/** The computer fights in its General's style (D3, characters.ts): its army weights the doctrine's cheaper kinds by this. */
+export const DOCTRINE_MIX_LEAN = 1.5;
+
+// heroes:D4 begin. Rivalries and intercepted orders (fireline-heroes-design.md §5 D4, rivals.ts), behind
+// setup.generalCommand.
+/** Each doctrine General's rival: killing the rival's field General readies your signature power and sets theirs back. */
+export const GENERAL_RIVALS: Record<GeneralId, GeneralId> = { hale: 'kade', kade: 'hale', voss: 'ilse', ilse: 'voss', marlow: 'reyes', reyes: 'marlow' };
+/** The rival's signature power is set back this many ticks (a minute) when its field General falls to you. */
+export const DOCTRINE_RIVAL_SETBACK = 600;
+/** The computer commits an aimed signature power this long (a minute) before it calls it... */
+export const DOCTRINE_COMMIT_TICKS = 600;
+/** ...these powers (the instant ones answer the moment, and are never committed ahead)... */
+export const DOCTRINE_COMMITTED: SupportPower[] = ['feint', 'jamming', /* heroes:D6 */ 'airlift'];
+/** ...and a committed plan it has not called this long after its hour is given up. */
+export const DOCTRINE_PLAN_GRACE = 600;
+// heroes:D4 end.
+
+// heroes:D6 begin. Two more doctrine Generals (fireline-heroes-design.md §5 D6, doctrine.ts).
+/** Marlow, Airlift: up to this many of the side's ground troops near its base are flown to the point... */
+export const AIRLIFT_UNITS = 6;
+/** ...those within this many tiles of its base's middle (never haulers, trucks, the General or a hero)... */
+export const AIRLIFT_GATHER = 12;
+/** ...landing on open ground no nearer than this to an enemy structure. */
+export const AIRLIFT_ENEMY_GAP = 8;
+/** Reyes, Ambush: for this long (30 seconds)... */
+export const REYES_AMBUSH_TICKS = 300;
+/** ...the side's infantry within the power's radius of the point deal this times the damage... */
+export const AMBUSH_DAMAGE = 1.3;
+/** ...and enemy ground units there move at this share of their speed, unless their Spy or Intelligence Centre has seen the ambush. */
+export const AMBUSH_SLOW = 0.7;
+/** Marlow, Heavy lift: the Airlift carries this many instead of AIRLIFT_UNITS. */
+export const MARLOW_HEAVY_LIFT = 10;
+/** Marlow, Hot landing: the Airlift lands this near enemy structures instead of AIRLIFT_ENEMY_GAP. */
+export const MARLOW_HOT_GAP = 4;
+/** Marlow, Depots: haulers and Supply Trucks this much of their price (40% off instead of 25%). */
+export const MARLOW_DEPOTS_COST = 0.6;
+/** Marlow, Quartermaster: harvesting this much faster (12% instead of 5%). */
+export const MARLOW_QUARTERMASTER_HARVEST = 1.12;
+/** Reyes, Killing ground: the Ambush covers this many tiles instead of POWERS.ambush.radius. */
+export const REYES_KILLZONE_RADIUS = 12;
+/** Reyes, Long wait: the Ambush lasts this long (45 seconds) instead of REYES_AMBUSH_TICKS. */
+export const REYES_LONG_WAIT_TICKS = 450;
+/** Reyes, Militia: fighting infantry this much of their price (25% off instead of 15%). */
+export const REYES_MILITIA_COST = 0.75;
+/** Reyes, Networks: support powers recharge this much sooner (20% instead of 10%). */
+export const REYES_NETWORKS_COOLDOWN = 0.8;
+// heroes:D6 end.
+
+// heroes:D5 begin. Renown in Grand War (fireline-heroes-design.md §5 D5, renown.ts), in a war begun with
+// field Generals on.
+/** Renown for an enemy structure destroyed... */
+export const RENOWN_STRUCTURE = 1;
+/** ...for a city destroyed, or a town taken... */
+export const RENOWN_CITY = 5;
+/** ...and for an enemy field General killed or taken prisoner. */
+export const RENOWN_GENERAL = 10;
+/** A Spy's assassination costs the assassin's side this much renown, and earns none. */
+export const RENOWN_ASSASSIN = 10;
+/** Renown runs from 0 to this. */
+export const RENOWN_MAX = 100;
+/** At this renown weaker powers (by strength) fear the side... */
+export const RENOWN_FEAR = 40;
+/** ...wanting war on it this much less... */
+export const RENOWN_FEAR_WAR = 20;
+/** ...and scoring its ceasefires and trade pacts this much higher. */
+export const RENOWN_FEAR_TERMS = 15;
+// heroes:D5 end.
 
 /** Cruise missile: damage at the centre (half at the edge of POWERS.cruise.radius). Lands FLIGHT_TICKS.cruise after the call. */
 export const CRUISE_DAMAGE = 650;
@@ -2921,6 +3359,19 @@ export interface SkirmishSetup {
    * older setups, which normaliseSetup reads as every seat null.
    */
   generalPicks?: (GeneralId | null)[];
+  /**
+   * Doctrine Generals' command (fireline-heroes-design.md §5): each doctrine General's signature power
+   * (D1) and the rounds after it. Advanced tech only, and kept by normaliseSetup only with a doctrine
+   * pick or Generals on. Absent on older setups, which read as false.
+   */
+  generalCommand?: boolean;
+  /**
+   * The field General's command post (fireline-heroes-design.md §4 F5, commandPost.ts): he may be posted
+   * in his Command Yard or a Comms Uplink, with a wider, lighter aura and radio orders round powered
+   * Uplinks. Kept by normaliseSetup only with Generals on (advanced tech). Absent on older setups, which
+   * read as false.
+   */
+  commandPost?: boolean;
   /**
    * Industry (2026-11-21, fireline-design.md): fuel and alloys beside credits. Fuel Wells pump fuel
    * from ore fields, Foundries smelt credits and fuel into alloys, and vehicles, ships and aircraft
@@ -3175,6 +3626,8 @@ export const DEFAULT_SETUP: SkirmishSetup = {
   heroes: false,
   generals: false,
   generalPicks: [null, null],
+  generalCommand: false,
+  commandPost: false,
   industry: false,
   supply: false,
   territory: false,
@@ -3238,6 +3691,8 @@ export const LEGACY_SETUP: SkirmishSetup = {
   heroes: false,
   generals: false,
   generalPicks: [null, null],
+  generalCommand: false,
+  commandPost: false,
   industry: false,
   supply: false,
   territory: false,
@@ -3290,6 +3745,8 @@ const grandSetup = (sides: 2 | 3 | 4, size: MapSize, pace: GamePace, grand: Gran
   heroes: false,
   generals: false,
   generalPicks: Array.from({ length: sides }, () => null),
+  generalCommand: false,
+  commandPost: false,
   industry: true,
   supply: true,
   territory: true,
@@ -3447,7 +3904,7 @@ export const FORGED_TICKS = 3000;
 /** Most a Spy steals from a Refinery, and the share of the enemy's credits taken. */
 export const SPY_STEAL_MAX = 1500;
 export const SPY_STEAL_SHARE = 0.5;
-/** Share of a Command Yard's full health a demolition charge takes (anything else is destroyed). */
+/** Share of a Command Yard's full health each demolition charge takes (anything else is destroyed; CHARGE_HQ_CHARGES together destroy it). */
 export const CHARGE_HQ_SHARE = 0.6;
 /** Overdrive: speed multiplier and reload multiplier while it lasts. */
 export const OVERDRIVE_SPEED = 1.5;
@@ -4679,10 +5136,16 @@ export function heroRecruitCost(kind: HeroKind, fallen: boolean): number {
 // round6:B end.
 
 /** The four doctrine Generals, two to an army. Their perks and powers are workstream C's GENERALS. */
-export type GeneralId = 'hale' | 'voss' | 'kade' | 'ilse';
-export const GENERAL_IDS: GeneralId[] = ['hale', 'voss', 'kade', 'ilse'];
+export type GeneralId = 'hale' | 'voss' | 'kade' | 'ilse' | /* heroes:D6 */ 'marlow' | 'reyes';
+/** Every doctrine General, three to an army. heroes:D6 appended Marlow and Reyes. */
+export const GENERAL_IDS: GeneralId[] = ['hale', 'voss', 'kade', 'ilse', 'marlow', 'reyes'];
+/**
+ * heroes:D6. The four Generals before D6: the seeded draw for a computer seat left on Any picks among
+ * these unless setup.generalCommand is on, so a battle made before D6 draws the same General.
+ */
+export const ORIGINAL_GENERAL_IDS: GeneralId[] = ['hale', 'voss', 'kade', 'ilse'];
 /** Which army each General serves: a seat may pick only its own army's. */
-export const GENERAL_FACTION: Record<GeneralId, Faction> = { hale: 'meridian', voss: 'meridian', kade: 'ashen', ilse: 'ashen' };
+export const GENERAL_FACTION: Record<GeneralId, Faction> = { hale: 'meridian', voss: 'meridian', kade: 'ashen', ilse: 'ashen', marlow: 'meridian', reyes: 'ashen' };
 
 // round6:C begin. Generals (fireline-round6-design.md, workstream C): GENERALS (names, perks, power
 // tweaks), the aura's numbers and the replacement cooldown.
@@ -4762,6 +5225,31 @@ export const GENERALS: Record<GeneralId, GeneralSpec> = {
     airCostMul: 0.9,
     rearmMul: 0.8,
   },
+  // heroes:D6. Two more Generals (fireline-heroes-design.md §5 D6).
+  marlow: {
+    name: 'General Marlow',
+    doctrine: 'Logistics',
+    faction: 'meridian',
+    blurb: 'Haulers and Supply Trucks 25% cheaper; harvesting 5% faster.',
+    harvestMul: 1.05,
+    buildSpeedMul: 1,
+    powerCooldownMul: 1,
+    costs: { hauler: 0.75, supplytruck: 0.75 },
+    airCostMul: 1,
+    rearmMul: 1,
+  },
+  reyes: {
+    name: 'General Reyes',
+    doctrine: 'Partisan',
+    faction: 'ashen',
+    blurb: 'Fighting infantry (not Medics, heroes or the General) 15% cheaper; support powers recharge 10% sooner.',
+    harvestMul: 1,
+    buildSpeedMul: 1,
+    powerCooldownMul: 0.9,
+    costs: { rifleman: 0.85, rocketeer: 0.85, grenadier: 0.85, skyhunter: 0.85, sapper: 0.85, marksman: 0.85, mgteam: 0.85, mortarteam: 0.85, atteam: 0.85, shocktrooper: 0.85 },
+    airCostMul: 1,
+    rearmMul: 1,
+  },
 };
 
 /** The field General's command aura: its reach in tiles, and how often it is worked out (ticks). */
@@ -4776,6 +5264,128 @@ export const GENERAL_REPLACE_TICKS = 1200;
 export const GENERAL_RETREAT_BELOW = 0.4;
 export const GENERAL_RETURN_AT = 0.75;
 // round6:C end.
+
+// heroes:F1 begin. The field General's orders (fireline-heroes-design.md §4 F1, generalOrders.ts),
+// behind setup.generals like the rest of the field General.
+/** A field order: Hold the line, Charge or Rally. */
+export type GeneralOrderKind = 'hold' | 'charge' | 'rally';
+export const GENERAL_ORDER_KINDS: GeneralOrderKind[] = ['hold', 'charge', 'rally'];
+export const GENERAL_ORDER_NAMES: Record<GeneralOrderKind, string> = { hold: 'Hold the line', charge: 'Charge', rally: 'Rally' };
+/** A field order reaches the General's own ground units within this many tiles of him. */
+export const GENERAL_ORDER_RANGE = 8;
+/** One cooldown shared by the three orders: ticks after one before the next (90 seconds). */
+export const GENERAL_ORDER_CD = 900;
+/** Hold the line: 20 seconds of damage taken times HOLD_TAKEN, no suppression, and HOLD_SPEED of the speed. */
+export const HOLD_TICKS = 200;
+export const HOLD_TAKEN = 0.75;
+export const HOLD_SPEED = 0.5;
+/** Charge: 15 seconds of CHARGE_SPEED times the speed, and CHARGE_DAMAGE times the damage dealt and CHARGE_TAKEN times the damage taken. */
+export const CHARGE_TICKS = 150;
+export const CHARGE_SPEED = 1.3;
+export const CHARGE_DAMAGE = 1.15;
+export const CHARGE_TAKEN = 1.15;
+/** Rally, at once: suppression cleared, and infantry healed by this share of their full health. */
+export const RALLY_HEAL = 0.15;
+/** How long the order's ring shows round the General on the battle screen (three seconds). */
+export const GENERAL_ORDER_RING_TICKS = 30;
+// heroes:F1 end.
+
+// heroes:F2 begin. The field General's rank and choices (fireline-heroes-design.md §4 F2, generalRank.ts).
+/** A talent the General picks at a rank: one of two at each. */
+export type GeneralTalent = 'wide' | 'iron' | 'staff' | 'dig' | 'inspiring' | 'old';
+/** Merit (the price of enemy units killed by his units inside his aura) for ranks one, two and three. */
+export const GENERAL_RANK_MERIT = [1500, 4500, 10000];
+/** The two talents offered at each rank, rank one first. */
+export const GENERAL_TALENT_CHOICES: [GeneralTalent, GeneralTalent][] = [
+  ['wide', 'iron'],
+  ['staff', 'dig'],
+  ['inspiring', 'old'],
+];
+export const GENERAL_TALENT_NAMES: Record<GeneralTalent, string> = {
+  wide: 'Wide command',
+  iron: 'Iron will',
+  staff: 'Staff officers',
+  dig: 'Dig in',
+  inspiring: 'Inspiring',
+  old: 'Old soldier',
+};
+/** Wide command: his aura reaches this many tiles (GENERAL_AURA_RANGE without it). */
+export const GENERAL_WIDE_RANGE = 9;
+/** Iron will: the General himself takes this share of every hit. */
+export const GENERAL_IRON_TAKEN = 0.7;
+/** Staff officers: ticks between his field orders (GENERAL_ORDER_CD without it; 54 seconds). */
+export const GENERAL_STAFF_CD = 540;
+/** Dig in: his units inside his aura and not on the move take this share of every hit. */
+export const GENERAL_DIG_TAKEN = 0.85;
+/** Inspiring: inside his aura, damage times this and the time between shots times GENERAL_INSPIRING_RELOAD (in place of the plain aura's). */
+export const GENERAL_INSPIRING_DAMAGE = 1.2;
+export const GENERAL_INSPIRING_RELOAD = 0.8;
+/** Old soldier: he mends this share of his full health every GENERAL_OLD_HEAL_TICKS, and his units' kills inside his aura count twice toward their veterancy. */
+export const GENERAL_OLD_HEAL = 0.02;
+export const GENERAL_OLD_HEAL_TICKS = 20;
+// heroes:F2 end.
+
+// heroes:F3 begin. Morale (fireline-heroes-design.md §4 F3, generalRank.ts).
+/** Steady: inside his aura, suppression wears off this many times as fast. */
+export const GENERAL_STEADY_DECAY = 2;
+/** When he falls, his ground units within this many tiles of him waver... */
+export const GENERAL_WAVER_RANGE = 8;
+/** ...for this many ticks (30 seconds)... */
+export const GENERAL_WAVER_TICKS = 300;
+/** ...with the time between their shots times this, and, with Infantry Command, their infantry pinned down. */
+export const GENERAL_WAVER_RELOAD = 1.25;
+// heroes:F3 end.
+
+// heroes:F4 begin. The bodyguard (fireline-heroes-design.md §4 F4, bodyguard.ts), behind setup.generals.
+/** Members of the General's own squad within this many tiles of him are his guards... */
+export const GENERAL_GUARD_RANGE = 1.5;
+/** ...and between them take this share of every hit on him, split evenly. */
+export const GENERAL_GUARD_SHARE = 0.5;
+/** With at least this many guards round him, a Spy's assassination fails and blows the Spy's cover. */
+export const GENERAL_GUARDS_FOIL = 2;
+/** The computer keeps its General boxed for this long after it last saw an enemy Spy (three minutes)... */
+export const GENERAL_AI_BOX_MEMORY = 1800;
+/** ...forming the box at most this often (30 seconds)... */
+export const GENERAL_AI_BOX_EVERY = 300;
+/** ...from at most this many of its armed ground units within GENERAL_AI_BOX_REACH tiles of him. */
+export const GENERAL_AI_BOX_GUARDS = 4;
+export const GENERAL_AI_BOX_REACH = 10;
+// heroes:F4 end.
+
+// heroes:F5 begin. The command post and radio range (fireline-heroes-design.md §4 F5, commandPost.ts),
+// behind setup.commandPost (which needs setup.generals).
+/** The structures he may be posted in: his Command Yard or a Comms Uplink. */
+export const GENERAL_POST_KINDS: readonly BuildingKind[] = ['hq', 'uplink'];
+/** He is posted from no further than this many tiles from the structure's footprint. */
+export const GENERAL_POST_REACH = 3;
+/** Posted, his aura reaches this many tiles from the structure's middle... */
+export const GENERAL_POST_AURA_RANGE = 14;
+/** ...at a lighter strength: damage times this, and the time between shots times GENERAL_POST_AURA_RELOAD. */
+export const GENERAL_POST_AURA_DAMAGE = 1.05;
+export const GENERAL_POST_AURA_RELOAD = 0.95;
+/** Posted, his field orders also reach every ground unit of his within this many tiles of one of his powered Uplinks. */
+export const GENERAL_RADIO_RANGE = 20;
+/** A Spy in his Command Yard or an Uplink cuts the post's line for this long (45 seconds): no aura, no orders. */
+export const GENERAL_LINE_CUT_TICKS = 450;
+/** The post destroyed or taken, he is thrown out at no more than this share of his health. */
+export const GENERAL_POST_THROWN_HP = 0.5;
+// heroes:F5 end.
+
+// heroes:G0.5 begin. Prisoners (fireline-heroes-design.md G0.5 and F6, prisoners.ts).
+/** F6: a field General falling within this many tiles of enemy infantry is taken prisoner instead... */
+export const PRISON_TAKE_RANGE = 3;
+/** ...provided no unit of his own team (on the ground) stands within this many tiles of him. */
+export const PRISON_ALONE_RANGE = 4;
+/** A prisoner freed walks out at this share of his full health. */
+export const PRISON_FREED_HP = 0.5;
+/** The computer's raid on a prison holding its General: at most this many units, never fewer than PRISON_RAID_MIN. */
+export const PRISON_RAID_SIZE = 6;
+export const PRISON_RAID_MIN = 3;
+/** The computer tries a raid again this often while its General is held (three minutes). */
+export const PRISON_RAID_EVERY = 1800;
+/** The computer waits this long after its General is taken before it trains a replacement and gives him up (six minutes). */
+export const PRISON_AI_WAIT = 3600;
+// heroes:G0.5 end.
 
 /** Round 6, workstream D: the shapes a group can move in. */
 export type FormationShape = 'line' | 'column' | 'wedge' | 'box';

@@ -1,6 +1,12 @@
+import { doctrineBlurb } from './Generals';
+import { signatureOf } from '../sim/doctrine';
 import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { abilityCooldown, abilityProblem, heroUnit } from '../sim/mission';
 import { maxHpOf, perksFor } from '../sim/state';
+import { engineerStatus } from '../sim/engineers';
+import { commandoStatus, satchelsOf } from '../sim/commandos';
+import { taskLine } from '../sim/bridges';
+import { aceStatus } from '../sim/ace';
 import { airCommandOn, armourCommandOn, infantryCommandOn, navalCommandOn } from '../sim/fortify';
 import {
   BUILDINGS,
@@ -14,10 +20,13 @@ import {
   MISSION_STRUCTURE_POWERS,
   SKIRMISH_POWERS,
   TICKS_PER_SECOND,
+  ACE_DREAD_MARKS,
+  ACE_REPAINT_TICKS,
   UNITS,
   type BuildingKind,
   type HeroKind,
   type SupportPower,
+  DOCTRINE_INSTANT,
 } from '../sim/rules';
 import type { GameState, ObjectiveRuntime, Unit } from '../sim/types';
 import { HeroPortrait } from './CampaignArt';
@@ -31,7 +40,12 @@ import { HeroPortrait } from './CampaignArt';
 export const HERO_KEYS = ['z', 'x', 'c', 'v'] as const;
 export const POWER_ORDER: SupportPower[] = ['recon', 'barrage', 'reinforce', 'paradrop', 'irondome', 'cruise', 'missile', /* Air Command */ 'airstrike', /* Infantry Command */ 'rangers', /* Armour Command */ 'smoke', /* Naval Command */ 'bombard'];
 
-export type Targeting = { kind: 'ability'; heroId: number; hero: HeroKind } | { kind: 'power'; power: SupportPower } | null;
+export type Targeting =
+  | { kind: 'ability'; heroId: number; hero: HeroKind }
+  | { kind: 'power'; power: SupportPower }
+  /** heroes:C3. The Commando's Paint (key G): a click on the point to paint (commandos.ts). */
+  | { kind: 'paint'; heroId: number }
+  | null;
 
 /** A hero's name mid-sentence: "the Spy". */
 export const heroName = (k: HeroKind) => UNITS[k].name.replace(/^The /, 'the ');
@@ -53,6 +67,8 @@ export function levelProgress(xp: number, level: number): number {
 /** Why the ability button is unusable right now, or null. Building-target abilities only need a target later. */
 export function abilityBlock(s: GameState, u: Unit): string | null {
   const kind = u.kind as HeroKind;
+  // The Commando (commandos.ts, C1): his cooldown is the next satchel; Detonate wants only a charge in reach.
+  if (kind === 'commando') return abilityProblem(s, 0, u.id);
   if (u.hero && u.hero.abilityCd > 0) return `Ready in ${Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s`;
   if (HERO_ABILITY[kind].target === 'none') return abilityProblem(s, 0, u.id);
   return null;
@@ -280,6 +296,16 @@ function ObjectiveRow({
   );
 }
 
+/** The Ace's colours button's title (ace.ts): what she wears, and what a press does. */
+function paintTitle(h: NonNullable<GameState['units'][number]['hero']>): string {
+  const n = h.marks ?? 0;
+  const now = h.painted
+    ? `Painted: her ${n} kill marks show${n >= ACE_DREAD_MARKS ? ', and enemy troops near her who see her waver' : ` (at ${ACE_DREAD_MARKS} the enemy near her wavers)`}, but the enemy knows her and goes for her.`
+    : `Plain colours: the enemy takes her for an ordinary Tank until three hits in ten seconds give her away. ${n} kill mark${n === 1 ? '' : 's'}.`;
+  if (h.repaint !== undefined) return `${now} Repainting: press to stop.`;
+  return `${now} Press to repaint her ${h.painted ? 'plain' : 'with her marks'}, standing still for ${ACE_REPAINT_TICKS / TICKS_PER_SECOND} seconds.`;
+}
+
 export function HeroBar({
   s,
   heroes,
@@ -287,6 +313,7 @@ export function HeroBar({
   targeting,
   onSelect,
   onAbility,
+  onPaint,
 }: {
   s: GameState;
   /** Heroes fielded in this mission, in bar order, fallen ones included. */
@@ -295,6 +322,8 @@ export function HeroBar({
   targeting: Targeting;
   onSelect: (kind: HeroKind) => void;
   onAbility: (kind: HeroKind) => void;
+  /** The Ace's kill marks (ace.ts): repaint her (painted marks or plain colours), by unit id. Absent: no button. */
+  onPaint?: (id: number) => void;
 }) {
   if (!heroes.length) return null;
   return (
@@ -324,6 +353,10 @@ export function HeroBar({
         const sweep = u.hero.abilityCd > 0 ? Math.min(1, u.hero.abilityCd / cdFull) : 0;
         const aiming = targeting?.kind === 'ability' && targeting.heroId === u.id;
         const busy = u.hero.active;
+        // The Engineer's errand and sweep (fireline-heroes-design.md E1, E2): mending, on his way, sweeping.
+        // The Commando's satchels and charges set (commandos.ts, C1).
+        // The Ace on foot, remounting or about to be taken (ace.ts, A2).
+        const doing = taskLine(u) ?? engineerStatus(s, u) ?? commandoStatus(s, u) ?? aceStatus(s, u);
         return (
           <div key={kind} className="fl-hero-slot" data-selected={selected.has(u.id) ? '1' : '0'} data-testid={`hero-${kind}`}>
             <button
@@ -357,6 +390,7 @@ export function HeroBar({
               className="fl-ability"
               data-ready={block ? '0' : '1'}
               data-testid={`ability-${kind}`}
+              data-satchels={kind === 'commando' ? satchelsOf(u) : undefined}
               aria-pressed={aiming}
               disabled={!!block}
               onClick={() => onAbility(kind)}
@@ -364,9 +398,29 @@ export function HeroBar({
               style={{ '--sweep': `${Math.round(sweep * 360)}deg` } as CSSProperties}
             >
               <span>{ab.name}</span>
-              {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
-              {!busy && u.hero.abilityCd > 0 && <small>{Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s</small>}
+              {busy && <small>{busy.kind === 'capture' ? `Capturing ${Math.round(busy.progress * 100)}%` : busy.kind === 'plant' ? `Planting ${Math.round(busy.progress * 100)}%` : /* heroes:E3 */ busy.kind === 'rig' ? `Rigging ${Math.round(busy.progress * 100)}%` : busy.kind === 'unrig' ? `Defusing ${Math.round(busy.progress * 100)}%` : busy.kind === 'reverse' ? `Dismantling ${Math.round(busy.progress * 100)}%` : 'Active'}</small>}
+              {!busy && (u.hero.abilityCd > 0 || doing) && (
+                <small>{[u.hero.abilityCd > 0 ? `${Math.ceil(u.hero.abilityCd / TICKS_PER_SECOND)}s` : null, doing].filter(Boolean).join(' · ')}</small>
+              )}
             </button>
+            {kind === 'ace' && onPaint && (
+              <button
+                type="button"
+                className="fl-ability fl-ace-paint"
+                data-ready="1"
+                data-testid="ace-paint"
+                data-painted={u.hero.painted ? '1' : '0'}
+                aria-pressed={u.hero.repaint !== undefined}
+                disabled={!!u.hero.afoot}
+                onClick={() => onPaint(u.id)}
+                title={u.hero.afoot ? 'On foot, the Ace has no tank to paint: walk her home to remount.' : paintTitle(u.hero)}
+              >
+                <span>{u.hero.painted ? 'Painted' : 'Plain'}</span>
+                <small>
+                  {u.hero.repaint !== undefined ? `Repainting ${Math.round((u.hero.repaint / ACE_REPAINT_TICKS) * 100)}%` : `${u.hero.marks ?? 0} mark${u.hero.marks === 1 ? '' : 's'}`}
+                </small>
+              </button>
+            )}
           </div>
         );
       })}
@@ -390,6 +444,14 @@ export const POWER_SHORT: Record<SupportPower, string> = {
   rangers: 'Rangers',
   smoke: 'Smoke',
   bombard: 'Bombard',
+  // Doctrine Generals' signature powers (doctrine.ts).
+  laststand: 'Stand',
+  ironcolumn: 'Column',
+  feint: 'Feint',
+  jamming: 'Jam',
+  // heroes:D6.
+  airlift: 'Airlift',
+  ambush: 'Ambush',
 };
 
 /** The support-power buttons' wrapper: the console's Support drawer, or bare in a phone's strip. */
@@ -491,6 +553,9 @@ export function SkirmishPowerBar({
   const list = (Object.entries(SKIRMISH_POWERS) as [SupportPower, BuildingKind][]).filter(
     ([p]) => (p !== 'airstrike' || air) && (p !== 'rangers' || foot) && (p !== 'smoke' || armour) && (p !== 'bombard' || naval) && (!compact || p in MISSION_STRUCTURE_POWERS || mine[p] !== undefined),
   );
+  // Doctrine Generals (doctrine.ts): the side's signature power, first, under its General's name. It needs no structure.
+  const sig = signatureOf(s, 0);
+  if (sig) list.unshift([sig, 'hq']);
   return (
     <PowerGroup compact={compact} testid="skirmish-power-bar" many={list.length > 4}>
       {list.map(([p, from]) => {
@@ -498,8 +563,9 @@ export function SkirmishPowerBar({
         const cd = mine[p] ?? 0;
         const full = Math.max(1, POWERS[p].cooldown);
         const sweep = held && cd > 0 ? Math.min(1, cd / full) : 0;
+        const instant = DOCTRINE_INSTANT.includes(p);
         const title = held
-          ? `${POWERS[p].name}. ${POWERS[p].blurb}${cd > 0 ? ` Ready in ${Math.ceil(cd / TICKS_PER_SECOND)}s.` : ' Click, then click the map.'}`
+          ? `${POWERS[p].name}. ${p === sig ? doctrineBlurb(p) : POWERS[p].blurb}${cd > 0 ? ` Ready in ${Math.ceil(cd / TICKS_PER_SECOND)}s.` : instant ? ' Click to call it.' : ' Click, then click the map.'}`
           : `${POWERS[p].name}. ${POWERS[p].blurb} Build a ${BUILDINGS[from].name} to gain it; it charges once built.`;
         return (
           <button
@@ -507,6 +573,7 @@ export function SkirmishPowerBar({
             type="button"
             className="fl-power"
             data-testid={`power-${p}`}
+            data-signature={p === sig ? '1' : undefined}
             data-held={held ? '1' : '0'}
             data-ready={held && cd <= 0 ? '1' : '0'}
             aria-pressed={targeting?.kind === 'power' && targeting.power === p}

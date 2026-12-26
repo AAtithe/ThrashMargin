@@ -35,6 +35,9 @@ import {
   GAME_PACES,
   GENERAL_FACTION,
   GENERALS,
+  // heroes:F7.
+  GENERAL_AURA_RANGE,
+  GENERAL_ORDER_CD,
   GRAND_PRESETS,
   GRAND_PRESET_BLURBS,
   GRAND_PRESET_NAMES,
@@ -156,6 +159,8 @@ export default function Lobby() {
   // Production chains (2026-12-19): opt-in for a Grand War; the presets keep them off.
   const [grandChains, setGrandChains] = useState(false);
   const [grandHeroes, setGrandHeroes] = useState(false);
+  // heroes:F7. The field General in a Grand War: opt-in like Heroes; the presets keep it off.
+  const [grandGenerals, setGrandGenerals] = useState(false);
   // Its own busy flag: one shared with the battle's Begin put a busy ring on both buttons.
   const [grandBusy, setGrandBusy] = useState(false);
   const beginGrand = async () => {
@@ -163,7 +168,7 @@ export default function Lobby() {
     setGrandBusy(true);
     setRefused(null);
     try {
-      const id = await create(grandName.trim() || 'The Grand War', { seed: freshSeed(), difficulty: grandLevel, setup: grandChains || grandHeroes ? { ...GRAND_PRESETS[grandPreset], ...(grandChains ? { chains: true } : {}), ...(grandHeroes ? { heroes: true } : {}) } : GRAND_PRESETS[grandPreset] });
+      const id = await create(grandName.trim() || 'The Grand War', { seed: freshSeed(), difficulty: grandLevel, setup: grandChains || grandHeroes || grandGenerals ? { ...GRAND_PRESETS[grandPreset], ...(grandChains ? { chains: true } : {}), ...(grandHeroes ? { heroes: true } : {}), ...(grandGenerals ? { generals: true } : {}) } : GRAND_PRESETS[grandPreset] });
       if (id) navigate(`/game/${id}`);
       else setRefused('grand');
     } finally {
@@ -466,6 +471,7 @@ export default function Lobby() {
                 <Order k="Trade">Convoys between cities, paid on arrival</Order>
                 <Order k="Chains">{grandChains ? 'On: rubber, rations and parts, and cargo on trade routes' : 'Off'}</Order>
                 <Order k="Heroes">{grandHeroes ? 'On: the Spy can turn a rival commander' : 'Off'}</Order>
+                <Order k="Generals">{grandGenerals ? 'On: a field General each, with Hold the line, Charge and Rally' : 'Off'}</Order>
                 <Order k="Victory">Conquest, or dominion over the cities</Order>
               </ul>
               <div className="fl-setup-field" data-testid="grand-chains-field">
@@ -495,6 +501,21 @@ export default function Lobby() {
                 <p className="fl-setup-note">
                   {grandHeroes
                     ? 'On: an Academy recruits the Spy, Commando, Engineer and Ace, and the Spy comes from an Intelligence Centre. A Spy who gets into a rival\'s Command Yard turns its commander: a ceasefire at once, and for five minutes it leans your way. If they find his listening post there, it ends and they trust you less. New, and not yet balanced for a Grand War.'
+                    : 'Off: the Grand War as it was balanced.'}
+                </p>
+              </div>
+              <div className="fl-setup-field" data-testid="grand-generals-field">
+                <Label>Generals</Label>
+                <div className="fl-seg" role="radiogroup" aria-label="Generals">
+                  {[false, true].map(on => (
+                    <button key={on ? 'on' : 'off'} type="button" role="radio" aria-checked={grandGenerals === on} data-testid={`grand-generals-${on ? 'on' : 'off'}`} onClick={() => setGrandGenerals(on)}>
+                      {on ? 'On' : 'Off'}
+                    </button>
+                  ))}
+                </div>
+                <p className="fl-setup-note">
+                  {grandGenerals
+                    ? `On: every power may train one field General at a Barracks once a Comms Uplink stands. His aura makes his units within ${GENERAL_AURA_RANGE} tiles hit harder, and every ${Math.round(GENERAL_ORDER_CD / 10)} seconds he can order Hold the line, Charge or Rally. No doctrine Generals in a Grand War. New, and not yet balanced for a Grand War.`
                     : 'Off: the Grand War as it was balanced.'}
                 </p>
               </div>
