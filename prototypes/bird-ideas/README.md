@@ -11,10 +11,13 @@ drawing the dale with a new way of laying out the screen; the two halves can be 
 5. The Fireline look: the owner's favourite of the nine games. The ground is painted by Fireline's own
    `createTerrainPainter` from the dale's map; the buildings are new, drawn from above to match; the screen is
    Fireline's rail, console, radar and feed. Silver, stocks and homes are real; hands, progress and messages are not.
+6. A medieval Fireline (the owner's direction, refined from 5): the same ground and layout, with standing walls,
+   pitched roofs, cast shadows, relief, trees and people that stand up, and an oak and brass console. Still flat
+   canvas, no 3D library. Many of the trees and rocks are dressing, not in the save.
 
 The land, buildings, people and paths are from real saves. Stocks and household counts in 1 and 2 are read
 from the save. The rest of the wording and figures (trend lines, alerts, advice) is written by hand to show the layout.
 
 `source/` makes them: unzip the saves beside the scripts, copy the game's `src/game/art.js` in, put the two
-fonts in `f/`, `npm install`, start Vite on port 5195 and run `node shot.cjs morning board lantern book fire`
+fonts in `f/`, `npm install`, start Vite on port 5195 and run `node shot.cjs morning board lantern book fire fire3`
 (it writes to a scratch folder named inside it). `main.js` holds the light and colour, `world.js` the models.
