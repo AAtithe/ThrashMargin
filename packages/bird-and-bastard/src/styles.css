@@ -457,7 +457,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-alarm-locked { margin: 0; max-width: 26ch; line-height: 1.3; align-self: center; }
 .bb-alarm-note { margin: 0; padding: 0 14px 8px; }
 .bb-first { display: flex; gap: 8px 20px; align-items: center; padding: 11px 14px; background: var(--paper); color: var(--paper-ink); --kit-accent: var(--paper-ink); --kit-on-accent: var(--paper); --kit-focus: var(--paper-ink); }
-.bb-first p { margin: 0; max-width: 88ch; line-height: 1.4; }
+.bb-first p { margin: 0; max-width: 130ch; line-height: 1.4; }
 .bb-first .kit-btn { min-height: 40px; flex: none; margin-left: auto; }
 .bb-fight { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 22px; }
 .bb-fight > div { display: grid; grid-template-columns: auto minmax(40px, 1fr); gap: 3px 10px; align-items: center; }
@@ -510,6 +510,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-need { display: flex; align-items: center; gap: 5px; }
 .bb-need[data-short] { color: var(--bad-ink); font-weight: 700; }
 .bb-orderbar { position: sticky; bottom: -14px; margin: 12px -14px -14px; padding: 10px 14px 12px; background: var(--wood-2); border-top: 1px solid var(--rule-strong); box-shadow: 0 -6px 12px -6px var(--drop); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
+/* An order is being made up: it may stand over the chains along the foot. */
+.bb-build:has(.bb-orderbar) { max-height: calc(100% - 20px); }
 .bb-orderbar p { margin: 0; flex: 1 1 190px; line-height: 1.3; }
 .bb-orderbar .kit-btn { min-height: 42px; }
 .bb-towers li + li { margin-top: 4px; }
@@ -643,6 +645,9 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-supply button { padding: 3px 10px 5px; min-height: 40px; }
   .bb-chain { font-size: 1.05rem; line-height: 1.1; }
   .bb-alarm { flex-direction: column; align-items: stretch; padding: 7px 10px 8px; gap: 7px; }
+  .bb-alarm[data-lone] { flex-direction: row; align-items: center; }
+  .bb-alarm[data-lone] .bb-alarm-acts { display: flex; }
+  .bb-alarm[data-lone] .kit-btn { padding-inline: 18px; }
   .bb-alarm-says { grid-template-columns: minmax(0, 1fr); }
   .bb-alarm-who { font-size: 1.2rem; }
   .bb-alarm-acts { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -659,6 +664,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-first { flex-direction: column; align-items: stretch; padding: 9px 10px; }
   .bb-first p { font-size: 0.97rem; }
   .bb-reckoning { margin: 0 7px 6px; width: auto; }
+  .bb-build:has(.bb-orderbar) { max-height: min(90%, 620px); }
   .bb-towers button, .bb-targets button { min-height: 48px; }
   .bb-hint { top: 8px; }
   .bb-say { top: 66px; }

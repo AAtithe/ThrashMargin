@@ -18,6 +18,7 @@ import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck,
 import { objectives, finalAim } from '../sim/objectives';
 import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
+import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
@@ -66,7 +67,7 @@ function Raise({ state: s, b, act }: { state: GameState; b: Building; act: (a: G
   return (
     <>
       <h3>Raise it: {LEVEL_NAME[b.level + 1].toLowerCase()}</h3>
-      <p className="bb-soft">{b.kind === 'cottage' ? 'Room for one more household, on the same plot.' : b.kind === 'chapel' ? (b.level === 1 ? 'The chapel becomes a church.' : 'A finer church, and prouder parishioners.') : b.kind === 'hall' || b.kind === 'store' ? 'A sounder house, and a finer one.' : 'A quarter more done by the same hands.'} It goes on working meanwhile.</p>
+      <p className="bb-soft">{b.kind === 'cottage' ? 'Room for one more household, on the same plot.' : b.kind === 'chapel' ? (b.level === 1 ? 'The chapel becomes a church.' : 'A finer church, and prouder parishioners.') : b.kind === 'pele' ? `Room for ${ROOM} more people within, and a longer reach.` : b.kind === 'watch' ? `It will see ${SIGHT_LEVEL} steps farther.` : b.kind === 'butts' ? 'A better kept ground. Nobody shoots the better for it.' : b.kind === 'hall' && s.setup.conflict && b.level + 1 === HALL_HOLDS ? 'A strong house: people can be shut up in it from then on.' : b.kind === 'hall' || b.kind === 'store' ? 'A sounder house, and a finer one.' : 'A quarter more done by the same hands.'} It goes on working meanwhile.</p>
       <Goods list={GOODS.filter(g => cost[g]).map(g => [g, String(cost[g])])} />
       <div className="bb-acts"><Button disabled={no !== null} disabledReason={no ?? ''} onClick={() => act({ type: 'RAISE', id: b.id })} data-testid="raise">Raise it</Button></div>
     </>

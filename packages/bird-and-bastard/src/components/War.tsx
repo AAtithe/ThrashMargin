@@ -111,7 +111,7 @@ function AlarmRow({ s, a, long, act, look, call }: Order & Look & { s: GameState
   // Hand to hand with your men at home, nothing can be ordered but to watch: one sentence says so, not one to a button.
   const locked = fight && !fight.b && fight.sideB === 0 ? refusal(s, { type: 'POST', node: b.path[0] }) : null;
   return (
-    <li className="bb-alarm" data-testid="alarm" data-stage={fight ? 'fight' : b.stage}>
+    <li className="bb-alarm" data-testid="alarm" data-stage={fight ? 'fight' : b.stage} data-lone={going && none ? '' : undefined}>
       <div className="bb-alarm-says">
         <p className="bb-alarm-who"><SideMark side={b.side} size={22} /> <b>{a.who}</b><span>, about {a.about}</span></p>
         <p>{fight ? `Fighting now ${onPlace(s, fight.node)}.` : going ? `Going home${loot ? ` with ${loot}` : ' with nothing'}.` : there ? `At ${a.toward} now, ${DOING[b.aim]}.` : a.ticks >= 0 ? <>Making for {a.toward}. <b>{upper(soon(a.ticks))}.</b></> : 'Going by.'}</p>
@@ -134,7 +134,7 @@ function AlarmRow({ s, a, long, act, look, call }: Order & Look & { s: GameState
   );
 }
 
-function SiegeRow({ s, x, at, act, look }: Order & Look & { s: GameState; x: Siege; at: number }) {
+function SiegeRow({ s, x, at, act, look, call }: Order & Look & { s: GameState; x: Siege; at: number; call: () => void }) {
   const mine = x.against === 0;
   const d = mine ? s : s.realm?.houses[x.against - 1]?.dale;
   const b = d?.buildings.find(y => y.id === x.building);
@@ -148,7 +148,8 @@ function SiegeRow({ s, x, at, act, look }: Order & Look & { s: GameState; x: Sie
         <p>{mine ? `${many(x.mouths, 'mouth')} within, and food for ${many(left, 'day')}. ${left < 30 ? 'It will have to yield soon.' : 'They will be gone by harvest, if you can hold.'}` : `${many(x.mouths, 'mouth')} within. It holds as long as its food does.`}{band ? ` ${count(band.men)} men outside.` : ''}</p>
       </div>
       <div className="bb-alarm-acts">
-        {mine && <Command state={s} act={act} order={{ type: 'RELIEVE', siege: at, men: s.guard!.men }} testid="relieve">March out to break it</Command>}
+        {mine && !anyMen(s.guard!.men) && <Button onClick={call} data-testid="siege-call">Call men up</Button>}
+        {mine && anyMen(s.guard!.men) && <Command state={s} act={act} order={{ type: 'RELIEVE', siege: at, men: s.guard!.men }} testid="relieve">March out to break it</Command>}
         {!mine && band && <Command state={s} act={act} order={{ type: 'RECALL', band: band.id }} testid="recall">Call them home</Command>}
         <Button onClick={() => look(b.node)}>Look</Button>
       </div>
@@ -220,7 +221,7 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
               </div>
             </li>
           ))}
-          {sieges.map(({ x, at }) => <SiegeRow key={`s${x.building}`} s={s} state={s} x={x} at={at} act={act} look={look} />)}
+          {sieges.map(({ x, at }) => <SiegeRow key={`s${x.building}`} s={s} state={s} x={x} at={at} act={act} look={look} call={call} />)}
         </ul>
         {idle && (
           <div className="bb-alarm" data-testid="still-shut">
@@ -246,15 +247,16 @@ export function Reckoning({ state: s, look }: { state: GameState } & Look) {
   const list = war.reports.filter(r => r.tick > read);
   // The dead and the burnt as they stood when it was last quiet, to say what this has cost.
   const g = s.guard!;
-  const was = useRef({ dead: g.dead, burnt: g.burnt });
+  // Opened in the middle of it, nobody knows how things stood before, and nothing is claimed.
+  const was = useRef<{ dead: number; burnt: number } | null>(null);
   if (!busy && !list.length) was.current = { dead: g.dead, burnt: g.burnt };
-  const dead = g.dead - was.current.dead;
-  const burnt = g.burnt - was.current.burnt;
+  const dead = g.dead - (was.current?.dead ?? 0);
+  const burnt = g.burnt - (was.current?.burnt ?? 0);
   if (busy || !list.length) return null;
   return (
     <section className="bb-reckoning bb-panel" aria-labelledby="reckoning" data-testid="reckoning">
       <h2 id="reckoning">What came of it</h2>
-      <p><b>{dead ? `${many(dead, 'man', 'men')} of yours dead` : 'None of yours dead'}, and {burnt ? `${many(burnt, 'building')} burnt` : 'nothing burnt'}.</b></p>
+      {was.current && <p><b>{dead ? `${many(dead, 'man', 'men')} of yours dead` : 'None of yours dead'}, and {burnt ? `${many(burnt, 'building')} burnt` : 'nothing burnt'}.</b></p>}
       <Reports list={list} look={look} />
       <Button size="small" onClick={() => setRead(newest)} data-testid="reckoning-close">Put it away</Button>
     </section>

@@ -368,7 +368,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             </section>
           )}
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
-          {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} /></section>}
+          {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} call={callMen} /></section>}
           {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} /></section>}
           <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : ring ? ringed(state, ring) : null} onTap={onTap} onHover={setHover} />
           <div className="bb-glass">

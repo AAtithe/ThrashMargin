@@ -81,7 +81,7 @@ const AIMS: { id: 'lift' | 'burn' | 'siege'; label: string; says: string }[] = [
   { id: 'siege', label: 'Besiege', says: 'Sit round a tower until its food is gone.' },
 ];
 
-export function RaidPlan({ state: s, act, house, back, look }: Order & { house: number; back: () => void; look: (node: number) => void }) {
+export function RaidPlan({ state: s, act, house, back, look, call }: Order & { house: number; back: () => void; /** Open the levy. */ call: () => void; look: (node: number) => void }) {
   const k = warKey(s);
   const targets = useMemo(() => raidTargets(s, house), [k, house]); // eslint-disable-line react-hooks/exhaustive-deps
   const [target, setTarget] = useState<number | null>(null);
@@ -118,7 +118,7 @@ export function RaidPlan({ state: s, act, house, back, look }: Order & { house: 
         </ul>
       )}
       <h3>With whom</h3>
-      {anyMen(home) ? <MenPicker men={men} most={home} set={changed(setWant)} what="at home" /> : <p>Nobody is under arms at home. Call men up first, from the Guard panel.</p>}
+      {anyMen(home) ? <MenPicker men={men} most={home} set={changed(setWant)} what="at home" /> : <><p>Nobody is under arms at home.</p><div className="bb-acts"><Button onClick={call} data-testid="plan-call">Call men up</Button></div></>}
       <h3>As far as your people know</h3>
       <div className="bb-cost-of-it" data-testid="raid-forecast">
         {!f ? <p className="bb-soft">{anyMen(men) ? 'Nobody can say.' : 'Choose who is to go.'}</p> : (
@@ -143,7 +143,7 @@ export function RaidPlan({ state: s, act, house, back, look }: Order & { house: 
         ) : (
           <>
             <p>{f ? `${upper(menWords(men))} to the ${kindName(at!)}: ${f.odds} in 100.` : 'Nobody chosen yet.'}</p>
-            <Button tone="primary" disabled={!anyMen(men) || no !== null} disabledReason={no ?? ''} onClick={() => setSure(true)} data-testid="raid-send">{count(men) ? `Send ${count(men)}` : 'Send them'}</Button>
+            <Button tone="primary" disabled={!anyMen(men) || no !== null} disabledReason={anyMen(men) ? no ?? '' : ''} onClick={() => setSure(true)} data-testid="raid-send">{count(men) ? `Send ${count(men)}` : 'Send them'}</Button>
           </>
         )}
       </div>
