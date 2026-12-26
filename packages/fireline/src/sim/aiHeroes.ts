@@ -48,6 +48,7 @@ import { doFieldworks, fieldworksProblem } from './engineers';
 import { reversible } from './engineers';
 // heroes:E6.
 import { aiRigDetonate } from './engineers';
+import { looksFirst, searched } from './engineers';
 import { RIG_MAX } from './rules';
 import { AI_CHARGES, aiCommandoDetonate, aiHijack, aiPaint, aiSnatch, aiTrap, chargedEnough, liveCharges, satchelsMax, satchelsOf } from './commandos';
 import type { Charge } from './types';
@@ -180,8 +181,9 @@ export function heroPlan(s: GameState, owner: Owner, home: Pt, enemy: Building[]
           goHome(u);
           continue;
         }
-        if (abilityProblem(s, owner, u.id, b.id) === null) doAbility(s, owner, u.id, b.id);
-        else if (u.order.type === 'idle') goBeside(s, owner, u, b);
+        // heroes:E3. On Normal and Hard it stands beside the structure and looks for a rig first.
+        if (abilityProblem(s, owner, u.id, b.id) === null && (!looksFirst(s, u) || searched(s, u, b))) doAbility(s, owner, u.id, b.id);
+        else if (u.order.type === 'idle' && abilityProblem(s, owner, u.id, b.id) !== null) goBeside(s, owner, u, b);
         continue;
       }
       if (front) {

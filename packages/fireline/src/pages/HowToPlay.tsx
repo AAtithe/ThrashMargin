@@ -8,7 +8,7 @@ import { AI_BRIDGE_WAVE, BRIDGE_REPAIR_TICKS, PAINT_COOLDOWN, PAINT_RANGE, PAINT
 import { ASSEMBLY_ALLOYS, ASSEMBLY_PARTS, ASSEMBLY_RUBBER, ASSEMBLY_TICKS, KITCHEN_FOOD, KITCHEN_FUEL, KITCHEN_RATIONS, PARTS_SHARE, PLANTATION_HOLD, PLANTATION_TICKS, REPAIR_PARTS_SHARE, SYNTH_FUEL, SYNTH_TICKS } from '../sim/rules';
 import { CHARGE_HQ_CHARGES, CHARGE_HQ_SHARE, CHARGE_PLANT_TICKS, CHARGE_SPOT_RANGE, COMMANDO_SATCHELS, DEFUSE_TICKS, DETONATE_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_TICKS, SATCHEL_REFILL_TICKS } from '../sim/rules';
 // heroes:E3.
-import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS } from '../sim/rules';
+import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SEARCH_TICKS, RIG_SPOT_RANGE, RIG_TICKS } from '../sim/rules';
 // heroes:E4.
 import { FIELDWORKS_LENGTH, FIELDWORKS_TICKS } from '../sim/rules';
 // heroes:E5.
@@ -516,11 +516,13 @@ export default function HowToPlay() {
               The <strong>Engineer</strong> booby-traps your structures. Right-click one of your own whole structures (not a
               Command Yard) with Capture ready: he rigs it in {seconds(RIG_TICKS)} beside it (a hit or a step stops him), and
               Capture recharges. You may keep {RIG_MAX} rigged at once; they are marked RIGGED. The enemy cannot see a rig
-              unless their Engineer comes within {RIG_SPOT_RANGE} tiles of it. An enemy Engineer who finishes a capture there,
+              unless their Engineer stands still within {RIG_SPOT_RANGE} tiles of it for {seconds(RIG_SEARCH_TICKS)}, looking, before
+              he starts a capture. An enemy Engineer who captures without looking first, and so finishes a capture there,
               or an enemy Spy who goes in, sets it off: the structure is lost, every enemy unit within {RIG_RADIUS} tiles takes
               up to {RIG_BLAST} damage, and the Spy dies without learning anything. Their rigs work the same on you: an Engineer
-              of yours who sees one on the structure he was sent to defuses it first, in {seconds(RIG_DEFUSE_TICKS)}, then takes
-              it. The computer rigs the structures nearest its front, and its Spy keeps out of any its Engineer has found rigged.
+              of yours finds one only if you walk him beside the structure and leave him standing there first; told to capture
+              at once, he goes straight in. Once he has seen it he defuses it, in {seconds(RIG_DEFUSE_TICKS)}, then takes it. On
+              Normal and Hard the computer's Engineer always looks first. The computer rigs the structures nearest its front, and its Spy keeps out of any its Engineer has found rigged.
             </li>
             {/* heroes:E3 end. */}
             {/* heroes:E4 begin. The Engineer's field works (engineers.ts). */}

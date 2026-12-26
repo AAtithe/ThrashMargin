@@ -54,9 +54,9 @@ import { defuseCharge, defuseTrap } from './commandos';
 import { approach, type ErrandHooks } from './heroErrand';
 import { BUILDINGS, CHARGE_SPOT_RANGE, ENGINEER_STRUCT_REPAIR, ENGINEER_SWEEP_REACH, ENGINEER_SWEEP_TICKS, HERO_ABILITY, UNITS, type Owner } from './rules';
 // heroes:E3.
-import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS } from './rules';
+import { RIG_BLAST, RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SEARCH_TICKS, RIG_SPOT_RANGE, RIG_TICKS } from './rules';
 import { abilityCooldown } from './mission';
-import { isAlly, isEnemy, sidesOf } from './sides';
+import { isAlly, isEnemy, playedByPerson, sidesOf } from './sides';
 import { dropBug } from './spies';
 import { structureMaxHp } from './fortify';
 import { buildingSpecOf } from './specs';
@@ -152,7 +152,9 @@ export function engineerErrandStep(s: GameState, u: Unit, h: ErrandHooks): boole
   }
   if (!approach(s, u, b, HERO_ABILITY.engineer.range, h.go, h.done, lost)) return true;
   h.stop();
-  // heroes:E3. A rig he can see on it: defused first, whatever Capture's recharge.
+  // heroes:E3. A rig he can see on it: defused first, whatever Capture's recharge. The computer looks
+  // for one first (RIG_SEARCH_TICKS beside it); a person's Engineer captures at once and may trip it.
+  if (looksFirst(s, u) && !searched(s, u, b)) return true;
   if (startUnrig(s, u, b)) return true;
   if (u.hero.abilityCd > 0) return true; // Waits beside it until Capture is ready.
   const why = h.use(b.id);
@@ -244,7 +246,30 @@ export function rigSeen(s: GameState, r: Rig, viewer: Owner): boolean {
   if (isAlly(s, viewer, r.side)) return true;
   const b = s.buildings.find(x => x.id === r.b);
   if (!b) return false;
-  return s.units.some(v => v.kind === 'engineer' && !!v.hero && v.hp > 0 && isAlly(s, v.owner, viewer) && distToBuilding(v.x, v.y, b) <= RIG_SPOT_RANGE);
+  return s.units.some(v => v.kind === 'engineer' && !!v.hero && v.hp > 0 && isAlly(s, v.owner, viewer) && searched(s, v, b));
+}
+
+/** True when the Engineer `u` has stood beside structure `b` long enough to find a rig on it (RIG_SEARCH_TICKS). */
+export function searched(s: GameState, u: Unit, b: Building): boolean {
+  return u.search !== undefined && s.tick - u.search >= RIG_SEARCH_TICKS && distToBuilding(u.x, u.y, b) <= RIG_SPOT_RANGE;
+}
+
+/**
+ * One tick of the Engineer hero's search for rigs, in place (tick.ts, beside the sweep): standing still
+ * within RIG_SPOT_RANGE of an enemy structure and not capturing, he starts the count (`u.search`);
+ * moving, capturing or leaving clears it. The field exists only while he searches.
+ */
+export function engineerSearchStep(s: GameState, u: Unit): void {
+  const capturing = u.hero?.active?.kind === 'capture';
+  const near = !capturing && standing(u) && s.buildings.some(b => b.hp > 0 && isEnemy(s, u.owner, b.owner) && distToBuilding(u.x, u.y, b) <= RIG_SPOT_RANGE);
+  if (!near) {
+    if (u.search !== undefined) delete u.search;
+  } else if (u.search === undefined) u.search = s.tick;
+}
+
+/** The computer's Engineer (Normal and Hard) looks for a rig before he captures; a person's goes in when told. */
+export function looksFirst(s: GameState, u: Unit): boolean {
+  return !playedByPerson(s, u.owner) && s.difficulty !== 'easy';
 }
 
 /** The rigs `viewer` knows of, for the renderer and the selection panel. */

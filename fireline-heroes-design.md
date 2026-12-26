@@ -376,6 +376,12 @@ The rules are the block marked `heroes:E3` in `src/sim/engineers.ts`; the consta
   always sees the rig and defuses it first: a capture sets one off only when the rig was laid while he was
   already at work (the harness holds that case). The trap's prey is the Spy, and its cost to an Engineer is
   the four seconds beside it. E6 adds the bait.
+- **Harder to spot (2026-12-26, the owner's call).** As first built a capturing Engineer always saw the rig
+  first, so traps caught Spies and almost never an Engineer. Now an enemy Engineer finds a rig only standing
+  still within `RIG_SPOT_RANGE` (1.5) of the structure for `RIG_SEARCH_TICKS` (3 seconds), not capturing
+  (`Unit.search`, `engineerSearchStep`, `searched`). Told to capture at once he goes straight in and a rig goes
+  up with him; walked beside it and left standing, he finds it and defuses it first. The computer's Engineer
+  looks first on Normal and Hard (`looksFirst`, in its errand and in `aiHeroes.ts`), not on Easy.
 - **The computer.** Its idle Engineer, with Capture ready and nothing to capture or mend, rigs the structure
   of its own (Refinery, Generator, War Factory, Barracks, Research Lab, Tech Centre) nearest an enemy
   structure, near home and unguarded (`rigTarget`, `aiHeroes.ts`). Its counter: its Engineer's capture
@@ -1127,3 +1133,5 @@ D1, U1 to U2), then the later rounds strand by strand.
   two changed (the Combine's rigged Refinery): Normal 9/12 against main's 10/12, Hard 8/12 against 6/12.
   Major Kessel's missions are not in the sweep; campaign-check wins them. The touch tour sticks on step 7
   on the iPhone SE on this branch and, run the same way, on main too: it is not from this work.
+- 2026-12-26: booby traps made harder to spot: an Engineer must stand and look for `RIG_SEARCH_TICKS` within
+  `RIG_SPOT_RANGE` (now 1.5) before he sees one; a hurried capture trips it. The computer looks first on Normal and Hard.

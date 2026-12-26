@@ -206,6 +206,8 @@ export interface Unit {
    * still beside one of his side's structures. Absent: walking, or nowhere near one.
    */
   sweep?: number;
+  /** The Engineer hero only: the tick he began standing still beside an enemy structure, not capturing; after RIG_SEARCH_TICKS he sees a rig on it (engineers.ts). Absent: not searching. */
+  search?: number;
   /**
    * Prisoners (prisoners.ts): taken prisoner this tick. Set only by takePrisoner, with hp 0, and read by
    * removeDead in the same tick (no boom, no fallen hero): it never reaches a save.

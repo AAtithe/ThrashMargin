@@ -401,8 +401,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `scripts/drive-engineer.ts` (inside `npm run drive`).
 - **Fireline's booby-trapped structures** (`fireline-heroes-design.md` §2.1, the `heroes:E3` block of
   `src/sim/engineers.ts`): the Engineer's right-click on his own whole structure rigs it (`GameState.rigs`, one per
-  structure, keyed by it and taking no id); hidden from all but an enemy Engineer within `RIG_SPOT_RANGE`
-  (`rigSeen`), set off only through `rigTrip` (a finished capture, a Spy going in), defused through `startUnrig`
+  structure, keyed by it and taking no id); hidden from all but an enemy Engineer who has stood still within `RIG_SPOT_RANGE`
+  for `RIG_SEARCH_TICKS`, not capturing (`Unit.search`, `searched`, `rigSeen`; the computer looks first on Normal and Hard), set off only through `rigTrip` (a finished capture, a Spy going in), defused through `startUnrig`
   before a capture. Fireline's Combine rigs a Refinery (`MissionSpec.rigged`). His sandbag line (the `fieldworks`
   action, `hero.works`, `heroes:E4`) lays Sandbag Walls only where the side may build one (`placementProblem`).
   Reverse engineering (`heroes:E5`): a captured structure (`Building.takenFrom`) taken apart puts the other army's

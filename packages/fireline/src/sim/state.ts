@@ -1279,6 +1279,8 @@ export function migrateState(raw: unknown): GameState | null {
     if (u.blown !== undefined && !(u.kind === 'spy' && Number.isInteger(u.blown) && u.blown >= 0)) delete out.blown;
     // The Engineer's sweep (fireline-heroes-design.md E2): only on the Engineer hero, as a whole tick.
     if (u.sweep !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.sweep) && u.sweep >= 0)) delete out.sweep;
+    // His search for rigs (heroes:E3, RIG_SEARCH_TICKS): likewise.
+    if (u.search !== undefined && !(u.kind === 'engineer' && out.hero && Number.isInteger(u.search) && u.search >= 0)) delete out.search;
     // heroes:C4. The Commando inside a hijacked vehicle: a sound Commando hero of the vehicle's side, at rest.
     if (u.crewOf !== undefined) {
       const c = u.crewOf as Partial<Unit> | null;

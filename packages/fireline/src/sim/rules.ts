@@ -2600,7 +2600,13 @@ export const DEFUSE_REACH = 1.5;
  */
 export const RIG_TICKS = 50;
 export const RIG_MAX = 3;
-export const RIG_SPOT_RANGE = 4;
+export const RIG_SPOT_RANGE = 1.5;
+/**
+ * A rig is hard to spot (the owner's call, 2026-12-26): an enemy Engineer finds one only standing still
+ * within RIG_SPOT_RANGE of the structure for RIG_SEARCH_TICKS, not capturing (`Unit.search`). A capture
+ * ordered in a hurry trips it; one who looks first defuses it. The computer looks first on Normal and Hard.
+ */
+export const RIG_SEARCH_TICKS = 30;
 export const RIG_BLAST = 250;
 export const RIG_RADIUS = 2.5;
 export const RIG_DEFUSE_TICKS = 40;

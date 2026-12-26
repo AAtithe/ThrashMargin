@@ -12,7 +12,7 @@ import { type ErrandHooks } from './heroErrand';
 import { prisonersStep, rescueErrandStep, takenOnFall } from './prisoners';
 import { chargesStep, commandoErrandStep, commandoTick, defuseErrandStep, ejectCrew, hijackErrandStep, snatchErrandStep, trapsStep } from './commandos';
 import { taskStep } from './bridges';
-import { engineerErrandStep, engineerSweepStep } from './engineers';
+import { engineerErrandStep, engineerSearchStep, engineerSweepStep } from './engineers';
 // heroes:E3.
 import { engineerTick, rigsStep, worksStep } from './engineers';
 // The Ace's kill marks, painted or plain (fireline-heroes-design.md §3 A1). No-ops without an Ace.
@@ -567,6 +567,7 @@ function heroes(s: GameState, ctx: Ctx): void {
       // heroes:E4. A sandbag line he is raising.
       if (h.works) worksStep(s, u);
       engineerSweepStep(s, u);
+      engineerSearchStep(s, u);
       for (const v of s.units) {
         if (v.owner !== u.owner || v.hp <= 0 || UNITS[v.kind].category !== 'vehicle') continue;
         const max = maxHpOf(v);

@@ -19,7 +19,7 @@ import { heroPlan } from '../src/sim/aiHeroes';
 import { buildingCentre, distToBuilding } from '../src/sim/grid';
 import { abilityProblem, createMissionState, doAbility } from '../src/sim/mission';
 // heroes:E3.
-import { engineerErrandFits, engineerStatus, ownJob, rigProblem, rigSeen } from '../src/sim/engineers';
+import { engineerErrandFits, engineerStatus, ownJob, rigProblem, rigSeen, looksFirst } from '../src/sim/engineers';
 // heroes:E4.
 import { fieldworksProblem, worksTiles } from '../src/sim/engineers';
 import { placementProblem } from '../src/sim/commands';
@@ -37,7 +37,7 @@ import { isAlly } from '../src/sim/sides';
 import { DETONATE_VALUE, GRAND_PRESETS, RIG_DETONATE_RADIUS, RIG_FRIENDLY_TRUST } from '../src/sim/rules';
 import { missionById, MISSIONS } from '../src/campaign/missions';
 import { NO_PERKS } from '../src/campaign/progression';
-import { RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SPOT_RANGE, RIG_TICKS, UNITS } from '../src/sim/rules';
+import { RIG_DEFUSE_TICKS, RIG_MAX, RIG_RADIUS, RIG_SEARCH_TICKS, RIG_SPOT_RANGE, RIG_TICKS, UNITS } from '../src/sim/rules';
 import {
   BUILDINGS,
   CAPTURE_TICKS,
@@ -459,7 +459,13 @@ function rigTests(ok: Ok): void {
     ok(!rigSeen(v, rr, 1), 'an enemy soldier beside it does not see it');
     v.units = v.units.filter(u => u.id !== rif.id);
     const e1 = hero(addUnit(v, 1, 'engineer', fc.x, fac0.y - RIG_SPOT_RANGE + 0.5));
-    ok(rigSeen(v, rr, 1), `an enemy Engineer within ${RIG_SPOT_RANGE} tiles does`);
+    ok(!rigSeen(v, rr, 1), `an enemy Engineer within ${RIG_SPOT_RANGE} tiles who has not searched does not`);
+    const looking = tick(copy(v), RIG_SEARCH_TICKS - 2);
+    ok(uOf(looking, e1.id).search !== undefined && !rigSeen(looking, looking.rigs![0], 1), 'standing beside it he searches, but not long enough yet');
+    const found = tick(looking, 3);
+    ok(rigSeen(found, found.rigs![0], 1), `after ${RIG_SEARCH_TICKS} ticks standing still beside it he finds it`);
+    uOf(v, e1.id).search = v.tick - RIG_SEARCH_TICKS;
+    ok(rigSeen(v, rr, 1), `an enemy Engineer within ${RIG_SPOT_RANGE} tiles who has searched does`);
     uOf(v, e1.id).y = fac0.y - RIG_SPOT_RANGE - 1.5;
     ok(!rigSeen(v, rr, 1), 'and not from further');
   }
@@ -509,8 +515,9 @@ function rigTripTests(ok: Ok): void {
   {
     const t = copy(s);
     const e1 = hero(addUnit(t, 1, 'engineer', fc.x, fac0.y - 0.5));
+    uOf(t, e1.id).search = t.tick - RIG_SEARCH_TICKS; // he has stood beside it looking
     doAbility(t, 1, e1.id, fac0.id);
-    ok(uOf(t, e1.id).hero!.active?.kind === 'unrig', 'their Engineer, seeing it, starts to defuse instead of capturing');
+    ok(uOf(t, e1.id).hero!.active?.kind === 'unrig', 'their Engineer, having searched and seen it, starts to defuse instead of capturing');
     ok(abilityProblem(t, 1, e1.id, fac0.id) === 'Busy defusing', 'and is busy');
     const x = tick(t, RIG_DEFUSE_TICKS + 1);
     ok(!(x.rigs ?? []).length && x.log.some(l => /Our rigged War Factory has been defused/.test(l.text)), `defused in ${RIG_DEFUSE_TICKS} ticks, and we hear of it`);
@@ -530,13 +537,37 @@ function rigErrandTests(ok: Ok): void {
   const { s, gen } = scene('rig-errand');
   const eng = s.units.find(u => u.kind === 'engineer' && u.owner === 0)!;
   s.rigs = [{ b: gen.id, side: 1, by: 0, at: 0 }];
+  // In a hurry (told to capture at once) he never searches: the capture finishes on the rig and it goes up.
   const a = processAction(s, { type: 'attack', ids: [eng.id], target: gen.id });
   ok(!rigSeen(a, a.rigs![0], 0), 'from afar we do not see the rig');
   const at = tickUntil(a, x => uOf(x, eng.id).hero!.active !== undefined, 400);
-  ok(uOf(at, eng.id).hero!.active?.kind === 'unrig' && uOf(at, eng.id).order.type === 'attack', `close up he sees it and defuses it first, the order standing (tick ${at.tick})`);
-  ok(engineerStatus(at, uOf(at, eng.id))!.startsWith('Defusing'), 'the hero bar says Defusing');
-  const taken = tickUntil(at, x => bOf(x, gen.id).owner === 0, RIG_DEFUSE_TICKS + CAPTURE_TICKS + 20);
+  ok(uOf(at, eng.id).hero!.active?.kind === 'capture', `told to capture at once, he captures without looking (tick ${at.tick})`);
+  const blown = tickUntil(at, x => !x.buildings.some(b => b.id === gen.id), CAPTURE_TICKS + 10);
+  ok(!blown.buildings.some(b => b.id === gen.id) && !blown.units.some(u => u.id === eng.id && u.hp > 0), 'the capture trips the rig: the Generator goes up and takes him with it');
+  // Looking first: walked beside it and left standing, he finds the rig; told to capture, he defuses it first.
+  const g = bOf(s, gen.id);
+  const c = buildingCentre(g);
+  const walk = processAction(s, { type: 'move', ids: [eng.id], x: Math.round(c.x), y: Math.round(g.y - 1) });
+  const there = tickUntil(walk, x => uOf(x, eng.id).search !== undefined && x.tick - uOf(x, eng.id).search! >= RIG_SEARCH_TICKS, 600);
+  ok(rigSeen(there, there.rigs![0], 0), `left standing beside it for ${RIG_SEARCH_TICKS} ticks he finds the rig (tick ${there.tick})`);
+  const look = processAction(there, { type: 'attack', ids: [eng.id], target: gen.id });
+  const def = tickUntil(look, x => uOf(x, eng.id).hero!.active !== undefined, 60);
+  ok(uOf(def, eng.id).hero!.active?.kind === 'unrig', 'told to capture now, he defuses it first');
+  ok(engineerStatus(def, uOf(def, eng.id))!.startsWith('Defusing'), 'the hero bar says Defusing');
+  const taken = tickUntil(def, x => bOf(x, gen.id).owner === 0, RIG_DEFUSE_TICKS + CAPTURE_TICKS + 20);
   ok(bOf(taken, gen.id).owner === 0 && !(taken.rigs ?? []).length, `then takes it (tick ${taken.tick})`);
+  // The computer's Engineer (Normal) looks first of its own accord: given the order, it stands and searches.
+  const comp = copy(s);
+  comp.difficulty = 'normal';
+  comp.rigs = [];
+  const ours = comp.buildings.find(b => b.owner === 0 && b.kind !== 'hq' && b.kind !== 'wall')!;
+  comp.rigs = [{ b: ours.id, side: 0, by: eng.id, at: 0 }];
+  const oc = buildingCentre(ours);
+  const ce = hero(addUnit(comp, 1, 'engineer', oc.x, ours.y - 0.6));
+  uOf(comp, ce.id).order = { type: 'attack', target: ours.id };
+  ok(looksFirst(comp, uOf(comp, ce.id)) && !looksFirst(comp, uOf(comp, eng.id)), 'the computer looks first; a person does not');
+  const cw = tick(comp, RIG_SEARCH_TICKS + 4);
+  ok(uOf(cw, ce.id).hero!.active?.kind === 'unrig', 'the computer stood, found our rig and is defusing it, not capturing');
 }
 
 function rigSaveTests(ok: Ok): void {
