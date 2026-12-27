@@ -212,7 +212,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   };
   const guard = would(d);
   const more = would({ ...d, buildings: d.buildings.map((x, i) => (i ? x : { ...x, stock: { ...x.stock, timber: x.stock.timber + 5, arms: x.stock.arms + 1 } })) });
-  let odds = count(guard) ? Math.floor((against(guard) * 80 + 92 * 20) / 100) : Math.floor((against(guard) * 60 + against(more) * 40) / 100);
+  let odds = count(guard) ? Math.floor((against(guard) * 90 + 92 * 10) / 100) : Math.floor((against(guard) * 75 + against(more) * 25) / 100);
   if (aim === 'siege') { const food = Math.min(10 * b.level, inStore(d, 'bread') + inStore(d, 'meal') + inStore(d, 'fish')); odds = Math.floor((odds * (food * 1200 > homesIn(d) * 0 + SEASON * 3 * Math.min(homesIn(d), b.level * 10) ? 15 : 60)) / 100); }
   if (aim === 'lift' && !k.beasts && !k.loot.length) odds = 0;
   return {

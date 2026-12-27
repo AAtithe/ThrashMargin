@@ -98,7 +98,8 @@ function answer(t: Turn, i: Side, b: Band): void {
     if (i === 0) tell(s, 'Everybody is in the tower, and the gates are shut.');
   };
   if (i === 0 && g.posture === 'hide') return shut();
-  if (count(g.men)) { if (g.post < 0 && !g.shut) { const y = t.dale(i).guard!; y.post = post; y.ready = Math.max(y.ready, s.tick + muster(s, d, post)); } return; }
+  // Men of yours already under arms stand where you put them, the hall if you have not said.
+  if (count(g.men)) { if (i > 0 && g.post < 0 && !g.shut) { const y = t.dale(i).guard!; y.post = post; y.ready = Math.max(y.ready, s.tick + muster(s, d, post)); } return; }
   if (g.shut) return;
   const men = enough(s, i, d, Math.floor((foe * 15) / 10), post);
   const have = strengthOf(s, i, men, post);
