@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../lib/Kit';
 import { insets } from './dialog';
+import { homesIn } from '../sim/growth';
 import { network } from '../sim/route';
 import type { GameState, Kind } from '../sim/types';
 import type { View } from '../game/scene';
@@ -26,8 +27,8 @@ export interface TourScreen {
 }
 interface Step {
   id: string;
-  title: string;
-  body: string;
+  title: string | ((s: GameState) => string);
+  body: string | ((s: GameState) => string);
   /** What to ring. Where there are several, the first that is on the screen: a list may have been shut again. */
   target: string | readonly string[] | null;
   manual: boolean;
@@ -37,7 +38,7 @@ const cutters = (s: GameState) => s.buildings.filter(b => b.kind === 'woodcutter
 const joined = (s: GameState) => { const d = network(s).to(s.buildings[0].flag); return cutters(s).filter(b => d.has(b.flag)).length; };
 
 export const STEPS: Step[] = [
-  { id: 'welcome', title: 'Austhwaite, Lady Day 1345', body: 'You have married its heiress. The dale is a hall, a farm and six households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.', target: null, manual: true },
+  { id: 'welcome', title: s => (s.setup.mode === 'story' ? 'Austhwaite, Lady Day 1345' : s.name), body: s => `${s.setup.mode === 'story' ? 'You have married its heiress. ' : ''}The dale is a hall, a farm and ${homesIn(s) === 6 ? 'six' : homesIn(s)} households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.`, target: null, manual: true },
   { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked, an amber one waits, and a red one has stopped. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
   { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. The pictures here are the trades. Open Timber.', target: '[data-testid="rail-timber"]', manual: false, done: n => n.building === 'timber' || n.placing !== null },
   { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: ['[data-build="woodcutter"]', '[data-testid="rail-timber"]'], manual: false, done: n => n.placing === 'woodcutter' },
@@ -106,6 +107,7 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
   }, [finished, index, setIndex]);
 
   if (!step || hidden || index === null) return null;
+  const words = (t: string | ((s: GameState) => string)) => (typeof t === 'string' ? t : t(screen.s));
   const last = index === STEPS.length - 1;
   const end = () => { markDone(screen.s.id); setIndex(null); };
   const edge = insets();
@@ -127,15 +129,15 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
       <div
         ref={card}
         role="dialog"
-        aria-label={step.title}
+        aria-label={words(step.title)}
         className="bb-panel bb-tour"
         data-tour-step={step.id}
         data-tour-target={ringed ?? undefined}
         data-tour-manual={step.manual ? '' : undefined}
         style={{ position: 'fixed', zIndex: 60, width, padding: 16, borderRadius: 8, boxShadow: '0 6px 26px rgba(0, 0, 0, 0.5)', ...place() }}
       >
-        <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{step.title}</h2>
-        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{step.body}</p>
+        <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{words(step.title)}</h2>
+        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{words(step.body)}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {step.manual && <Button tone="primary" data-testid="tour-next" onClick={() => (last ? end() : setIndex(index + 1))}>{last ? 'Begin' : index === 0 ? 'Show me' : 'Next'}</Button>}
           {!last && <Button tone="quiet" data-testid="tour-skip" onClick={end}>Skip the tour</Button>}

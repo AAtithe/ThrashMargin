@@ -350,7 +350,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest('input:not([type="range"]), select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
       // Under a sheet that has the whole screen, nothing is to be ordered or opened.
       if (choice || over || account) { if (e.key === 'Escape' && account && !choice && !over) setAccount(false); return; }
       if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
@@ -387,6 +387,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const openGroup = groupsOpen(state).find(g => g.id === group) ?? groupsOpen(state)[0];
   /** The paused card stands aside for whatever else has the top of the map, and for a panel or sheet on a phone. */
   const resting = paused && !held && !over && tour === null && !placing && from === null && !posting && !(narrow && (panel || sheet || charted));
+  // It teaches a beginning, and says things that are only so of one: no mill yet, and the bread running out.
+  const green = !state.buildings.some(b => b.kind === 'mill' && b.up);
   const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setPaused(false); setTour(0); };
   const keep = () => { save(); say(saveError ?? 'Saving the dale as it stands.'); };
   const radar = <Radar state={state} dale={dale as RefObject<RadarView | null>} />;
@@ -395,7 +397,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       {picked && <Button tone="quiet" onClick={() => { setPicked(null); if (narrow) setSheet(false); }}>{narrow ? 'Done' : 'Back to the whole dale'}</Button>}
       {!picked && state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)} data-testid="account-open">The reeve’s account</Button>}
       {!picked && narrow && <SoundToggle small />}
-      {!picked && narrow && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
+      {!picked && narrow && green && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
       {!picked && narrow && <Button size="small" onClick={keep} data-testid="save"><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
     </>
   );
@@ -414,7 +416,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         {!narrow && (
           <div className="bb-tools">
             <SoundToggle />
-            <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>
+            {green && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
             <Button size="small" data-testid="save" title={saveError ?? 'The dale saves itself as you play'} onClick={keep}><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>
           </div>
         )}
