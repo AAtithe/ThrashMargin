@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/drive-advice.ts [seeds] [story|long] [difficulty] [years]
  *       a player who does nothing but what he is advised, beside the same dale left alone and the scripted players
- *   npx tsx scripts/drive-advice.ts show <seed> [story|long] [years]
+ *   npx tsx scripts/drive-advice.ts show <seed> [story|long|houses] [years] [difficulty]
  *       one such dale, order by order
  *
  * Its checks run inside `npm run drive:bird`.
@@ -65,7 +65,7 @@ export function playAdvice(s: GameState, until: number, each?: (s: GameState, k:
     if (k.now) {
       const t = follow(s, k.now);
       if (t === s) k = notNow(s, k);
-      else { did.push({ tick: s.tick, id: k.now.id }); if (log)   console.log(`${(s.tick / YEAR).toFixed(2)} h${households(s)} ${busyHands(s)}/${totalHands(s)} ${k.now.grade.padEnd(6)} ${String(k.now.worth).padStart(4)} ${k.now.title} | ${k.now.why} | ${k.now.cost} | ${k.now.brings}`); s = t; }
+      else { did.push({ tick: s.tick, id: k.now.id }); if (log) console.log(`${(s.tick / YEAR).toFixed(2)} h${households(s)} ${busyHands(s)}/${totalHands(s)} ${k.now.grade.padEnd(6)} ${String(k.now.worth).padStart(4)} ${k.now.title} | ${k.now.why} | ${k.now.cost} | ${k.now.brings}`); s = t; }
     }
     s = processAction(s, { type: 'ADVANCE', ticks: every });
   }
@@ -104,7 +104,7 @@ function sound(check: Check, s: GameState, x: Advice, at: string, first = true):
   if (act.do === 'lead') check(s.flags.some(f => f.id === act.flag), `${where} leads from no flag`);
   for (const q of [act.do === 'look' ? act.at : null, x.more]) if (q) check((q.type === 'building' ? s.buildings : s.roads).some(b => b.id === q.id), `${where} points at nothing`);
   const said = [x.title, x.why, x.cost, x.brings, act.label];
-  check(said.every(t => t.length > 3 && !/undefined|NaN|null|Infinity|—|  |\.\.|\b1 (loads|hands|households|jobs)\b|\d\.\d/.test(t)), `${where} is badly put: ${said.join(' / ')}`);
+  check(said.every(t => t.length > 3 && !/undefined|NaN|null|Infinity|—|  |\.\.|\b1 (loads|hands|households|jobs)\b|\bare 1 |\bis ([02-9]|1\d) load|\b0 loads|none of|\d\.\d/.test(t)), `${where} is badly put: ${said.join(' / ')}`);
   check((x.why.match(/[.](?= |$)/g) ?? []).length <= 3 && /[.]$/.test(x.why) && /[.]$/.test(x.cost) && /[.]$/.test(x.brings), `${where} says too much, or stops short: ${x.why}`);
   check(Number.isInteger(x.worth) && x.worth > 0 && possible(s, x), `${where} is worth something, and can be done`);
 }
@@ -186,7 +186,7 @@ if (process.argv[1]?.endsWith('drive-advice.ts')) {
   const show = args[0] === 'show';
   if (show) args.shift();
   const long = args[1] === 'long';
-  const setup = show ? (long ? PRESETS.long.setup : { mode: 'story', difficulty: 'gentle' }) : long ? { ...PRESETS.long.setup, difficulty: args[2] ?? 'gentle' } : { mode: 'story', difficulty: args[2] ?? 'gentle' };
+  const setup = show ? { ...(long ? PRESETS.long.setup : args[1] === 'houses' ? PRESETS.houses.setup : { mode: 'story' }), difficulty: args[3] ?? 'gentle' } : long ? { ...PRESETS.long.setup, difficulty: args[2] ?? 'gentle' } : { mode: 'story', difficulty: args[2] ?? 'gentle' };
   const years = Number(args[show ? 2 : 3] ?? (long ? 10 : 6));
   const until = long || show ? years * YEAR : CHAPTER_END + 100;
   if (show) {
