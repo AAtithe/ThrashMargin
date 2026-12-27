@@ -151,7 +151,8 @@ export const totalHands = (s: GameState) => {
 export function busyHands(s: GameState): number {
   let n = 0;
   for (const r of s.roads) if (r.c) n++;
-  for (const b of s.buildings) n += b.staff + b.mason;
+  // The old men and the boys keep the watch by turns: it takes nobody from work.
+  for (const b of s.buildings) n += (b.up && b.kind === 'watch' ? 0 : b.staff) + b.mason;
   for (const w of s.walkers) if (w.role === 'carrier' || w.role === 'builder' || w.role === 'worker') n++;
   return n;
 }
@@ -236,10 +237,10 @@ export function jobsHeld(s: GameState): Job[] {
   const last = new Set<Kind>();
   for (const b of s.buildings) {
     if (b.mason) add(b.kind, 'mason', b.id, () => { b.mason = 0; b.masonAt = 0; });
-    for (let k = 0; k < b.staff; k++) {
+    for (let k = 0; k < b.staff && !(b.up && b.kind === 'watch'); k++) {
       const food = b.up && (b.kind === 'farm' || b.kind === 'mill' || b.kind === 'bakehouse') && !last.has(b.kind);
       if (food) last.add(b.kind);
-      add(b.kind, b.up ? b.kind === 'watch' ? 'farm' : b.kind : 'site', b.id, () => dismiss(s, b), food ? 80 : b.up && (b.first || b.kind === 'watch') ? 40 : 0);
+      add(b.kind, b.up ? b.kind : 'site', b.id, () => dismiss(s, b), food ? 80 : b.up && b.first ? 40 : 0);
     }
   }
   return jobs.sort((p, q) => p.rank - q.rank || q.at - p.at);
@@ -253,6 +254,7 @@ export function downTools(s: GameState, n: number): number {
 
 /** Give free hands work: roads with loads waiting, then sites, then workplaces. Take it away when there are too few. */
 export function findWork(s: GameState, m: DaleMap, net: Net): void {
+  for (const b of s.buildings) if (b.up && b.kind === 'watch') { b.staff = b.on ? 1 : 0; if (s.walkers.some(w => w.to === b.id && w.role === 'worker')) s.walkers = s.walkers.filter(w => w.to !== b.id || w.role !== 'worker'); }
   let free = totalHands(s) - busyHands(s);
   // Too many jobs held (deaths, or a household gone): the least pressing are left first.
   if (free < 0 && s.guard) free += downTools(s, -free);

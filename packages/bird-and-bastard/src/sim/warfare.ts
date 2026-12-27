@@ -364,11 +364,12 @@ const stirred = (t: Turn, b: Band): boolean => {
 };
 /** Whether they were seen from far enough off for people to look to themselves and their beasts, in a dale where anybody has been told to. */
 const heeded = (t: Turn, b: Band): boolean => b.seen > 0 && (b.stage === 'work' ? b.t0 : t.s.tick) - b.seen >= DRIVEN_IN && (b.against !== 0 || t.s.guard!.posture !== 'none' || stirred(t, b));
-/** The next door, for raiders nobody has stood up to and who have hands to spare. */
+/** The next door, for riders nobody has stood up to and who have hands to spare. */
 function onward(t: Turn, b: Band): Building | undefined {
   const { s } = t;
   const men = count(b.men);
-  if (b.been!.length >= DOORS || stirred(t, b) || heeded(t, b) || b.beasts + b.loot.reduce((n, l) => n + l[1], 0) >= laden(men) || s.tick - b.since > RAID_MOST) return undefined;
+  // A neighbour's men are known by their faces: they take what they came for and are gone.
+  if (b.side !== RIDERS || b.been!.length >= DOORS || stirred(t, b) || heeded(t, b) || b.beasts + b.loot.reduce((n, l) => n + l[1], 0) >= laden(men) || s.tick - b.since > RAID_MOST) return undefined;
   const m = mapFor(s.seed, s.setup.size);
   return prizes(t.peek(b.against), 'lift', men, b.been).find(p => distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR && wayFor(s, nodeOf(b), doorAt(s, p.b), paceOf(b)))?.b;
 }

@@ -133,17 +133,19 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const order = (a: GameAction) => { if (refusal(s, a) === null) { s = processAction(s, a); return true; } return false; };
   const h = homesIn(s);
   const wary = !!s.guard && (memo.raided ?? -99999) > s.tick - 4800;
-  // A lord with neighbours like these keeps something in the armoury, and his tenants at the butts, from the day he has a township to lose.
-  const armed = !!s.guard && s.tier > 0 && (memo.armed ?? -99999) > s.tick - 4800;
+  // A lord with neighbours like these keeps something in the armoury, and his tenants at the butts, from the day he has a township to lose, or will have soon.
+  const armed = !!s.guard && (s.tier > 0 || h >= 17) && (memo.armed ?? -99999) > s.tick - 4800;
   // A tower is a great heap of stone. In the winter, until it is begun, none goes on tracks or on raising what stands.
   const saving = wary && s.tier > 0 && h >= 18 && seasonOf(s.tick) === 3 && !s.buildings.some(b => b.kind === 'pele') && (memo.pele ?? -9999) < s.tick - 1200;
-  const arms = !s.guard || !s.tier ? 0 : wary ? Math.min(12, 2 + Math.floor(h / 14)) : Math.min(4, Math.max(armed ? 3 : 0, Math.floor(h / 14)));
+  const arms = !s.guard || (!s.tier && !armed) ? 0 : wary ? Math.min(12, 2 + Math.floor(h / 14)) : Math.min(4, Math.max(armed ? 4 : 0, Math.floor(h / 14)));
+  // The packmen carry so much and no more: while the armoury is to be filled, nothing but bread is asked for before it.
+  const arming = armed && s.silver > 300 && inStore(s, 'arms') < arms;
   if (s.setup.manor) for (const g of GOODS) {
-    if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (armed ? 350 : wary ? 600 : 700) ? arms : 0 }); continue; }
+    if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (armed ? 300 : wary ? 600 : 700) ? arms : 0 }); continue; }
     const sell = SELL[g] === undefined ? -1 : FOOD.includes(g) ? Math.floor(SELL[g]! / 3) + h : SELL[g]!;
     const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > (saving ? 200 : 300) && inStore(s, 'stone') < (saving ? 20 : 10) ? (saving ? 22 : 16) : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
     const rich = s.silver > 1200 && (g === 'timber' || g === 'peat' || g === 'boards' || g === 'bread') ? Math.min(60, 8 + Math.floor(h / 3)) : 0;
-    order({ type: 'TRADE', good: g, sell: sell < 0 ? -1 : Math.min(99, Math.max(sell, buy, rich)), buy: Math.max(buy, rich) });
+    order({ type: 'TRADE', good: g, sell: sell < 0 ? -1 : Math.min(99, Math.max(sell, buy, rich)), buy: arming && g !== 'bread' ? 0 : Math.max(buy, rich) });
   }
   if (s.setup.manor && s.terms.wage !== 'good' && s.silver > 1500) order({ type: 'TERMS', wage: 'good', rent: 'custom' });
   if (s.setup.manor && s.terms.wage === 'good' && s.silver < 500) order({ type: 'TERMS', wage: 'custom', rent: 'custom' });
@@ -192,7 +194,7 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   else if (saving && afford('pele')) s = build(s, 'pele', memo);
   else if (sites.length - homeSites < crews - 1) {
     // What is furthest behind its share comes first; with no hands to spare, only what is far behind.
-    const behind = wanted(s, wary, armed).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || (x[2] < x[1] * 0.7 && !WAR_BUILDINGS.includes(x[0])) || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
+    const behind = wanted(s, wary, armed).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || (x[2] < x[1] * 0.7 && (!WAR_BUILDINGS.includes(x[0]) || (armed && x[0] === 'butts'))) || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
     for (const [k] of behind) if (afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
   }
   if (raising < 1 + s.tier && !saving) {

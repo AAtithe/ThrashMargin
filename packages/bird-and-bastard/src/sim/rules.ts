@@ -110,7 +110,7 @@ export const RULES: Record<Kind, BuildingRule> = {
   market: { name: 'Market', does: 'Doubles what the packmen will carry', cost: { boards: 3, stone: 6 }, staff: 0, size: 2, takes: {}, gives: null, tier: 2 },
   quay: { name: 'Quay', does: 'Boats to the sea: twice the trade again, at better prices', cost: { boards: 8, stone: 8 }, staff: 0, size: 2, takes: {}, gives: null, near: { what: 'water', within: 2 }, tier: 3 },
   pele: { name: 'Pele tower', does: 'Shuts people, stock and stores up out of raiders’ reach', cost: { boards: 3, stone: 8 }, staff: 0, size: 2, takes: {}, gives: null, tier: 1 },
-  watch: { name: 'Beacon', does: 'Sees raiders coming, the farther the higher it stands', cost: { timber: 4, stone: 2 }, staff: 1, size: 1, takes: {}, gives: null, tier: 1 },
+  watch: { name: 'Beacon', does: 'Sees raiders coming, the farther the higher it stands; the old men keep it', cost: { timber: 4, stone: 2 }, staff: 1, size: 1, takes: {}, gives: null, tier: 1 },
   butts: { name: 'Archery butts', does: 'Makes bowmen, by the year and not before', cost: { timber: 3 }, staff: 0, size: 2, takes: {}, gives: null, tier: 1 },
 };
 /** The order the build list shows. The hall is never built. */

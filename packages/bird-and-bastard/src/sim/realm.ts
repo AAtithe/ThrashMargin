@@ -405,6 +405,12 @@ export function handOver(from: GameState, to: GameState, l: Land, id: number): v
   from.roads = from.roads.filter(r => !gone.has(r.id));
   from.buildings = from.buildings.filter(b => !gone.has(b.id));
   from.walkers = from.walkers.filter(w => !gone.has(w.to));
+  // Whoever had gone out from his own land to plant, fell or dig on this has no business there now, and begins again.
+  for (const w of from.walkers.filter(x => x.role === 'out' && inside(x.path[x.path.length - 1]))) {
+    from.walkers.splice(from.walkers.indexOf(w), 1);
+    const b = from.buildings.find(x => x.id === w.to);
+    if (b) b.due = from.tick + 5;
+  }
   // The woods and the stone as they stand.
   const trees = to.trees.split('');
   for (const n of l.manors[id].nodes) trees[n] = from.trees[n];

@@ -31,7 +31,7 @@ export const MUSTER = 60;
 /** A season's service is owed in a year. Past it hearts fall. */
 export const SERVICE = SEASON;
 /** What a man is worth in the line. An archer is worth more with every ten years, or tens, of practice. */
-export const WORTH: Record<Arm, number> = { bill: 10, bow: 5, horse: 12 };
+export const WORTH: Record<Arm, number> = { bill: 10, bow: 7, horse: 12 };
 export const BOW_PRACTICE = 10;
 /** Hands in a dale who can shoot at all, in a hundred and ten: a few always, and with every year at the butts more. */
 export const BOWMEN = { always: 10, of: 110 } as const;
@@ -85,7 +85,7 @@ export const NEXT_DOOR = 16;
 /** Riders lie up on the fell so long before they come down. Nobody goes up there but the watch: only a beacon sees them. */
 export const LIE_UP = 300;
 /** How long nobody will come to live in a dale where raiders went from door to door and nobody stirred. */
-export const SHY = YEAR;
+export const SHY = YEAR + 2 * SEASON;
 /** What men who have had that warning gain by choosing their ground. */
 export const CHOSEN = 15;
 /** Ticks of warning in which a dale drives its beasts away and hides what it can: a beacon gives it, and hardly anything else does. */

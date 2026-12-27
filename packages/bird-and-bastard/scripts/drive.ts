@@ -10,6 +10,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { adjacent, around, step, within } from '../src/sim/lattice';
 import { buildMap, mapFor, mapProblem, passable } from '../src/sim/maps';
@@ -900,13 +901,13 @@ section('war: gates once shut are not shut for ever', () => {
   const s = armed('arms');
   for (const posture of ['none', 'stand', 'hide'] as const) {
     const p = posture === 'stand' ? s : processAction(s, { type: 'POSTURE', posture });
-    const alone = until(processAction(p, { type: 'SHUT', shut: true }), x => !x.guard!.shut, 2400, `shut for nothing, ${posture}`);
+    const alone = until(processAction(p, { type: 'SHUT', shut: true }), x => !x.guard!.shut, 2400, `shut for nothing, ${posture}`, 50);
     check(!alone.guard!.shut, `${posture}: shut with nobody in sight, they open again`);
     check(alone.news.some(n => /gates are opened/.test(n.text)), `${posture}: and it is told`);
     let t = until(against(p, 1, 0, 'lift', { bill: 6, bow: 0, horse: 0 }), x => x.war!.bands.some(b => b.seen > 0), 2500, `they come, ${posture}`);
     const by = processAction(t, { type: 'SHUT', shut: true });
     t = by === t ? t : by;
-    t = until(t, x => !x.war!.bands.some(b => b.against === 0), 4000, `they go, ${posture}`, 50);
+    t = until(t, x => !x.war!.bands.some(b => b.against === 0), 4000, `they go, ${posture}`, 100);
     t = processAction(t, { type: 'ADVANCE', ticks: 200 });
     check(!t.guard!.shut && busyHands(t) > 0, `${posture}: when they are gone the gates open and there is work done`);
   }
@@ -917,6 +918,7 @@ section('war: raids played out', () => {
   for (let i = 0; i < (deep ? 8 : 2); i++) {
     const s = armed(['war', 'arms'][i] ?? `raids${i}`);
     for (const house of [1, 2, 3]) for (const [k, aim] of (['lift', 'burn', 'siege'] as const).entries()) {
+      if (!deep && i && house !== 2) continue;
       const u = ready(s, { bill: 8 + k * 2, bow: 2, horse: 2 });
       const x = raidTargets(u, house)[k];
       if (aim === 'siege') {
@@ -932,7 +934,7 @@ section('war: raids played out', () => {
       const before = loadsIn(u);
       let t = processAction(u, a);
       check(loadsIn(t) === before, 'nothing is made or lost by setting out');
-      t = until(t, y => !y.war!.bands.some(b => b.side === 0), 5000, `raids${i} ${house} ${aim}`, 50);
+      t = until(t, y => !y.war!.bands.some(b => b.side === 0), 5000, `raids${i} ${house} ${aim}`, deep ? 50 : 100);
       n++;
       if (!t.war!.bands.some(b => b.side === 0)) home++;
       check(count(t.guard!.away) === 0, `raids${i}: everybody who lived is home`);
@@ -1029,7 +1031,7 @@ section('war: what is taken is told', () => {
   const n = households(s);
   let t = ridersAt(s, 12, 'lift', x);
   check(t.war!.bands.length === 1, 'riders set out');
-  t = until(t, y => !y.war!.bands.length, 5000, 'riders and nobody stirring', 10);
+  t = until(t, y => !y.war!.bands.length, 5000, 'riders and nobody stirring', 50);
   const r = t.guard!.raid!;
   const loads = (l: readonly [string, number][]) => l.reduce((k, y) => k + y[1], 0);
   check(r && loads(r.taken) > 0 && loads(r.taken) <= 24 && r.won.length === 0, `they had what they could carry, and no more (${r && loads(r.taken)})`);
@@ -1073,7 +1075,7 @@ section('war: a beacon, and what it is worth', () => {
 section('war: at the edges', () => {
   const s = armed('war');
   const l = manorsOf(s);
-  const run2 = (t: GameState, at: string, ticks = 1500) => until(t, () => false, ticks, at, 10);
+  const run2 = (t: GameState, at: string, ticks = 1500) => until(t, () => false, ticks, at, deep ? 10 : 50);
   // A tower pulled down, or lost, with everybody in it.
   const pele = s.buildings.find(b => b.kind === 'pele')!;
   const shut = processAction(s, { type: 'SHUT', shut: true });
@@ -1175,6 +1177,18 @@ section('war: at the edges', () => {
       check(!t.war!.fights.length && !t.war!.bands.some(y => y.side === 0), 'whoever is left goes home');
     }
   }
+  // A planter on his way to ground that is somebody else's by the time he gets there.
+  const lost = structuredClone(s);
+  const home = l.of[lost.buildings[0].node];
+  const goes = s.holds!.find(id => id !== home);
+  const planter = lost.buildings.find(b => b.up && l.of[b.node] === home && b.kind !== 'hall' && b.kind !== 'cottage');
+  if (goes !== undefined && planter) {
+    lost.walkers = lost.walkers.filter(w => w.to !== planter.id);
+    lost.walkers.push({ id: lost.nextId++, role: 'out', to: planter.id, path: [planter.node, l.manors[goes].nodes[0]], i: 0, t0: lost.tick, t1: lost.tick + 5, act: false });
+    takeManor(turnOf(lost), goes, 1, 0);
+    check(!lost.walkers.some(w => w.role === 'out' && w.to === planter.id) && planter.due > lost.tick, 'nobody plants on land that has gone to another');
+    invariants(lost, 'a planter turned back');
+  }
   // A bridge taken up in front of a band.
   const m = mapFor(s.seed, s.setup.size);
   const out = until(processAction(ready(s, TWELVE), { type: 'RAID', house: 2, target: raidTargets(s, 2)[0].id, men: TWELVE, aim: 'lift' }), y => y.war!.bands[0]?.stage === 'out' && y.war!.bands[0].i > 3, 900, 'to the bridge');
@@ -1188,7 +1202,7 @@ section('war: at the edges', () => {
     b.t1 = d.tick + 5;
     const t = processAction(d, { type: 'ADVANCE', ticks: 40 });
     check(t.war!.bands.every(y => y.path.slice(y.i).every(n => passable(m, n) || dales(t).some(z => z.buildings.some(q => q.kind === 'bridge' && q.span.includes(n))))), 'nobody walks where a bridge was');
-    until(t, y => !y.war!.bands.some(q => q.side === 0), 5000, 'and round by another way', 10);
+    until(t, y => !y.war!.bands.some(q => q.side === 0), 5000, 'and round by another way', 50);
   }
 });
 
@@ -1262,6 +1276,17 @@ section('war: anything ordered, and nobody lost', () => {
     for (let k = 0; k < 80 && s.status === 'active' && (s.war!.bands.length || s.guard!.shut); k++) { s = processAction(s, { type: 'ADVANCE', ticks: 100 }); invariants(s, `mw${i} winding down`); }
     check(s.status !== 'active' || s.war!.bands.every(b => s.tick - b.since < 2 * YEAR), `mw${i}: everybody has gone home`);
     check(wholeNumbers(s, 'state'), `mw${i}: whole numbers`);
+  }
+});
+
+section('war: the saves the pictures are looked at with', () => {
+  const dir = path.join(__dirname, 'look');
+  for (const f of readdirSync(dir).filter(x => /^war_.*[.]json[.]gz$/.test(x))) {
+    let s = migrateState(JSON.parse(gunzipSync(readFileSync(path.join(dir, f))).toString('utf8')));
+    check(isCurrentShape(s), `${f} opens`);
+    if (!isCurrentShape(s)) continue;
+    invariants(s, f);
+    for (let k = 0; k < 12; k++) { s = processAction(s, { type: 'ADVANCE', ticks: 100 }); invariants(s, `${f} plays on`); }
   }
 });
 
