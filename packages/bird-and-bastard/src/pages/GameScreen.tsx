@@ -14,7 +14,7 @@ import { SupplyStrip } from '../components/Supply';
 import Radar, { type RadarView } from '../components/Radar';
 import { AccountSheet, ManorPanel } from '../components/Manor';
 import { ValleyPanel } from '../components/Valley';
-import { GuardPanel, Reckoning, WarStrip, placeAt, useAlarms } from '../components/War';
+import { GuardPanel, Reckoning, WarStrip, onPlace, placeAt, useAlarms } from '../components/War';
 import { bandNode, upper } from '../components/warwords';
 import { count, grown, room, underArms, wouldSee } from '../sim/war';
 import { manorsOf } from '../sim/land';
@@ -245,7 +245,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     const t = window.setTimeout(() => setRing(null), 4000);
     return () => window.clearTimeout(t);
   }, [ring]);
-  const post = () => { setPanel(null); setSheet(false); setCharted(false); setPicked(null); setPosting(true); dale.current?.focus(); };
+  const post = () => { setPanel(null); setSheet(false); setCharted(false); setPicked(null); setPosting(true); say(''); dale.current?.focus(); };
   const callMen = () => { stopAiming(); setSheet(false); setCharted(false); setPanel('guard'); setLevy(true); window.requestAnimationFrame(() => screen.current?.querySelector<HTMLElement>('.bb-build')?.focus()); };
 
   // Trouble, for the rest of the screen to make room for: a fight of yours above all, then anybody coming or at your door.
@@ -282,10 +282,11 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   }, [joined]);
   // When the button that had the keyboard is gone with what it did, the keyboard goes to what is there now, and not back to the top.
   const last = useRef<HTMLElement | null>(null);
+  const lastIn = useRef(false);
   useEffect(() => {
     if (last.current && !last.current.isConnected && document.activeElement === document.body && !screen.current?.querySelector('[aria-modal]')) {
       last.current = null;
-      const to = screen.current?.querySelector<HTMLElement>('.bb-build');
+      const to = (lastIn.current && screen.current?.querySelector<HTMLElement>('.bb-war button:not([disabled])')) || screen.current?.querySelector<HTMLElement>('.bb-build');
       if (to) to.focus({ preventScroll: true }); else dale.current?.focus();
     }
   });
@@ -295,7 +296,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const begin = (k: Kind) => {
     const at = spotFor(state, k, 70);
     if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
-    setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k);
+    setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k); say('');
     dale.current?.show(at);
   };
 
@@ -358,7 +359,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   );
 
   return (
-    <div ref={screen} onFocus={e => { last.current = e.target; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
         <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
         <h1 title={state.name}>{state.name}</h1>
@@ -433,7 +434,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </div>
           {posting && (
             <div className="bb-hint bb-oak" data-testid="hint">
-              <p aria-live="polite">{hover === null ? finger ? 'Tap where they are to stand' : 'Choose where they are to stand' : upper(refusal(state, { type: 'POST', node: hover }) ?? `At ${placeAt(state, hover)}`)}</p>
+              <p aria-live="polite">{hover === null ? finger ? 'Tap where they are to stand' : 'Choose where they are to stand' : upper(refusal(state, { type: 'POST', node: hover }) ?? onPlace(state, hover))}</p>
               <Button tone="quiet" size="small" onClick={stopAiming}>Cancel</Button>
             </div>
           )}
@@ -447,7 +448,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
           <div className="bb-foot">
-            {state.war && <Reckoning state={state} look={see} />}
+            {state.war && <Reckoning state={state} look={see} brief={narrow} />}
             {!told && <Feed state={state} most={trouble || narrow ? 1 : 3} fresh={trouble ? 80 : undefined} />}
             <SupplyStrip state={state} go={id => choose({ type: 'building', id }, true)} build={begin} />
           </div>

@@ -61,7 +61,7 @@ export function placeAt(s: GameState, node: number): string {
   return m >= 0 ? `open ground in ${manorsOf(s).manors[m].name}` : 'open ground';
 }
 /** The same, as where something happens. */
-const onPlace = (s: GameState, node: number) => { const p = placeAt(s, node); return `${p.startsWith('open ground') ? 'on' : 'at'} ${p}`; };
+export const onPlace = (s: GameState, node: number) => { const p = placeAt(s, node); return `${p.startsWith('open ground') ? 'on' : 'at'} ${p}`; };
 
 function FightBars({ s, f }: { s: GameState; f: Fight }) {
   const sides = [sideIn(s, f.sideA, f.a, f.fellA), sideIn(s, f.sideB, f.b, f.fellB)].sort((p, q) => Number(q.side === 0) - Number(p.side === 0));
@@ -157,31 +157,38 @@ function SiegeRow({ s, x, at, act, look, call }: Order & Look & { s: GameState; 
   if (!b) return null;
   const left = mine ? siegeDays(s, x) : -1;
   const till = mine ? harvestDays(s, x) : 0;
+  const relief = mine ? s.war!.bands.find(y => y.side === 0 && y.aim === 'relieve' && y.stage !== 'home') : undefined;
   return (
     <li className="bb-alarm" data-testid="siege" data-stage="sit">
       <div className="bb-alarm-says">
         <p className="bb-alarm-who"><SideMark side={x.side} size={22} /> <b>{mine ? `${band ? `${bandName(s, band)}, ${count(band.men)} of them,` : 'They'} are round ${placeAt(s, b.node)}` : `Your ${band ? count(band.men) : 'men'} are round ${placeAt(s, b.node)}`}</b></p>
-        <p>{mine ? `${many(x.mouths, 'mouth')} within, and food for ${many(left, 'day')}. ${till <= left ? `That is enough: they go home in ${many(till, 'day')} at the latest.` : till - left < 20 ? 'It will be a near thing: they go home at harvest, if not before.' : 'It will not last them out. Break the siege, or the tower must yield.'}` : `${many(x.mouths, 'mouth')} within. It holds as long as its food does.`}</p>
+        <p>{mine ? `${many(x.mouths, 'mouth')} within, and food for ${many(left, 'day')}. ${till <= left ? `That is enough: they go home in ${many(till, 'day')} at the latest.` : till - left < 20 ? 'It will be a near thing: they go home at harvest, if not before.' : 'It will not last them out. Break the siege, or the tower must yield.'}${relief ? ` ${count(relief.men)} of yours ${relief.stage === 'fight' ? 'are at grips with them' : relief.stage === 'gather' ? 'are gathering to break it' : 'are marching to break it'}.` : ''}` : `${many(x.mouths, 'mouth')} within. It holds as long as its food does.`}</p>
       </div>
       <div className="bb-alarm-acts">
         {mine && s.guard!.shut && <Command state={s} act={act} order={{ type: 'SHUT', shut: false }} testid="siege-out">Everybody else out to work</Command>}
-        {mine && !s.guard!.shut && !anyMen(s.guard!.men) && <Button onClick={call} data-testid="siege-call">Call men up</Button>}
-        {mine && !s.guard!.shut && anyMen(s.guard!.men) && <Command state={s} act={act} order={{ type: 'RELIEVE', siege: at, men: s.guard!.men }} testid="relieve">March out to break it</Command>}
+        {relief && relief.stage !== 'fight' && <Command state={s} act={act} order={{ type: 'RECALL', band: relief.id }} testid="recall">Call them back</Command>}
+        {mine && !relief && !s.guard!.shut && !anyMen(s.guard!.men) && <Button onClick={call} data-testid="siege-call">Call men up</Button>}
+        {mine && !relief && !s.guard!.shut && anyMen(s.guard!.men) && <Command state={s} act={act} order={{ type: 'RELIEVE', siege: at, men: s.guard!.men }} testid="relieve">March out to break it</Command>}
         {!mine && band && <Command state={s} act={act} order={{ type: 'RECALL', band: band.id }} testid="recall">Call them home</Command>}
         <Button onClick={() => look(b.node)}>Look</Button>
       </div>
     </li>
   );
 }
-/** How long what is left will feed those within. */
+/** How long what is left will feed those within: each household eats a load when its own time comes round, and a tower with nothing left yields. */
 function siegeDays(s: GameState, x: Siege): number {
   const tower = s.buildings.find(b => b.id === x.building);
   if (!tower) return 0;
-  // A household eats a load in so many ticks, and a husbandman's strip feeds his for half the time.
-  const loads = inside(s, landOf(s), tower).reduce((n, b) => n + b.homes / (b.tenure === 'husbandman' ? 2 : 1), 0);
-  return loads ? Math.floor(days((x.food * MEAL_EVERY) / loads)) : 0;
+  const meals = inside(s, landOf(s), tower).flatMap(b => Array.from({ length: b.homes }, () => ({ at: Math.max(s.tick, b.eat), every: MEAL_EVERY * (b.tenure === 'husbandman' ? 2 : 1) })));
+  if (!meals.length) return 0;
+  let at = s.tick;
+  for (let left = x.food; left > 0; left--) {
+    const next = meals.reduce((p, q) => (q.at < p.at ? q : p));
+    at = next.at;
+    next.at += next.every;
+  }
+  return days(at - s.tick);
 }
-
 /** Days until they would go home of themselves: at harvest, or when they have sat long enough (warfare.ts, sieges). */
 function harvestDays(s: GameState, x: Siege): number {
   let t = s.tick;
@@ -211,10 +218,10 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
   useEffect(() => { if (first && !coming.length) learnt(); }, [coming.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const doing = (a: GameAction) => { const ok = act(a); if (ok !== false) learnt(); return ok; };
 
-  const shown = new Set(list.map(a => a.band.id));
   const sieges = war.sieges.map((x, at) => ({ x, at })).filter(({ x }) => x.side === 0 || x.against === 0);
   const rows = coming.filter(a => !sieges.some(({ x }) => x.band === a.band.id));
-  // Your own bands in a fight away from home, or on your own land with somebody not in sight before.
+  const shown = new Set(rows.map(a => a.band.id));
+  // Your own bands in a fight away from home, or at a tower of yours, or with somebody not in sight before.
   const ours = war.fights.filter(f => (f.sideA === 0 || f.sideB === 0) && !shown.has(f.a) && !shown.has(f.b));
   const worst = coming[0];
   const slowedNow = slowed && coming.some(a => a.band.stage === 'out');
@@ -263,7 +270,8 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
 // Afterwards.
 
 /** What was reported since the last time it was read, once it is over. */
-export function Reckoning({ state: s, look }: { state: GameState } & Look) {
+export function Reckoning({ state: s, look, brief = false }: { state: GameState; /** On a small screen only the end of the tale, until the rest is asked for: it would cover the field it speaks of. */ brief?: boolean } & Look) {
+  const [whole, setWhole] = useState(false);
   const war = s.war!;
   const newest = war.reports.length ? war.reports[war.reports.length - 1].tick : 0;
   const kept = `bird_quiet_${s.id}`;
@@ -285,9 +293,10 @@ export function Reckoning({ state: s, look }: { state: GameState } & Look) {
   if (busy || !list.length) return null;
   return (
     <section className="bb-reckoning bb-panel" aria-labelledby="reckoning" data-testid="reckoning">
-      <div className="bb-reckoning-top"><h2 id="reckoning">What came of it</h2><Button size="small" onClick={() => setRead(newest)} data-testid="reckoning-close">Put it away</Button></div>
+      <div className="bb-reckoning-top"><h2 id="reckoning">What came of it</h2><Button size="small" onClick={() => { setRead(newest); setWhole(false); }} data-testid="reckoning-close">Put it away</Button></div>
       {was.current && <p><b>{dead ? `${many(dead, 'man', 'men')} of yours dead` : 'None of yours dead'}, and {burnt ? `${many(burnt, 'building')} burnt` : 'nothing burnt'}.</b></p>}
-      <Reports list={list} look={look} />
+      <Reports list={brief && !whole ? list.slice(-1) : list} look={look} />
+      {brief && !whole && list.length > 1 && <Button size="small" tone="quiet" onClick={() => setWhole(true)} data-testid="reckoning-all">Tell me all of it</Button>}
     </section>
   );
 }
