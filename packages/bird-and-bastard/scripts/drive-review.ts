@@ -68,6 +68,7 @@ export function driveReview(section: Section, check: Check): void {
     if (before && of('silver')) check((sums(of('silver')!.change!)[0] ?? 0) === Math.abs(a.closed - before.closed), `${at}: the change in silver is the difference`);
     check(of('food')!.under === `${food.made} made, ${food.eaten} eaten`, `${at}: food as the stock has it`);
     if (of('raids')) check(sums(of('raids')!.now).concat(0)[0] === a.stock.reduce((k, x) => k + ((x.taken ?? 0) + (x.lost ?? 0)) * PRICE[x.good], 0), `${at}: what raiders cost is what the stock says`);
+    check(/^[A-Z][^.?!]*\?$/.test(a.ask) && (!/\d/.test(a.ask) || /next wages/.test(a.ask)), `${at}: the question is a question and no more (${a.ask})`);
     check(!before || /^[A-Z].*\.$/.test(verdict(f)), `${at}: the year in a sentence`);
     if (r.did.length) named++; else quiet++;
     for (const d of r.did) {
@@ -288,6 +289,26 @@ export function driveReview(section: Section, check: Check): void {
     check(all.includes('RAID'), 'a raid can be sent');
     check(all.some(x => /levy kept|courts and/.test(x)), 'and a year of war is weighed as one');
   }
+
+  section('the review: what raiders cost reads as sense, whatever it was', () => {
+    const s = playWar(fresh('h1', PRESETS.houses.setup), 2.6 * YEAR, 'ready');
+    const last = s.accounts[s.accounts.length - 1];
+    const year = (dead: number, burnt: number, n: number, whole = true): Account => ({ ...last, whole, review: { ...last.review!, dead, burnt }, stock: last.stock.map((l, i) => { const { taken: _t, lost: _l, ...r } = l; return i || !n ? r : { ...r, taken: n }; }) });
+    const all = [0, 1, 2].flatMap(d => [0, 1, 2].flatMap(b => [0, 1, 3].map(n => [d, b, n] as const)));
+    for (const now of all) for (const then of all) {
+      const f = figuresOf(s, year(...now), year(...then)).find(x => x.id === 'raids');
+      if (!f) { check([...now, ...then].every(x => !x), `${now} after ${then}: is left out only when there was nothing`); continue; }
+      const w = JSON.stringify(f);
+      for (const [[d, b, n], big, small] of [[now, f.now, f.under], [then, f.then!, f.thenUnder]] as const) {
+        const t = [big, small].filter(Boolean).join(', ');
+        check(t.includes('dead') === d > 0 && t.includes('burnt') === b > 0 && t.includes('load') === n > 0 && (!d || t.includes(`${d} dead`)) && (!b || t.includes(b === 1 ? '1 roof burnt' : `${b} roofs burnt`)) && (!n || t.includes(n === 1 ? '1 load' : `${n} loads`)), `${w} says all that was lost`);
+        check((big === 'nothing') === (!d && !b && !n) && (big !== 'nothing' || !small), `${w} says nothing only of nothing`);
+      }
+      const same = now.every((x, i) => x === then[i]);
+      check(same ? f.tone === 'same' && f.change === '' : f.tone !== 'same' && /^[+−]/.test(f.change!), `${w}: no change only when there was none`);
+    }
+    check(figuresOf(s, year(1, 0, 0), year(0, 0, 0)).find(x => x.id === 'raids')!.now === '1 dead', 'a year with a man dead says so first');
+  });
 
   section('the review: saves from before it', () => {
     for (const f of ['s_v3', 's_sum', 's_big', 'war_peace', 'war_raid']) {

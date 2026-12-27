@@ -52,7 +52,7 @@ export function follow(s: GameState, x: Advice): GameState {
 
 export interface Followed { s: GameState; done: { tick: number; id: string }[]; turns: number }
 /** One look every `every` ticks: do it, or put it off if there is nothing to do but look. */
-export function playAdvice(s: GameState, until: number, each?: (s: GameState, k: Kept) => void, every = 100): Followed {
+export function playAdvice(s: GameState, until: number, each?: (s: GameState, k: Kept) => void, every = 100, /** Put off what is only to be looked at. */ hasty = true): Followed {
   let k = nothingKept();
   const did: Followed['done'] = [];
   let turns = 0;
@@ -64,7 +64,7 @@ export function playAdvice(s: GameState, until: number, each?: (s: GameState, k:
     each?.(s, k);
     if (k.now) {
       const t = follow(s, k.now);
-      if (t === s) k = notNow(s, k);
+      if (t === s) { if (hasty || (k.now.action.do !== 'look' && k.now.action.do !== 'lead')) k = notNow(s, k); }
       else { did.push({ tick: s.tick, id: k.now.id }); if (log) console.log(`${(s.tick / YEAR).toFixed(2)} h${households(s)} ${busyHands(s)}/${totalHands(s)} ${k.now.grade.padEnd(6)} ${String(k.now.worth).padStart(4)} ${k.now.title} | ${k.now.why} | ${k.now.cost} | ${k.now.brings}`); s = t; }
     }
     s = processAction(s, { type: 'ADVANCE', ticks: every });
@@ -98,12 +98,18 @@ function sound(check: Check, s: GameState, x: Advice, at: string, first = true):
   if (act.do === 'build') {
     check(refusal(s, { type: 'PLACE', kind: act.kind, node: act.node }) === null, `${where} cannot stand there`);
     check(GOODS.every(g => (RULES[act.kind].cost[g] ?? 0) <= inStore(s, g)) && toolsFor(s, act.kind) <= s.silver, `${where} cannot be paid for`);
-    if (first) check(!RULES[act.kind].staff || busyHands(s) < totalHands(s) || !bottlenecks(s).some(b => b.kind === 'building' && /every hand in the dale is busy/.test(b.text)), `${where} is more work for a dale with no hands`);
+    // The first of all peat cuttings is wanted whoever has to be taken off something else.
+    if (first && !(act.kind === 'peat' && !s.buildings.some(b => b.kind === 'peat'))) check(!RULES[act.kind].staff || busyHands(s) < totalHands(s) || !bottlenecks(s).some(b => b.kind === 'building' && /every hand in the dale is busy/.test(b.text)), `${where} is more work for a dale with no hands`);
   }
   if (act.do === 'order' && act.order.type === 'RAISE') { const b = s.buildings.find(q => q.id === (act.order as { id: number }).id)!; const c = raiseCost(b, b.level + 1); check(GOODS.every(g => (c[g] ?? 0) <= inStore(s, g)), `${where} cannot be paid for`); }
   if (act.do === 'order' && act.order.type === 'SPACE') { const r = s.roads.find(q => q.id === (act.order as { road: number }).road)!; check(spots(s, landOf(s), r).length <= Math.max(2, totalHands(s) - busyHands(s)), `${where} asks for more carriers than there are hands`); }
   if (act.do === 'order' && act.order.type === 'WORK' && !act.order.on) { const b = s.buildings.find(q => q.id === (act.order as { id: number }).id)!; check(b.kind !== 'peat' || inStore(s, 'peat') > 0 || s.buildings.some(q => q !== b && q.kind === 'peat' && q.on), `${where} lets the last fire go out`); }
   if (act.do === 'order' && act.order.type === 'TRADE' && act.order.good === 'peat' && act.order.sell >= 0) check(act.order.sell * 2 >= households(s), `${where} sells what the hearths will want`);
+  if (act.do === 'order' && act.order.type === 'TRADE' && act.order.buy > s.trade[act.order.good].buy) {
+    const n = act.order.buy - inStore(s, act.order.good);
+    const said = [act.label, x.brings].map(t => Number(/up to (\d+) load/i.exec(t)?.[1]));
+    check(said.every(k => k === n), `${where} says it will bring ${said.join(' and ')} loads, and would bring ${n}`);
+  }
   if (act.do === 'lead') check(s.flags.some(f => f.id === act.flag), `${where} leads from no flag`);
   for (const q of [act.do === 'look' ? act.at : null, x.more]) if (q) check((q.type === 'building' ? s.buildings : s.roads).some(b => b.id === q.id), `${where} points at nothing`);
   const said = [x.title, x.why, x.cost, x.brings, act.label];
@@ -171,6 +177,18 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
     check(done(s, t, x) === 'The corn mill is begun.' && done(s, s, x) === null, 'and is told when it is begun');
     check(advise({ ...s, status: 'ended', result: 'lost' }) === null && advise({ ...s, chapter: { ...s.chapter, stage: 'warned' } }) === null, 'nothing is advised when nothing can be ordered');
     check(/next aim/.test(wayOn(s)) && !/undefined/.test(wayOn(t)), 'and there is always an aim to name');
+  });
+  section('advice: idle hands are never passed over in silence', () => {
+    for (let q = 0; q < 12; q++) {
+      const name = `idle-${q}`;
+      let quiet = 0; let worst = 0;
+      playAdvice(begin(name, { mode: 'story', difficulty: ['gentle', 'fair', 'hard'][q % 3] }), 2 * YEAR, (s, k) => {
+        if (k.now) sound(check, s, k.now, name, false);
+        quiet = !k.now && totalHands(s) - busyHands(s) >= 3 ? quiet + 20 : 0;
+        worst = Math.max(worst, quiet);
+      }, 20, false);
+      check(worst <= SEASON / 2, `${name}: ${worst} ticks with nothing said and three hands or more idle`);
+    }
   });
   section('advice: following it is better than not', () => {
     let advised = 0; let idle = 0; let lived = 0; let bot = 0;

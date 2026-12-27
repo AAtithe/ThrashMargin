@@ -380,9 +380,30 @@ export function figuresOf(s: GameState, a: Account, before?: Account): Figure[] 
   // The sixth is whatever hurt most: raiders, then the dead, then the cold.
   const loss = lossOf(a);
   const lost = before && lossOf(before);
-  const hurt = (x: Review | undefined) => (x && (x.dead || x.burnt) ? [x.dead ? `${x.dead} dead` : '', x.burnt ? `${some(x.burnt, 'roof')} burnt` : ''].filter(Boolean).join(', ') : undefined);
-  const worth = (n: number) => (n ? money(n) : 'nothing');
-  if (s.guard && (loss.loads || lost?.loads || r?.burnt || b?.burnt || r?.dead || b?.dead)) row('raids', 'Lost to fire and raiders', loss.pence, lost?.pence, worth, { more: 'bad', flow: true, say: money, under: [loss.loads ? loads(loss.loads) : '', hurt(r) ?? ''].filter(Boolean).join(', ') || undefined, thenUnder: [lost?.loads ? loads(lost.loads) : '', hurt(b) ?? ''].filter(Boolean).join(', ') || undefined });
+  if (s.guard && (loss.loads || lost?.loads || r?.burnt || b?.burnt || r?.dead || b?.dead)) {
+    // The worst of it first, and the rest under it: silver where goods were lost, or roofs, or people.
+    const told = (l: { loads: number; pence: number }, x: Review | undefined): string[] => {
+      const all = [x?.dead ? `${x.dead} dead` : '', x?.burnt ? `${some(x.burnt, 'roof')} burnt` : ''].filter(Boolean);
+      return l.loads ? [money(l.pence), [loads(l.loads), ...all].join(', ')] : all.length ? [all[0], all.slice(1).join(', ')] : [x ? 'nothing' : 'not noted', ''];
+    };
+    const [now, under] = told(loss, r);
+    const f: Figure = { id: 'raids', label: 'Lost to raiders and fire', now, ...(under ? { under } : {}) };
+    if (before) {
+      const [then, thenUnder] = told(lost!, b);
+      f.then = then;
+      if (thenUnder) f.thenUnder = thenUnder;
+      if (!r || !b) f.change = '';
+      else if (!(a.whole && before.whole)) f.change = 'half a year then';
+      else {
+        // People come before roofs, and roofs before goods.
+        const by: [number, (n: number) => string][] = [[r.dead - b.dead, n => `${n} dead`], [r.burnt - b.burnt, n => `${some(n, 'roof')} burnt`], [loss.pence - lost!.pence, money]];
+        const most = by.find(x => x[0]);
+        f.change = most ? `${Math.abs(most[0]) === most[0] ? '+' : '−'}${most[1](Math.abs(most[0]))}` : '';
+        f.tone = !most ? 'same' : most[0] < 0 ? 'good' : 'bad';
+      }
+    }
+    out.push(f);
+  }
   else if (r && (r.dead || b?.dead)) row('dead', 'Dead of the sickness', r.dead, b?.dead, n => (n ? String(n) : 'nobody'), { more: 'bad' });
   else if (r && a.whole && !r.part) row('cold', 'Hearths cold last winter', r.cold, b && before!.whole && !b.part ? b.cold : undefined, n => (n ? String(n) : 'none'), { more: 'bad' });
   return out;

@@ -10,7 +10,7 @@ import { hasWork, inStore, isStore, lacking, onTheWay, robbed, staffWanted } fro
 import { homesIn as households } from './growth';
 import { landOf } from './growth';
 import { IN, OUT, wageBill } from './manor';
-import { few, foodOf, handsNow, nameOf, reviewOf, turnBook } from './review';
+import { foodOf, handsNow, reviewOf, turnBook } from './review';
 import { occupied, type Net } from './route';
 import { roadLoad } from './roads';
 import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, PRICE, RECIPES, RULES, SEASON, WORK_TICKS, YEAR, makes, yearOf } from './rules';
@@ -136,38 +136,30 @@ function found(s: GameState, l: IdleLine): string {
 }
 
 /**
- * The one question for the year to come. Bread first, then debts, and then whatever held the dale back; always with the
- * figures it turns on, and never an instruction.
+ * The one question for the year to come. Bread first, then debts, and then whatever held the dale back. It is only a
+ * question: the figures it turns on, and what held the dale back, stand just above it on the page. Never an instruction.
  */
 export function askOf(s: GameState, a: Account, top: IdleLine | null): string {
-  const homes = a.households;
   const food = foodOf(a);
   // Another year like this one would empty the stores. The first account has no harvest in it, and proves nothing.
-  if (a.whole && food.eaten > food.made && food.left < food.eaten - food.made) return `We ate ${few(food.eaten)} ${food.eaten === 1 ? 'load' : 'loads'} of food and made ${food.made ? few(food.made) : 'none'}, and ${food.left ? few(food.left) : 'none'} ${food.left === 1 ? 'is' : 'are'} left. Where is next year’s bread to come from?`;
+  if (a.whole && food.eaten > food.made && food.left < food.eaten - food.made) return 'Where is next year’s bread to come from?';
   if (s.setup.manor) {
-    if (a.owed > 0) return `The king is owed ${money(a.owed)} and the strongbox holds ${money(a.closed)}. How is he to be paid?`;
+    if (a.owed > 0) return 'How is the king to be paid what he is owed?';
     const wages = wageBill(s);
-    if (wages > a.closed) return `The next wages come to ${money(wages)} and the strongbox holds ${money(a.closed)}. How are they to be paid?`;
+    if (wages > a.closed) return `How are the next wages to be paid, which come to ${money(wages)}?`;
   }
   const idle = a.review?.idle ?? 0;
-  if (!top && idle > 1 && idle * 4 >= a.review!.hands) return `${few(idle)} of our ${few(a.review!.hands)} pairs of hands had nothing to do on an ordinary day. What work is there for them?`;
-  if (!top) return `Nobody stood idle whose work was wanted, and the dale has ${few(homes)} ${homes === 1 ? 'household' : 'households'}. What would you ask of it next?`;
-  const cost = loads(top.lost);
+  if (!top) return idle > 1 && idle * 4 >= a.review!.hands ? 'What work is there for those who stand idle?' : 'What would you ask of the dale next?';
+  const g = top.good ? GOOD_NAME[top.good] : '';
+  const is = /s$/.test(g) ? 'Are' : 'Is';
   switch (top.kind) {
-    case 'hands': {
-      const empty = s.buildings.reduce((n, b) => n + (b.kind === 'cottage' && b.up ? Math.max(0, b.level - b.homes) : 0), 0);
-      if (s.guard && s.guard.served >= SEASON / 4) return `${cost} went unmade for want of hands, and some of those hands were at the levy. How long are the men to be kept?`;
-      if (empty) return `${cost} went unmade for want of hands, and there are roofs for ${few(empty)} more ${empty === 1 ? 'household' : 'households'}. What would bring people in?`;
-      return `${cost} went unmade for want of hands, and every cottage is full. Which work is to wait, or where are more hands to live?`;
-    }
-    case 'path': return `${cost} went unmade while goods lay waiting ${top.road ? `on ${roadName(s, top.road)}` : 'at a door with no path'}. How is more to get through?`;
-    case 'none': return `They sent to me for ${GOOD_NAME[top.good!]} and I had none to send. ${s.setup.manor ? 'Is it to be made here, had of the packmen, or done without?' : 'Is it to be made here, or done without?'}`;
-    case 'more': {
-      const at = s.buildings.filter(b => b.up && makes(b.kind, top.good!));
-      const alone = at.length && at.every(b => b.kind === at[0].kind) ? `, with ${few(at.length)} ${nameOf(at[0].kind, at.length)} at work` : '';
-      return `Every load of ${GOOD_NAME[top.good!]} we made was used the day it came${alone}. Is there to be more, or less that needs it?`;
-    }
-    case 'spent': return `A man goes out for ${GOOD_NAME[top.good!]} each morning and finds nothing left to bring back. Where is he to look now?`;
+    case 'hands':
+      if (s.guard && s.guard.served >= SEASON / 4) return 'How long are the men to be kept at the levy?';
+      return s.buildings.some(b => b.kind === 'cottage' && b.up && b.level > b.homes) ? 'What would bring people in, while there are roofs with nobody under them?' : 'Which work is to wait, or where are more hands to live?';
+    case 'path': return top.road ? 'How is more to be got along that path?' : 'By what way are goods to reach that door?';
+    case 'none': return s.setup.manor ? `${is} ${g} to be made here, had of the packmen, or done without?` : `${is} ${g} to be made here, or done without?`;
+    case 'more': return `${/s$/.test(g) ? 'Are there' : 'Is there'} to be more ${g}, or less that needs ${/s$/.test(g) ? 'them' : 'it'}?`;
+    case 'spent': return `Where ${is.toLowerCase()} ${g} to come from now?`;
   }
 }
 
@@ -221,7 +213,6 @@ export function makeUpAccount(s: GameState): Account {
   const review = reviewOf(s, account);
   if (review) account.review = review;
   account.ask = askOf(s, account, top);
-  account.ask = account.ask.charAt(0).toUpperCase() + account.ask.slice(1);
   s.accounts.push(account);
   if (s.accounts.length > ACCOUNTS_KEPT) s.accounts.shift();
   turnBook(s, account);
