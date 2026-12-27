@@ -90,6 +90,9 @@ async function runOne(browser, run) {
       if (await page.locator('[data-tour-step]').count()) await fail('skipping did not close the tour');
       await page.click('[data-testid="tour-open"]');
     }
+    // The development server loads a page again when a file is changed under it, and nothing after that is the tour's doing.
+    let whole = true;
+    page.on('load', () => { if (whole) problems.push(`${label}: the page was loaded again in the middle`); });
     let last = -1;
     const seen = [];
     for (let guard = 0; guard < 40; guard++) {
@@ -126,9 +129,10 @@ async function runOne(browser, run) {
         // The marker lets clicks through to the dale, so press where it stands.
         const r = await page.locator(target).boundingBox();
         await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
-      } else await page.click(target, { timeout: 5000 });
+      } else await page.click(target, { timeout: 20000 }); // Four dales drawn at once on a crowded machine leave seconds between frames, and a click waits for frames.
       await page.waitForFunction(x => document.querySelector('[data-tour-step]')?.getAttribute('data-tour-step') !== x, id, { timeout: 6000 }).catch(() => fail(`step ${id} did not finish when its target was pressed`));
     }
+    whole = false;
     const missing = STEPS.filter(s => !seen.includes(s));
     if (missing.length) await fail(`steps never shown: ${missing.join(', ')}`);
     if (await page.locator('[data-tour-step]').count()) await fail('the tour did not close at the end');
