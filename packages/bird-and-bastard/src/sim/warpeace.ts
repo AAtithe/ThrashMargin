@@ -4,11 +4,11 @@ import { manorsOf } from './land';
 import { inStore } from './logistics';
 import { pay } from './manor';
 import { money } from './money';
-import { The, deed, passTo, the } from './realm';
+import { The, deed, the } from './realm';
 import { foodInStore } from './tick';
 import { FOOD, SEASON, YEAR, seasonOf, yearOf } from './rules';
 import { mostMen, underArms } from './warmen';
-import { die, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
+import { die, passBySword, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
 import { pickMen } from './warmind';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
@@ -96,7 +96,7 @@ function orderBack(t: Turn, x: { manor: number; by: Side; from: Side; at: number
   if (s.realm!.owner[x.manor] !== x.by) { w.taken = w.taken.filter(q => q !== x); return; }
   if (die(w, 100) >= clamp(base + (x.by === 0 ? -lean : lean), 5, 95)) return;
   w.taken = w.taken.filter(q => q !== x);
-  passTo(s, x.manor, x.from);
+  passBySword(t, x.manor, x.from, x.by);
   const name = manorsOf(s).manors[x.manor].name;
   if (x.by === 0) { report(s, manorsOf(s).manors[x.manor].at, `Percy will not have land taken by the sword. ${name} goes back to ${the(s, x.from)}.`, 'bad'); s.realm!.standing = clamp(s.realm!.standing + 5); }
   else if (x.from === 0) report(s, manorsOf(s).manors[x.manor].at, `Percy has ordered ${the(s, x.by)} to give back ${name}. It is yours again.`, 'good');

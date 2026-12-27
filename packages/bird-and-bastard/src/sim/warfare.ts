@@ -19,7 +19,7 @@ import { mind } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
 import { doorAt, fieldOf, overFell, sees, spread, stride, trace, wayFor } from './warroad';
 import {
-  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, YIELDED, carries, copyWar, count, isTower, noMen,
+  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, YIELDED, carries, copyWar, count, isTower, noMen, noted,
   type Pace,
 } from './warrules';
 import type { Band, BandAim, Building, Fight, GameState, Good, Men, Side, Siege, Tone, War } from './types';
@@ -170,7 +170,7 @@ function reachHome(t: Turn, b: Band): void {
   const hall = d.buildings[0];
   const got: [Good, number][] = b.loot.slice();
   if (b.beasts) { const meat = Math.ceil((b.beasts * 3) / 4); got.push(['meat', meat]); if (b.beasts > meat) got.push(['hides', b.beasts - meat]); }
-  for (const [g, n] of got) { hall.stock[g] += n; d.book[g].in += n; }
+  for (const [g, n] of got) { hall.stock[g] += n; d.book[g].in += n; noted(d, 'won', g, n); }
   const others = count(d.guard!.men) > 0;
   comeBack(d, b.men, b.from);
   const what = listGoods(b.loot, b.beasts);
@@ -187,7 +187,7 @@ function restore(t: Turn, b: Band): void {
   if (!b.loot.length && !b.beasts) return;
   const { s } = t;
   const d = t.dale(b.against);
-  for (const [g, n] of b.loot) { d.buildings[0].stock[g] += n; d.book[g].in += n; }
+  for (const [g, n] of b.loot) { d.buildings[0].stock[g] += n; d.book[g].in += n; noted(d, 'won', g, n); }
   const byre = d.buildings.filter(x => x.fire > s.tick && (x.kind === 'vaccary' || x.kind === 'sheepfold')).sort((p, q) => q.fire - p.fire || p.id - q.id)[0];
   if (byre) byre.fire = Math.max(s.tick, byre.fire - b.beasts * BEAST_TICKS);
   const f = t.w.feuds.find(x => x.house === (b.side === 0 ? b.against : b.side));
@@ -291,7 +291,7 @@ function work(t: Turn, b: Band): void {
   if (killed) { bury(d, house); if (busyHands(d) > totalHands(d)) downTools(d, busyHands(d) - totalHands(d)); }
   // What stands in the byre and on the shelves goes with them, whether they burn the place after or not.
   const k = takings(d, x, count(b.men));
-  for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; }
+  for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; noted(d, 'taken', g, n); }
   if (k.beasts) x.fire = s.tick + k.beasts * BEAST_TICKS;
   b.loot = k.loot;
   b.beasts = k.beasts;
@@ -548,13 +548,20 @@ function yields(t: Turn, x: Siege, b: Band, tower: Building, place: string): voi
   if (f) { f.heat = Math.min(60, Math.max(0, f.heat - 20)); f.truce = Math.max(f.truce, s.tick + YIELDED); }
   goHome(t, b);
 }
+/** Land that passes by war, or by Percy's word upon it: what goes with it was neither sold nor bought. */
+export function passBySword(t: Turn, id: number, to: Side, from: Side): void {
+  const { s } = t;
+  const was = [t.peek(from), t.peek(to)].map(d => GOODS.map(g => ({ ...d.book[g] })));
+  passTo(s, id, to);
+  GOODS.forEach((g, i) => { noted(t.peek(from), 'taken', g, t.peek(from).book[g].sold - was[0][i].sold); noted(t.peek(to), 'won', g, t.peek(to).book[g].in - was[1][i].in); });
+}
 export function takeManor(t: Turn, id: number, by: Side, from: Side): void {
   const { s, w } = t;
   wrong(t, by, from, 'taken', 1, manorsOf(s).manors[id].name);
   s.realm!.leases = s.realm!.leases.filter(q => q.manor !== id);
   s.realm!.suits = s.realm!.suits.filter(q => q.manor !== id);
   if (by === 0) s.realm!.gained.taken++;
-  passTo(s, id, by);
+  passBySword(t, id, by, from);
   w.taken.push({ manor: id, by, from, at: s.tick });
 }
 

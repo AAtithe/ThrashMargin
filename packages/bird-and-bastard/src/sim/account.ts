@@ -12,8 +12,10 @@ import { landOf } from './growth';
 import { IN, OUT } from './manor';
 import { occupied, type Net } from './route';
 import { roadLoad } from './roads';
-import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, RECIPES, RULES, SEASON, WORK_TICKS, YEAR, makes, yearOf } from './rules';
-import type { Account, Building, GameState, Good, IdleLine, Road, Snapshot } from './types';
+import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, PRICE, RECIPES, RULES, SEASON, WORK_TICKS, YEAR, makes, yearOf } from './rules';
+import { copyRaidBook, loadsOf } from './warrules';
+import { money } from './money';
+import type { Account, Building, GameState, Good, IdleLine, Road, Snapshot, StockLine } from './types';
 
 export type CauseKind = IdleLine['kind'];
 export interface Cause { kind: CauseKind; good: Good | null; road: number }
@@ -102,7 +104,7 @@ export function lookRound(s: GameState, net: Net): void {
 export function snapshot(s: GameState): Snapshot {
   const book = {} as Snapshot['book'];
   for (const g of GOODS) book[g] = { ...s.book[g] };
-  return { tick: s.tick, silver: s.silver, purse: { ...s.purse }, book };
+  return { tick: s.tick, silver: s.silver, purse: { ...s.purse }, book, ...(s.guard?.raid ? { raid: copyRaidBook(s.guard.raid) } : {}) };
 }
 
 /** The path nearest a door, named by the building there. */
@@ -134,6 +136,18 @@ export const dearest = (idle: readonly IdleLine[]): IdleLine | null => {
   return top && top.lost >= 100 ? top : null;
 };
 
+/** What raids did to the stock in the year, or nothing. */
+export function raidsOf(stock: readonly StockLine[]): string {
+  const of = (how: 'taken' | 'lost' | 'won') => stock.reduce((n, l) => n + (l[how] ?? 0), 0);
+  const worth = (how: 'taken' | 'lost' | 'won') => money(stock.reduce((n, l) => n + (l[how] ?? 0) * PRICE[l.good], 0));
+  const l = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
+  const out: string[] = [];
+  if (of('taken')) out.push(`Raiders had ${l(of('taken'))} of us, worth ${worth('taken')}, and paid for none.`);
+  if (of('lost')) out.push(`${of('lost') === 1 ? 'One load' : l(of('lost'))}, worth ${worth('lost')}, ${of('lost') === 1 ? 'was' : 'were'} burnt or left on the field.`);
+  if (of('won')) out.push(`We had ${l(of('won'))}, worth ${worth('won')}, by the strong hand.`);
+  return out.join(' ');
+}
+
 /** Make up the account from the books since the last one, and open the next. */
 export function makeUpAccount(s: GameState): Account {
   const from = s.since;
@@ -149,17 +163,21 @@ export function makeUpAccount(s: GameState): Account {
   }
   const purse = {} as Account['purse'];
   for (const k of [...IN, ...OUT]) purse[k] = s.purse[k] - from.purse[k];
-  const stock = GOODS.map(g => {
+  const war = (how: 'taken' | 'lost' | 'won', g: Good) => loadsOf(s.guard?.raid, how, g) - loadsOf(from.raid, how, g);
+  const stock = GOODS.map((g): StockLine => {
     const a = from.book[g];
     const b = s.book[g];
     const had = a.open + a.made + a.in - a.used - a.sold;
-    const line = { good: g, had, made: b.made - a.made + (b.open - a.open), in: b.in - a.in, used: b.used - a.used, sold: b.sold - a.sold, left: 0 };
+    const line: StockLine = { good: g, had, made: b.made - a.made + (b.open - a.open), in: b.in - a.in, used: b.used - a.used, sold: b.sold - a.sold, left: 0 };
+    for (const how of ['taken', 'lost', 'won'] as const) { const n = war(how, g); if (n) line[how] = n; }
     return { ...line, left: line.had + line.made + line.in - line.used - line.sold };
   }).filter(l => l.had || l.made || l.in || l.used || l.sold || l.left);
   const account: Account = {
     year: yearOf(s.tick), tick: s.tick, whole: s.tick - from.tick >= YEAR, opened: from.silver, purse, closed: s.silver, owed: s.owed, stock,
     households: households(s), held: top, text: said.text, ask: said.ask, since,
   };
+  const raids = raidsOf(stock);
+  if (raids) account.raids = raids;
   s.accounts.push(account);
   if (s.accounts.length > 8) s.accounts.shift();
   s.since = snapshot(s);

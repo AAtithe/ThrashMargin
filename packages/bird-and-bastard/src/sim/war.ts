@@ -25,6 +25,8 @@ export { ARMS_KINDS, ARM_NAME, FIGHT_ROUND, RIDERS, WAR_LOOK, count, isTower, no
 export { alarms, inView, levyForecast, raidForecast, raidTargets, sight, termsOf } from './warread';
 export type { Alarm, LevyForecast, RaidForecast, Terms } from './warread';
 export { bandName, nodeOf, strengthOf, warTurn } from './warfare';
+/** What war has taken, burnt and brought in: `s.guard.raid`, a good at a time. The Michaelmas account has the year's in each stock line and in `raids`. */
+export { loadsOf } from './warrules';
 export { bowmen, canCall, grown, menOut, mostMen, room, underArms } from './warmen';
 export { beaconSees, wouldSee } from './warroad';
 

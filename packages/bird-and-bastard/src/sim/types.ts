@@ -185,8 +185,23 @@ export interface IdleLine {
   lost: number;
   ticks: number;
 }
+/**
+ * What war has taken out of the books and brought into them, load by load, since the first day. Nothing here is a second
+ * count: every load `taken` is in the book under `sold` as well (it went to another house, or over the fell, and nobody
+ * paid), every one `lost` under `used`, and every one `won` under `in`.
+ */
+export interface RaidBook {
+  /** Lifted by raiders, or gone with a manor taken by the sword. */
+  taken: [Good, number][];
+  /** Burnt, or left on the field by men who fell. */
+  lost: [Good, number][];
+  /** Lifted by yours, taken back from raiders, or come with a manor taken. */
+  won: [Good, number][];
+}
 /** The books as they stood at the last account. */
 export interface Snapshot {
+  /** Only once there has been any war to count. */
+  raid?: RaidBook;
   tick: number;
   silver: number;
   purse: Purse;
@@ -200,6 +215,10 @@ export interface StockLine {
   used: number;
   sold: number;
   left: number;
+  /** Of those `sold`, what raiders lifted: nobody paid for it. Of those `used`, what was burnt or lost in the field. Of those `in`, what was lifted or won back. Left out when nought. */
+  taken?: number;
+  lost?: number;
+  won?: number;
 }
 /** One Michaelmas account, as it was presented. */
 export interface Account {
@@ -218,6 +237,8 @@ export interface Account {
   text: string;
   ask: string;
   since: string;
+  /** What the year's raids cost, in a sentence. Left out in a year with none. */
+  raids?: string;
 }
 
 export type Tone = 'good' | 'bad' | 'plain';
@@ -332,6 +353,8 @@ export interface Guard {
   /** The dead in all, and buildings lost to fire. */
   dead: number;
   burnt: number;
+  /** Loads taken, lost and won. Left out until there are any. */
+  raid?: RaidBook;
 }
 
 /** Whose band it is: a house by number (0 is yours), or RIDERS, who belong to nobody (war.ts). */

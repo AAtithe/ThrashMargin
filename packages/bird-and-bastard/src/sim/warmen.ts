@@ -10,7 +10,7 @@ import { busyHands, downTools, inStore, isStore, totalHands } from './logistics'
 import { handsOf, pay } from './manor';
 import { GOODS } from './rules';
 import { tell } from './tick';
-import { ARMS_KINDS, BOWMEN, CALL_MOST, FALSE_ALARM, HOMELESS, MEN_A_LOAD, MUSTER, PAY, PRACTICE_DOWN, PRACTICE_UP, count, isTower, less, noMen, plus, reachOf, roomIn } from './warrules';
+import { ARMS_KINDS, BOWMEN, CALL_MOST, FALSE_ALARM, HOMELESS, MEN_A_LOAD, MUSTER, PAY, PRACTICE_DOWN, PRACTICE_UP, count, isTower, less, noMen, noted, plus, reachOf, roomIn } from './warrules';
 import type { Building, GameState, Good, Guard, Men } from './types';
 
 type Rows = [number, number][];
@@ -46,7 +46,7 @@ function gear(s: GameState, before: Men, home: boolean): void {
   for (const g of ['arms', 'timber'] as const) {
     const d = now[g] - was[g];
     if (d > 0) fromStores(s, g, d);
-    else if (d < 0) { if (home) s.buildings[0].stock[g] -= d; else s.book[g].used -= d; }
+    else if (d < 0) { if (home) s.buildings[0].stock[g] -= d; else { s.book[g].used -= d; noted(s, 'lost', g, -d); } }
   }
 }
 
@@ -237,8 +237,7 @@ export function homeless(s: GameState): void {
 
 /** Everything a building held is burnt with it, and it is a site again. */
 export function burnDown(s: GameState, b: Building): void {
-  for (const g of GOODS) { s.book[g].used += b.stock[g] + (b.pile?.[g] ?? 0); b.stock[g] = 0; }
-  for (const g of b.out) s.book[g].used++;
+  for (const g of GOODS) { const n = b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(x => x === g).length; s.book[g].used += n; noted(s, 'lost', g, n); b.stock[g] = 0; }
   for (const f of s.flags) f.goods = f.goods.map(l => (l.to === b.id ? { g: l.g, to: 0 } : l));
   for (const r of s.roads) if (r.c) for (const k of ['load', 'second'] as const) { const l = r.c[k]; if (l && l.to === b.id) r.c[k] = { g: l.g, to: 0 }; }
   s.walkers = s.walkers.filter(w => w.role === 'carrier' || w.to !== b.id);

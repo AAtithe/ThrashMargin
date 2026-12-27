@@ -41,7 +41,7 @@ function unpackFirst(p: GameState & { packed?: number }): unknown {
   };
 }
 type Thin = Building & { s?: Partial<Stock>; p?: Partial<Stock> };
-const stockLines = (rows: number[][]) => rows.map(([g, had, made, came, used, sold, left]) => ({ good: GOODS[g] as Good, had, made, in: came, used, sold, left }));
+const stockLines = (rows: number[][]) => rows.map(([g, had, made, came, used, sold, left, taken, lost, won]) => ({ good: GOODS[g] as Good, had, made, in: came, used, sold, left, ...(taken ? { taken } : {}), ...(lost ? { lost } : {}), ...(won ? { won } : {}) }));
 
 // ---------------------------------------------------------------------------------------------
 // The second format, for a valley of four houses. A path is its first node and a digit a step; ids are kept as the step
@@ -104,7 +104,7 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
     ...s, packed: 2, flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
     buildings: s.buildings.map(b => { const { stock, pile, ...rest } = b; return { ...thin(rest, usualBuilding()), s: goodsHeld(stock), ...(pile ? { p: goodsHeld(pile) } : {}) }; }),
     walkers: s.walkers.map((w): Row => [w.id, ROLES.indexOf(w.role), w.to, w.path[0], wayOf(m, w.path), w.i, w.t0 - now, w.t1 - now, w.act ? 1 : 0]),
-    accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left]) })),
+    accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left, ...(l.taken || l.lost || l.won ? [l.taken ?? 0, l.lost ?? 0, l.won ?? 0] : [])]) })),
     realm: s.realm && { ...s.realm, houses: s.realm.houses.map(h => ({ ...h, dale: packState(h.dale) })) },
     ...(s.war ? { war: { ...s.war, bands: s.war.bands.map(b => ({ ...b, path: [b.path[0], wayOf(m, b.path)] })) } } : {}),
   };

@@ -1,6 +1,6 @@
 /** The numbers of raids and feuds (dalegarth-design.md §10), in one place, and what the smallest of the rules read. */
 import { SEASON, YEAR } from './rules';
-import type { Arm, Building, Difficulty, Guard, Kind, Men, Side, War } from './types';
+import type { Arm, Building, Difficulty, GameState, Good, Guard, Kind, Men, RaidBook, Side, War } from './types';
 
 /** Riders from over the border: they belong to no house. */
 export const RIDERS: Side = -3;
@@ -121,7 +121,17 @@ export const newGuard = (): Guard => ({ men: noMen(), from: [], away: noMen(), a
 export const newWar = (rng: number, houses: number): War => ({ rng, bands: [], fights: [], sieges: [], feuds: [], grudge: new Array(houses + 1).fill(100), reports: [], taken: [] });
 
 const rows = (l: readonly [number, number][]): [number, number][] => l.map(([b, n]) => [b, n]);
-export const copyGuard = (g: Guard): Guard => ({ ...g, men: { ...g.men }, from: rows(g.from), away: { ...g.away }, awayFrom: rows(g.awayFrom) });
+export const copyRaidBook = (r: RaidBook): RaidBook => ({ taken: goods(r.taken), lost: goods(r.lost), won: goods(r.won) });
+const goods = (l: readonly [Good, number][]): [Good, number][] => l.map(([g, n]) => [g, n]);
+/** So many loads put down to war, beside what the book already says of them. */
+export function noted(d: GameState, how: keyof RaidBook, g: Good, n: number): void {
+  if (!d.guard || n <= 0) return;
+  const l = (d.guard.raid ??= { taken: [], lost: [], won: [] })[how];
+  const x = l.find(r => r[0] === g);
+  if (x) x[1] += n; else l.push([g, n]);
+}
+export const loadsOf = (r: RaidBook | undefined, how: keyof RaidBook, g: Good): number => r?.[how].find(x => x[0] === g)?.[1] ?? 0;
+export const copyGuard = (g: Guard): Guard => ({ ...g, ...(g.raid ? { raid: copyRaidBook(g.raid) } : {}), men: { ...g.men }, from: rows(g.from), away: { ...g.away }, awayFrom: rows(g.awayFrom) });
 export const copyWar = (w: War): War => ({
   ...w, bands: w.bands.map(b => ({ ...b, men: { ...b.men }, loot: b.loot.map(([g, n]) => [g, n] as [typeof g, number]), from: rows(b.from) })), fights: w.fights.map(f => ({ ...f })), sieges: w.sieges.map(x => ({ ...x })),
   feuds: w.feuds.map(f => ({ ...f, done: { ...f.done }, had: { ...f.had } })), grudge: w.grudge.slice(), reports: w.reports.slice(), taken: w.taken.map(x => ({ ...x })),
