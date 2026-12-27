@@ -3,14 +3,16 @@ import { distance } from './lattice';
 import { mapFor } from './maps';
 import { inStore } from './logistics';
 import { tell } from './tick';
-import { allOut, callUp, canCall, mostMen, sendHome, shutUp, towers } from './warmen';
+import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { ALL_QUIET, MEN_A_LOAD, count, NERVE, noMen } from './warrules';
+import { ALL_QUIET, MEN_A_LOAD, count, STAND_AT, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
 export const GATES = 90;
+/** Ticks in hand when men are called to stand somewhere. */
+export const IN_HAND = 80;
 
 /** So many men, armed as well as the stores allow: horse, then bills, then bows. */
 export function pickMen(d: GameState, n: number): Men {
@@ -39,6 +41,13 @@ export const ticksLeft = (s: GameState, b: Band): number =>
 export function mind(t: Turn): void {
   const { s, w } = t;
   for (const i of [0, 1, 2, 3]) {
+    // A tower pulled down, or gone with its manor, is nowhere to go to.
+    if (t.peek(i).guard && !towers(t.peek(i)).length && (t.peek(i).guard!.shut || t.peek(i).guard!.posture === 'hide')) {
+      const g = t.dale(i).guard!;
+      if (i === 0 && g.shut) tell(s, 'There is no tower to be shut up in any more. Everybody is out of doors, and at work.', 'bad');
+      g.shut = false;
+      if (g.posture === 'hide') g.posture = 'stand';
+    }
     watchGates(t, i);
     const seen = w.bands.filter(b => b.against === i && b.seen > 0 && b.stage !== 'gather');
     const siege = w.sieges.find(x => x.against === i);
@@ -52,6 +61,12 @@ export function mind(t: Turn): void {
     if (!g || peek.status !== 'active' || (i === 0 && g.posture === 'none') || peek.tier < 1) continue;
     const coming = seen.filter(b => b.stage === 'out' || b.stage === 'work');
     if (coming.length) { answer(t, i, coming[0]); continue; }
+    // They have been seen off with nothing: whoever was called for them goes back to his work, and does not stand to watch them out of sight.
+    if (count(g.men) && !siege && !g.shut && !w.fights.some(f => f.sideB === i && !f.b) && seen.every(b => b.stage === 'home' && !b.beasts && !b.loot.length)) {
+      sendHome(t.dale(i));
+      if (i === 0) tell(s, 'They have gone with nothing. The men are back at their work.', 'good');
+      continue;
+    }
     if (i === 0) continue;
     // The neighbours do not leave it there: they ride after what is being driven off, and march to a tower of theirs.
     const men = g.men;
@@ -95,16 +110,22 @@ function answer(t: Turn, i: Side, b: Band): void {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
     shutUp(t.dale(i), true);
-    if (i === 0) tell(s, 'Everybody is in the tower, and the gates are shut.');
+    if (i === 0) tell(s, sheltered(t.peek(0)).says);
   };
-  if (i === 0 && g.posture === 'hide') return shut();
+  if (i === 0 && g.posture === 'hide' && towers(d).length) return shut();
   // Men of yours already under arms stand where you put them, the hall if you have not said.
   if (count(g.men)) { if (i > 0 && g.post < 0 && !g.shut) { const y = t.dale(i).guard!; y.post = post; y.ready = Math.max(y.ready, s.tick + muster(s, d, post)); } return; }
   if (g.shut) return;
-  const men = enough(s, i, d, Math.floor((foe * 15) / 10), post);
-  const have = strengthOf(s, i, men, post);
+  // Those out after them already are counted: nobody is called to do again what is being done.
+  const out = s.war!.bands.filter(x => x.side === i && x.aim === 'chase' && x.target === b.id && x.stage !== 'home').reduce((n, x) => n + strengthOf(s, i, x.men, post), 0);
+  if (out >= foe) return;
+  const men = enough(s, i, d, Math.floor((foe * 15) / 10) - out, post);
+  const have = strengthOf(s, i, men, post) + out;
   const late = b.stage === 'work' || ticksLeft(s, b) < 40;
-  const stand = have * 100 >= foe * (towers(d).length ? NERVE + 2 : 100) && count(men) >= 2 && !late;
+  // Men are not called from their work to stand about: when they are wanted, and a little over, and not the moment a beacon is lit.
+  const wanted = 30 + muster(s, d, post) + IN_HAND;
+  if (b.stage === 'out' && ticksLeft(s, b) > wanted) return;
+  const stand = have * 100 >= foe * (towers(d).length ? STAND_AT : 100) && count(men) >= 2 && !late;
   if (!stand) { if (i > 0 || towers(d).length) shut(); return; }
   const y = t.dale(i);
   callUp(y, men, null);

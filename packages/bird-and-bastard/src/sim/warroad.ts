@@ -2,7 +2,7 @@
 import { around, distance, step, within as near } from './lattice';
 import { mapFor, passable, type DaleMap } from './maps';
 import { groundOf, manorsOf } from './land';
-import { CLIMB, FORD, PACE, SIGHT, SIGHT_HEIGHT_MOST, SIGHT_LEVEL, SOFT, isTower, type Pace } from './warrules';
+import { CLIMB, FORD, PACE, SIGHT, SIGHT_HEIGHT_MOST, SIGHT_LEVEL, SKYLINE, SOFT, isTower, type Pace } from './warrules';
 import type { Building, GameState } from './types';
 
 /** The door of a building: what a band makes for. */
@@ -108,9 +108,18 @@ export function sees(s: GameState, node: number): boolean {
   if (!s.guard) return false;
   const l = manorsOf(s);
   if (!s.holds || s.holds.includes(l.of[node])) return true;
+  return watched(s, node);
+}
+/** Whether a beacon or a tower sees a node. */
+const watched = (s: GameState, node: number): boolean => {
   const m = mapFor(s.seed, s.setup.size);
   return s.buildings.some(b => (lit(s, b) && distance(m, b.node, node) <= beaconSees(m, b)) || (isTower(b) && distance(m, b.node, node) <= 10 + b.level * 2));
-}
+};
+/** Whether a beacon sees men up on the fell top. They stand against the sky, so it is farther than it sees in the valley, and nobody else sees them at all, whoever's land it is. */
+export const skyline = (s: GameState, node: number): boolean => {
+  const m = mapFor(s.seed, s.setup.size);
+  return !!s.guard && s.buildings.some(b => lit(s, b) && distance(m, b.node, node) <= beaconSees(m, b) + SKYLINE);
+};
 const seen = new Map<string, readonly boolean[]>();
 export function sightOf(s: GameState): readonly boolean[] | null {
   if (!s.guard || !s.holds) return null;

@@ -353,6 +353,8 @@ export interface Guard {
   /** The dead in all, and buildings lost to fire. */
   dead: number;
   burnt: number;
+  /** Raiders walked through the dale and nobody stirred: until this tick no household will come to settle in it. Left out when it has never been so. */
+  shy?: number;
   /** Loads taken, lost and won. Left out until there are any. */
   raid?: RaidBook;
 }
@@ -383,6 +385,8 @@ export interface Band {
   /** Goods and beasts being driven home. Beasts go at a beast's pace. */
   loot: [Good, number][];
   beasts: number;
+  /** Buildings it has been through already, for a band nobody has stood up to and which goes on to the next. Left out until there is one. */
+  been?: number[];
   /** The tick `against` first saw it, or 0 while it comes unseen. */
   seen: number;
   /** The tick it was called together. */

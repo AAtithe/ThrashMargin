@@ -135,7 +135,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (!b) return 'There is no such building.';
       if (b.kind === 'hall') return 'This is your house.';
       if (b.adults > 0) return 'A household lives here.';
-      if (b.kind === 'pele' && b.eat > 0) return 'There are people shut up in it.';
+      if (b.kind === 'pele' && b.up && (b.eat > 0 || s.guard?.shut)) return 'There are people shut up in it.';
       if (b.kind === 'bridge' && b.up && s.roads.some(r => r.path.some(n => b.span.includes(n)))) return 'Paths cross it. Take them up first.';
       if (isStore(b) && GOODS.reduce((n, g) => n + b.stock[g], 0) > FLAG_CAP) return 'It is too full to clear. Stop goods coming to it first.';
       return null;

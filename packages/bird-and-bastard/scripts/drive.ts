@@ -21,7 +21,7 @@ import { IN, OUT, TENURE_IDS, openingSilver } from '../src/sim/manor';
 import { isWanted, lostIn } from '../src/sim/account';
 import { households } from '../src/sim/tick';
 import { bottlenecks, whyBuilding, whyRaise, whyRoad } from '../src/sim/why';
-import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, WAR_BUILDINGS, YEAR } from '../src/sim/rules';
+import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, FOOD as FOODS, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, WAR_BUILDINGS, YEAR } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
 import type { Account, Building, GameAction, GameState, Kind, MapSize } from '../src/sim/types';
 import { spotFor } from '../src/sim/suggest';
@@ -33,13 +33,13 @@ import { FREEHOLD, WASTE, manorsOf } from '../src/sim/land';
 import { LEASE_YEARS, WALL_STONE, askingPrice, borders, dales, dowryOf, leaseRent, priceOf, unwilling } from '../src/sim/realm';
 import { playRealm } from './realm';
 import { packState } from '../src/sim/pack';
-import { gearOf, allOut, burnDown, callUp } from '../src/sim/warmen';
-import { prizes, sendBand, takeManor, turnOf } from '../src/sim/warfare';
+import { gearOf, allOut, burnDown, callUp, letGo } from '../src/sim/warmen';
+import { prizes, sendBand, sendRiders, takeManor, turnOf } from '../src/sim/warfare';
 import { peaceTurn } from '../src/sim/warpeace';
 import { draft, run } from '../src/sim/tick';
 import { playWar } from './warplay';
 import { handsOf } from '../src/sim/manor';
-import { RIDERS, WAR_LOOK, alarms, count, levyForecast, mostMen, noMen, nodeOf, raidForecast, raidTargets, sight, termsOf } from '../src/sim/war';
+import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
 
 /** Whole games without growth, as they came out when D4 was finished (the third since D5 freed a two-season gridlock in it). Change them only on purpose (scripts/golden.ts). */
@@ -65,7 +65,10 @@ const deep = args.includes('--deep');
 /** `--part k/n` plays every nth dale from the kth, so a deep run can use every core. */
 const [part, parts] = (args.includes('--part') ? args[args.indexOf('--part') + 1] : '1/1').split('/').map(Number);
 const seeds = args.includes('--seeds') ? Number(args[args.indexOf('--seeds') + 1]) : deep ? 200 : 14;
+/** `--only war` runs the sections with that in their names: for working on one thing, never for trusting anything. */
+const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : '';
 function section(name: string, fn: () => void): void {
+  if (!name.includes(only)) return;
   const t = Date.now();
   const before = assertions;
   fn();
@@ -123,7 +126,8 @@ function war(s: GameState, all: GameState[], at: string): void {
     check(b.stage === 'fight' || b.stage === 'sit' || going(b), `${at}: a band ${b.stage} is going somewhere (${b.aim}, ${b.t1 - s.tick})`);
     check((b.stage === 'sit') <= w.sieges.some(x => x.band === b.id), `${at}: a band sits down only round a tower`);
     check(s.tick - b.since < 3 * YEAR, `${at}: nobody is abroad for ever (${b.aim} ${b.stage})`);
-    check((b.stage !== 'gather' && b.stage !== 'out') || (!b.loot.length && !b.beasts), `${at}: nothing is lifted before they get there`);
+    check((b.stage !== 'gather' && b.stage !== 'out') || b.been || (!b.loot.length && !b.beasts), `${at}: nothing is lifted before they get there`);
+    check(!b.been || b.been.length <= 3, `${at}: nobody robs a dale for ever`);
   }
   check(w.bands.filter(b => b.against === 0 && b.aim !== 'chase' && b.aim !== 'relieve' && b.stage !== 'home').length <= 1, `${at}: never two on you at once`);
   check(w.fights.every(f => w.bands.some(b => b.id === f.a) && (!f.b || w.bands.some(b => b.id === f.b)) && f.next > s.tick - WAR_LOOK), `${at}: a fight is between somebody`);
@@ -1007,6 +1011,187 @@ section('war: land taken, roofs burnt, and the year 1388', () => {
   check(o.war!.bands.some(b => b.side === RIDERS && count(b.men) >= 6), 'in 1388 the riders come, and in strength');
 });
 
+/** What an outside hand may do to a dale in a test and still leave its books true: goods put in its hall, or taken out of everywhere. */
+const stock = (d: GameState, g: (typeof GOODS)[number], n: number): void => { d.buildings[0].stock[g] += n; d.book[g].open += n; };
+/** Riders come down on a dale, against a building of the test's choosing. */
+function ridersAt(s: GameState, n: number, aim: 'lift' | 'burn', x: Building): GameState {
+  const d = structuredClone(s);
+  sendRiders(turnOf(d), 0, x, n, aim);
+  return d;
+}
+const noPosture = (s: GameState): GameState => { const d = structuredClone(s); d.guard!.posture = 'none'; return d; };
+
+section('war: what is taken is told', () => {
+  const s = noPosture(armed('arms'));
+  // The hall and the stores full, so that there is something at every door.
+  for (const g of ['cloth', 'iron', 'bread'] as const) for (const b of s.buildings) if (b.up && (b.kind === 'store' || b.kind === 'hall' || b.kind === 'vaccary')) { b.stock[g] += 6; s.book[g].open += 6; }
+  const x = s.buildings.find(b => b.kind === 'store' && b.up) ?? s.buildings[0];
+  const n = households(s);
+  let t = ridersAt(s, 12, 'lift', x);
+  check(t.war!.bands.length === 1, 'riders set out');
+  t = until(t, y => !y.war!.bands.length, 5000, 'riders and nobody stirring', 10);
+  const r = t.guard!.raid!;
+  const loads = (l: readonly [string, number][]) => l.reduce((k, y) => k + y[1], 0);
+  check(r && loads(r.taken) > 0 && loads(r.taken) <= 24 && r.won.length === 0, `they had what they could carry, and no more (${r && loads(r.taken)})`);
+  check(GOODS.every(g => loadsOf(r, 'taken', g) <= t.book[g].sold && loadsOf(r, 'lost', g) <= t.book[g].used), 'and every load of it is in the book as well');
+  check(t.guard!.shy === undefined || t.guard!.shy > s.tick, 'word goes round when nobody stirs');
+  check((t.guard!.shy ?? 0) > t.tick, 'and nobody will settle here for a while');
+  check(t.news.some(y => /nobody stirred against them/.test(y.text)), 'which is told');
+  check(households(t) <= n + 1, 'nobody does');
+  const empty = t.buildings.find(b => b.kind === 'cottage' && b.up && b.homes === 0);
+  if (empty) check(/Nobody will settle here/.test(whyBuilding(t, empty).text), 'and an empty cottage says so');
+  t = until(t, y => (y.accounts[y.accounts.length - 1]?.tick ?? 0) > t.tick, YEAR + 100, 'to Michaelmas', 100);
+  const a = t.accounts[t.accounts.length - 1];
+  check(/Raiders had \d+ loads? of us/.test(a.raids ?? ''), `the reeve puts it in his account (${a.raids})`);
+  for (const l of a.stock) check(l.had + l.made + l.in - l.used - l.sold === l.left && (l.taken ?? 0) <= l.sold && (l.lost ?? 0) <= l.used && (l.won ?? 0) <= l.in, `the account balances with ${l.good} told apart`);
+  check(isDeepStrictEqual(migrateState(JSON.parse(JSON.stringify(packState(t)))), JSON.parse(JSON.stringify(t))), 'and it is saved so');
+});
+
+section('war: a beacon, and what it is worth', () => {
+  const s = until(processAction(noPosture(armed('war')), { type: 'FIRST', id: armed('war').buildings.find(b => b.kind === 'watch')!.id, first: true }), y => y.buildings.some(b => b.kind === 'watch' && b.staff > 0), 1500, 'somebody on watch');
+  check(s.buildings.some(b => b.kind === 'watch' && b.staff > 0), 'somebody is on watch');
+  const x = s.buildings.find(b => b.kind === 'vaccary' && b.up) ?? s.buildings.find(b => b.kind === 'store' && b.up) ?? s.buildings[0];
+  const dark = structuredClone(s);
+  for (const b of dark.buildings) if (b.kind === 'watch') b.on = false;
+  const seenAt = (d: GameState) => { const t = until(ridersAt(d, 8, 'lift', x), y => !y.war!.bands.length || y.war!.bands[0].seen > 0, 3000, 'who sees them'); return t.war!.bands[0]?.seen ?? 0; };
+  const [lit, unlit] = [seenAt(s), seenAt(dark)];
+  check(lit > 0 && unlit > 0 && unlit - lit >= 200, `a beacon sees riders on the fell, long before they are on the land (${lit - s.tick} against ${unlit - s.tick})`);
+  // With that warning, and somebody stirring, the beasts are away before they come.
+  const byre = s.buildings.find(b => b.kind === 'vaccary' && b.up);
+  if (byre) {
+    const d = structuredClone(s);
+    d.guard!.posture = 'stand';
+    const t = turnOf(d);
+    const b = sendRiders(t, 0, byre, 8, 'lift')!;
+    Object.assign(b, { stage: 'work', path: [b.path[b.path.length - 1]], i: 0, t1: d.tick, seen: d.tick - 600 });
+    const men = ready(d, { bill: 2, bow: 0, horse: 0 });
+    const after = processAction(men, { type: 'ADVANCE', ticks: 10 });
+    check((after.war!.bands[0]?.beasts ?? 0) === 0, 'no beast is lifted that was driven off in time');
+  }
+});
+
+section('war: at the edges', () => {
+  const s = armed('war');
+  const l = manorsOf(s);
+  const run2 = (t: GameState, at: string, ticks = 1500) => until(t, () => false, ticks, at, 10);
+  // A tower pulled down, or lost, with everybody in it.
+  const pele = s.buildings.find(b => b.kind === 'pele')!;
+  const shut = processAction(s, { type: 'SHUT', shut: true });
+  check(refusal(shut, { type: 'DEMOLISH', id: pele.id }) !== null, 'nobody pulls down a tower with people in it');
+  const bareTower = structuredClone(shut);
+  Object.assign(bareTower.buildings.find(b => b.id === pele.id)!, { kind: 'store' });
+  bareTower.guard!.posture = 'hide';
+  if (!bareTower.buildings.some(b => b.kind === 'hall' && b.level > 2)) { const t = until(bareTower, () => false, 60, 'no tower left'); check(!t.guard!.shut && t.guard!.posture === 'stand', 'with no tower the gates are not shut, and they stand if they can'); }
+  const in1 = sheltered(shut);
+  check(in1.within + in1.without === shut.buildings.reduce((n, b) => n + b.adults, 0) && (in1.without === 0) === /Everybody/.test(in1.says), `who is in and who is out is told truly (${in1.says})`);
+  // A besieged tower whose manor passes to somebody else.
+  const men = { bill: 10, bow: 2, horse: 0 };
+  const held = until(against(noPosture(s), 1, 0, 'siege', men, pele.id), y => y.war!.sieges.length > 0, 4000, 'to the tower');
+  check(held.war!.sieges.length === 1, 'a siege');
+  if (held.war!.sieges.length) {
+    const x = held.war!.sieges[0];
+    const larder = larderOf(held, x);
+    check(larder.loads === x.food && (larder.days > 0 || !x.mouths || !x.food), `a siege is told in loads and in days (${larder.loads}, ${larder.days})`);
+    check(held.war!.reports.some(r => /round your/.test(r.text) && !/worth of eating/.test(r.text)), 'and in one measure');
+    check(refusal(held, { type: 'ARBITRATE', house: 1 }) !== null && refusal(held, { type: 'SETTLE', house: 1 }) !== null, 'nobody makes peace with a tower shut up');
+    const inside = held.guard!.pent;
+    check(mostMen(held).bill <= Math.max(0, held.buildings.reduce((n, b) => n + handsOf(b), 0) - inside), 'and nobody inside answers a call');
+    const d = structuredClone(held);
+    const id = l.of[pele.node];
+    const seat = d.buildings.map(b => l.of[b.node])[0];
+    if (id !== seat) {
+      takeManor(turnOf(d), id, 2, 0);
+      invariants(d, 'a besieged tower lost');
+      check(!d.war!.sieges.length && d.war!.bands.every(b => b.stage !== 'sit') && d.guard!.pent === 0, 'the siege is over with the land');
+      check(dales(d).every(y => y.buildings.every(b => b.kind !== 'pele' || (b.eat === 0 && FOODS.every(g => b.stock[g] === 0)))), 'and nobody is left shut up in it, nor any bread');
+      run2(d, 'after a besieged tower lost');
+    }
+    // The besiegers' house dies out behind them.
+    const f = structuredClone(held);
+    f.realm!.houses[0].failed = true;
+    f.realm!.houses[0].dale.status = 'ended';
+    const g = run2(f, 'a house gone behind its men', 2400);
+    check(!g.war!.sieges.length && !g.war!.bands.some(b => b.side === 1), 'they have nobody to sit there for');
+  }
+  // The day it is said the food will fail is the day it does.
+  let fell = 0;
+  for (const bread of [3, 9, 16]) {
+    const d = noPosture(s);
+    for (const b of d.buildings) for (const g of FOODS) { d.book[g].used += b.stock[g]; b.stock[g] = 0; }
+    stock(d, 'bread', bread - 2); stock(d, 'meal', 2);
+    const on = 3 * SEASON - 200 + YEAR - (d.tick % YEAR);
+    for (const y of dales(d)) y.tick += on;
+    let t = against(d, 1, 0, 'siege', men, pele.id);
+    t = until(t, y => y.war!.sieges.length > 0, 4000, 'to a hungry tower', 10);
+    const x = t.war!.sieges[0];
+    if (!x || !x.mouths) continue;
+    const l2 = larderOf(t, x);
+    const said = t.war!.reports.find(r => /round your/.test(r.text))!.text;
+    check(new RegExp(l2.loads ? `last (${l2.days} days|a day)` : 'nothing to eat').test(said), `the news and the screen say the same (${said} | ${l2.days})`);
+    const from = t.tick;
+    t = until(t, y => !y.war!.sieges.length, 5000, 'while it lasts', 10);
+    if (!t.war!.reports.some(r => /nothing left to eat, and has yielded/.test(r.text))) continue;
+    fell++;
+    const days = ((t.tick - from) * 365) / YEAR;
+    check(Math.abs(days - l2.days) <= 3, `with ${bread} loads it yields on the day that was said (${days.toFixed(1)} against ${l2.days})`);
+  }
+  console.log(`     towers starved out: ${fell} of 3`); check(fell > 0, `a tower was starved out (${fell})`);
+  // Men already after a band are its answer, whatever the posture.
+  const hunt = until(against(ready(s, { bill: 14, bow: 4, horse: 0 }), 1, 0, 'lift', { bill: 6, bow: 0, horse: 0 }), y => y.war!.bands.some(b => b.seen > 0 && b.stage === 'out'), 3000, 'they are seen again');
+  const quarry = hunt.war!.bands.find(b => b.side === 1);
+  if (quarry) {
+    let t = processAction(hunt, { type: 'CHASE', band: quarry.id, men: hunt.guard!.men });
+    check(count(t.guard!.away) === count(hunt.guard!.men) && t.guard!.posture === 'stand', 'all of them go');
+    let called = 0;
+    t = until(t, y => { if (y.war!.bands.some(b => b.id === quarry.id && b.stage !== 'home') && y.war!.bands.some(b => b.aim === 'chase' && b.stage !== 'home')) called = Math.max(called, count(y.guard!.men)); return !y.war!.bands.some(b => b.id === quarry.id); }, 3000, 'hunted');
+    check(called === 0, `and nobody else is called up for the same band (${called})`);
+  }
+  // Married, or at peace, with men unseen on the road.
+  const wedding = against(s, 1, 0, 'burn', { bill: 6, bow: 0, horse: 0 });
+  for (const g of ['ale'] as const) stock(wedding, g, 40);
+  wedding.realm!.houses[0].favour = 90;
+  wedding.war!.feuds = [{ house: 1, cause: 'They burnt you out at Boot in 1350', since: 100, heat: 40, done: { dead: 1, burnt: 0, lifted: 0 }, had: { dead: 0, burnt: 0, lifted: 0 }, truce: 0, judged: 0 }];
+  for (const [what, a] of [['a wedding', { type: 'MARRY', house: 1 }], ['a handshake', { type: 'SETTLE', house: 1 }], ['Percy', { type: 'ARBITRATE', house: 1 }]] as [string, GameAction][]) {
+    if (refusal(wedding, a) !== null) { check(a.type === 'MARRY', `${what}: ${refusal(wedding, a)}`); continue; }
+    const t = processAction(wedding, a);
+    invariants(t, what);
+    check(t.war!.bands.every(b => b.against !== 0 || b.stage === 'home') && t.guard!.burnt === s.guard!.burnt, `${what}: nobody burns anybody after it`);
+    check(a.type !== 'MARRY' || !t.war!.feuds.length, `${what}: and there is no feud`);
+    const spotted = structuredClone(wedding);
+    Object.assign(spotted.war!.bands[0], { seen: spotted.tick, stage: 'out' });
+    check(refusal(spotted, a) !== null, `${what}: not while they are in sight`);
+  }
+  // A band whose men have all gone out from under it in the middle of a fight, and what was fighting it.
+  let brawl = until(against(ready(s, { bill: 6, bow: 0, horse: 0 }), 1, 0, 'lift', { bill: 6, bow: 0, horse: 0 }), y => y.war!.bands.some(b => b.seen > 0 && b.stage === 'out'), 3000, 'they are seen');
+  const foe = brawl.war!.bands.find(b => b.side === 1);
+  if (foe && refusal(brawl, { type: 'CHASE', band: foe.id, men: brawl.guard!.men }) === null) {
+    brawl = until(processAction(brawl, { type: 'CHASE', band: foe.id, men: brawl.guard!.men }), y => y.war!.fights.some(f => f.b > 0) || !y.war!.bands.some(b => b.side === 0), 3000, 'they meet');
+    const d = structuredClone(brawl);
+    const b = d.war!.bands.find(y => y.id === foe.id);
+    if (b && d.war!.fights.length) {
+      letGo(dales(d)[1], b.from.map(q => q[0]), [b]);
+      check(count(b.men) === 0, 'they have been let go');
+      const t = run2(d, 'a fight with nobody', 2500);
+      check(!t.war!.fights.length && !t.war!.bands.some(y => y.side === 0), 'whoever is left goes home');
+    }
+  }
+  // A bridge taken up in front of a band.
+  const m = mapFor(s.seed, s.setup.size);
+  const out = until(processAction(ready(s, TWELVE), { type: 'RAID', house: 2, target: raidTargets(s, 2)[0].id, men: TWELVE, aim: 'lift' }), y => y.war!.bands[0]?.stage === 'out' && y.war!.bands[0].i > 3, 900, 'to the bridge');
+  const b0 = out.war!.bands[0];
+  if (b0) {
+    const water = Array.from(m.ground).findIndex((c, n) => c === 'w' && !passable(m, n));
+    const d = structuredClone(out);
+    const b = d.war!.bands[0];
+    // As if the next step had been a bridge, and there is none now.
+    b.path = [...b.path.slice(0, b.i + 2), water, water + 1];
+    b.t1 = d.tick + 5;
+    const t = processAction(d, { type: 'ADVANCE', ticks: 40 });
+    check(t.war!.bands.every(y => y.path.slice(y.i).every(n => passable(m, n) || dales(t).some(z => z.buildings.some(q => q.kind === 'bridge' && q.span.includes(n))))), 'nobody walks where a bridge was');
+    until(t, y => !y.war!.bands.some(q => q.side === 0), 5000, 'and round by another way', 10);
+  }
+});
+
 section('war: in any steps, and through a save', () => {
   for (const [name, s] of [['raided', until(against(armed('arms'), 1, 0, 'lift', { bill: 8, bow: 4, horse: 2 }), x => x.war!.bands[0]?.i > 3, 900, 'steps')], ['raiding', processAction(ready(armed('war'), TWELVE), { type: 'RAID', house: 2, target: raidTargets(armed('war'), 2)[0].id, men: TWELVE, aim: 'lift' })]] as const) {
     const packed = JSON.stringify(packState(s));
@@ -1024,27 +1209,44 @@ section('war: in any steps, and through a save', () => {
 });
 
 section('war: anything ordered, and nobody lost', () => {
+  const only1 = args.includes('--fuzz') ? Number(args[args.indexOf('--fuzz') + 1]) : -1;
   for (let i = 0; i < (deep ? 12 : 2); i++) {
+    const seed = only1 >= 0 ? only1 + i : i;
     let s = armed(['war', 'arms'][i] ?? `mw${i}`);
-    let r = { seed: 501 + i, value: 0 };
+    let r = { seed: 501 + seed * 77, value: 0 };
     const die = (n: number) => { r = roll(r.seed, n); return r.value; };
     const some = (): Men => ({ bill: die(8), bow: die(6), horse: die(3) });
-    for (let k = 0; k < 140; k++) {
+    for (let k = 0; k < 170 && s.status === 'active'; k++) {
       const house = 1 + die(3);
       const w = s.war!;
       const target = dales(s)[house].buildings[die(dales(s)[house].buildings.length)]?.id ?? 0;
       const men = die(2) ? s.guard!.men : some();
-      const a = ([
-        { type: 'LEVY', men: some(), manors: die(3) ? null : [s.holds![die(s.holds!.length)]] }, { type: 'LEVY', men: some(), manors: null }, { type: 'STAND_DOWN' }, { type: 'POST', node: die(2) ? -1 : s.flags[die(s.flags.length)].node }, { type: 'POSTURE', posture: (['hide', 'stand', 'none'] as const)[die(3)] },
-        { type: 'SHUT', shut: die(2) === 1 }, { type: 'RAID', house, target, men, aim: (['lift', 'burn', 'siege'] as const)[die(3)] }, { type: 'RAID', house, target: raidTargets(s, house)[0]?.id ?? 0, men: s.guard!.men, aim: 'lift' }, { type: 'CHASE', band: w.bands[die(w.bands.length || 1)]?.id ?? 0, men }, { type: 'RELIEVE', siege: 0, men },
-        { type: 'RECALL', band: w.bands[die(w.bands.length || 1)]?.id ?? 0 }, { type: 'SETTLE', house }, { type: 'ARBITRATE', house }, { type: 'DEMOLISH', id: s.buildings[die(s.buildings.length)].id }, { type: 'TENURE', id: s.buildings[die(s.buildings.length)].id, tenure: TENURE_IDS[die(3)] },
-        { type: 'BUY', manor: die(36) }, { type: 'LEASE', manor: die(36) }, { type: 'QUIT', manor: s.realm!.leases[0]?.manor ?? 0 },
-      ] as GameAction[])[die(18)];
+      const any = <T,>(l: readonly T[]): T => l[die(l.length || 1)];
+      const a = any<() => GameAction>([
+        () => ({ type: 'LEVY', men: some(), manors: die(3) ? null : [any(s.holds!)] }), () => ({ type: 'LEVY', men: some(), manors: null }), () => ({ type: 'STAND_DOWN' }), () => ({ type: 'POST', node: die(2) ? -1 : any(s.flags).node }), () => ({ type: 'POSTURE', posture: any(['hide', 'stand', 'none'] as const) }),
+        () => ({ type: 'SHUT', shut: die(2) === 1 }), () => ({ type: 'RAID', house, target, men, aim: any(['lift', 'burn', 'siege'] as const) }), () => ({ type: 'RAID', house, target: raidTargets(s, house)[0]?.id ?? 0, men: s.guard!.men, aim: 'lift' }),
+        () => ({ type: 'RAID', house, target: dales(s)[house].buildings.find(b => b.kind === 'pele' || b.kind === 'hall')?.id ?? 0, men: s.guard!.men, aim: 'siege' }), () => ({ type: 'CHASE', band: any(w.bands)?.id ?? 0, men }), () => ({ type: 'RELIEVE', siege: 0, men }),
+        () => ({ type: 'RECALL', band: any(w.bands)?.id ?? 0 }), () => ({ type: 'SETTLE', house }), () => ({ type: 'ARBITRATE', house }), () => ({ type: 'DEMOLISH', id: any(s.buildings).id }), () => ({ type: 'DEMOLISH', id: s.buildings.find(b => b.kind === 'pele' || b.kind === 'bridge')?.id ?? 0 }),
+        () => ({ type: 'TENURE', id: any(s.buildings).id, tenure: any(TENURE_IDS) }), () => ({ type: 'BUY', manor: die(36) }), () => ({ type: 'LEASE', manor: die(36) }), () => ({ type: 'QUIT', manor: s.realm!.leases[0]?.manor ?? 0 }), () => ({ type: 'MARRY', house }), () => ({ type: 'RAISE', id: any(s.buildings).id }),
+        () => ({ type: 'PLACE', kind: any(WAR_BUILDINGS), node: any(s.flags).node - 1 }), () => ({ type: 'REMOVE_ROAD', road: any(s.roads)?.id ?? 0 }), () => ({ type: 'WORK', id: any(s.buildings).id, on: die(2) === 1 }),
+      ])();
+      const no = refusal(s, a);
+      const was = s;
       s = processAction(s, a);
-      // Trouble finds them as well: the rules' own bands, out of the houses' own hands.
-      if (k % 23 === 11 && !s.war!.bands.some(b => b.against === 0) && !dales(s)[1 + (k % 2)].guard!.shut && mostMen(dales(s)[1 + (k % 2)]).bill >= 5 && prizes(s, 'burn', 5).length) s = against(s, 1 + (k % 2), 0, k % 2 ? 'burn' : 'lift', { bill: 5, bow: 0, horse: 0 });
+      check((s === was) === (no !== null), `mw${i}: ${a.type} is refused or done, and it is said which`);
+      // Nobody else takes your orders, whatever state he is in.
+      check(refusal(dales(s)[house], a) !== null || !/LEVY|RAID|CHASE|RELIEVE|SETTLE|SHUT|POST/.test(a.type), `mw${i}: ${a.type} is not for another's dale`);
+      // Trouble finds them as well: the rules' own bands, out of the houses' own hands, on you and on each other.
+      const by = 1 + (k % 2);
+      if (k % 19 === 7 && !s.war!.bands.some(b => b.against === 0) && !s.war!.bands.some(b => b.side === by) && !dales(s)[by].guard!.shut && mostMen(dales(s)[by]).bill >= 5 && prizes(s, 'burn', 5).length) s = against(s, by, 0, (['burn', 'lift', 'siege'] as const)[k % 3], { bill: k % 3 === 2 ? Math.min(12, mostMen(dales(s)[by]).bill) : 5, bow: 0, horse: 0 });
+      if (k % 23 === 3) { const to = 1 + (k % 3); const x = any(dales(s)[to].buildings); if (x.up && !s.war!.bands.some(b => b.side === RIDERS)) { const d = structuredClone(s); sendRiders(turnOf(d), die(2) ? to : 0, die(2) ? x : any(d.buildings), 4 + die(8), die(2) ? 'burn' : 'lift'); if (d.war!.bands.filter(b => b.against === 0 && b.aim !== 'chase' && b.stage !== 'home').length < 2) s = d; } }
+      // Now and then land goes over the heads of whoever is fighting on it, or a house is no more.
+      if (k % 41 === 17) { const id = any(s.realm!.owner.flatMap((o, q) => (o >= 0 && manorsOf(s).manors[q].seat < 0 ? [q] : []))); if (id !== undefined) { const from = s.realm!.owner[id]; const d = structuredClone(s); takeManor(turnOf(d), id, from === 0 ? house : 0, from); s = d; } }
+      if (k === 150) { const d = structuredClone(s); const h = d.realm!.houses[house - 1].dale; for (const b of h.buildings) if (b.adults) b.health = 0; s = d; }
+      if (k % 13 === 5) { const back = migrateState(JSON.parse(JSON.stringify(packState(s)))); check(isDeepStrictEqual(back, JSON.parse(JSON.stringify(s))), `mw${i}: saved in the middle of it, it opens as it was`); s = back; }
       invariants(s, `mw${i} after ${a.type}`);
       for (let q = 0; q < 1 + die(4); q++) { s = processAction(s, { type: 'ADVANCE', ticks: 1 + die(70) }); invariants(s, `mw${i} on from ${a.type}`); }
+      for (const n of s.news.slice(-6)) check(/^[A-Z£0-9]/.test(n.text) && /[.?]$/.test(n.text) && !/undefined|NaN|null|\u2014| 1 (men|loads|hands|mouths|days)\b/.test(n.text), `mw${i}: news is a sentence (${n.text})`);
       if (k % 10 === 0) {
         for (const b of s.buildings) { const x = whyBuilding(s, b); check(x.text.length >= 8 && /[.]$/.test(x.text) && !/undefined|NaN/.test(x.text), `mw${i}: ${b.kind} gives a sentence`); }
         for (const x of alarms(s)) check(x.who.length > 4 && x.about >= 5 && !/undefined/.test(x.who + x.toward), `mw${i}: an alarm makes sense`);
@@ -1056,6 +1258,9 @@ section('war: anything ordered, and nobody lost', () => {
         check(JSON.stringify(s) === was, `mw${i}: asking changes nothing`);
       }
     }
+    // Left alone, it all comes to an end: nobody is out for ever, nobody shut up for ever.
+    for (let k = 0; k < 80 && s.status === 'active' && (s.war!.bands.length || s.guard!.shut); k++) { s = processAction(s, { type: 'ADVANCE', ticks: 100 }); invariants(s, `mw${i} winding down`); }
+    check(s.status !== 'active' || s.war!.bands.every(b => s.tick - b.since < 2 * YEAR), `mw${i}: everybody has gone home`);
     check(wholeNumbers(s, 'state'), `mw${i}: whole numbers`);
   }
 });

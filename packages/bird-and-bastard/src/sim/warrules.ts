@@ -51,6 +51,7 @@ export const FORD = 24;
 export const SIGHT = 45;
 export const SIGHT_LEVEL = 5;
 export const SIGHT_HEIGHT_MOST = 12;
+export const SKYLINE = 30;
 
 // ---- Towers.
 /** Grown people a tower or a strong hall holds, for each level. */
@@ -65,6 +66,8 @@ export const ALL_QUIET = 100;
 export const FALSE_ALARM = 400;
 /** Loads of food carried in when a siege begins, for each level. */
 export const LARDER = 10;
+/** No tower yields sooner than this, however bare it is. */
+export const HOLDS_LEAST = 100;
 /** People within so many steps make for a besieged tower. */
 export const FLEE = 14;
 
@@ -73,12 +76,26 @@ export const FLEE = 14;
 export const LIFT_TICKS = 140;
 export const BURN_TICKS = 180;
 export const GATHER_TICKS = 60;
-/** Loads carried off, or beasts driven, by so many men: one to each. */
+/** Loads carried off, or beasts driven, by so many men in all, and the most out of any one place. */
+export const laden = (men: number): number => men * 2;
 export const carries = (men: number): number => men;
+/** Where nobody stirs against them, raiders go on from door to door: so many places, each within so many steps of the last. */
+export const DOORS = 3;
+export const NEXT_DOOR = 16;
+/** Riders lie up on the fell so long before they come down. Nobody goes up there but the watch: only a beacon sees them. */
+export const LIE_UP = 300;
+/** How long nobody will come to live in a dale where raiders went from door to door and nobody stirred. */
+export const SHY = YEAR;
+/** What men who have had that warning gain by choosing their ground. */
+export const CHOSEN = 15;
+/** Ticks of warning in which a dale drives its beasts away and hides what it can: a beacon gives it, and hardly anything else does. */
+export const DRIVEN_IN = 450;
 /** What a beast is worth on the hoof, in ticks of a vaccary's work: what is lost there is what is gained elsewhere. */
 export const BEAST_TICKS = 170;
 /** Raiders come for stock and not for a battle: they go home from anything stronger than this many hundredths of themselves. */
-export const NERVE = 125;
+export const NERVE = 175;
+/** With a tower to go to, men stand only when they are so many hundredths of what is coming. Without one, when they are its match. */
+export const STAND_AT = 120;
 /** Riders who burn when they have taken what they came for, in a hundred. */
 export const TORCHES = 40;
 /** Men at a post step out to meet whoever comes within so many steps. */
@@ -95,7 +112,7 @@ export const HOMELESS = 2 * SEASON;
 
 // ---- Trouble. A look every TROUBLE ticks; one raid on a quiet dale in 4, 3 and 2 years.
 export const TROUBLE = 200;
-export const ONE_IN: Record<Difficulty, number> = { gentle: 48, fair: 36, hard: 24 };
+export const ONE_IN: Record<Difficulty, number> = { gentle: 42, fair: 31, hard: 21 };
 export const STRONG: Record<Difficulty, number> = { gentle: 80, fair: 100, hard: 120 };
 export const BIGGEST = 30;
 
@@ -133,6 +150,6 @@ export function noted(d: GameState, how: keyof RaidBook, g: Good, n: number): vo
 export const loadsOf = (r: RaidBook | undefined, how: keyof RaidBook, g: Good): number => r?.[how].find(x => x[0] === g)?.[1] ?? 0;
 export const copyGuard = (g: Guard): Guard => ({ ...g, ...(g.raid ? { raid: copyRaidBook(g.raid) } : {}), men: { ...g.men }, from: rows(g.from), away: { ...g.away }, awayFrom: rows(g.awayFrom) });
 export const copyWar = (w: War): War => ({
-  ...w, bands: w.bands.map(b => ({ ...b, men: { ...b.men }, loot: b.loot.map(([g, n]) => [g, n] as [typeof g, number]), from: rows(b.from) })), fights: w.fights.map(f => ({ ...f })), sieges: w.sieges.map(x => ({ ...x })),
+  ...w, bands: w.bands.map(b => ({ ...b, men: { ...b.men }, loot: goods(b.loot), ...(b.been ? { been: b.been.slice() } : {}), from: rows(b.from) })), fights: w.fights.map(f => ({ ...f })), sieges: w.sieges.map(x => ({ ...x })),
   feuds: w.feuds.map(f => ({ ...f, done: { ...f.done }, had: { ...f.had } })), grudge: w.grudge.slice(), reports: w.reports.slice(), taken: w.taken.map(x => ({ ...x })),
 });

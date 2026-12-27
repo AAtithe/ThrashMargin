@@ -1,21 +1,21 @@
 /** What the screens and the scripts ask of war. Every one is a pure reading of the state: nothing here changes it or rolls its dice. */
 import { homesIn, landOf } from './growth';
 import { handsOf } from './manor';
-import { busyHands, inStore, jobsHeld, nearestStore, reapers, totalHands } from './logistics';
+import { SPARED, busyHands, inStore, jobsHeld, nearestStore, reapers, totalHands, type Job } from './logistics';
 import { money } from './money';
 import { The, placeName, the } from './realm';
 import { roll } from './rng';
 import { network, pathTicks, walkByRoad } from './route';
-import { GOODS, OUT_TICKS, RECIPES, RULES, SEASON, YEAR, seasonOf } from './rules';
+import { GOODS, GOOD_NAME, OUT_TICKS, RECIPES, RULES, SEASON, YEAR, seasonOf } from './rules';
 import { cropOf } from './farm';
 import { weatherOf } from './tick';
 import { GOES_OUT, inSeason } from './work';
 import { allOut, callable, canCall, covered, wouldDraw } from './warmen';
-import { bandName, breaks, fallen, heads, HEART_LOST, kindName, nodeOf, paceOf, prizes, strengthOf, takings } from './warfare';
+import { afield, bandName, breaks, fallen, heads, HEART_LOST, kindName, nodeOf, paceOf, prizes, strengthOf, takings } from './warfare';
 import { enough, ticksLeft } from './warmind';
 import { owedTo } from './warpeace';
 import { doorAt, sees, sightOf, ticksOf, wayFor } from './warroad';
-import { FAVOUR, GATHER_TICKS, HEAT, NERVE, PAY, STANDING, count, isTower, noMen } from './warrules';
+import { FAVOUR, GATHER_TICKS, HEAT, NERVE, PAY, STAND_AT, STANDING, count, isTower, noMen } from './warrules';
 import type { Band, BandAim, GameState, Good, Kind, Men } from './types';
 
 const whole = (m: Men): boolean => !!m && typeof m === 'object' && [m.bill, m.bow, m.horse].every(n => Number.isInteger(n) && n >= 0 && n <= 999);
@@ -59,29 +59,35 @@ export function levyForecast(s: GameState, men: Men, manors: number[] | null): L
   }
   const draw = wouldDraw(s, men);
   return {
-    men: n, free: Math.min(n, free), leaves: [...by].map(([kind, hands]) => ({ kind, hands })), harvest: harvestCost(s, n),
+    men: n, free: Math.min(n, free), leaves: [...by].map(([kind, hands]) => ({ kind, hands })), harvest: harvestCost(s, n, unraised(s, go)),
     season: [...lost].map(([g, x]): [Good, number] => [g, Math.round(x / 100)]).filter(x => x[1] > 0).sort((p, q) => q[1] - p[1] || GOODS.indexOf(p[0]) - GOODS.indexOf(q[0])),
     needs: (['arms', 'timber'] as const).filter(g => draw[g] > 0).map(good => ({ good, n: draw[good], have: inStore(s, good) })),
     ponies: men.horse, pay: n * PAY,
   };
 }
 
+/** Farms that would have been the better by harvest for the masons now called away, or for the carriers who were bringing them stone. */
+function unraised(s: GameState, go: readonly Job[]): number[] {
+  const stalled = go.some(j => j.rank > SPARED.indexOf('path') && j.rank < 40);
+  return s.buildings.filter(b => b.kind === 'farm' && b.pile && (b.mason ? go.some(j => j.at === b.id) : stalled)).map(b => b.id);
+}
 /**
  * What the harvest loses by so many hands fewer, kept until it is in. Harvest is everybody's work: a dale with a third of
  * its hands at the levy has a third fewer in the corn (`reapers`, logistics.ts), and what they do not cut before winter
  * stands and rots. Played through here farm by farm; scripts/war-ladder.ts holds it to what really happens.
  */
-export function harvestCost(s: GameState, n: number): number {
+export function harvestCost(s: GameState, n: number, unraised: readonly number[] = []): number {
   // A household or so more will have come by then, as they do in a dale that is fed.
   const all = s.buildings.reduce((k, b) => k + handsOf(b), 0) + (seasonOf(s.tick) === 2 ? 0 : 1);
   const out = count(allOut(s.guard!));
-  return Math.max(0, reaped(s, all, out) - reaped(s, all, out + n));
+  return Math.max(0, reaped(s, all, out, []) - reaped(s, all, out + n, unraised));
 }
 /** Ticks before a hand is found and sets out, and the grain of the reckoning. */
-const CALLED = 15;
+const CALLED = 5;
 const TURN = 5;
-function reaped(s: GameState, all: number, out: number): number {
-  const farms = s.buildings.filter(b => b.kind === 'farm' && b.up);
+function reaped(s: GameState, all: number, out: number, unraised: readonly number[]): number {
+  // A farm with the masons on it will be the better for it by harvest, unless they are called away.
+  const farms = s.buildings.filter(b => b.kind === 'farm' && b.up).map(b => (b.pile && (b.mason || seasonOf(s.tick) !== 2) && !unraised.includes(b.id) ? { ...b, level: b.level + 1 } : b));
   const season = seasonOf(s.tick);
   const left = SEASON - (s.tick % SEASON);
   const net = network(s);
@@ -202,7 +208,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   const would = (x: GameState): Men => {
     if (count(x.guard!.men)) return x.guard!.men;
     const all = enough(s, house, x, Math.floor((at * 15) / 10), door);
-    return strengthOf(s, house, all, door) * 100 >= at * (tower ? NERVE + 2 : 100) && count(all) >= 2 ? all : noMen();
+    return strengthOf(s, house, all, door) * 100 >= at * (tower ? STAND_AT : 100) && count(all) >= 2 ? all : noMen();
   };
   const against = (g: Men): number => {
     const theirs = strengthOf(s, house, g, door);
@@ -226,7 +232,7 @@ export function raidTargets(s: GameState, house: number): { id: number; kind: Ki
   if (!s.guard || !d?.guard) return [];
   const g = Math.max(4, count(s.guard.men));
   const lift = prizes(d, 'lift', g);
-  const words = (id: number): string => { const x = takings(d, d.buildings.find(b => b.id === id)!, g); return [...(x.beasts ? [`${x.beasts} beasts`] : []), ...x.loot.slice(0, 2).map(l => l[0])].join(', '); };
+  const words = (id: number): string => { const x = takings(d, d.buildings.find(b => b.id === id)!, g); return [...(x.beasts ? [`${x.beasts} beasts`] : []), ...x.loot.slice(0, 2).map(l => GOOD_NAME[l[0]])].join(', ').replace(/^./, c => c.toUpperCase()); };
   const near = (node: number) => (d.buildings.some(b => isTower(b)) && covered({ ...d, guard: { ...d.guard!, shut: true } }, node) ? ' Within reach of their tower.' : '');
   const out = lift.map(p => ({ id: p.b.id, kind: p.b.kind, node: p.b.node, says: `${words(p.b.id)}, at ${placeName(s, p.b.node)}.${near(p.b.node)}`, rank: p.worth * (near(p.b.node) ? 1 : 2) }));
   for (const b of d.buildings.filter(isTower)) { const o = out.find(x => x.id === b.id); const says = `A ${b.kind === 'hall' ? 'strong hall' : 'tower'} at ${placeName(s, b.node)}. It would have to be starved.`; if (o) o.says = says; else out.push({ id: b.id, kind: b.kind, node: b.node, says, rank: 40 }); }
@@ -246,6 +252,7 @@ export function termsOf(s: GameState, house: number): Terms | null {
   const name = The(s, house);
   if (f.truce > s.tick) return no('It has been settled, and the peace holds.');
   if (s.war!.sieges.some(x => (x.side === house && x.against === 0) || (x.side === 0 && x.against === house))) return no('Nobody talks of peace while there is a tower shut up.');
+  if (afield(s, house)) return no('Nobody talks of peace while there are men in the field. Call yours home, or see theirs off.');
   if (f.heat >= 85) return no(`${name} will not hear of it. There is too much blood hot over it.`);
   if (owed > 0) return { pence: n, youPay: true, willing: true, says: `You have done them more harm than they have you. ${name} would shake hands for ${money(n)}.` };
   if (owed < 0) {

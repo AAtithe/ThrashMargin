@@ -389,6 +389,10 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
 
 function incomers(s: GameState): void {
   const c = s.chapter;
+  // Nor to one where raiders do as they please.
+  if (s.guard?.shy && s.tick < s.guard.shy) return;
+  // Nor to one with a siege in it.
+  if (s.guard && s.buildings.some(b => isTower(b) && b.eat > 0)) return;
   if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < INCOMERS_AGAIN) || (c.stage === 'warned' && c.choice === 'shut'))) return;
   // A hamlet draws one household at a time; a place of note draws more.
   for (let k = 0; k <= s.tier; k++) {

@@ -6,7 +6,7 @@
 import { distance } from './lattice';
 import { landOf } from './growth';
 import { manorsOf } from './land';
-import { busyHands, downTools, inStore, isStore, totalHands } from './logistics';
+import { busyHands, downTools, inStore, isStore, totalHands, within } from './logistics';
 import { handsOf, pay } from './manor';
 import { GOODS } from './rules';
 import { tell } from './tick';
@@ -52,8 +52,10 @@ function gear(s: GameState, before: Men, home: boolean): void {
 
 /** Hands each cottage could still give, of the manors named or of all. */
 export function callable(s: GameState, manors: readonly number[] | null): [Building, number][] {
+  // Nobody comes out of a tower with an enemy round it to answer a call.
+  const held = s.guard?.pent ? new Set(towers(s).filter(b => b.eat > 0).flatMap(b => within(s, landOf(s), b).map(h => h.id))) : null;
   const l = manors && s.holds ? manorsOf(s) : null;
-  return s.buildings.filter(b => b.kind === 'cottage' && b.adults > 0 && (!l || manors!.includes(l.of[b.node]))).map((b): [Building, number] => [b, handsOf(b) - menOut(s, b.id)]).filter(x => x[1] > 0);
+  return s.buildings.filter(b => b.kind === 'cottage' && b.adults > 0 && !held?.has(b.id) && (!l || manors!.includes(l.of[b.node]))).map((b): [Building, number] => [b, handsOf(b) - menOut(s, b.id)]).filter(x => x[1] > 0);
 }
 const allHands = (s: GameState) => s.buildings.reduce((n, b) => n + handsOf(b), 0);
 /** How many more would answer a call. */
@@ -183,10 +185,25 @@ export function letGo(s: GameState, ids: readonly number[], bands: readonly { me
 export const towers = (s: GameState): Building[] => s.buildings.filter(isTower);
 export const grown = (s: GameState): number => s.buildings.reduce((n, b) => n + b.adults, 0);
 export const room = (s: GameState): number => towers(s).reduce((n, b) => n + roomIn(b), 0);
+/** Grown people in the dale today: those away in a band are not in it. */
+const athome = (s: GameState): number => grown(s) - (s.guard ? count(s.guard.away) : 0);
+/** Who is in the towers when the gates are shut, and who found no room and has taken to the woods. `says` is the sentence for it. */
+export function sheltered(s: GameState): { within: number; without: number; says: string } {
+  const n = athome(s);
+  const within = Math.min(n, room(s));
+  const without = n - within;
+  const towers2 = towers(s).length > 1;
+  return {
+    within, without,
+    says: without ? `The gates are shut with ${within} in the ${towers2 ? 'towers' : 'tower'}. ${without === 1 ? 'One other' : `The other ${without}`} found no room, and ${without === 1 ? 'has' : 'have'} taken to the woods.` : `Everybody is in the ${towers2 ? 'towers' : 'tower'}, and the gates are shut.`,
+  };
+}
+/** People raiders at work might come on: all of them, or those with no room when the gates are shut. */
+export const abroadIn = (s: GameState): number => (s.guard?.shut ? sheltered(s).without : athome(s));
 /** Whether a building lies within reach of a tower that has people in it. */
 export function covered(s: GameState, node: number): boolean {
   const g = s.guard;
-  if (!g || (!g.shut && !g.pent)) return false;
+  if (!g) return false;
   const m = landOf(s);
   return towers(s).some(t => (g.shut || t.eat > 0) && distance(m, t.node, node) <= reachOf(t));
 }

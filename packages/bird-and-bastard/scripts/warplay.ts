@@ -1,21 +1,23 @@
 /**
- * Three ways of living beside dangerous neighbours, for the ladder, the harness and the saves the pictures are looked at
- * with. All three run their dale by the same planner and the same policy for land; they differ only about war.
+ * Ways of living beside dangerous neighbours, for the ladder, the harness and the saves the pictures are looked at
+ * with. All run their dale by the same planner and the same policy for land; they differ only about war.
  *   careless: does nothing about it, before or during.
- *   ready:    a tower, a beacon, butts and arms before 1351; answers by posture; settles its feuds.
+ *   ready:    butts, a beacon and a tower as it can spare them, and a few arms; answers by posture; settles its feuds.
+ *   blind:    ready, but for the beacon.
+ *   lookout:  a beacon and nothing else. plain: not even that; both stand if they can, as a dale does that has not been told otherwise.
  *   raider:   ready, and rides out against a neighbour whenever the chance looks good.
  */
 import { growTurn } from '../src/sim/plan';
 import { homesIn } from '../src/sim/growth';
 import { processAction, refusal } from '../src/sim/orders';
-import { YEAR, seasonOf } from '../src/sim/rules';
-import { count, feudWith, levyForecast, mostMen, noMen, raidForecast, raidTargets, strengthOf, termsOf } from '../src/sim/war';
-import type { GameAction, GameState, Memo, Men } from '../src/sim/types';
+import { WAR_BUILDINGS, YEAR, seasonOf } from '../src/sim/rules';
+import { count, feudWith, levyForecast, mostMen, noMen, raidForecast, raidTargets, termsOf } from '../src/sim/war';
+import type { GameAction, GameState, Kind, Memo, Men } from '../src/sim/types';
 import { inStore } from '../src/sim/logistics';
 import { build } from './bot';
 import { landTurn } from './realm';
 
-export type Way = 'careless' | 'ready' | 'raider';
+export type Way = 'careless' | 'ready' | 'raider' | 'blind' | 'lookout' | 'plain';
 /** So many men, bills before bows. */
 export function muster(s: GameState, n: number): Men {
   const most = mostMen(s);
@@ -29,23 +31,26 @@ export function warTurnOf(s: GameState, way: Way, memo: Memo): GameState {
   if (!w || s.status !== 'active') return s;
   const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
   if (way === 'careless') { order({ type: 'POSTURE', posture: 'none' }); return s; }
-  // Behind a tower they stand only when they have the men to be let alone for it; otherwise they shut the gates.
-  const strong = strengthOf(s, 0, muster(s, 14), s.buildings[0].node) >= 110;
-  if (s.guard!.posture !== (strong ? 'stand' : 'hide')) order({ type: 'POSTURE', posture: strong ? 'stand' : 'hide' });
-  // From the fifth year on, a house that means to be ready builds and arms as one that has been raided already.
-  if (s.tick > 4 * YEAR && homesIn(s) >= 12) memo.raided = s.tick;
-  // Butts first, for they take years; then a tower, begun before anything else that wants stone; then a beacon.
-  if (memo.raided === s.tick && s.tier > 0 && !s.guard!.shut) for (const [kind, good, n] of [['butts', 'timber', 6], ['pele', 'stone', 8], ['watch', 'timber', 10]] as const) {
-    if (s.buildings.some(b => b.kind === kind) || inStore(s, good) < n) continue;
-    s = build(s, kind, true);
-    const b = s.buildings.find(x => x.kind === kind);
-    if (b && kind === 'pele') order({ type: 'FIRST', id: b.id, first: true });
-    break;
+  // Told to stand, they shut the gates by themselves when there are not the men or the arms to stand with.
+  if (s.guard!.posture !== 'stand') order({ type: 'POSTURE', posture: 'stand' });
+  const poor = way === 'lookout' || way === 'plain';
+  if (poor) { if (way === 'lookout' && s.tier > 0 && !s.buildings.some(b => b.kind === 'watch') && homesIn(s) >= 18 && s.tick > 5.5 * YEAR && inStore(s, 'timber') >= 10 && inStore(s, 'stone') >= 6) s = build(s, 'watch', true); return s; }
+  // Butts as soon as there is a township, for they take years. Then a beacon, and a tower when a tower's stone can be spared.
+  const h = homesIn(s);
+  const has = (k: Kind) => s.buildings.some(b => b.kind === k);
+  if (s.tier > 0 && !s.guard!.shut && !s.buildings.some(b => !b.up && WAR_BUILDINGS.includes(b.kind))) {
+    if (!has('butts') && inStore(s, 'timber') >= 8) s = build(s, 'butts', true);
+    else if (!has('watch') && h >= 18 && s.tick > 5.5 * YEAR && inStore(s, 'timber') >= 10 && inStore(s, 'stone') >= 6 && way !== 'blind') s = build(s, 'watch', true);
+    else if (!has('pele') && h >= 22) {
+      // A tower is a great heap of stone: what is wanting is bought, if there is silver for it.
+      if (inStore(s, 'stone') >= 11 && inStore(s, 'boards') >= 4) s = build(s, 'pele', true);
+      else if (s.silver > 300) order({ type: 'TRADE', good: 'stone', sell: 24, buy: 20 });
+    }
   }
   for (const f of w.feuds) {
     const t = termsOf(s, f.house);
-    if (way === 'ready' && t?.willing && (!t.youPay || s.silver > t.pence + 300)) order({ type: 'SETTLE', house: f.house });
-    else if (way === 'ready' && t && !t.youPay && t.pence > 0 && s.silver > 600) order({ type: 'ARBITRATE', house: f.house });
+    if (way !== 'raider' && t?.willing && (!t.youPay || s.silver > t.pence + 300)) order({ type: 'SETTLE', house: f.house });
+    else if (way !== 'raider' && t && !t.youPay && t.pence > 0 && s.silver > 600) order({ type: 'ARBITRATE', house: f.house });
   }
   if (way !== 'raider' || seasonOf(s.tick) === 2) return s;
   const busy = w.bands.some(b => b.side === 0 || b.against === 0) || s.guard!.shut;

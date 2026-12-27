@@ -11,15 +11,15 @@ import { handsOf, pay } from './manor';
 import { money } from './money';
 import { draftRealm, passTo, placeName, the, The } from './realm';
 import { roll } from './rng';
-import { FOOD, GOODS, GOOD_NAME, PRICE, RULES, SEASON, seasonOf } from './rules';
+import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
 import { mapFor } from './maps';
-import { burnDown, bury, comeBack, covered, fall, grown, letGo, march, menOut, room, sendHome, underArms } from './warmen';
+import { abroadIn, burnDown, bury, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
 import { mind } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
-import { doorAt, fieldOf, overFell, sees, spread, stride, trace, wayFor } from './warroad';
+import { doorAt, fieldOf, overFell, sees, skyline, spread, stride, trace, wayFor } from './warroad';
 import {
-  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SIEGE_MOST, WORTH, YIELDED, carries, copyWar, count, isTower, noMen, noted,
+  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, CHOSEN, DOORS, DRIVEN_IN, HOLDS_LEAST, LIE_UP, NEXT_DOOR, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SHY, SIEGE_MOST, WORTH, YIELDED, carries, copyWar, count, isTower, laden, noMen, noted,
   type Pace,
 } from './warrules';
 import type { Band, BandAim, Building, Fight, GameState, Good, Men, Side, Siege, Tone, War } from './types';
@@ -29,16 +29,31 @@ export interface Turn { s: GameState; w: War; dale: (side: Side) => GameState; p
 export function turnOf(s: GameState): Turn {
   s.realm = draftRealm(s.realm!);
   s.war = copyWar(s.war!);
+  return asTurn(s);
+}
+/** The same over a state that is a draft already, its realm and its war with it. */
+function asTurn(s: GameState): Turn {
   const open = new Set<Side>();
   const peek = (i: Side) => (i === 0 ? s : i < 0 ? (undefined as unknown as GameState) : s.realm!.houses[i - 1].dale);
   return {
-    s, w: s.war, peek,
+    s, w: s.war!, peek,
     dale: i => {
       if (i > 0 && !open.has(i)) { open.add(i); s.realm!.houses[i - 1].dale = draft(peek(i)); }
       return peek(i);
     },
   };
 }
+/** Bands between two houses that have made it up, or married: they turn for home, and leave what they have not yet done. */
+export function callOff(s: GameState, house: number): void {
+  if (!s.war) return;
+  const t = asTurn(s);
+  for (const b of s.war.bands.slice()) if (((b.side === 0 && b.against === house) || (b.side === house && b.against === 0)) && b.stage !== 'home' && b.stage !== 'fight') {
+    for (const x of s.war.sieges.filter(q => q.band === b.id)) rise(t, x);
+    goHome(t, b);
+  }
+}
+/** Whether your men and theirs are in the field against each other, as far as you know: nobody makes peace, or a match, over that. */
+export const afield = (s: GameState, house: number): boolean => !!s.war && s.war.bands.some(b => b.stage !== 'home' && ((b.side === 0 && b.against === house) || (b.side === house && b.against === 0 && b.seen > 0)));
 export function die(w: War, n: number): number { const r = roll(w.rng, n); w.rng = r.seed; return r.value; }
 /** Told as news, and kept for the account of what came of it. */
 export function report(s: GameState, node: number, text: string, tone: Tone): void {
@@ -75,14 +90,16 @@ export function strengthOf(s: GameState, side: Side, men: Men, node: number): nu
     // Ground that falls away on some side of them, and the nearest wall at their backs.
     const low = Math.min(...[-1, 1, -m.w, m.w].map(k => m.height[node + k] ?? m.height[node]));
     by += Math.min(15, Math.max(0, m.height[node] - low) * 5);
+    // And time to choose where to stand on it.
+    if (s.war?.bands.some(b => b.against === side && b.seen > 0 && b.stage !== 'home' && (b.stage === 'work' ? b.t0 : s.tick) - b.seen >= DRIVEN_IN && distance(m, nodeOf(b), node) <= NEXT_DOOR)) by += CHOSEN;
     by += Math.max(0, ...d.buildings.filter(b => b.up && (b.kind === 'pele' || b.kind === 'hall') && distance(m, b.node, node) <= 3).map(b => (b.kind === 'pele' ? 10 : 5) * (b.level + 1)));
   } else if (fieldOf(s).walk[node] === 3) by -= 25;
   return Math.floor((n * by) / 100);
 }
 
-/** How many fall in a round to so much strength, by a die. Arrows come first; then everybody is in it. */
+/** How many fall in a round to so much strength, by a die: twice the strength fells four times as many, so whoever comes with enough men loses few of them. Arrows come first; then everybody is in it. */
 export function fallen(roll100: (n: number) => number, by: number, of: number, men: number): number {
-  const hundredths = Math.floor((men * 6 * Math.min(400, Math.floor((by * 100) / Math.max(1, of))) * (50 + roll100(101))) / 10000);
+  const hundredths = Math.floor((men * 6 * Math.min(400, Math.floor((by * by * 100) / Math.max(1, of * of))) * (50 + roll100(101))) / 10000);
   return Math.min(men, Math.floor(hundredths / 100) + (roll100(100) < hundredths % 100 ? 1 : 0));
 }
 export const HEART_LOST = 250;
@@ -110,7 +127,7 @@ export function sendRiders(t: Turn, against: Side, target: Building, n: number, 
   const way = top < 0 ? null : wayFor(s, top, door, 'ride');
   if (!way || way.path.length < 2) return null;
   const b: Band = {
-    id: s.nextId++, side: RIDERS, against, aim, stage: 'out', men: { bill: 0, bow: 0, horse: n }, began: n, morale: 100, target: target.id, path: way.path.slice(), i: 0, t0: s.tick, t1: s.tick + stride(fieldOf(s), way.path[0], way.path[1], 'ride'), loot: [], beasts: 0, seen: 0, since: s.tick, from: [],
+    id: s.nextId++, side: RIDERS, against, aim, stage: 'out', men: { bill: 0, bow: 0, horse: n }, began: n, morale: 100, target: target.id, path: way.path.slice(), i: 0, t0: s.tick, t1: s.tick + LIE_UP + stride(fieldOf(s), way.path[0], way.path[1], 'ride'), loot: [], beasts: 0, seen: 0, since: s.tick, from: [],
   };
   w.bands.push(b);
   return b;
@@ -151,7 +168,10 @@ function clear(t: Turn, side: Side): void {
 function remove(t: Turn, b: Band): void {
   const { s, w } = t;
   w.bands = w.bands.filter(x => x !== b);
-  w.fights = w.fights.filter(f => f.a !== b.id && f.b !== b.id);
+  // Whoever was fighting it goes on with what he was about.
+  const over = w.fights.filter(f => f.a === b.id || f.b === b.id);
+  w.fights = w.fights.filter(f => !over.includes(f));
+  for (const f of over) { const other = w.bands.find(x => x.id === (f.a === b.id ? f.b : f.a)); if (other && other.stage === 'fight') resume(t, other); }
   clear(t, b.against);
   const g = t.peek(b.against)?.guard;
   // When the last of them is gone, whoever was called for them goes home. Under "neither", that waits for your word.
@@ -161,7 +181,10 @@ function remove(t: Turn, b: Band): void {
   }
 }
 
-const listGoods = (loot: readonly [Good, number][], beasts: number): string => [...(beasts ? [`${beasts} ${beasts === 1 ? 'beast' : 'beasts'}`] : []), ...loot.map(([g, n]) => (n === 1 ? `a load of ${GOOD_NAME[g]}` : `${n} ${GOOD_NAME[g]}`))].join(', ');
+const listGoods = (loot: readonly [Good, number][], beasts: number): string => {
+  const l = [...(beasts ? [`${beasts} ${beasts === 1 ? 'beast' : 'beasts'}`] : []), ...loot.map(([g, n]) => (n === 1 ? `a load of ${GOOD_NAME[g]}` : `${n} ${GOOD_NAME[g]}`))];
+  return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0] ?? '';
+};
 /** Back at their own door: goods to the store and through the book, beasts to the slaughter, men to where they stood. */
 function reachHome(t: Turn, b: Band): void {
   const { s } = t;
@@ -188,8 +211,12 @@ function restore(t: Turn, b: Band): void {
   const { s } = t;
   const d = t.dale(b.against);
   for (const [g, n] of b.loot) { d.buildings[0].stock[g] += n; d.book[g].in += n; noted(d, 'won', g, n); }
-  const byre = d.buildings.filter(x => x.fire > s.tick && (x.kind === 'vaccary' || x.kind === 'sheepfold')).sort((p, q) => q.fire - p.fire || p.id - q.id)[0];
-  if (byre) byre.fire = Math.max(s.tick, byre.fire - b.beasts * BEAST_TICKS);
+  let beasts = b.beasts;
+  for (const byre of d.buildings.filter(x => x.fire > s.tick && (x.kind === 'vaccary' || x.kind === 'sheepfold')).sort((p, q) => q.fire - p.fire || p.id - q.id)) {
+    const k = Math.min(beasts, Math.ceil((byre.fire - s.tick) / BEAST_TICKS));
+    byre.fire = Math.max(s.tick, byre.fire - k * BEAST_TICKS);
+    beasts -= k;
+  }
   const f = t.w.feuds.find(x => x.house === (b.side === 0 ? b.against : b.side));
   const n = b.beasts + b.loot.reduce((k, l) => k + l[1], 0);
   if (f && b.side === 0) f.done.lifted = Math.max(0, f.done.lifted - n);
@@ -218,11 +245,11 @@ function headOff(s: GameState, b: Band, q: Band): number[] | null {
 }
 
 /** Buildings of a house a band could go against, with what each is worth to it in pence. Nothing with people round it in a tower. */
-export function prizes(d: GameState, aim: BandAim, men: number): { b: Building; worth: number }[] {
+export function prizes(d: GameState, aim: BandAim, men: number, been: readonly number[] = []): { b: Building; worth: number }[] {
   if (aim === 'siege') return d.buildings.filter(isTower).map(b => ({ b, worth: b.kind === 'pele' ? 100 : 50 }));
   const out: { b: Building; worth: number }[] = [];
   for (const b of d.buildings) {
-    if (!b.up || covered(d, b.node)) continue;
+    if (!b.up || been.includes(b.id) || covered(d, b.node)) continue;
     if (aim === 'burn') { if (!NEVER_BURNT.includes(b.kind)) out.push({ b, worth: Math.floor(((RULES[b.kind].cost.boards ?? 0) * 12 + (RULES[b.kind].cost.stone ?? 0) * 8 + (RULES[b.kind].cost.timber ?? 0) * 6) * (b.level + 1) / 2) }); continue; }
     const k = takings(d, b, men);
     const worth = k.beasts * PRICE.meat + k.loot.reduce((n, [g, x]) => n + PRICE[g] * x, 0);
@@ -231,9 +258,9 @@ export function prizes(d: GameState, aim: BandAim, men: number): { b: Building; 
   return out.sort((p, q) => q.worth - p.worth || p.b.id - q.b.id);
 }
 /** What so many men could carry and drive off from a building: beasts first, then the dearest goods, and never more than half of any. */
-export function takings(d: GameState, b: Building, men: number): { loot: [Good, number][]; beasts: number } {
-  let most = carries(men);
-  const beasts = (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
+export function takings(d: GameState, b: Building, men: number, driven = false, room = Infinity): { loot: [Good, number][]; beasts: number } {
+  let most = Math.max(0, Math.min(carries(men), room));
+  const beasts = !driven && (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
   most -= beasts;
   const loot: [Good, number][] = [];
   for (const g of BY_PRICE()) { const n = Math.min(most, Math.ceil(b.stock[g] / 2)); if (n > 0) { loot.push([g, n]); most -= n; } }
@@ -246,7 +273,7 @@ function arrive(t: Turn, b: Band): void {
   const { s, w } = t;
   if (b.aim === 'chase' || b.aim === 'relieve') {
     const q = quarry(w, b);
-    if (!q || s.tick - b.since > CHASE_MOST) { if (b.side === 0) report(s, nodeOf(b), 'They have got clean away.', 'bad'); return goHome(t, b); }
+    if (!q || s.tick - b.since > CHASE_MOST) { if (b.side === 0) report(s, nodeOf(b), b.aim === 'relieve' ? 'The siege was lifted before your men came to it.' : 'They have got clean away.', b.aim === 'relieve' ? 'plain' : 'bad'); return goHome(t, b); }
     const way = headOff(s, b, q);
     if (!way || way.length < 2) { b.t0 = s.tick; b.t1 = s.tick + 10; return; }
     turnTo(s, b, 0, way);
@@ -264,10 +291,10 @@ function arrive(t: Turn, b: Band): void {
 function elsewhere(t: Turn, b: Band): void {
   const { s } = t;
   const m = mapFor(s.seed, s.setup.size);
-  const near = prizes(t.peek(b.against), b.aim, count(b.men)).find(p => p.b.id !== b.target && distance(m, p.b.node, nodeOf(b)) <= 16);
+  const near = prizes(t.peek(b.against), b.aim, count(b.men), b.been).find(p => p.b.id !== b.target && distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR);
   if (near && s.tick - b.since < RAID_MOST) { b.target = near.b.id; b.stage = 'out'; if (turnTo(s, b, doorAt(s, near.b))) return; }
-  if (b.against === 0) report(s, nodeOf(b), `${bandName(s, b)} found nothing within reach, and have gone home with nothing.`, 'good');
-  if (b.side === 0) report(s, nodeOf(b), 'Your men found nothing they could come at, and are coming home.', 'plain');
+  if (b.against === 0 && !b.been?.length) report(s, nodeOf(b), `${bandName(s, b)} found nothing within reach, and have gone home with nothing.`, 'good');
+  if (b.side === 0 && !b.been?.length) report(s, nodeOf(b), 'Your men found nothing they could come at, and are coming home.', 'plain');
   goHome(t, b);
 }
 const quarry = (w: War, b: Band): Band | undefined => {
@@ -285,33 +312,73 @@ function work(t: Turn, b: Band): void {
   const place = placeName(s, x.node);
   // Whoever is not in a tower may be caught. Those who found no room in it are as badly off as those with none.
   const m = mapFor(s.seed, s.setup.size);
-  const outside = d.guard!.shut ? Math.max(0, grown(d) - room(d)) : grown(d);
-  const house = d.buildings.filter(k => k.adults > menOut(d, k.id) && k.kind === 'cottage' && distance(m, k.node, x.node) <= 14).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id)[0];
-  const killed = house && die(w, 100) * Math.max(1, grown(d)) < CAUGHT * outside ? 1 : 0;
+  const outside = abroadIn(d);
+  const house = d.buildings.filter(k => handsOf(k) > menOut(d, k.id) && k.kind === 'cottage' && distance(m, k.node, x.node) <= 14).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id)[0];
+  const warned = heeded(t, b);
+  const killed = house && !warned && die(w, 100) * Math.max(1, grown(d)) < CAUGHT * outside ? 1 : 0;
   if (killed) { bury(d, house); if (busyHands(d) > totalHands(d)) downTools(d, busyHands(d) - totalHands(d)); }
-  // What stands in the byre and on the shelves goes with them, whether they burn the place after or not.
-  const k = takings(d, x, count(b.men));
-  for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; noted(d, 'taken', g, n); }
+  // What stands in the byre and on the shelves goes with them, whether they burn the place after or not. Where they were
+  // seen from far enough off, the beasts are on the fell by now and the best of the rest is hidden.
+  const been = b.been ?? [];
+  const k = takings(d, x, warned ? Math.floor(count(b.men) / 2) : count(b.men), warned, laden(count(b.men)) - b.beasts - b.loot.reduce((q, l) => q + l[1], 0));
+  for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; noted(d, 'taken', g, n); const l = b.loot.find(q => q[0] === g); if (l) l[1] += n; else b.loot.push([g, n]); }
   if (k.beasts) x.fire = s.tick + k.beasts * BEAST_TICKS;
-  b.loot = k.loot;
-  b.beasts = k.beasts;
+  b.beasts += k.beasts;
   const n = k.beasts + k.loot.reduce((q, l) => q + l[1], 0);
   const what = listGoods(k.loot, k.beasts);
-  if (b.aim === 'burn') {
+  // The thatch is fired at the first door, and at the second where there is nobody to prevent it.
+  const burnt = b.aim === 'burn' && been.length < 2 && !NEVER_BURNT.includes(x.kind);
+  b.been = [...been, x.id];
+  const next = onward(t, b);
+  const byre = warned && (x.kind === 'vaccary' || x.kind === 'sheepfold') && x.fire <= s.tick ? ' The beasts had been driven off in time.' : '';
+  const them = been.length ? 'They' : bandName(s, b);
+  const yours = been.length ? 'They' : 'Your men';
+  if (burnt) {
     burnDown(d, x);
     wrong(t, b.side, b.against, 'burn', 1, place, n);
-    if (b.against === 0) report(s, x.node, `${bandName(s, b)} have burnt the ${kindName(x)} at ${place}${what ? ` and driven off ${what}` : ''}${killed ? ', and killed a man who stood in the door' : ''}.`, 'bad');
-    if (b.side === 0) report(s, x.node, `Your men have burnt the ${kindName(x)} at ${place}${what ? `, and are bringing away ${what}` : ''}.`, 'plain');
+    if (b.against === 0) report(s, x.node, `${them} have burnt the ${kindName(x)} at ${place}${what ? ` and carried off ${what}` : ''}${killed ? ', and killed a man who stood in the door' : ''}.${byre}`, 'bad');
+    if (b.side === 0) report(s, x.node, `${yours} have burnt the ${kindName(x)} at ${place}${what ? `, and have ${what} out of it` : ''}.`, 'plain');
   } else {
-    if (n) wrong(t, b.side, b.against, 'lift', n, place);
-    if (b.against === 0) report(s, x.node, `${bandName(s, b)} have ${what ? `taken ${what} from the ${kindName(x)} at ${place}` : `found the ${kindName(x)} at ${place} empty`}${killed ? ', and killed a man who would not give way' : ''}.`, 'bad');
-    if (b.side === 0) report(s, x.node, what ? `Your men have ${what} from the ${kindName(x)} at ${place}, and are coming home.` : `The ${kindName(x)} at ${place} was empty.`, what ? 'good' : 'plain');
+    if (n) wrong(t, b.side, b.against, 'lift', n, place, 0, been.length > 0);
+    if (b.against === 0) report(s, x.node, `${them} have ${what ? `taken ${what} from the ${kindName(x)} at ${place}` : `found the ${kindName(x)} at ${place} empty`}${killed ? ', and killed a man who would not give way' : ''}.${byre}`, 'bad');
+    if (b.side === 0) report(s, x.node, what ? `${yours} have ${what} from the ${kindName(x)} at ${place}${next ? '' : ', and are coming home'}.` : `The ${kindName(x)} at ${place} was empty.`, what ? 'good' : 'plain');
   }
   if (killed) wrong(t, b.side, b.against, 'dead', 1, place);
-  if (b.against > 0 && b.side !== 0) tell(s, `Word comes of ${lower(bandName(s, b))} at ${place}, against ${the(s, b.against)}.`);
+  if (!been.length && !stirred(t, b) && !warned) {
+    d.guard!.shy = s.tick + SHY;
+    if (b.against === 0) tell(s, `They came, and nobody stirred against them. Word of it will go round, and nobody will come to settle here before ${SEASONS[seasonOf(s.tick + SHY)].toLowerCase()} ${yearOf(s.tick + SHY)}.`, 'bad');
+  }
+  if (b.against > 0 && b.side !== 0 && !been.length) tell(s, `Word comes of ${lower(bandName(s, b))} at ${place}, against ${the(s, b.against)}.`);
+  if (next) {
+    if (b.against === 0 && !been.length) tell(s, 'Nobody has stood in their way, and they are going on to the next door.', 'bad');
+    b.target = next.id;
+    b.stage = 'out';
+    if (turnTo(s, b, doorAt(s, next))) return;
+  }
   goHome(t, b);
 }
+/** Whether anybody has done anything about a band: shut the gates, called men up, or sent them after it. */
+const stirred = (t: Turn, b: Band): boolean => {
+  const g = t.peek(b.against).guard!;
+  return g.shut || g.pent > 0 || count(g.men) > 0 || t.w.bands.some(x => x.side === b.against && x.target === b.id);
+};
+/** Whether they were seen from far enough off for people to look to themselves and their beasts, in a dale where anybody has been told to. */
+const heeded = (t: Turn, b: Band): boolean => b.seen > 0 && (b.stage === 'work' ? b.t0 : t.s.tick) - b.seen >= DRIVEN_IN && (b.against !== 0 || t.s.guard!.posture !== 'none' || stirred(t, b));
+/** The next door, for raiders nobody has stood up to and who have hands to spare. */
+function onward(t: Turn, b: Band): Building | undefined {
+  const { s } = t;
+  const men = count(b.men);
+  if (b.been!.length >= DOORS || stirred(t, b) || heeded(t, b) || b.beasts + b.loot.reduce((n, l) => n + l[1], 0) >= laden(men) || s.tick - b.since > RAID_MOST) return undefined;
+  const m = mapFor(s.seed, s.setup.size);
+  return prizes(t.peek(b.against), 'lift', men, b.been).find(p => distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR && wayFor(s, nodeOf(b), doorAt(s, p.b), paceOf(b)))?.b;
+}
 
+/** Where a band on its way out is going, or -1 when that is no longer anywhere. */
+function goalOf(t: Turn, b: Band): number {
+  if (b.aim === 'chase' || b.aim === 'relieve') { const q = quarry(t.w, b); return q ? nodeOf(q) : -1; }
+  const x = t.peek(b.against).buildings.find(k => k.id === b.target);
+  return x ? doorAt(t.s, x) : -1;
+}
 function step(t: Turn, b: Band): void {
   const { s } = t;
   const f = fieldOf(s);
@@ -327,6 +394,14 @@ function step(t: Turn, b: Band): void {
     if (b.stage !== 'out' && b.stage !== 'home') return;
     if (b.i < b.path.length - 1) {
       b.i++;
+      // The bridge they were making for has been taken up: round by another way, or home as best they can.
+      if (b.i < b.path.length - 1 && !f.walk[b.path[b.i + 1]]) {
+        b.path = b.path.slice(0, b.i + 1);
+        b.t1 = s.tick;
+        const goal = b.stage !== 'home' ? goalOf(t, b) : b.side === RIDERS ? overFell(s, nodeOf(b), 0, paceOf(b)) : doorAt(s, t.peek(b.side).buildings[0]);
+        if (goal < 0 || !turnTo(s, b, goal)) { if (b.stage === 'home') return reachHome(t, b); return goHome(t, b); }
+        continue;
+      }
       if (b.i < b.path.length - 1) { b.t0 = b.t1; b.t1 += stride(f, b.path[b.i], b.path[b.i + 1], paceOf(b)); continue; }
     }
     return b.stage === 'home' ? reachHome(t, b) : arrive(t, b);
@@ -481,9 +556,35 @@ function sitDown(t: Turn, b: Band, d: GameState, x: Building): void {
   w.sieges.push(siege);
   wrong(t, b.side, b.against, 'siege', 1, placeName(s, x.node));
   look(d, x, siege);
-  if (b.against === 0) report(s, x.node, `${bandName(s, b)} have sat down round your ${x.kind === 'hall' ? 'hall' : 'tower'} at ${placeName(s, x.node)}. There is food within for ${siege.mouths ? `${siege.food} loads’ worth of eating` : 'nobody'}.`, 'bad');
+  if (b.against === 0) report(s, x.node, `${bandName(s, b)} have sat down round your ${x.kind === 'hall' ? 'hall' : 'tower'} at ${placeName(s, x.node)}. ${siege.mouths ? `There ${siege.mouths === 1 ? 'is one mouth' : `are ${siege.mouths} mouths`} within, and ${larderSays(d, siege)}.` : 'There is nobody within.'}`, 'bad');
   if (b.side === 0) report(s, x.node, `Your men have sat down round the ${x.kind === 'hall' ? 'hall' : 'tower'} at ${placeName(s, x.node)}.`, 'plain');
 }
+/** The tower can hold out no longer: there is not enough left for any household in it to sit down to. */
+const spent = (inside: readonly Building[], food: number): boolean => food === 0 || (inside.length > 0 && food < Math.min(...inside.map(h => h.homes)));
+/**
+ * How long what is in a besieged tower will last those shut up in it: loads, and days until it yields. Their meals are
+ * played through as they will be eaten (householdDue, tick.ts), for households that sit down together eat it in steps and
+ * not by the day. `d` is the dale the tower is in.
+ */
+export function larderOf(d: GameState, x: Pick<Siege, 'building' | 'food'> & { since?: number }): { loads: number; days: number } {
+  const b = d.buildings.find(k => k.id === x.building);
+  const inside = b ? within(d, mapFor(d.seed, d.setup.size), b) : [];
+  if (!b || !inside.length) return { loads: x.food, days: 0 };
+  const order = d.buildings.filter(h => inside.includes(h)).map(h => ({ h, at: Math.max(h.eat, d.tick + 1) }));
+  const left = FOOD.map(g => b.stock[g]);
+  const all = () => left.reduce((n, k) => n + k, 0);
+  let at = d.tick;
+  while (!spent(inside, all())) {
+    const next = order.reduce((p, q) => (q.at < p.at ? q : p));
+    at = next.at;
+    if (all() < next.h.homes) { next.at += HUNGRY_AGAIN; continue; }
+    let last = 0;
+    for (let k = 0; k < next.h.homes; k++) { last = left.findIndex(n => n > 0); left[last]--; }
+    next.at += (FOOD[last] === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (next.h.tenure === 'husbandman' ? 2 : 1);
+  }
+  return { loads: x.food, days: Math.floor(((Math.max(at, (x.since ?? 0) + HOLDS_LEAST) - d.tick) * 365) / YEAR) };
+}
+const larderSays = (d: GameState, x: Siege): string => { const l = larderOf(d, x); return l.loads ? `${l.loads === 1 ? 'one load' : `${l.loads} loads`} of food, which will last ${l.days === 1 ? 'a day' : `${l.days} days`}` : 'nothing to eat'; };
 /** Who is inside, and what they have. */
 function look(d: GameState, x: Building, siege: Siege): void {
   const m = mapFor(d.seed, d.setup.size);
@@ -513,13 +614,13 @@ function sieges(t: Turn): void {
     const d = t.dale(x.against);
     look(d, tower, x);
     const place = placeName(s, tower.node);
-    if (x.food === 0 && s.tick - x.since >= 100) { yields(t, x, b, tower, place); continue; }
+    if (spent(within(d, mapFor(d.seed, d.setup.size), tower), x.food) && s.tick - x.since >= HOLDS_LEAST) { yields(t, x, b, tower, place); continue; }
     const hungry = foodInStore(t.peek(b.side)) * 4 < homesIn(t.peek(b.side));
     if ((seasonOf(s.tick) === 2 && s.tick - x.since > SEASON) || s.tick - x.since > SIEGE_MOST || hungry) {
       rise(t, x);
       const why = hungry ? 'Their own food has failed' : seasonOf(s.tick) === 2 ? 'Their corn is ripe' : 'They have sat long enough';
-      if (x.against === 0) report(s, tower.node, `${why}. ${bandName(s, b)} have gone from the tower at ${place}.`, 'good');
-      if (x.side === 0) report(s, tower.node, `${why.replace(/^Their/, 'Your').replace(/^They/, 'Your men')}. The tower at ${place} has held, and they are coming home.`, 'bad');
+      if (x.against === 0) report(s, tower.node, `${why}. ${bandName(s, b)} have gone from the ${tower.kind === 'hall' ? 'hall' : 'tower'} at ${place}.`, 'good');
+      if (x.side === 0) report(s, tower.node, `${why.replace(/^Their/, 'Your').replace(/^They/, 'Your men')}. The ${tower.kind === 'hall' ? 'hall' : 'tower'} at ${place} has held, and they are coming home.`, 'bad');
       goHome(t, b);
     }
   }
@@ -531,13 +632,14 @@ function yields(t: Turn, x: Siege, b: Band, tower: Building, place: string): voi
   const id = l.of[tower.node];
   const seat = l.manors[id].seat >= 0 || tower.kind === 'hall';
   rise(t, x);
+  const what = tower.kind === 'hall' ? 'hall' : 'tower';
   if (seat || b.side === RIDERS) {
     const d = t.dale(x.against);
     const n = Math.min(d.silver, RANSOM * (2 + tower.level));
     pay(d, 'war', n);
     pay(t.dale(b.side), 'received', n);
-    if (x.against === 0) report(s, tower.node, `The tower at ${place} had nothing left to eat, and has yielded. You have paid ${money(n)} for it.`, 'bad');
-    if (x.side === 0) report(s, tower.node, `The tower at ${place} has yielded. They have paid ${money(n)} to have it back.`, 'good');
+    if (x.against === 0) report(s, tower.node, `The ${what} at ${place} had nothing left to eat, and has yielded. ${n ? `You have paid ${money(n)} to have it back` : 'There was no silver in the strongbox to give for it, and they have gone home'}.`, 'bad');
+    if (x.side === 0) report(s, tower.node, `The ${what} at ${place} has yielded. ${n ? `They have paid ${money(n)} to have it back` : 'They had no silver to give for it'}.`, 'good');
   } else {
     takeManor(t, id, x.side, x.against);
     if (x.against === 0) report(s, tower.node, `The tower at ${place} had nothing left to eat, and has yielded. ${place} is lost, with all that stands on it. Percy may yet order it given back.`, 'bad');
@@ -552,14 +654,15 @@ function yields(t: Turn, x: Siege, b: Band, tower: Building, place: string): voi
 export function passBySword(t: Turn, id: number, to: Side, from: Side): void {
   const { s } = t;
   const was = [t.peek(from), t.peek(to)].map(d => GOODS.map(g => ({ ...d.book[g] })));
+  // Whatever was agreed or disputed about it was with the house that held it.
+  s.realm!.leases = s.realm!.leases.filter(q => q.manor !== id);
+  s.realm!.suits = s.realm!.suits.filter(q => q.manor !== id);
   passTo(s, id, to);
   GOODS.forEach((g, i) => { noted(t.peek(from), 'taken', g, t.peek(from).book[g].sold - was[0][i].sold); noted(t.peek(to), 'won', g, t.peek(to).book[g].in - was[1][i].in); });
 }
 export function takeManor(t: Turn, id: number, by: Side, from: Side): void {
   const { s, w } = t;
   wrong(t, by, from, 'taken', 1, manorsOf(s).manors[id].name);
-  s.realm!.leases = s.realm!.leases.filter(q => q.manor !== id);
-  s.realm!.suits = s.realm!.suits.filter(q => q.manor !== id);
   if (by === 0) s.realm!.gained.taken++;
   passBySword(t, id, by, from);
   w.taken.push({ manor: id, by, from, at: s.tick });
@@ -569,8 +672,16 @@ export function takeManor(t: Turn, id: number, by: Side, from: Side): void {
 export function landPasses(s: GameState, id: number, from: Side): void {
   const w = s.war;
   if (!w || from < 0) return;
-  const d = from === 0 ? s : s.realm!.houses[from - 1].dale;
+  const t = asTurn(s);
+  const d = t.dale(from);
   const of = manorsOf(s).of;
+  // Whoever sat round a tower there was sitting round this house's, and it is not this house's any more.
+  for (const x of w.sieges.filter(q => q.against === from && d.buildings.some(b => b.id === q.building && of[b.node] === id))) {
+    rise(t, x);
+    const b = w.bands.find(k => k.id === x.band);
+    if (b && b.stage === 'sit') goHome(t, b);
+  }
+  if (d.guard!.post >= 0 && of[d.guard!.post] === id) d.guard!.post = -1;
   letGo(d, d.buildings.filter(b => of[b.node] === id && b.kind === 'cottage' && menOut(d, b.id) > 0).map(b => b.id), w.bands.filter(b => b.side === from));
 }
 
@@ -592,10 +703,11 @@ export function warTurn(s: GameState): void {
   for (const b of w.bands.slice()) {
     // A house that has died out, or a business that has run too long, is nobody's to go on with.
     if (b.against > 0 && s.realm.houses[b.against - 1].failed && b.stage !== 'home' && b.stage !== 'fight') goHome(t, b);
+    else if (b.side > 0 && s.realm.houses[b.side - 1].failed && b.stage !== 'home' && b.stage !== 'fight') goHome(t, b);
     else if (b.stage === 'out' && s.tick - b.since > RAID_MOST) goHome(t, b);
     step(t, b);
   }
-  for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && sees(t.peek(b.against), nodeOf(b))) spotted(t, b);
+  for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && (b.side === RIDERS && b.i === 0 ? skyline : sees)(t.peek(b.against), nodeOf(b))) spotted(t, b);
   meet(t);
   sieges(t);
   mind(t);
@@ -610,7 +722,8 @@ function spotted(t: Turn, b: Band): void {
   const { s } = t;
   b.seen = s.tick;
   if (b.against !== 0) return;
-  const own = s.holds!.includes(manorsOf(s).of[nodeOf(b)]);
+  const above = b.side === RIDERS && b.i === 0;
+  const own = !above && s.holds!.includes(manorsOf(s).of[nodeOf(b)]);
   const x = s.buildings.find(k => k.id === b.target);
-  report(s, nodeOf(b), `${own ? '' : 'The beacon is lit. '}${bandName(s, b)}, about ${heads(s, count(b.men))}, are ${own ? 'on your land at' : 'at'} ${placeName(s, nodeOf(b))}${x ? `, making for the ${kindName(x)}` : ''}.`, 'bad');
+  report(s, nodeOf(b), `${own ? '' : 'The beacon is lit. '}${bandName(s, b)}, about ${heads(s, count(b.men))}, are ${own ? 'on your land at' : above ? 'on the fell above' : 'at'} ${placeName(s, nodeOf(b))}${x ? `, making for the ${kindName(x)}` : ''}.`, 'bad');
 }

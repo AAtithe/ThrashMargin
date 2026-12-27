@@ -13,8 +13,8 @@ import { money } from './money';
 import { The, the } from './realm';
 import { yearOf } from './rules';
 import { tell } from './tick';
-import { bowmen, callUp, callable, canCall, sendHome, shutUp, towers, wouldDraw } from './warmen';
-import { goHome, postOf, sendBand, takings, turnOf } from './warfare';
+import { bowmen, callUp, callable, canCall, sendHome, sheltered, shutUp, towers, wouldDraw } from './warmen';
+import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './warfare';
 import { judgedAt, settleUp, shake } from './warpeace';
 import { anyone, termsOf } from './warread';
 import { doorAt, wayFor } from './warroad';
@@ -24,10 +24,10 @@ import type { Feud, GameAction, GameState, Men, Siege } from './types';
 export { ARMS_KINDS, ARM_NAME, FIGHT_ROUND, RIDERS, WAR_LOOK, count, isTower, noMen, roomIn } from './warrules';
 export { alarms, inView, levyForecast, raidForecast, raidTargets, sight, termsOf } from './warread';
 export type { Alarm, LevyForecast, RaidForecast, Terms } from './warread';
-export { bandName, nodeOf, strengthOf, warTurn } from './warfare';
+export { bandName, larderOf, nodeOf, strengthOf, warTurn } from './warfare';
 /** What war has taken, burnt and brought in: `s.guard.raid`, a good at a time. The Michaelmas account has the year's in each stock line and in `raids`. */
 export { loadsOf } from './warrules';
-export { bowmen, canCall, grown, menOut, mostMen, room, underArms } from './warmen';
+export { bowmen, canCall, grown, menOut, mostMen, room, sheltered, underArms } from './warmen';
 export { beaconSees, wouldSee } from './warroad';
 
 export type WarOrder = Extract<GameAction, { type: 'LEVY' | 'STAND_DOWN' | 'POST' | 'POSTURE' | 'SHUT' | 'RAID' | 'CHASE' | 'RELIEVE' | 'RECALL' | 'SETTLE' | 'ARBITRATE' }>;
@@ -36,6 +36,7 @@ export const isWarOrder = (a: GameAction): a is WarOrder => WAR_ORDERS.includes(
 export const feudWith = (s: GameState, house: number): Feud | undefined => s.war?.feuds.find(f => f.house === house);
 export const siegeOf = (s: GameState, building: number): Siege | undefined => s.war?.sieges.find(x => x.building === building && x.against === 0);
 
+const loads = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
 /** Whether anybody is in sight and coming. */
 const w0 = (s: GameState): boolean => s.war!.bands.some(b => b.against === 0 && b.seen > 0 && b.stage !== 'home');
 /** Your men at home are at grips with somebody. */
@@ -44,7 +45,7 @@ const engaged = (s: GameState): boolean => s.war!.fights.some(f => f.sideB === 0
 function cannotGo(s: GameState, men: Men): string | null {
   const g = s.guard!;
   if (!anyone(men)) return 'Somebody has to go.';
-  if (g.shut) return 'Everybody is in the tower. Open the gates first.';
+  if (g.shut) return 'The gates are shut on them. Open the gates first.';
   if (engaged(s)) return 'Your men at home are fighting.';
   if (men.bill > g.men.bill || men.bow > g.men.bow || men.horse > g.men.horse) return count(g.men) ? `You have not so many under arms at home: ${count(g.men)} in all.` : 'Nobody is under arms at home. Call men up first.';
   return null;
@@ -61,17 +62,17 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       if (s.tier < WAR_TIER) return 'A hamlet has no levy to call. It comes with a township.';
       if (!anyone(a.men)) return 'Say how many are to come, and how they are to be armed.';
       if (a.manors !== null && !(Array.isArray(a.manors) && a.manors.length > 0 && a.manors.every(id => s.holds!.includes(id)))) return 'Those are not manors of yours.';
-      if (g.shut) return 'Everybody is in the tower. Open the gates first.';
+      if (g.shut) return 'The gates are shut, and nobody can come in to arms. Open them first.';
       if (engaged(s)) return 'Your men are fighting. Nobody can be armed until it is over.';
       const n = count(a.men);
       if (n > canCall(s)) return canCall(s) ? `No more than ${canCall(s)} more would come: two hands in three is all a dale will give.` : 'Nobody more would come: two hands in three is all a dale will give.';
       const there = callable(s, a.manors).reduce((k, x) => k + x[1], 0);
-      if (n > there) return `There are only ${there} hands to be had in those manors.`;
-      if (a.men.horse > s.ponies) return s.ponies ? `There are ${s.ponies} ponies in the dale.` : 'There is not a pony in the dale to put a man on.';
+      if (n > there) return `There ${there === 1 ? 'is only one hand' : `are only ${there} hands`} to be had in those manors.`;
+      if (a.men.horse > s.ponies) return s.ponies ? `There ${s.ponies === 1 ? 'is one pony' : `are ${s.ponies} ponies`} in the dale.` : 'There is not a pony in the dale to put a man on.';
       if (a.men.bow > bowmen(s)) return bowmen(s) ? `No more than ${bowmen(s)} more in the dale can draw a bow to any purpose. It comes with years at the butts, and not before.` : 'Nobody more in the dale can draw a bow to any purpose. It comes with years at the butts, and not before.';
       const need = wouldDraw(s, a.men);
-      if (need.arms > inStore(s, 'arms')) return `They would need ${need.arms} loads of arms, and the stores hold ${inStore(s, 'arms')}. A smith makes them, and the packmen sell them.`;
-      if (need.timber > inStore(s, 'timber')) return `Bows and shafts would take ${need.timber} loads of timber, and the stores hold ${inStore(s, 'timber')}.`;
+      if (need.arms > inStore(s, 'arms')) return `They would need ${loads(need.arms)} of arms, and the stores hold ${inStore(s, 'arms')}. A smith makes them, and the packmen sell them.`;
+      if (need.timber > inStore(s, 'timber')) return `Bows and shafts would take ${loads(need.timber)} of timber, and the stores hold ${inStore(s, 'timber')}.`;
       return null;
     }
     case 'STAND_DOWN':
@@ -80,7 +81,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
     case 'POST': {
       if (!count(g.men)) return 'Nobody is under arms at home.';
       if (engaged(s)) return 'They are fighting where they stand.';
-      if (g.shut) return 'They are in the tower with everybody else.';
+      if (g.shut) return 'They are in the tower, and the gates are shut.';
       const m = mapFor(s.seed, s.setup.size);
       if (a.node === -1) return g.post < 0 ? 'They stand at the hall already.' : null;
       if (!Number.isInteger(a.node) || a.node < 0 || a.node >= m.w * m.h) return 'Off the edge of the dale.';
@@ -94,7 +95,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       return a.posture === 'hide' && !towers(s).length ? 'There is no tower to shut up in.' : null;
     case 'SHUT':
       if (typeof a.shut !== 'boolean') return 'Open or shut?';
-      if (a.shut === g.shut) return g.shut ? 'Everybody is within already.' : 'The gates are open.';
+      if (a.shut === g.shut) return g.shut ? 'The gates are shut already.' : 'The gates are open already.';
       if (!a.shut) return null;
       if (!towers(s).length) return 'There is no tower to shut up in. Build a pele, or raise the hall to stone and slate.';
       return engaged(s) ? 'Your men are fighting. The gates cannot be shut on them.' : null;
@@ -157,6 +158,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       if (!f) return 'There is no feud with them to judge.';
       if (f.judged > s.tick) return 'Percy has it before him already.';
       if (f.truce > s.tick) return 'It has been settled, and the peace holds.';
+      if (w.sieges.some(x => (x.side === a.house && x.against === 0) || (x.side === 0 && x.against === a.house)) || afield(s, a.house)) return 'Percy hears nobody while there are men in the field. Call yours home, or see theirs off.';
       if (r.standing < 15) return `Percy would not hear you: your standing is ${r.standing} of the 15 it takes.`;
       return s.silver < PERCY_FEE ? `His clerks want ${money(PERCY_FEE)}, and the strongbox holds ${money(s.silver)}.` : null;
     }
@@ -179,11 +181,11 @@ export function warOrder(s: GameState, a: WarOrder): void {
     }
     case 'POSTURE': g.posture = a.posture; return;
     case 'SHUT':
-      if (a.shut) { shutUp(s, w0(s)); tell(s, 'Everybody is called into the tower, and the gates are shut. Nothing is worked until they open.'); } else { g.shut = false; tell(s, 'The gates are opened, and everybody goes back to work.'); }
+      if (a.shut) { shutUp(s, w0(s)); tell(s, `${sheltered(s).says} Nothing is worked until they open.`); } else { g.shut = false; tell(s, 'The gates are opened, and everybody goes back to work.'); }
       return;
-    case 'RAID': sendBand(t, 0, a.house, a.aim, a.men, a.target); tell(s, `${count(a.men)} men gather at the hall, to go against ${the(s, a.house)}.`); return;
-    case 'CHASE': { const b = t.w.bands.find(x => x.id === a.band)!; sendBand(t, 0, b.side, 'chase', a.men, b.id); tell(s, `${count(a.men)} men go after them.`); return; }
-    case 'RELIEVE': { const x = t.w.sieges[a.siege]; sendBand(t, 0, x.side, 'relieve', a.men, x.building); tell(s, `${count(a.men)} men march to break the siege.`); return; }
+    case 'RAID': sendBand(t, 0, a.house, a.aim, a.men, a.target); tell(s, `${count(a.men) === 1 ? 'One man gathers' : `${count(a.men)} men gather`} at the hall, to go against ${the(s, a.house)}.`); return;
+    case 'CHASE': { const b = t.w.bands.find(x => x.id === a.band)!; sendBand(t, 0, b.side, 'chase', a.men, b.id); tell(s, `${count(a.men) === 1 ? 'One man goes' : `${count(a.men)} men go`} after them.`); return; }
+    case 'RELIEVE': { const x = t.w.sieges[a.siege]; sendBand(t, 0, x.side, 'relieve', a.men, x.building); tell(s, `${count(a.men) === 1 ? 'One man marches' : `${count(a.men)} men march`} to break the siege.`); return; }
     case 'RECALL': goHome(t, t.w.bands.find(x => x.id === a.band)!); return;
     case 'SETTLE': {
       const f = t.w.feuds.find(x => x.house === a.house)!;
@@ -199,6 +201,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
       f.judged = judgedAt(s.tick);
       // He will have no blows struck while he thinks about it.
       f.truce = Math.max(f.truce, f.judged);
+      callOff(s, a.house);
       tell(s, 'It is put to Percy. He will give his word at the next quarter day but one, and there is to be peace until then.');
       return;
     }

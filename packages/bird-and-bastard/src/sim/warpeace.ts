@@ -8,7 +8,7 @@ import { The, deed, the } from './realm';
 import { foodInStore } from './tick';
 import { FOOD, SEASON, YEAR, seasonOf, yearOf } from './rules';
 import { mostMen, underArms } from './warmen';
-import { die, passBySword, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
+import { callOff, die, passBySword, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
 import { pickMen } from './warmind';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
@@ -27,7 +27,7 @@ const WRONG: Record<Wrong, { you: (p: string) => string; they: (p: string) => st
 };
 
 /** A wrong done by one house to another. `driven` is what was taken away from a place before it was burnt. Only what touches yours is remembered: riders have no house to be at feud with. */
-export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place: string, driven = 0): void {
+export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place: string, driven = 0, more = false): void {
   const { s, w } = t;
   const house = by === 0 ? to : to === 0 ? by : -1;
   if (house < 1) return;
@@ -41,6 +41,8 @@ export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place
   if (what === 'dead') tally.dead += n;
   if (what === 'burn') { tally.burnt += n; tally.lifted += driven; }
   if (what === 'lift') tally.lifted += n;
+  // What is lifted at the second door and the third is the same wrong as at the first, and only the tally is longer.
+  if (more) return;
   f.heat = clamp(f.heat + HEAT[what] * (what === 'dead' ? Math.min(n, 4) : 1));
   if (by !== 0) return;
   const r = s.realm!;
@@ -65,6 +67,7 @@ export function shake(s: GameState, f: Feud, warmth: number, text: string): void
   f.truce = s.tick + TRUCE;
   f.judged = 0;
   deed(s, f.house, warmth, text);
+  callOff(s, f.house);
 }
 /** Silver between two houses, as much as there is. */
 export function settleUp(t: Turn, house: number, pence: number): number {
