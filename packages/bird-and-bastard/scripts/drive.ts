@@ -33,8 +33,9 @@ import { FREEHOLD, WASTE, manorsOf } from '../src/sim/land';
 import { LEASE_YEARS, WALL_STONE, askingPrice, borders, dales, dowryOf, leaseRent, priceOf, unwilling } from '../src/sim/realm';
 import { playRealm } from './realm';
 import { packState } from '../src/sim/pack';
-import { gearOf, allOut, callUp } from '../src/sim/warmen';
-import { prizes, sendBand, turnOf } from '../src/sim/warfare';
+import { gearOf, allOut, burnDown, callUp } from '../src/sim/warmen';
+import { prizes, sendBand, takeManor, turnOf } from '../src/sim/warfare';
+import { peaceTurn } from '../src/sim/warpeace';
 import { draft, run } from '../src/sim/tick';
 import { playWar } from './warplay';
 import { handsOf } from '../src/sim/manor';
@@ -935,6 +936,75 @@ section('war: raids played out', () => {
     }
   }
   check(n > 5 && home === n, `every band comes home or is buried (${home} of ${n})`);
+});
+
+section('war: land taken, roofs burnt, and the year 1388', () => {
+  const s = armed('war');
+  const l = manorsOf(s);
+  // A tower with nothing in the larder and nothing in the dale's stores, in a manor that is nobody's seat.
+  const bare = (d: GameState) => { for (const b of d.buildings) for (const g of GOODS) { d.book[g].used += b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(y => y === g).length; b.stock[g] = 0; if (b.pile) b.pile[g] = 0; b.out = b.out.filter(y => y !== g); } };
+  const outlying = (d: GameState) => d.buildings.find(b => b.up && l.manors[l.of[b.node]].seat < 0 && b.kind !== 'cottage' && b.kind !== 'bridge' && b.kind !== 'farm' && b.staff === 0)
+    ?? d.buildings.find(b => b.up && l.manors[l.of[b.node]].seat < 0 && b.kind !== 'cottage' && b.kind !== 'bridge' && b.kind !== 'farm');
+  let tried = 0;
+  for (const [by, from] of [[0, 1], [0, 2], [0, 3], [1, 0], [2, 0]]) {
+    const u = structuredClone(ready(s, { bill: 12, bow: 4, horse: 0 }));
+    u.guard!.posture = 'none';
+    const d = dales(u)[from];
+    const x = outlying(d);
+    if (!x) continue;
+    tried++;
+    bare(d);
+    Object.assign(x, { kind: 'pele', level: 1, staff: 0, sown: 0, eat: 0, fields: [], due: -1 });
+    d.walkers = d.walkers.filter(w => w.role === 'carrier' || w.to !== x.id);
+    const id = l.of[x.node];
+    const place = l.manors[id].name;
+    let t: GameState = by === 0 ? processAction(u, { type: 'RAID', house: from, target: x.id, men: u.guard!.men, aim: 'siege' }) : against(u, by, 0, 'siege', { bill: 12, bow: 2, horse: 0 }, x.id);
+    check(t !== u, `${by} against ${from}: they set out to besiege ${place}`);
+    let bread = 0;
+    t = until(t, y => { bread++; return y.realm!.owner[id] === by || (bread > 5 && !y.war!.bands.some(b => b.aim === 'siege')); }, 4000, `siege of ${place}`, 20);
+    if (t.realm!.owner[id] !== by) { check(t.war!.reports.length > 0, `${place}: they were beaten off, or went home, and it is told`); continue; }
+    check(t.war!.taken.some(q => q.manor === id && q.by === by) && (by !== 0 || t.realm!.gained.taken === 1), `${place} is taken, and Percy knows of it`);
+    check(t.war!.feuds.some(f => f.house === (by || from)), 'and there is a feud');
+    if (by === 0) check(t.realm!.standing < u.realm!.standing - 10, 'and your standing is the less for it');
+    t = until(t, y => !y.war!.taken.length, 2 * YEAR, `after the fall of ${place}`, 100);
+    check(!t.war!.taken.length, 'within the year or so he has ordered it back, or let it lie');
+  }
+  check(tried >= 3, `sieges were tried (${tried})`);
+  // And taken from you, with men of yours out of its cottages under arms at the time.
+  const orders = new Set<string>();
+  for (let k = 0; k < 6; k++) {
+    const q = structuredClone(ready(s, { bill: 14, bow: 4, horse: 2 }));
+    q.war!.rng += k * 7919;
+    const seat = l.of[q.buildings[0].node];
+    const cot = q.guard!.from.map(([b]) => l.of[q.buildings.find(y => y.id === b)!.node]).find(m => m !== seat);
+    const id = cot ?? q.holds!.find(m => m !== seat)!;
+    const men = count(q.guard!.men);
+    takeManor(turnOf(q), id, 1, 0);
+    invariants(q, 'a manor lost');
+    check(q.realm!.owner[id] === 1 && (cot === undefined || count(q.guard!.men) < men), 'the land is theirs, and its men with it');
+    const after = until(q, y => !y.war!.taken.length, 2 * YEAR, 'after a manor lost', 100);
+    orders.add(after.realm!.owner[id] === 0 ? 'given back' : 'kept');
+  }
+  check(orders.size === 2, `Percy orders land given back sometimes, and sometimes lets it lie (${[...orders]})`);
+  // Burnt out.
+  const u = structuredClone(s);
+  const c = u.buildings.find(b => b.kind === 'cottage' && b.homes > 0)!;
+  const hands = c.adults;
+  burnDown(u, c);
+  invariants(u, 'a cottage burnt');
+  check(!c.up && c.adults === hands && /Burnt by raiders/.test(whyBuilding(u, c).text), 'its people live, and it says what befell it');
+  let t: GameState = u;
+  t = until(t, y => { const b = y.buildings.find(k => k.id === c.id)!; return b.up || b.adults === 0; }, 2 * YEAR, 'homeless', 100);
+  const then = t.buildings.find(b => b.id === c.id)!;
+  check(then.up || then.adults === 0, 'they have a roof again, or another’s, or have gone');
+  // The year of Otterburn.
+  const o = structuredClone(s);
+  const shift = 43 * YEAR + 2 * SEASON + 150 - o.tick;
+  check((o.tick + shift) % YEAR === 2 * SEASON + 150, 'the day');
+  o.tick += shift;
+  const w = turnOf(o);
+  peaceTurn(w);
+  check(o.war!.bands.some(b => b.side === RIDERS && count(b.men) >= 6), 'in 1388 the riders come, and in strength');
 });
 
 section('war: in any steps, and through a save', () => {

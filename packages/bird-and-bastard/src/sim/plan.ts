@@ -34,7 +34,7 @@ function wanted(s: GameState, wary: boolean): [Kind, number][] {
     ['malthouse', t ? 1 + h / 110 : 0], ['brewhouse', t ? 1 + h / 110 : 0], ['bridge', t ? 1 : 0], ['sheepfold', t > 1 ? 1 + h / 45 : 0], ['weaver', t > 1 ? h / 60 : 0], ['fulling', t > 1 ? 1 : 0],
     ['market', t > 1 ? 1 : 0], ['charcoal', t > 1 ? 1 + h / 90 : 0], ['ironpit', t > 1 ? 1 + h / 70 : 0], ['bloomery', t > 1 ? 1 + h / 110 : 0], ['tannery', t > 1 ? 1 : 0], ['stable', t > 1 ? 1 : 0], ['smithy', t > 1 ? 1 : 0], ['quay', t > 2 ? 1 : 0],
     // A house that has been raided, or is at feud, wants somewhere to go, warning in time to go there, and bowmen.
-    ...(wary && t ? [['pele', h < 80 ? 1 : 2], ['watch', 1], ['butts', 1]] as [Kind, number][] : []),
+    ...(wary && t ? [['pele', h < 80 ? 1 : 2], ['watch', 1], ['butts', 1]] as [Kind, number][] : s.guard && t && h > 22 ? [['butts', 1]] as [Kind, number][] : []),
   ];
 }
 
@@ -137,7 +137,7 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const saving = wary && s.tier > 0 && h >= 18 && seasonOf(s.tick) === 3 && !s.buildings.some(b => b.kind === 'pele') && (memo.pele ?? -9999) < s.tick - 1200;
   const arms = !s.guard || !s.tier ? 0 : wary ? Math.min(12, 2 + Math.floor(h / 14)) : Math.min(4, Math.floor(h / 14));
   if (s.setup.manor) for (const g of GOODS) {
-    if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (wary ? 700 : 900) ? arms : 0 }); continue; }
+    if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (wary ? 600 : 700) ? arms : 0 }); continue; }
     const sell = SELL[g] === undefined ? -1 : FOOD.includes(g) ? Math.floor(SELL[g]! / 3) + h : SELL[g]!;
     const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > (saving ? 200 : 300) && inStore(s, 'stone') < (saving ? 20 : 10) ? (saving ? 22 : 16) : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
     const rich = s.silver > 1200 && (g === 'timber' || g === 'peat' || g === 'boards' || g === 'bread') ? Math.min(60, 8 + Math.floor(h / 3)) : 0;

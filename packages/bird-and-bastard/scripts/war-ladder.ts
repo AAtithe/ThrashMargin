@@ -54,6 +54,7 @@ function harvest(n: number): void {
       add('cases');
       add(`cases ${share}% in ${['spring', 'summer', 'autumn', 'winter'][seasonOf(d.tick)]}`);
       if (Math.abs(lost - said) <= Math.max(2, said / 10)) { add('close'); add(`close ${share}% in ${['spring', 'summer', 'autumn', 'winter'][seasonOf(d.tick)]}`); }
+      if (Math.abs(lost - said) <= Math.max(2, (without - corn(d)) / 10)) add('close, by a tenth of the harvest');
       add('lost', lost); add('said', said); add('corn', without - corn(d));
     }
   });

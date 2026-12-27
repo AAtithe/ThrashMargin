@@ -206,17 +206,17 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   };
   const against = (g: Men): number => {
     const theirs = strengthOf(s, house, g, door);
-    if (!count(g)) return tower && aim !== 'siege' && covered({ ...d, guard: { ...d.guard!, shut: true } }, b.node) ? (prizes({ ...d, guard: { ...d.guard!, shut: true } }, aim, count(men)).length ? 45 : 10) : 95;
+    if (!count(g)) return tower && aim !== 'siege' && covered({ ...d, guard: { ...d.guard!, shut: true } }, b.node) ? (prizes({ ...d, guard: { ...d.guard!, shut: true } }, aim, count(men)).length ? 45 : 10) : 92;
     if (theirs * 100 > at * NERVE) return 0;
-    return chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) });
+    return Math.floor(chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) }) * 17 / 20);
   };
   const guard = would(d);
   const more = would({ ...d, buildings: d.buildings.map((x, i) => (i ? x : { ...x, stock: { ...x.stock, timber: x.stock.timber + 5, arms: x.stock.arms + 1 } })) });
-  let odds = count(guard) ? Math.floor((against(guard) * 80 + 95 * 20) / 100) : Math.floor((against(guard) * 60 + against(more) * 40) / 100);
+  let odds = count(guard) ? Math.floor((against(guard) * 80 + 92 * 20) / 100) : Math.floor((against(guard) * 60 + against(more) * 40) / 100);
   if (aim === 'siege') { const food = Math.min(10 * b.level, inStore(d, 'bread') + inStore(d, 'meal') + inStore(d, 'fish')); odds = Math.floor((odds * (food * 1200 > homesIn(d) * 0 + SEASON * 3 * Math.min(homesIn(d), b.level * 10) ? 15 : 60)) / 100); }
   if (aim === 'lift' && !k.beasts && !k.loot.length) odds = 0;
   return {
-    there: way.ticks + GATHER_TICKS, back: ticksOf(s, way.path.slice().reverse(), 0, k.beasts ? 'drive' : paceOf({ men, beasts: 0 })), guard: count(guard), odds: Math.max(0, odds - Math.floor((odds * odds) / 600)), loot: k.loot, beasts: k.beasts,
+    there: way.ticks + GATHER_TICKS, back: ticksOf(s, way.path.slice().reverse(), 0, k.beasts ? 'drive' : paceOf({ men, beasts: 0 })), guard: count(guard), odds: Math.max(0, odds), loot: k.loot, beasts: k.beasts,
     heat: HEAT[aim], favour: FAVOUR[aim], standing: STANDING[aim],
   };
 }
