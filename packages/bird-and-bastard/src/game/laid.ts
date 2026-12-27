@@ -104,8 +104,8 @@ export class Laid {
       if (l) l.push(i); else this.near.set(k, [i]);
     }
   }
-  close(): void {
-    this.closed = true;
+  close(): void { this.closed = true; this.clear(); }
+  clear(): void {
     for (const q of this.squares.values()) this.empty(q);
     this.squares.clear();
   }

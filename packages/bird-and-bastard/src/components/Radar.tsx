@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, type PointerEvent, type RefObject } from 'react';
 import { TOP, TX, TY, groundFor } from '../game/ground';
 import { RANK, hands } from '../game/hands';
+import { shut } from '../game/sprites';
 import { usePace } from '../lib/motion';
 import { landOf } from '../sim/growth';
 import { manorsOf } from '../sim/land';
@@ -97,17 +98,22 @@ export default function Radar({ state: s, dale, onMove }: { state: GameState; da
         },
       }), d => {
         // Something newer may have been asked for since.
-        if (d.t !== 'square' || !canvas.current || asked.current !== life) return;
+        if (d.t !== 'square') return;
+        if (!canvas.current || asked.current !== life) { shut(d.c); return; }
         const c = canvas.current;
         if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
         c.getContext('2d')!.drawImage(d.c, 0, 0);
-        if ('close' in d.c) d.c.close();
+        shut(d.c);
         c.dataset.drawn = '';
       });
     };
     // After the screen itself has been shown: the first drawing builds the ground.
     const t = window.setTimeout(paint, asked.current ? 0 : 60);
-    return () => window.clearTimeout(t);
+    // The browser took back what was drawn, and says that it may be drawn again.
+    const c = canvas.current;
+    const lost = () => { asked.current = ''; paint(); };
+    c?.addEventListener('contextrestored', lost);
+    return () => { window.clearTimeout(t); c?.removeEventListener('contextrestored', lost); };
   }, [season, shape, s.id, s.orders, Math.floor(s.tick / 120)]);
 
   useEffect(() => {

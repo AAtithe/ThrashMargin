@@ -15,7 +15,7 @@ import { fires } from './host';
 import { TX, TY, groundFor, type Ground } from './ground';
 import { offOf } from './people';
 import { rainAt } from './fx';
-import { SILENT, type Bed, type Heard, type Now, type SoundKind, type Stroke } from './sound';
+import { SILENT, safely, type Bed, type Heard, type Now, type SoundKind, type Stroke } from './sound';
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 /** scene.ts's own chance, by which it decides whose door has hens at it and when a man at a rock began. */
@@ -131,7 +131,8 @@ function wild(season: number, through: number, woods: number, fell: number, wet:
 // ----------------------------------------------------------------------------------------------------------- the whole
 
 /** Everything within earshot now. `picture` is the picture's own clock, `clock` the game's with its fraction. */
-export function listen(s: GameState, v: Sight, picture: number): Heard {
+export const listen = (s: GameState, v: Sight, picture: number): Heard => safely(() => around(s, v, picture), NOTHING);
+function around(s: GameState, v: Sight, picture: number): Heard {
   const G = groundFor(s.seed, s.setup.size);
   const here = from(G, v);
   const season = seasonOf(s.tick);
@@ -233,7 +234,8 @@ export interface Tiding { kind: SoundKind; node?: number; after?: number; /** No
 export class Tidings {
   private was: Was | null = null;
   /** What has happened in the dale since the last time it was asked. The first time, and in another dale, nothing has. */
-  ask(s: GameState): Tiding[] {
+  ask(s: GameState): Tiding[] { return safely(() => this.since(s), []); }
+  private since(s: GameState): Tiding[] {
     const w = this.was;
     if (w?.s === s) return [];
     const out: Tiding[] = [];
@@ -266,7 +268,8 @@ export class Tidings {
 }
 
 /** How loud a thing that has happened is, and on which side: full where it is in the picture, and still heard from elsewhere. */
-export function whence(s: GameState, v: Sight | null, t: Tiding): { loud: number; x: number } | null {
+export const whence = (s: GameState, v: Sight | null, t: Tiding): { loud: number; x: number } | null => safely(() => place(s, v, t), null);
+function place(s: GameState, v: Sight | null, t: Tiding): { loud: number; x: number } | null {
   if (t.node === undefined || !v) return t.near ? null : { loud: 0.9, x: 0 };
   const G = groundFor(s.seed, s.setup.size);
   const p = from(G, v).at(t.node);

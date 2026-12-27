@@ -32,7 +32,7 @@ import { drawDust, drawLight, drawSplash, drawWeather, glow, rainAt, reek, smoke
 import { Hosts, SMOULDERS, type Tread } from './host';
 import { GroundStore } from './groundStore';
 import { TOP, TX, TY, groundFor, type Ground } from './ground';
-import { SHADE_ALPHA, stream, type P2, type Season } from './kit';
+import { SHADE_ALPHA, kept, stream, type P2, type Season } from './kit';
 import { Laid, type Laying, type Plough, type Standing } from './laid';
 import { DONE, NEEDS, extras, type SceneKind } from './life';
 import { LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
@@ -236,11 +236,22 @@ export class Scene {
 
   close(): void { this.plates.ground.clear(); this.plates.laid.clear(); this.store.close(); this.laid.close(); this.sprites.close(); dismiss(); }
 
+  /** Every picture thrown away and made again: the browser has lost what was on them. */
+  afresh(): void {
+    kept.forEach(f => f());
+    this.plates.ground.clear(); this.plates.laid.clear(); this.store.clear(); this.laid.clear(); this.sprites.close();
+    this.rest = { ground: false, laid: false };
+    this.hands.help = true;
+  }
+
   /** How the last frame stood: nothing of the ground, the paths and the buildings wanting, or nothing finer either. */
   get whole(): 'none' | 'shown' | 'full' {
     if (this.store.lacking + this.laid.lacking + this.sprites.lacking) return 'none';
     return this.store.rough + this.laid.rough + this.sprites.rough ? 'shown' : 'full';
   }
+
+  /** Whether so much is being painted that a frame is slow for that alone, and not for what is in it. */
+  get painting(): boolean { return this.whole === 'none' || this.store.rough + this.laid.rough + this.sprites.rough > 12; }
 
   /** The nearest mark to a point, when one is near enough to be meant: nobody hits a mark exactly. */
   snap(s: GameState, kind: Kind, x: number, y: number): number | null {
@@ -304,11 +315,12 @@ export class Scene {
     return this.hold(b, site, this.sprites.get(site, [w + 8, up + 6, down + 14], v * 13 + 3, season, { t: 'site', kind: b.kind, level: b.level, v, p: Math.min(0.999, p), left }));
   }
   private hold(b: Building, key: string, kept: Kept | null): Kept | null {
-    if (kept) { this.seenAt.set(b.node, key); return kept; }
+    if (kept) { this.seenAt.set(b.node, { id: b.id, kind: b.kind, key }); return kept; }
     const was = this.seenAt.get(b.node);
-    return was === undefined ? null : this.sprites.old(was);
+    // Not what stood there before it was pulled down for this.
+    return was?.id === b.id && was.kind === b.kind ? this.sprites.old(was.key) : null;
   }
-  private readonly seenAt = new Map<number, string>();
+  private readonly seenAt = new Map<number, { id: number; kind: Kind; key: string }>();
   private works(b: Building, season: Season): Kept | null {
     const v = this.variant(b);
     const [w, up, down] = BUILDING_ROOM(b.kind, b.level);

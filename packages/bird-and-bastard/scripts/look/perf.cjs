@@ -6,7 +6,7 @@
  *   node scripts/look/perf.cjs --dale s_sum --as desk,pixel --do pan,wheel
  *   node scripts/look/perf.cjs --root /tmp/old/packages/bird-and-bastard     another working tree, to compare with
  *
- * --dale s_sum,s_big,war_fight   --as desk,pixel,iphone   --do open,rest,pan,wheel,pinch,season,roam   --roam 120 (seconds)
+ * --dale s_sum,s_big,war_fight   --as desk,sharp,pixel,iphone   --do open,rest,pan,wheel,pinch,season,roam   --roam 120 (seconds)
  * --runs 1   --slow 4 (how many times a phone's processor is slowed)   --shot DIR (a picture at the end of each)   --built DIR (use a build made before)   --why (what the worst frames were spent on)
  *
  * It plays a production build made in a temporary folder, so nobody's half-saved file is measured. "Work" is the
@@ -29,6 +29,7 @@ const root = path.resolve(opt('root', path.join(__dirname, '../..')));
 const SLOW = Number(opt('slow', 4));
 const AS = {
   desk: { viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 },
+  sharp: { viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2 },
   pixel: devices['Pixel 7'],
   // Chrome in its clothes: what is wanted of it is its size, its three pixels to one and its touch.
   iphone: { ...devices['iPhone 13'], defaultBrowserType: undefined },
@@ -156,7 +157,7 @@ async function play(page, cdp, touch, what, ctx) {
       const save = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(root, `scripts/look/${dale}.json.gz`))));
       let eve = null;
       for (const as of list('as', 'desk,pixel,iphone')) for (let run = 0; run < Number(opt('runs', 1)); run++) {
-        const touch = as !== 'desk';
+        const touch = !!AS[as].hasTouch;
         for (const what of list('do', 'open,rest,pan,wheel,pinch,season,roam')) {
           if ((what === 'wheel' && touch) || (what === 'pinch' && !touch) || (what === 'roam' && dale === 'war_fight')) continue;
           let s = save;

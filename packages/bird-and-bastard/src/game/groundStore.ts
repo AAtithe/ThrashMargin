@@ -55,8 +55,8 @@ export class GroundStore {
 
   constructor(private readonly ground: Ground, private readonly seed: string, private readonly size: MapSize, private readonly hands: Hands) {}
 
-  close(): void {
-    this.closed = true;
+  close(): void { this.closed = true; this.clear(); }
+  clear(): void {
     for (const q of this.squares.values()) this.empty(q);
     this.squares.clear();
   }

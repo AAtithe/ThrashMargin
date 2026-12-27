@@ -283,6 +283,9 @@ function fields(gr: Ground, x: number, y: number, o: Float32Array, k: number): v
   o[k + WOOD] = gr.read(gr.wood, x, y) + (b - 0.5) * 0.3;
 }
 
+/** The same again for every square: a megabyte each time is a good deal to clear up after. */
+const shown = new Float32Array(CHUNK * CHUNK);
+
 /**
  * The square whose top left corner is (cx, cy) in its own steps, as pixels ready for a canvas. With `every` only one
  * point in so many each way is worked out, and nothing grows in the grass: a draft, to be shown for the moment before the square itself.
@@ -302,12 +305,12 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const px = 1 / res;
 
   // Which point of the ground shows at each pixel. Between rows of the height field the slope is even, so whole runs are laid at once.
-  const seen = new Float32Array(CHUNK * CHUNK).fill(-1);
+  const seen = shown.fill(-1);
   const depth = gr.map.h * 55 + 200;
   const SEG = 16;
   let near = -1;
   let far = 1e9;
-  for (let i = 0; i < CHUNK; i++) {
+  for (let i = every >> 1; i < CHUNK; i += every) {
     const x = x0 + (i + 0.5) * px;
     const from = Math.max(0, Math.floor((y0 - TOP) / SEG) * SEG - SEG);
     let s0 = TOP + from - gr.heightAt(x, from) - y0;
@@ -326,7 +329,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   }
 
   // The slow fields on a net of the ground.
-  const STEP = res === 2 ? 4 : 8;
+  const STEP = res === 2 && every === 1 ? 4 : 8;
   const gx = Math.floor(x0 / STEP) - 4;
   const gy = Math.floor(Math.max(0, far) / STEP) - 5;
   const gw = Math.ceil(span / STEP) + 8;

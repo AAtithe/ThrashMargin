@@ -226,17 +226,18 @@ const Dale = forwardRef<DaleHandle, {
     performance.clearMarks('dale-shown'); performance.clearMarks('dale-full');
     performance.mark('dale-open');
     let whole: 'none' | 'shown' | 'full' = 'none';
+    let faults = 0;
     let raf = 0;
     let seconds = 7;
     let last = performance.now();
-    const born = last;
     const ease = new Ease();
+    if (import.meta.env.DEV) (window as unknown as { __ease?: Ease }).__ease = ease;
     /** Milliseconds the last frame was in the drawing. */
     let work = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const l = live.current;
-      ease.took(now, now - last, work, !fingers.current.size && !grow.current && !trip.current && (whole !== 'none' || now - born > 15000));
+      ease.took(now, now - last, work, !fingers.current.size && !grow.current && !trip.current, s.painting);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!l.still) seconds += dt;
@@ -276,7 +277,13 @@ const Dale = forwardRef<DaleHandle, {
         }
       }
       const began = performance.now();
-      s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1, ease.plain);
+      // The game goes on whatever becomes of its picture.
+      try {
+        s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1, ease.plain);
+      } catch (e) {
+        if (faults++ < 3) console.error(e);
+        g.reset?.();
+      }
       work = performance.now() - began;
       if (whole !== 'full' && s.whole !== 'none') {
         if (whole === 'none') { whole = 'shown'; performance.mark('dale-shown'); }
@@ -299,9 +306,13 @@ const Dale = forwardRef<DaleHandle, {
       zoomTo(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     };
     c.addEventListener('wheel', wheel, { passive: false });
+    // After a long time out of sight, on a phone above all, the browser may have taken back the memory of every canvas there is.
+    const restored = () => s.afresh();
+    c.addEventListener('contextrestored', restored);
     return () => {
       cancelAnimationFrame(raf);
       c.removeEventListener('wheel', wheel);
+      c.removeEventListener('contextrestored', restored);
       s.close();
       scene.current = null;
     };

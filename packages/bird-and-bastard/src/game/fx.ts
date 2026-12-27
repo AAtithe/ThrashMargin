@@ -6,7 +6,7 @@
  * Soft shapes are painted once on small canvases and drawn many times: a gradient made afresh for every puff is what
  * makes smoke dear.
  */
-import { stream, type Ctx } from './kit';
+import { kept, stream, type Ctx } from './kit';
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
@@ -21,6 +21,7 @@ const hash = (a: number, b: number): number => {
 };
 
 const sprites = new Map<string, HTMLCanvasElement>();
+kept.push(() => { sprites.clear(); delete layers.tone; delete layers.edge; });
 function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   let c = sprites.get(key);
   if (!c) {

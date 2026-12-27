@@ -78,7 +78,8 @@ async function square(d: Uint8ClampedArray, n: number): Promise<Painted> {
   if (typeof createImageBitmap === 'function') try { return await createImageBitmap(px); } catch { /* laid on a canvas instead */ }
   const c = pad(n, n);
   (c.getContext('2d') as CanvasRenderingContext2D).putImageData(px, 0, 0);
-  return c;
+  // A canvas cannot be sent to the page as it is.
+  return 'transferToImageBitmap' in c ? c.transferToImageBitmap() : c;
 }
 
 export async function doJob(job: Job, done: (d: Done) => void): Promise<void> {

@@ -9,7 +9,7 @@
  * as fast as the body goes forward. One stride (two steps) is STRIDE px at size 1, LADEN under a load.
  */
 import type { Good } from '../sim/types';
-import { type Ctx, K, mix, type P2, type P3, type Season, SHADE, SHADOW, shone, stream } from './kit';
+import { type Ctx, K, kept as forget, mix, type P2, type P3, type Season, SHADE, SHADOW, shone, stream } from './kit';
 import { DRILLS, bear, drill, harness, seated, type Armed, type Drill } from './arms';
 import { CHORES, chore, type Chore } from './life';
 
@@ -968,6 +968,7 @@ const held: string[] = [];
 let next = 0;
 /** Frames asked for and not yet made. They are made a few at a time: each change to a sheet costs a copy of it, and more than a few at once hold up the frame they fall in. */
 const wanted = new Map<string, () => void>();
+forget.push(() => { sheets.length = held.length = next = 0; cells.clear(); wanted.clear(); });
 function kept(g: Ctx, o: Person): void {
   const l = lookOf(o.id, o.role, o.season, null, o.as, o.arms);
   const n = Math.hypot(o.dx, o.dy);

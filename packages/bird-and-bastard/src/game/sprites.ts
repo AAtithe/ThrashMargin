@@ -91,6 +91,7 @@ export class Sprites {
     for (const s of this.gone) empty(s);
     this.all.clear();
     this.gone = [];
+    this.bytes = 0;
   }
   /** Whatever there is under this name, at any size. */
   old(key: string, res = this.want): Kept | null {

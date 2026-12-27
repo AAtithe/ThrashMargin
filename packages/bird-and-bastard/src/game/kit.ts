@@ -9,6 +9,8 @@
  * A thing is drawn on a Stage: its shadows go on one layer and its parts on another, back to front. The scene lays
  * all the shadows down before any of the things, so a shadow never darkens the wall in front of it.
  */
+/** How to throw away each thing that is drawn once for the whole page and kept: a browser that takes back a graphics card's memory leaves every canvas blank (scene.ts, afresh). */
+export const kept: (() => void)[] = [];
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type P2 = [number, number];
 export type P3 = [number, number, number];

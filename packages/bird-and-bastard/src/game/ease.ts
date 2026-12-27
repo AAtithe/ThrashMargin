@@ -15,6 +15,8 @@ const LOOK = 1500;
 const OWN = 0.62;
 /** How long it must have been quick before it goes up, at first: twice as long each time that turns out wrong. */
 const WAIT = 7000;
+/** While pictures are being painted the frames are slow for that alone, and fewer points would have them all painted again: it is not judged by then, unless it goes on for as long as this. */
+const PAINTING = 25000;
 
 const middle = (a: number[]) => a.sort((p, q) => p - q)[a.length >> 1];
 
@@ -29,16 +31,19 @@ export class Ease {
   /** Looks one after another that were too slow: one alone may only be something else that was going on. */
   private slow = 0;
   private wait = WAIT;
+  /** When the painting now going on began, or -1. */
+  private painting = -1;
   private readonly sharp = window.devicePixelRatio || 1;
 
   get dpr(): number { return Math.min(this.sharp, Math.max(1, POINTS[this.fewer])); }
   /** Whether the smallest things are left out: a face, a blade of corn. */
   get plain(): boolean { return this.spare; }
 
-  /** After each frame: how long since the last, how much of it the page was at work, and whether this is a good moment to change anything. */
-  took(now: number, gap: number, work: number, free: boolean): void {
+  /** After each frame: how long since the last, how much of it the page was at work, whether this is a good moment to change anything, and whether pictures are still being painted for the view. */
+  took(now: number, gap: number, work: number, free: boolean, painting: boolean): void {
+    if (!painting) this.painting = -1; else if (this.painting < 0) this.painting = now;
     // A tab that was away, or the first frames of all.
-    if (gap > 1500 || this.sharp <= 1) { this.gaps = []; this.works = []; this.since = now; return; }
+    if (gap > 1500 || this.sharp <= 1 || (painting && now - this.painting < PAINTING)) { this.gaps = []; this.works = []; this.since = now; return; }
     this.gaps.push(gap);
     this.works.push(work);
     if (this.gaps.length > 240) { this.gaps.shift(); this.works.shift(); }

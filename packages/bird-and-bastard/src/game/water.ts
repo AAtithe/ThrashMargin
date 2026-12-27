@@ -5,7 +5,7 @@
  * Nothing is clipped. Every mark has a place found once to lie in open water, and room there to drift in.
  */
 import { NOISE, STRIDE, TOP, noise, type Beck, type Ground } from './ground';
-import { stream, type Ctx } from './kit';
+import { kept, stream, type Ctx } from './kit';
 
 interface Eddy { x: number; y: number; /** The way the water runs. */ dx: number; dy: number; run: number; deep: number; seed: number }
 /** A patch of small waves, for one place in the river. */
@@ -279,6 +279,7 @@ export function drawWater(g: Ctx, ground: Ground, l: number, t: number, r: numbe
 
 /** Three clouds, each a soft ragged shadow. Made small: they are only ever seen blurred. */
 let clouds: (HTMLCanvasElement | null)[] = [];
+kept.push(() => { clouds = []; waves.clear(); });
 const CW = 192;
 const CH = 112;
 function cloud(id: number): HTMLCanvasElement | null {

@@ -246,6 +246,12 @@ export class Ear {
 
 // ---------------------------------------------------------------------------------------------------------- the page's
 
+let told = false;
+/** Sound is never worth stopping a game for: what goes wrong in it is said once to the console, and `or` is taken instead. */
+export function safely<T>(what: () => T, or: T): T {
+  try { return what(); } catch (e) { if (!told) { told = true; console.error(e); } return or; }
+}
+
 /** A context closed between the asking and the doing says so by failing, and nothing is the worse for it. */
 const sleep = (c: AudioContext): void => { c.suspend().catch(() => {}); };
 const rouse = (c: AudioContext): void => { c.resume().catch(() => {}); };
@@ -261,24 +267,26 @@ export class Sounds {
   /** The same, of what is heard while time stands still. */
   private plainTo = 0;
   private last = 0;
+  /** Times it could not be made. Every press would try again, and each try may cost the page one of the few it is allowed. */
+  private failed = 0;
   private readonly undo: (() => void)[] = [];
 
   constructor() {
     // Browsers let nothing sound until the page has been pressed, and nothing is made here until then either.
-    const press = () => { if (soundChoice().on) this.wake(); };
+    const press = () => { if (soundChoice().on) safely(() => this.wake(), undefined); };
     for (const e of ['pointerdown', 'pointerup', 'keydown'] as const) { window.addEventListener(e, press, true); this.undo.push(() => window.removeEventListener(e, press, true)); }
-    const seen = () => { this.hidden = document.visibilityState === 'hidden'; if (!this.c) return; if (this.hidden) sleep(this.c); else if (soundChoice().on && !this.still) rouse(this.c); };
+    const seen = () => { this.hidden = document.visibilityState === 'hidden'; this.last = 0; if (!this.c) return; if (this.hidden) sleep(this.c); else if (soundChoice().on && !this.still) rouse(this.c); };
     document.addEventListener('visibilitychange', seen);
     this.undo.push(() => document.removeEventListener('visibilitychange', seen));
-    this.undo.push(onSoundChoice(pressed => this.turned(pressed)));
+    this.undo.push(onSoundChoice(pressed => safely(() => this.turned(pressed), undefined)));
   }
 
   /** Only ever from inside a press. */
   private wake(): void {
     if (!this.c) {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return;
-      try { this.c = new AC(); this.mix = new Mix(this.c); } catch { this.c = null; this.mix = null; return; }
+      if (!AC || this.failed > 1) return;
+      try { this.c = new AC(); this.mix = new Mix(this.c); } catch { this.failed++; this.c?.close().catch(() => {}); this.c = null; this.mix = null; return; }
       this.ear = new Ear(this.mix);
       this.mix.master.gain.value = loudness(soundChoice().volume);
       this.mix.hush(this.still);
@@ -301,7 +309,8 @@ export class Sounds {
   /** Whether anything could be heard, so that nobody need look round for it when it could not. */
   get awake(): boolean { return !!this.c && soundChoice().on && !this.hidden; }
 
-  setStill(still: boolean): void {
+  setStill(still: boolean): void { safely(() => this.stillness(still), undefined); }
+  private stillness(still: boolean): void {
     if (still === this.still) return;
     this.still = still;
     if (!this.c || !this.mix) return;
@@ -311,7 +320,8 @@ export class Sounds {
   }
 
   /** What has happened, or an answer to a press. */
-  tell(kind: SoundKind, loud = 1, x = 0, after = 0): void {
+  tell(kind: SoundKind, loud = 1, x = 0, after = 0): void { safely(() => this.say(kind, loud, x, after), undefined); }
+  private say(kind: SoundKind, loud: number, x: number, after: number): void {
     if (!this.awake || !this.mix || !this.c) return;
     if (this.still && !PLAIN.has(kind)) return;
     if (this.mix.play(kind, loud, x, this.c.currentTime + 0.015 + after) && PLAIN.has(kind)) { this.plainTo = this.c.currentTime + 4 + after; this.restAt = Math.max(this.restAt, this.plainTo); }
@@ -319,7 +329,8 @@ export class Sounds {
   }
 
   /** Called a few times a second while the dale is open. `look` is asked only when it can be heard. */
-  tick(look: () => Heard | null, picture: number): void {
+  tick(look: () => Heard | null, picture: number): void { safely(() => this.go(look, picture), undefined); }
+  private go(look: () => Heard | null, picture: number): void {
     const c = this.c;
     if (!c || !this.mix || !this.ear || !this.awake) return;
     if (this.still) {
@@ -340,7 +351,7 @@ export class Sounds {
 
   close(): void {
     this.undo.forEach(f => f());
-    this.mix?.stop();
+    safely(() => this.mix?.stop(), undefined);
     if (this.c && this.c.state !== 'closed') this.c.close().catch(() => {});
     this.c = null; this.mix = null; this.ear = null;
   }
