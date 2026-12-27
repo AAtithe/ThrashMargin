@@ -298,6 +298,8 @@ async function runOne(browser, run) {
           await page.locator('[data-testid="speed"]').getByRole('button', { name: 'Normal' }).click();
           await wait(400);
           const back = await card(page);
+          // Robbers who go away with nothing send everybody back to work by rule, and then there is nobody left to send home.
+          if (back?.id === 'posture' && !(await readDale(page)).men) { await geometry(page, bad); continue; }
           if (back?.id !== 'home') { await bad(`came back at ${back?.id}`); break; }
           await geometry(page, bad);
           if (SHOTS) await page.screenshot({ path: path.join(OUT, `${run.name}-back.png`) });

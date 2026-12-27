@@ -251,7 +251,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-map-beck { stroke: var(--turf); stroke-width: 2.5; }
 
 /* ---------- The map, and what lies over it ---------- */
-.bb-map { flex: 1 1 auto; min-width: 0; position: relative; overflow: hidden; background: var(--turf); }
+/* clip, not hidden alone: a hidden box can still be scrolled by whatever takes the focus in it, and the map and every panel went with it. */
+.bb-map { flex: 1 1 auto; min-width: 0; position: relative; overflow: hidden; overflow: clip; background: var(--turf); }
 .bb-map canvas.bb-dale { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
 .bb-map canvas.bb-dale[data-aim] { cursor: crosshair; }
 .bb-map canvas:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
