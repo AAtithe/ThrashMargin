@@ -24,3 +24,10 @@ export function useDialog<T extends HTMLElement>() {
   }, []);
   return box;
 }
+
+/** What of each edge of the screen is taken by a notch or a round corner, in pixels (styles.css, --st and the rest), for what is placed by hand. */
+export function insets(): { top: number; right: number; bottom: number; left: number } {
+  const c = getComputedStyle(document.documentElement);
+  const px = (n: string) => parseFloat(c.getPropertyValue(n)) || 0;
+  return { top: px('--st'), right: px('--sr'), bottom: px('--sb'), left: px('--sl') };
+}

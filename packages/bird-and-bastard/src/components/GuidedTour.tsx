@@ -9,6 +9,7 @@
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../lib/Kit';
+import { insets } from './dialog';
 import { network } from '../sim/route';
 import type { GameState, Kind } from '../sim/types';
 import type { View } from '../game/scene';
@@ -107,16 +108,17 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
   if (!step || hidden || index === null) return null;
   const last = index === STEPS.length - 1;
   const end = () => { markDone(screen.s.id); setIndex(null); };
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const width = Math.min(340, vw - 24);
+  const edge = insets();
+  const vw = window.innerWidth - edge.right;
+  const vh = window.innerHeight - edge.bottom;
+  const width = Math.min(340, vw - edge.left - 24);
   const place = (): CSSProperties => {
-    if (!step.target || !rect) return { left: (vw - width) / 2, top: Math.max(12, (vh - tall) / 2) };
-    const left = Math.max(12, Math.min(vw - width - 12, rect.left + rect.width / 2 - width / 2));
+    if (!step.target || !rect) return { left: (vw + edge.left - width) / 2, top: Math.max(edge.top + 12, (vh - tall) / 2) };
+    const left = Math.max(edge.left + 12, Math.min(vw - width - 12, rect.left + rect.width / 2 - width / 2));
     if (rect.top + rect.height + 14 + tall < vh - 8) return { left, top: rect.top + rect.height + 14 };
-    if (rect.top - 14 - tall > 8) return { left, top: rect.top - 14 - tall };
+    if (rect.top - 14 - tall > edge.top + 8) return { left, top: rect.top - 14 - tall };
     // No room above or below: beside it.
-    return { left: rect.left > width + 24 ? rect.left - width - 14 : Math.min(vw - width - 12, rect.left + rect.width + 14), top: Math.max(12, Math.min(vh - tall - 12, rect.top)) };
+    return { left: rect.left > width + 24 ? rect.left - width - 14 : Math.min(vw - width - 12, rect.left + rect.width + 14), top: Math.max(edge.top + 12, Math.min(vh - tall - 12, rect.top)) };
   };
   return (
     <>

@@ -355,7 +355,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post, teach }: 
           <ul className="bb-ranks" aria-label="Men under arms">
             {ARMS_KINDS.map(a => <li key={a} data-none={g.men[a] ? undefined : ''}><ArmIcon arm={a} size={30} /><b>{g.men[a]}</b><span>{upper(menWords({ ...noMen(), [a]: g.men[a] || 2 }).replace(/^\d+ /, ''))}</span></li>)}
           </ul>
-          <p>{n ? g.shut ? 'They are shut up in the tower.' : g.ready > s.tick && g.post < 0 ? 'They are coming in to arms.' : standing(s) : 'All of them are abroad.'} They have served {many(days(g.served), 'day')} this year{g.served > SERVICE ? ', which is past what is owed, and hearts are falling' : `. After ${days(SERVICE)} hearts begin to fall`}.</p>
+          <p>{n ? g.shut ? 'They are shut up in the tower.' : g.ready > s.tick && g.post < 0 ? 'They are coming in to arms.' : standing(s) : 'All of them are abroad.'} They have served {many(days(g.served), 'day')} this year{g.served > SERVICE ? ', which is past what is owed, and hearts are falling' : `. After ${many(days(SERVICE), 'day')} hearts begin to fall`}.</p>
           <div className="bb-acts">
             {n > 0 && <Command state={s} act={act} order={{ type: 'STAND_DOWN' }} testid="stand-down">Send them home to their work</Command>}
             <Button onClick={() => setLevy(true)} data-testid="levy-open">Call up more</Button>

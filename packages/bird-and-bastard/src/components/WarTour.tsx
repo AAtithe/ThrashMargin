@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../lib/Kit';
+import { insets } from './dialog';
 import { getStoredUser } from '../lib/portalAuth';
 import { totalHands } from '../sim/logistics';
 import { money } from '../sim/money';
@@ -337,18 +338,21 @@ export function WarTour({ hold, lesson, guard, pressing, ...screen }: WarTourScr
   if (!step || hidden || index === null) return null;
   const last = index === LEVY_STEPS.length - 1;
   const manual = step.manual(now, run.current);
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const width = Math.min(352, vw - 16);
+  const edge = insets();
+  const vw = window.innerWidth - edge.right;
+  const vh = window.innerHeight - edge.bottom;
+  // On a phone on its side the panel has half the map, and the card what is left beside it.
+  const beside = panelAt ? vw - panelAt.left - panelAt.width - 22 : 0;
+  const width = Math.min(352, beside >= 250 ? beside : vw - edge.left - 16);
   const place = (): CSSProperties => {
-    if (!ringed || !rect) return { left: (vw - width) / 2, top: Math.max(8, (vh - tall) / 2) };
-    const level = Math.max(8, Math.min(vh - tall - 8, rect.top));
+    if (!ringed || !rect) return { left: (vw + edge.left - width) / 2, top: Math.max(edge.top + 8, (vh - tall) / 2) };
+    const level = Math.max(edge.top + 8, Math.min(vh - tall - 8, rect.top));
     // Beside the panel, never over it, where there is room; above it on a phone, where the panel makes way (styles.css).
-    if (panelAt && panelAt.left + panelAt.width + 14 + width < vw) return { left: panelAt.left + panelAt.width + 14, top: level };
-    const left = Math.max(8, Math.min(vw - width - 8, rect.left + rect.width / 2 - width / 2));
-    if (panelAt) return { left, top: 8 };
+    if (panelAt && beside >= width) return { left: panelAt.left + panelAt.width + 14, top: level };
+    const left = Math.max(edge.left + 8, Math.min(vw - width - 8, rect.left + rect.width / 2 - width / 2));
+    if (panelAt) return { left, top: edge.top + 8 };
     if (rect.left + rect.width + 14 + width < vw && rect.width < 120 && vw > 900) return { left: rect.left + rect.width + 14, top: level };
-    if (rect.top - 14 - tall > 8) return { left, top: rect.top - 14 - tall };
+    if (rect.top - 14 - tall > edge.top + 8) return { left, top: rect.top - 14 - tall };
     return { left, top: Math.min(vh - tall - 8, rect.top + rect.height + 14) };
   };
   return (

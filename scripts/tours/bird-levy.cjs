@@ -1,7 +1,7 @@
 /**
  * Rise of The Bird and The Bastard: plays the guided first levy end to end in a real browser.
  *
- *   npm run tours -- bird-levy            # 7 runs: desktop and phone, light and dark, and every state it must cope with
+ *   npm run tours -- bird-levy            # 8 runs: desktop and phone, upright and on its side, light and dark, and every state it must cope with
  *   npm run tours -- bird-levy --quick    # 2 runs: called and sent home on a desktop, left at work on a phone
  *
  * The dale is scripts/look/war_peace.json.gz, put in by the browser-storage path as look.cjs does (`tm_user` is set as
@@ -31,7 +31,7 @@ const save = name => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirn
 const ALL = ['why', 'guard', 'means', 'levy', 'men', 'choose', 'home', 'posture'];
 const LEFT = ALL.filter(x => x !== 'home');
 const HANDS_OFF_MS = 1500;
-const VIEWPORTS = { desktop: { width: 1400, height: 900 }, phone: { width: 375, height: 812 }, small: { width: 375, height: 667 } };
+const VIEWPORTS = { desktop: { width: 1400, height: 900 }, phone: { width: 375, height: 812 }, small: { width: 375, height: 667 }, side: { width: 812, height: 375 } };
 const RUNS = [
   { name: 'call', vp: 'desktop', dark: false, call: true, steps: ALL, quick: true },
   // Another dale, in summer, where a dozen men cost the harvest something: the card must come to a loss of corn, and say how much.
@@ -43,6 +43,8 @@ const RUNS = [
   // No tower, no beacon, no butts, nothing to arm anybody with.
   { name: 'bare', vp: 'small', dark: false, state: 'bare', steps: ['why', 'guard', 'means', 'levy', 'men', 'posture'] },
   { name: 'hamlet', vp: 'phone', dark: true, state: 'hamlet', button: true, unoffered: true, steps: ['why', 'means', 'levy', 'men', 'posture'] },
+  // A phone on its side: the card beside the panel, which keeps its height.
+  { name: 'sideways', vp: 'side', dark: false, call: true, steps: ALL },
   // Before 1351, on a dale just begun, with one man who can draw a bow.
   { name: 'early', vp: 'desktop', dark: false, state: 'early', call: true, keep: true, steps: ALL },
 ].filter(r => (!QUICK || r.quick) && (!ONLY || ONLY.split(',').includes(r.name)));
