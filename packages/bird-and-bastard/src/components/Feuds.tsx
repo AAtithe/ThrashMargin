@@ -133,7 +133,7 @@ export function RaidPlan({ state: s, act, house, back, look, call }: Order & { h
       {anyMen(home) ? <MenPicker men={men} most={home} set={changed(setWant)} what="at home" /> : <><p>Nobody is under arms at home.</p><div className="bb-acts"><Button onClick={call} data-testid="plan-call">Call men up</Button></div></>}
       <h3>As far as your people know</h3>
       <div className="bb-cost-of-it" data-testid="raid-forecast">
-        {!f ? <p className="bb-soft">{anyMen(men) ? 'Nobody can say.' : 'Choose who is to go.'}</p> : (
+        {!f ? <p className="bb-soft">{!at ? 'There is nothing to reckon.' : anyMen(men) ? 'There is no way there that anybody knows.' : 'Choose who is to go.'}</p> : (
           <dl>
             <div data-tone={f.odds < 50 ? 'bad' : undefined}><dt>Chance</dt><dd><b>{f.odds} in 100</b> of doing what they went for</dd></div>
             <div><dt>Guard</dt><dd>{f.guard ? `${many(f.guard, 'man', 'men')} within call of it` : 'Nobody within call of it'}</dd></div>
@@ -154,7 +154,7 @@ export function RaidPlan({ state: s, act, house, back, look, call }: Order & { h
           </>
         ) : (
           <>
-            <p>{f ? `${upper(menWords(men))} to the ${kindName(at!)}: ${f.odds} in 100.` : 'Nobody chosen yet.'}</p>
+            <p>{f ? `${upper(menWords(men))} to the ${kindName(at!)}: ${f.odds} in 100.` : anyMen(men) ? 'They stay at home.' : 'Nobody chosen yet.'}</p>
             <Button tone="primary" disabled={!anyMen(men) || no !== null} disabledReason={anyMen(men) ? no ?? '' : ''} onClick={() => setSure(true)} data-testid="raid-send">{count(men) ? `Send ${count(men)}` : 'Send them'}</Button>
           </>
         )}

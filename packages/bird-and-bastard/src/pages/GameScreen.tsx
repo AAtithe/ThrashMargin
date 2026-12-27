@@ -92,7 +92,6 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const lastAccount = state.accounts.length ? state.accounts[state.accounts.length - 1].tick : 0;
   const readAccount = useRef(lastAccount);
   const [account, setAccount] = useState(false);
-  useEffect(() => { if (lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount]);
   const [placing, setPlacing] = useState<Kind | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -252,6 +251,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const sighted = useAlarms(state);
   const mine = state.war?.fights.filter(f => f.sideA === 0 || f.sideB === 0) ?? [];
   const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
+  // The reeve waits with his account until nobody is at the door.
+  useEffect(() => { if (!trouble && lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount, trouble]);
   /** What of the map lies under a panel, and under what stands along its foot. */
   const covered = useCallback(() => {
     const el = screen.current;
