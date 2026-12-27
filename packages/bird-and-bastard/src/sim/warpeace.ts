@@ -215,7 +215,7 @@ function sally(t: Turn, by: Side, to: Side, heat: number): boolean {
   // No more than a quarter of what the house has, whatever the quarrel.
   const men = pickMen(from, Math.min(n, Math.floor(from.buildings.reduce((k, b) => k + b.adults, 0) / 4)));
   if (count(men) < 4) return false;
-  const best = aim === 'siege' ? towers.sort((p, q) => Number(manorsOf(s).manors[manorsOf(s).of[p.b.node]].seat >= 0) - Number(manorsOf(s).manors[manorsOf(s).of[q.b.node]].seat >= 0) || p.b.id - q.b.id) : prizes(d, aim, count(men));
+  const best = aim === 'siege' ? towers.sort((p, q) => Number(manorsOf(s).manors[manorsOf(s).of[p.b.node]].seat >= 0) - Number(manorsOf(s).manors[manorsOf(s).of[q.b.node]].seat >= 0) || p.b.id - q.b.id) : prizes(d, aim, men);
   const x = best[aim === 'siege' ? 0 : die(w, Math.min(3, best.length || 1))];
   if (!x || !wayFor(s, doorAt(s, from.buildings[0]), doorAt(s, x.b), 'foot')) return false;
   callUp(t.dale(by), men, null);

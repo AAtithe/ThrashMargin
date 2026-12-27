@@ -57,16 +57,30 @@ export function within(g: Grid, node: number, r: number): number[] {
   return l;
 }
 const found = new Map<string, number[]>();
+/** The steps to everything within `r`, across and down, in the order above. It is the same from every node of an even row, and from every node of an odd one. */
+const discs = new Map<number, number[]>();
+function disc(r: number, odd: number): number[] {
+  let l = discs.get(r * 2 + odd);
+  if (!l) {
+    const g = { w: 2 * r + 5, h: 2 * r + 5 };
+    const y = r + 2 + ((r + odd) & 1);
+    const x = r + 2;
+    const out: [number, number, number][] = [];
+    for (let j = -r; j <= r; j++) for (let i = -r - 1; i <= r + 1; i++) { const d = distance(g, y * g.w + x, (y + j) * g.w + x + i); if (d <= r) out.push([d, j, i]); }
+    l = out.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]).flatMap(p => [p[2], p[1]]);
+    discs.set(r * 2 + odd, l);
+  }
+  return l;
+}
 function search(g: Grid, node: number, r: number): number[] {
   const y = Math.floor(node / g.w);
   const x = node - y * g.w;
-  const out: [number, number][] = [];
-  for (let j = Math.max(0, y - r); j <= Math.min(g.h - 1, y + r); j++) {
-    for (let i = Math.max(0, x - r - 1); i <= Math.min(g.w - 1, x + r + 1); i++) {
-      const n = j * g.w + i;
-      const d = distance(g, node, n);
-      if (d <= r) out.push([d, n]);
-    }
+  const l = disc(r, y & 1);
+  const out: number[] = [];
+  for (let k = 0; k < l.length; k += 2) {
+    const i = x + l[k];
+    const j = y + l[k + 1];
+    if (i >= 0 && j >= 0 && i < g.w && j < g.h) out.push(j * g.w + i);
   }
-  return out.sort((p, q) => p[0] - q[0] || p[1] - q[1]).map(p => p[1]);
+  return out;
 }

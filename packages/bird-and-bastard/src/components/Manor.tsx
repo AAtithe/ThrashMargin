@@ -1,5 +1,7 @@
 /** The manor's own screens: terms and the packmen's orders on the console, and the reeve's account, the one page of paper. */
+import { YearReview } from './YearReview';
 import { useState } from 'react';
+import { useDialog } from './dialog';
 import { Button } from '../lib/Kit';
 import { GoodIcon } from './icons';
 import { goodsSeen } from './Panels';
@@ -94,10 +96,13 @@ export function Household({ state: s, b, act }: { state: GameState; b: Building;
   );
 }
 
-/** The reeve's account. Charge and discharge, the stock, what held the dale back, and his question. */
+/** The reeve's account: the year's review and his question at its head, and the books it is made up from below. */
 export function AccountSheet({ state: s, close, show }: { state: GameState; close: () => void; show: (road: number) => void }) {
   const [at, setAt] = useState(s.accounts.length - 1);
   const a: Account | undefined = s.accounts[at];
+  // The full tables stand open where there is room for them.
+  const [wide] = useState(() => window.matchMedia('(min-width: 700px)').matches);
+  const box = useDialog<HTMLElement>();
   if (!a) return null;
   const manor = s.setup.manor;
   const charge = IN.reduce((n, k) => n + a.purse[k], a.opened);
@@ -108,9 +113,12 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
   const raided = stock.some(l => l.taken);
   return (
     <div className="bb-over">
-      <section className="bb-paper" role="dialog" aria-modal="true" aria-labelledby="account-title" data-testid="account">
+      <section ref={box} className="bb-paper" role="dialog" aria-modal="true" aria-labelledby="account-title" data-testid="account">
         <h2 id="account-title">Michaelmas account, {a.year}</h2>
-        <p>{a.whole ? 'For the year since last Michaelmas.' : a.year === 1345 ? 'For the half year since Lady Day.' : 'For the time since the books were opened.'} {a.households} {a.households === 1 ? 'household' : 'households'} in the dale.</p>
+        {!(a.whole && at > 0) && <p>{a.whole ? 'For the year since last Michaelmas.' : a.year === 1345 ? 'For the half year since Lady Day.' : 'For the time since the books were opened.'}</p>}
+        <YearReview key={a.tick} state={s} account={a} before={s.accounts[at - 1]} onPath={road ? () => show(road) : undefined} />
+        <details className="bb-yr-books" open={wide}>
+        <summary><span>The books: {manor ? 'silver and stock' : 'stock'}</span></summary>
         {manor && (
           <>
             <div className="bb-books">
@@ -136,13 +144,8 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
             <tbody>{stock.map(l => <tr key={l.good}><td>{GOOD_NAME[l.good]}</td><td>{l.had}</td><td>{l.made}</td>{manor && <td>{l.in}</td>}<td>{l.used}</td>{manor && <td>{l.sold - (l.taken ?? 0)}</td>}{raided && <td>{l.taken ?? 0}</td>}<td>{l.left}</td></tr>)}</tbody>
           </table>
         </div>
-        {a.raids && <p data-testid="raids">{a.raids}</p>}
-        <h3>What held the dale back</h3>
-        <p data-testid="held">{a.text}</p>
-        {a.since && <p>{a.since}</p>}
-        {road > 0 && <Button size="small" onClick={() => show(road)}>Show me the path</Button>}
-        <div className="bb-ask">
-          <p>{a.ask}</p>
+        </details>
+        <div className="bb-yr-foot">
           <div className="bb-row">
             <Button tone="primary" onClick={close} data-testid="account-close">Back to the dale</Button>
             {at > 0 && <Button onClick={() => setAt(at - 1)}>Account for {s.accounts[at - 1].year}</Button>}

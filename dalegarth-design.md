@@ -384,7 +384,7 @@ stores, and what does not is `used`. Every load and penny goes through the book 
 screen too: the state holds it, the screens and the picture do not show it.
 
 **Answers.** Shut up in a pele, or a hall of the third level: people safe, what is in the tower's reach safe, all work stopped. Stand at the hall, a ford or any node. Ride after them. Or let them take it. `posture` answers for a
-player who is not looking, and is `hide` where there is a tower and `stand` where there is not. A tower holds so many mouths by its level.
+player who is not looking. It is `stand` until he says otherwise, tower or none. A tower holds so many mouths by its level.
 
 **A raid.** The band gathers in its own dale out of its own hands, walks there by land (fords cost time, deep water is not crossed but by a bridge), meets whoever stands in its way, works a while at the building (lifts goods and beasts,
 or burns), and goes home at a beast's pace if it drives any. Lifted goods leave one book and enter another. A vaccary or fold robbed of beasts makes nothing for a while. A burnt building is a site again at a level less, never simply gone;
@@ -415,6 +415,12 @@ that does not at every difficulty, and one that raids does not outgrow both.
 - A bow is worth 7 against a bill, and how many bowmen there are goes by practice. The stronger side loses fewer. A pele costs 3 boards and 8 stone, and holds 24 to a level.
 - `stand` calls men up by itself, posts them where raiders are heading, and falls back on shutting the gates. Gates open by themselves under every posture, some time after the danger has gone.
 - A wedding, a handshake or Percy's hearing calls home raids already on the road. A tower that yields brings two years' truce. Lifted stock is 2s a load or beast in the tally. A band's own dead are not counted in a feud.
+- `hide` and `stand` are for different houses. Shut up in good time, by posture or by your own word, people have the beasts in the yard and whatever can be carried under the roof, so robbers find nothing and do not stay (`stowed`);
+  what stands out of the tower's reach may still be burnt. Those who meant to stand and could not have only themselves in. So a tower with few arms does best to shut up, and one with many to stand.
+- A beacon alight for 240 ticks over a house that could put more in their way than raiders will face sends seven bands in ten home before they come down, with nobody called. With its warning, too, as many are called as raiders will not come at, where there are that many.
+- A man on foot carries half a load and a pony a whole one. Beasts walk by themselves.
+- A raid's odds count whether they can be seen in time for anybody to be called, what may be gone before the men come in, and arms that may be there tomorrow and are not today. It has come off when the men are home with something, or have burnt what they went to burn.
+- A house in want, with less than a quarter of a load of food for each household and until there is half a load, buys only bread, stops what feeds nobody, sows no barley and begins nothing that will not feed it (`inWant`, `plan.ts`). Only where there may be war: neighbours at peace are planned for as before.
 - Goods taken, lost and won are kept apart in the books (`taken`, `lost`, `won` on a stock line), so theft is never shown as a sale.
 
 ## 11. Neighbours
@@ -906,10 +912,52 @@ The rules are in `src/sim/war*.ts` behind `war.ts`; the screens in `War.tsx`, `F
 - In the first version the careless house ended a tenth larger than the prepared one: defence cost more than raids did, and the best play was to ignore the phase. Raids now bite where nobody stirs, and preparing costs less.
 - Raids come to a township about once in 4.4, 3.2 and 2.2 years.
 
-Known weaknesses: for a house already strong a beacon hardly shows. A raid's odds are a little generous in the middle (24 told came to 17). "Shut up" is weaker than "stand" once there is a tower, and is still what the first tower sets. The prepared
-house lost 13 dales of 150 on Gentle against the careless one's 9, and nobody has found out why. A melee with many horse still overlaps. The dead are kept by the picture only, and are gone after a reload.
+Known weaknesses, but for those mended below: a melee with many horse still overlaps. The dead are kept by the picture only, and are gone after a reload.
+
+### 2026-12-27: raids and feuds, the known faults mended
+
+- **The prepared house's 13 lost dales on Gentle** (and the careless one's 9, and the 7 at peace) all starved; no raid killed one. Six of the 13 starve careless too, two of those at peace as well. Seven died only when prepared: stone, boards and arms were bought in the packmen's
+  eight loads while there was no bread, a tower or a beacon was begun on an empty store, barley was sown, and meal lay at full flags behind timber. The fault was the planner's and the scripted player's: `inWant` mends it. Of 150 it now loses none.
+- **A raid's odds**, on 1,517 raids of seeds nothing was set by: told 7, 22, 57, 82 and 93 in a hundred, came to 9, 18, 55, 78 and 91.
+- **A beacon** over a strong house turns raiders back before they come down, and halves the fights. **Shut up** has its own reason, and the first tower no longer sets it. **Raiding** no longer leaves a house richer than building on any difficulty.
+
+150 seeds a difficulty, 18 years. Households in all, with wealth in thousands of pence:
+
+| | Careless | Prepared | Prepared, no beacon | Raider | At peace | Prepared, lost |
+|---|---|---|---|---|---|---|
+| Gentle | 5,236 (700) | 5,668 (706) | 5,598 (700) | 5,251 (698) | 5,928 (701) | 0 |
+| Fair | 4,620 (577) | 5,008 (644) | 5,028 (641) | 4,715 (616) | 5,549 (657) | 2 |
+| Hard | 3,922 (410) | 4,336 (455) | 4,284 (444) | 4,242 (439) | 4,849 (476) | 2 |
+
+The same riders against the same dale with a tower, Fair, 155 raids (`war-ladder.ts answers`; the last row is 78 raids on such dales with an empty armoury):
+
+| | Stand | Stand, no beacon | Shut up | Do nothing |
+|---|---|---|---|---|
+| Poorer by, in pence | 45 | 51 | 120 | 353 |
+| Loads taken | 0.15 | 0.25 | 0 | 20 |
+| Dead, in 100 raids | 1 | 7 | 0 | 149 |
+| Fights, in 100 raids | 9 | 65 | 0 | 0 |
+| Poorer by, no arms | 268 | 273 | 154 | 330 |
+
+Harvest forecast close in 97.3 of 100; neighbours alive 450 of 450 over 150 valleys; 5,000 raids and more, and no band left standing.
+
+Still weak: a neighbour at peace is planned for without `inWant` and may starve as it did, for peaceful valleys were to play unchanged. A hamlet of six to eight that has spent its silver before its first ovens pay can still starve on Fair and Hard. A beacon saves lives and blows, and hardly shows in households.
 
 ### 2026-12-27: pause as Fireline has it
 
 Pause is a switch of its own beside the three paces (P, or Space), and keeps the pace chosen. A banner says so, with Resume, the reeve's account and Save and leave, and the map stays live under it: building, paths and orders all work while time stands still.
 Pausing keeps the dale, and leaving the tab pauses it. The banner stands aside for placing, for the guided start and, on a phone, for any open panel.
+
+### 2026-12-27: one decision, the first levy, sound, the year's review, and smoothness
+
+- **One decision** (`src/sim/advice.ts`, `components/Advice.tsx`). "What is held up" is one card at the head of the console: the single thing most worth doing, why, and a button that does it or takes the place up with the best plot ringed. It is pure and only
+  offers what the rules would take: no refusal in about 4,700 trials. Households over 60 seeds, for somebody who only follows it, beside the older scripted player: Gentle 10.7 and 8.6, Fair 10.1 and 7.7, Hard 7.7 and 4.8, Long Dale 18.5 and 10.8. Left alone, every one of those dales comes to nothing.
+- **The first levy** (`components/WarTour.tsx`), a guided run on the live dale that holds the clock while it teaches, offered once, in quiet, before anybody comes, and again from the Guard panel. Driven by `scripts/tours/bird-levy.cjs`.
+- **Sound** (`src/game/sound.ts`, `voices.ts`, `hearing.ts`), all made by the browser and no files: work heard from where it is done, weather, the bell, the horn. Off until asked for, kept under `bird_sound`, and a fault in it can never stop the game. `scripts/look/sound.html` plays each one.
+- **The year's review** at Michaelmas (`src/sim/review.ts`, `components/YearReview.tsx`): what changed, what it cost, what to look to next year. Ten years' accounts are kept.
+- **Smoothness.** Ground, people and buildings are painted by workers (`src/game/hands.ts`, `picture.ts`), with a painter that dies replaced; sharpness follows the measured time of a frame (`ease.ts`) and comes back when the view is still.
+  The biggest dale at twice the pixels with no graphics card: 178 to 117 ms a frame panning, 203 to 104 as the season turns, open and nearly complete in 6.4 s where it took 10.2. `scripts/look/perf.cjs` measures it.
+- Two hostile reviews found and mended, among others, a picture that stayed blurred when still, a second peat cutting advised while the first stood empty, and a first summer with nothing to do for a season and a half (now 20 ticks at most).
+
+Still weak: the biggest dale on a sharp screen without a graphics card draws about seven frames a second. It has never been tried on a real phone or in Safari, and nobody has yet judged the sound by ear. The first advice of a session takes about 90 ms. Following the advice alone at Hard
+still loses about 2 dales in 150. Seed `si-3` begins with a cottage no path can reach.

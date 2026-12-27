@@ -12,6 +12,7 @@ import { draft, tell } from './tick';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
 import { isWarOrder, warOrder, warRefusal } from './war';
+import { keepBook, ordered } from './review';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
 import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
@@ -162,10 +163,18 @@ export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
   if (a.type === 'ADVANCE') return advanceAll(s, a.ticks);
   const d = draft(s);
+  keepBook(d);
+  carryOut(d, a);
+  ordered(s, d, a);
+  return d;
+}
+
+/** An order that has not been refused, on a draft. */
+function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): void {
   const m = landOf(d);
   d.orders++;
-  if (isLandOrder(a)) { landOrder(d, a); return d; }
-  if (isWarOrder(a)) { warOrder(d, a); return d; }
+  if (isLandOrder(a)) return landOrder(d, a);
+  if (isWarOrder(a)) return warOrder(d, a);
   switch (a.type) {
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));
@@ -212,7 +221,6 @@ export function processAction(s: GameState, a: GameAction): GameState {
       if (d.setup.manor && !d.setup.growth) { d.setup = { ...d.setup, growth: true }; tell(d, 'The dale goes on, and may grow: there is a chapel to build, and sheep for the fell.', 'good'); } else tell(d, 'The dale goes on.');
       break;
   }
-  return d;
 }
 
 // ---------------------------------------------------------------------------------------------

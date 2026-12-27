@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Scene, type Overlay, type Picked } from '../game/scene';
+import { Ease } from '../game/ease';
 import type { GameState } from '../sim/types';
 
 export interface DaleHandle {
@@ -12,10 +13,12 @@ export interface DaleHandle {
   focus(): void;
   /** The same, but only when it is out of sight or close to the edge. */
   show(node: number): void;
-  /** So many pixels along the foot of the map are covered, and the middle of the view is the middle of what is left. */
+  /** So many pixels along the foot of the map are covered, and the middle of the view is the middle of what is left. When it is as tall as the map, it stands beside it: the right hand part of a phone on its side. */
   cover(px: number): void;
   /** What is in view, as fractions of the whole ground. */
   view(): { x: number; y: number; w: number; h: number } | null;
+  /** The picture's own seconds: what its people and its weather go by. They stand still with motion off. */
+  seconds(): number;
   /** Put this fraction of the ground in the middle, at once. */
   centre(fx: number, fy: number): void;
 }
@@ -23,8 +26,14 @@ export interface DaleHandle {
 /** The nearest and furthest the view goes. */
 const NEAREST = 2.2;
 const FURTHEST = 0.35;
+/** How much of the map a sheet covers that stands beside it (styles.css: 46% of the screen, less the rail). */
+const BESIDE = 0.5;
+/** Whether a press has become a drag. */
+const SLIP = 6;
 /** Milliseconds to travel to a place that has been asked for. */
 const TRAVEL = 300;
+/** Milliseconds without anything moving before the picture is taken to be at rest (ease.ts). */
+const REST = 900;
 interface Cam { x: number; y: number; z: number; set: boolean }
 
 /**
@@ -60,7 +69,10 @@ const Dale = forwardRef<DaleHandle, {
   live.current = { state, overlay, clock, still, marker, covered, onTap, onHover };
 
   const low = useRef(0);
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: number; pinch: number; at: number; lx: number; ly: number } | null>(null);
+  const right = useRef(0);
+  /** Half the size of a finger's end, in pixels of the screen: how far it may miss by. */
+  const finger = (e: React.PointerEvent) => (e.pointerType === 'touch' ? 17 : 0);
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: number; pinch: number; /** The middle of two fingers. */ mx: number; my: number; at: number; lx: number; ly: number } | null>(null);
   const least = () => {
     const c = canvas.current;
     const s = scene.current;
@@ -106,7 +118,7 @@ const Dale = forwardRef<DaleHandle, {
   const middle = (): [number, number] => {
     const c = canvas.current!;
     const under = live.current.covered?.() ?? { left: 0, foot: 0 };
-    return [(c.clientWidth + under.left) / 2, (c.clientHeight - Math.max(low.current, under.foot)) / 2];
+    return [(c.clientWidth + under.left - right.current) / 2, (c.clientHeight - Math.max(low.current, under.foot)) / 2];
   };
   const look = (node: number, fight = false) => {
     const c = canvas.current;
@@ -174,8 +186,10 @@ const Dale = forwardRef<DaleHandle, {
       if (px < 70 || py < 110 || px > c.clientWidth - 70 || py > c.clientHeight - low.current - 90) look(node);
     },
     cover: px => {
-      low.current = px;
       const c = canvas.current;
+      const beside = !!c && px > c.clientHeight * 0.8;
+      low.current = beside ? 0 : px;
+      right.current = beside ? c.clientWidth * BESIDE : 0;
       const s = scene.current;
       if (px || !c || !s) return;
       // Uncovered again, the view may hang below the last of the ground: it goes back up.
@@ -183,6 +197,7 @@ const Dale = forwardRef<DaleHandle, {
       const most = Math.max(0, s.ground.h - c.clientHeight / v.z);
       if (v.y > most) travel(v.x, most);
     },
+    seconds: () => scene.current?.time ?? 0,
     view: () => {
       const c = canvas.current;
       const s = scene.current;
@@ -208,16 +223,33 @@ const Dale = forwardRef<DaleHandle, {
     const g = c.getContext('2d')!;
     const s = new Scene(live.current.state.seed, live.current.state.setup.size);
     scene.current = s;
+    if (import.meta.env.DEV) (window as unknown as { __dale?: Scene }).__dale = s;
+    // How long the dale took to be there, for scripts/look/perf.cjs.
+    performance.clearMarks('dale-shown'); performance.clearMarks('dale-full');
+    performance.mark('dale-open');
+    let whole: 'none' | 'shown' | 'full' = 'none';
+    let faults = 0;
+    let stood = '';
+    let stoodAt = 0;
     let raf = 0;
     let seconds = 7;
     let last = performance.now();
+    const ease = new Ease();
+    if (import.meta.env.DEV) (window as unknown as { __ease?: Ease }).__ease = ease;
+    /** Milliseconds the last frame was in the drawing. */
+    let work = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const l = live.current;
+      ease.took(now, now - last, work, !fingers.current.size && !grow.current && !trip.current, s.painting);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!l.still) seconds += dt;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      // Where the view was in the frame before, and when it or the time last moved.
+      const here = `${l.clock()}/${cam.current.x}/${cam.current.y}/${cam.current.z}`;
+      if (here !== stood || fingers.current.size) { stood = here; stoodAt = now; }
+      ease.rest = now - stoodAt > REST;
+      const { dpr } = ease;
       const w = c.clientWidth;
       const h = c.clientHeight;
       if (!w || !h) return;
@@ -252,7 +284,19 @@ const Dale = forwardRef<DaleHandle, {
           if (o.placing || o.posting || o.from !== null) tapMiddle(n => { if (n !== lastHover.current) { lastHover.current = n; l.onHover(n); } });
         }
       }
-      s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1);
+      const began = performance.now();
+      // The game goes on whatever becomes of its picture.
+      try {
+        s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1, ease.plain);
+      } catch (e) {
+        if (faults++ < 3) console.error(e);
+        g.reset?.();
+      }
+      work = performance.now() - began;
+      if (whole !== 'full' && s.whole !== 'none') {
+        if (whole === 'none') { whole = 'shown'; performance.mark('dale-shown'); }
+        if (s.whole === 'full') { whole = 'full'; performance.mark('dale-full'); }
+      }
       if (mark.current) {
         if (l.marker === null) mark.current.style.visibility = 'hidden';
         else {
@@ -270,10 +314,14 @@ const Dale = forwardRef<DaleHandle, {
       zoomTo(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     };
     c.addEventListener('wheel', wheel, { passive: false });
+    // After a long time out of sight, on a phone above all, the browser may have taken back the memory of every canvas there is.
+    const restored = () => s.afresh();
+    c.addEventListener('contextrestored', restored);
     return () => {
       cancelAnimationFrame(raf);
       c.removeEventListener('wheel', wheel);
-      s.store.close();
+      c.removeEventListener('contextrestored', restored);
+      s.close();
       scene.current = null;
     };
     // One scene for one dale: the ground never changes within a game.
@@ -289,7 +337,7 @@ const Dale = forwardRef<DaleHandle, {
     canvas.current!.setPointerCapture(e.pointerId);
     halt();
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    drag.current = { x: e.clientX, y: e.clientY, cx: cam.current.x, cy: cam.current.y, moved: fingers.current.size > 1 ? 99 : 0, pinch: 0, at: e.timeStamp, lx: e.clientX, ly: e.clientY };
+    drag.current = { x: e.clientX, y: e.clientY, cx: cam.current.x, cy: cam.current.y, moved: fingers.current.size > 1 ? 99 : 0, pinch: 0, mx: 0, my: 0, at: e.timeStamp, lx: e.clientX, ly: e.clientY };
   };
   const move = (e: React.PointerEvent) => {
     if (e.movementX || e.movementY) keyed.current = false;
@@ -300,13 +348,22 @@ const Dale = forwardRef<DaleHandle, {
       const [a, b] = [...f.values()];
       const gap = Math.hypot(a.x - b.x, a.y - b.y);
       const r = canvas.current!.getBoundingClientRect();
-      if (d.pinch) zoomAt(gap / d.pinch, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
-      d.pinch = gap;
+      const [mx, my] = [(a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top];
+      if (d.pinch) {
+        // The ground stays under both fingers, as they part and as they go along together.
+        cam.current.x -= (mx - d.mx) / cam.current.z;
+        cam.current.y -= (my - d.my) / cam.current.z;
+        zoomAt(gap / d.pinch, mx, my);
+      }
+      d.pinch = gap; d.mx = mx; d.my = my;
       return;
     }
     if (d) {
-      d.moved = Math.max(d.moved, Math.hypot(e.clientX - d.x, e.clientY - d.y));
-      if (d.moved > 6) {
+      // A finger rolls a little as it presses, where a mouse does not.
+      const slack = finger(e) ? 10 : 6;
+      const gone = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (d.moved <= SLIP && gone > slack) { d.moved = 99; d.x = e.clientX; d.y = e.clientY; }
+      if (d.moved > SLIP) {
         cam.current.x = d.cx - (e.clientX - d.x) / cam.current.z;
         cam.current.y = d.cy - (e.clientY - d.y) / cam.current.z;
         clamp();
@@ -332,12 +389,20 @@ const Dale = forwardRef<DaleHandle, {
     fingers.current.delete(e.pointerId);
     const d = drag.current;
     drag.current = null;
+    const [left] = fingers.current.values();
+    if (left) {
+      // One of two is lifted: the other carries the map on.
+      drag.current = { x: left.x, y: left.y, cx: cam.current.x, cy: cam.current.y, moved: 99, pinch: 0, mx: 0, my: 0, at: e.timeStamp, lx: left.x, ly: left.y };
+      run.current = { vx: 0, vy: 0 };
+      return;
+    }
     // Let go at rest, or with motion off, it stops where it is.
-    if (!d || d.moved <= 6 || d.pinch || live.current.still || e.timeStamp - d.at > 110) run.current = { vx: 0, vy: 0 };
-    if (e.type === 'pointercancel' || !d || d.moved > 6 || !scene.current) return;
+    if (!d || d.moved <= SLIP || d.pinch || live.current.still || e.timeStamp - d.at > 110) run.current = { vx: 0, vy: 0 };
+    if (e.type === 'pointercancel' || !d || d.moved > SLIP || !scene.current) return;
     const p = at(e);
     const { overlay: o, state: now } = live.current;
-    live.current.onTap((o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y), e.pointerType === 'touch');
+    const about = finger(e) / cam.current.z;
+    live.current.onTap((o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? (o.from !== null && about ? scene.current.flagNear(now, p.x, p.y, about * 1.4) : null) ?? scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y, about), e.pointerType === 'touch');
   };
   const key = (e: React.KeyboardEvent) => {
     const by = { ArrowLeft: [-90, 0], ArrowRight: [90, 0], ArrowUp: [0, -90], ArrowDown: [0, 90] }[e.key];
@@ -367,6 +432,8 @@ const Dale = forwardRef<DaleHandle, {
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={up}
+        // A long press on the map is only a long press.
+        onContextMenu={e => e.preventDefault()}
         onPointerLeave={() => { if (lastHover.current !== null) { lastHover.current = null; onHover(null); } }}
         onKeyDown={key}
         onFocus={e => { if (e.currentTarget.matches(':focus-visible')) keyed.current = true; }}

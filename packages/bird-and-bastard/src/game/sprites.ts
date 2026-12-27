@@ -1,92 +1,100 @@
 /**
  * Pictures kept once drawn: everything that stands still is painted on a pair of small canvases, its shadow on one and
- * itself on the other, at the size it is wanted. When the view is moved in or out, or the season turns, the old picture
- * is shown until the new one is made, and only so many are made in one frame, so the movement never stops for them.
+ * itself on the other, at the size it is wanted. They are painted by the workers (hands.ts). When the view is moved in or
+ * out, or the season turns, the old picture is shown until the new one comes, so the movement never stops for them.
  */
-import { Stage, type Season } from './kit';
+import { RANK, type Hands } from './hands';
+import type { Season, Stage } from './kit';
+import { paintPicture, type Painted, type Picture, type Recipe, type Room } from './picture';
 
-export interface Kept { body: HTMLCanvasElement; shade: HTMLCanvasElement; w: number; /** Half the width of the body's own canvas, where only the shadow needs the whole room. */ bw: number; bh: number; up: number; h: number; res: number; bounds?: [number, number, number, number]; solid?: Uint8ClampedArray }
-type Room = readonly [number, number, number];
-/** Pixels to one pixel of the world. */
-const SIZES = [0.4, 0.55, 0.75, 1, 1.35, 1.8, 2.4, 3.2, 4.4];
-/** Milliseconds a frame may spend on pictures it could do without, and on those it cannot. */
-const SPARE = 5;
-const NEED = 16;
+export interface Kept extends Picture { bounds?: [number, number, number, number]; solid?: Uint8ClampedArray }
+/** The least and the most points to one pixel of the world. */
+const LEAST = 0.4;
+const MOST = 4.4;
 
 interface Entry { at: Map<number, Kept>; used: number }
 
 export class Sprites {
   private readonly all = new Map<string, Entry>();
+  /** Let go, but perhaps still to be laid in the frame that is being drawn: emptied a frame later. */
+  private gone: Kept[] = [];
   private bytes = 0;
   private frame = 0;
-  private spent = 0;
   private want = 1;
+  /** Pictures asked for this frame that could not be shown at all, and those shown at another size or season. */
+  lacking = 0;
+  rough = 0;
+  /** While what is asked for is only wanted for its shadow, and may well stand out of sight. */
+  aside = false;
   /** Bytes of picture held before the longest unused are let go. */
   private most = 150e6;
 
+  /** Without hands to ask, everything is painted by the page as it is wanted: for a picture or two in a panel. */
+  constructor(private readonly hands?: Hands) {}
+
   /**
-   * Called at the start of every frame, with the pixels there are to one pixel of the world. While the view is moving in
+   * Called at the start of every frame, with the points there are to one pixel of the world. Pictures are made at just that
+   * size, so that each is laid point for point, which is sharper and far quicker than fitting it. While the view is moving in
    * or out nothing is made at a new size: what there is will do until it settles. A small screen is a phone, and holds less.
    */
   begin(scale: number, moving = false, small = false): void {
     this.frame++;
-    this.spent = 0;
-    this.most = small ? 60e6 : 150e6;
-    if (!moving) this.want = SIZES.find(r => r >= scale * 0.93) ?? SIZES[SIZES.length - 1];
+    this.lacking = this.rough = 0;
+    this.most = small ? 34e6 : 150e6;
+    for (const s of this.gone) empty(s);
+    this.gone = [];
+    if (!moving) this.want = Math.max(LEAST, Math.min(MOST, Math.round(scale * 250) / 250));
     if (this.bytes > this.most) {
       for (const [k, e] of [...this.all].sort((p, q) => p[1].used - q[1].used)) {
-        if (this.bytes < this.most * 0.7 || e.used >= this.frame - 1) break;
-        for (const s of e.at.values()) this.bytes -= size(s);
+        if (this.bytes < this.most * 0.8 || e.used >= this.frame - 1) break;
+        for (const s of e.at.values()) this.drop(s);
         this.all.delete(k);
       }
     }
   }
-
-  /** Whether this frame can still spend time on things that can wait. */
-  get spare(): boolean { return this.spent < SPARE; }
-  charge(ms: number): void { this.spent += ms; }
+  private drop(s: Kept): void { this.bytes -= size(s); this.gone.push(s); }
 
   /**
-   * The picture under this name. `other` is a name to show meanwhile if it cannot be made this frame. Null when there is
-   * nothing to show yet; `now` makes it whatever the cost.
+   * The picture under this name, or what will do for it until it is painted. `other` is a name to show meanwhile. Null when
+   * there is nothing to show yet. `now` has the page paint it at once whatever the cost, and so does a drawing given instead
+   * of a recipe, which no worker could be told: only for what is small.
    */
-  get(key: string, room: Room, seed: number, season: Season, draw: (st: Stage) => void, o: { res?: number; other?: string; now?: boolean; slim?: readonly [number, number] } = {}): Kept | null {
+  get(key: string, room: Room, seed: number, season: Season, of: Recipe | ((st: Stage) => void), o: { res?: number; other?: string; now?: boolean; /** It has something else to show meanwhile, and nothing waits for it. */ idle?: boolean; slim?: readonly [number, number] } = {}): Kept | null {
     const res = o.res ?? this.want;
-    let e = this.all.get(key);
+    const e = this.all.get(key);
     if (e) {
       e.used = this.frame;
       const s = e.at.get(res);
       if (s) return s;
     }
     const near = e && this.nearest(e, res) || (o.other !== undefined && this.old(o.other, res)) || null;
-    if (!o.now && this.spent > (near ? SPARE : NEED)) return near;
-    const start = performance.now();
-    const [w, up, down] = room;
-    const [bw, low] = o.slim ?? [w, down];
-    const make = (r: number, half: number, under: number) => {
-      const c = document.createElement('canvas');
-      c.width = Math.ceil(half * 2 * r);
-      c.height = Math.ceil((up + under) * r);
-      const g = c.getContext('2d')!;
-      g.setTransform(r, 0, 0, r, half * r, up * r);
-      return [c, g] as const;
-    };
-    const [body, g] = make(res, bw, low);
-    // A shadow is soft, and wants no more than half the points.
-    const [shade, sg] = make(Math.max(0.4, res * 0.55), w, down);
-    const st = new Stage(g, sg, seed, season);
-    draw(st);
-    st.flush();
-    const s: Kept = { body, shade, w, bw, bh: up + low, up, h: up + down, res };
+    const id = `p${res}/${key}`;
+    const ask = { of, room, seed, season, res, slim: o.slim };
+    if (!this.hands || o.now || typeof of === 'function') return this.keep(key, paintPicture(ask));
+    if (o.idle) { /* not counted */ } else if (near || this.aside) this.rough++; else this.lacking++;
+    this.hands.ask(id, o.idle ? RANK.ahead : near ? RANK.better : this.aside ? RANK.ground : RANK.missing, () => ({ t: 'picture', ask: { ...ask, of } }), d => { if (d.t === 'picture') this.keep(key, d.p); });
+    return near;
+  }
+  private keep(key: string, s: Kept): Kept {
+    let e = this.all.get(key);
     if (!e) this.all.set(key, (e = { at: new Map(), used: this.frame }));
+    const same = e.at.get(s.res);
+    if (same) { this.drop(same); e.at.delete(s.res); }
     // Two sizes of a thing are enough: the one before is what is seen while the view is still moving.
-    if (e.at.size > 1) { const [first, was] = [...e.at][0]; this.bytes -= size(was); e.at.delete(first); }
-    e.at.set(res, s);
+    if (e.at.size > 1) { const [first, was] = [...e.at][0]; this.drop(was); e.at.delete(first); }
+    e.at.set(s.res, s);
     this.bytes += size(s);
-    this.spent += performance.now() - start;
     return s;
   }
-  private old(key: string, res: number): Kept | null {
+  close(): void {
+    for (const e of this.all.values()) for (const s of e.at.values()) empty(s);
+    for (const s of this.gone) empty(s);
+    this.all.clear();
+    this.gone = [];
+    this.bytes = 0;
+  }
+  /** Whatever there is under this name, at any size. */
+  old(key: string, res = this.want): Kept | null {
     const e = this.all.get(key);
     if (!e) return null;
     e.used = this.frame;
@@ -99,9 +107,23 @@ export class Sprites {
   }
 }
 const size = (s: Kept) => (s.body.width * s.body.height + s.shade.width * s.shade.height) * 4;
+/** Give the memory back at once: a phone counts every canvas until it gets round to clearing up. */
+export function shut(c?: Painted | null): void { if (!c) return; if ('close' in c) c.close(); else c.width = c.height = 0; }
+const empty = (s: Kept) => { shut(s.body); shut(s.shade); };
 
-/** Lay a kept body at a place. */
+/** How the picture lies on the screen this frame: points to a pixel of the world, and where its corner is. */
+let view: { on: HTMLCanvasElement | null; scale: number; X: number; Y: number } = { on: null, scale: 0, X: 0, Y: 0 };
+export function facing(on: HTMLCanvasElement, scale: number, X: number, Y: number): void { view = { on, scale, X, Y }; }
+/** Lay a kept body at a place in the picture. */
 export function lay(g: CanvasRenderingContext2D, s: Kept, x: number, y: number, k = 1): void {
+  const { scale, X, Y } = view;
+  if (k === 1 && g.canvas === view.on && Math.abs(s.res - scale) < 0.0021) {
+    // Of the very size it is shown at: point for point.
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(s.body, Math.round((x - s.bw) * scale - X), Math.round((y - s.up) * scale - Y));
+    g.setTransform(scale, 0, 0, scale, -X, -Y);
+    return;
+  }
   g.drawImage(s.body, x - s.bw * k, y - s.up * k, s.bw * 2 * k, s.bh * k);
 }
 export function layShade(g: CanvasRenderingContext2D, s: Kept, x: number, y: number, k = 1): void {

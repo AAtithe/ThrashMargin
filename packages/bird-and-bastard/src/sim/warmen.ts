@@ -207,8 +207,10 @@ export function covered(s: GameState, node: number): boolean {
   const m = landOf(s);
   return towers(s).some(t => (g.shut || t.eat > 0) && distance(m, t.node, node) <= reachOf(t));
 }
-export function shutUp(s: GameState, danger: boolean): void {
+/** `stow`: in good time, so that the beasts and whatever can be carried came in first (`penned`, warfare.ts). */
+export function shutUp(s: GameState, danger: boolean, stow: boolean): void {
   s.guard!.shut = true;
+  s.guard!.stowed = stow;
   s.guard!.alert = s.tick + (danger ? 0 : FALSE_ALARM);
   downTools(s, busyHands(s));
 }

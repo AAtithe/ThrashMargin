@@ -20,6 +20,7 @@ import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEV
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
+import { adviceFor } from './Advice';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -94,6 +95,8 @@ interface Props {
   lead: (flag: number) => void;
   /** Take up a building to place it. */
   begin: (k: Kind) => void;
+  /** Whether the advice is on the screen above, and what it says is not to be said again. */
+  advised?: boolean;
 }
 
 /** Where the trouble really is, when a building waits for something nobody has in store: at whoever makes it, or in there being nobody. */
@@ -226,17 +229,23 @@ export function SidePanel(props: Props) {
       );
     }
   }
+  // What the card above is about is not said again below it.
+  const told = props.advised ? adviceFor(s).kept.now : null;
   // Six hungry cottages are one line with a count, not six lines.
-  const stuck = [...held.reduce((m, x) => { const had = m.get(x.text); if (had) had.n++; else m.set(x.text, { ...x, n: 1 }); return m; }, new Map<string, Bottleneck & { n: number }>()).values()];
+  const stuck = [...held.filter(x => !told?.more || x.id !== told.more.id || x.kind !== told.more.type).reduce((m, x) => { const had = m.get(x.text); if (had) had.n++; else m.set(x.text, { ...x, n: 1 }); return m; }, new Map<string, Bottleneck & { n: number }>()).values()];
   const story = s.setup.mode === 'story';
   return (
     <>
-      <h3 className="bb-rule">What is held up</h3>
-      <ul className="bb-lines" data-testid="stuck">
-        {stuck.length === 0 && <li>Nothing. Everybody has what they need.</li>}
-        {stuck.slice(0, 5).map(x => <li key={`${x.kind}${x.id}`}><button type="button" onClick={() => choose({ type: x.kind, id: x.id }, true)}>{x.n > 1 ? x.text.replace(':', ` (${x.n}):`) : x.text}</button></li>)}
-        {stuck.length > 5 && <li className="bb-soft">And {stuck.length - 5} more.</li>}
-      </ul>
+      {/* The rest is folded: a player told twelve things at once does none of them. */}
+      {stuck.length === 0 ? <ul className="bb-lines bb-rest" data-testid="stuck"><li>{told ? 'Nothing else is held up.' : 'Everybody has what they need.'}</li></ul> : (
+        <details className="bb-rest">
+          <summary>{told ? 'The rest that is held up' : 'What is held up'} <b>{many(stuck.reduce((n, x) => n + x.n, 0), 'thing')}</b></summary>
+          <ul className="bb-lines" data-testid="stuck">
+            {stuck.slice(0, 8).map(x => <li key={`${x.kind}${x.id}`}><button type="button" onClick={() => choose({ type: x.kind, id: x.id }, true)}>{x.n > 1 ? x.text.replace(':', ` (${x.n}):`) : x.text}</button></li>)}
+            {stuck.length > 8 && <li className="bb-soft">And {stuck.length - 8} more.</li>}
+          </ul>
+        </details>
+      )}
       <p className="bb-soft">Tap a building, a path or a flag to ask after it.</p>
       {s.setup.growth && (
         <>

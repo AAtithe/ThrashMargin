@@ -5,7 +5,7 @@
  * Nothing is clipped. Every mark has a place found once to lie in open water, and room there to drift in.
  */
 import { NOISE, STRIDE, TOP, noise, type Beck, type Ground } from './ground';
-import { stream, type Ctx } from './kit';
+import { kept, stream, type Ctx } from './kit';
 
 interface Eddy { x: number; y: number; /** The way the water runs. */ dx: number; dy: number; run: number; deep: number; seed: number }
 /** A patch of small waves, for one place in the river. */
@@ -148,9 +148,12 @@ export function drawWater(g: Ctx, ground: Ground, l: number, t: number, r: numbe
   }
   // Strokes are gathered by how strong they are, so the pen changes only a few times.
   const STEPS = 4;
-  const dark = Array.from({ length: STEPS }, () => new Path2D());
-  const pale = Array.from({ length: STEPS }, () => new Path2D());
-  const glint = new Path2D();
+  // And in short runs: the river is gone over from left to right, so a run of marks lies close together, and many small
+  // paths are far quicker to draw than one as wide as the screen.
+  const run = () => { let n = 0; const all = [new Path2D()]; return { all, next: () => { if (++n % 20 === 0) all.push(new Path2D()); return all[all.length - 1]; } }; };
+  const dark = Array.from({ length: STEPS }, run);
+  const pale = Array.from({ length: STEPS }, run);
+  const glint = run();
   let a = 0;
   let z = f.river.length;
   while (a < z) { const m = (a + z) >> 1; if (f.river[m].x < l - 30) a = m + 1; else z = m; }
@@ -174,28 +177,28 @@ export function drawWater(g: Ctx, ground: Ground, l: number, t: number, r: numbe
     const y = e.y + (e.dy * s + e.dx * side) * 0.9 + Math.sin(time * 1.7 + e.seed * 40) * 0.35;
     const len = (2 + c * 5) * Math.min(1, e.run / 9) * (0.6 + force * 0.4);
     const bow = 0.8 + c * 0.9;
-    const q = dark[step];
+    const q = dark[step].next();
     q.moveTo(x - e.dx * len, y - e.dy * len + 0.9);
     q.quadraticCurveTo(x, y - bow + 0.9, x + e.dx * len, y + e.dy * len + 0.9);
     if (c > 0.74) {
-      const w = pale[step];
+      const w = pale[step].next();
       w.moveTo(x - e.dx * len * 0.7, y - e.dy * len * 0.7);
       w.quadraticCurveTo(x, y - bow, x + e.dx * len * 0.6, y + e.dy * len * 0.6);
     }
     // Now and then the sun is caught for a moment.
-    if (!winter && c > 0.9 && p > 0.4 && p < 0.6) { const k = Math.sin((p - 0.4) * 5 * Math.PI) * 0.9; glint.moveTo(x + k, y); glint.ellipse(x, y - 0.4, k * 1.3, k * 0.45, 0, 0, 7); }
+    if (!winter && c > 0.9 && p > 0.4 && p < 0.6) { const k = Math.sin((p - 0.4) * 5 * Math.PI) * 0.9; const q = glint.next(); q.moveTo(x + k, y); q.ellipse(x, y - 0.4, k * 1.3, k * 0.45, 0, 0, 7); }
   }
   for (let k = 0; k < STEPS; k++) {
     const v = (k + 0.6) / STEPS;
     g.lineWidth = 1.5;
     g.strokeStyle = `rgba(8,24,32,${0.3 * v})`;
-    g.stroke(dark[k]);
+    for (const q of dark[k].all) g.stroke(q);
     g.lineWidth = 0.75;
     g.strokeStyle = `rgba(${sky},${0.42 * v})`;
-    g.stroke(pale[k]);
+    for (const q of pale[k].all) g.stroke(q);
   }
   g.fillStyle = 'rgba(255,248,222,.75)';
-  g.fill(glint);
+  for (const q of glint.all) g.fill(q);
 
   // A fish rises: two rings, widening and fading. None under winter's skin of ice.
   if (!winter) for (let i = a; i < f.river.length && f.river[i].x < r; i += 1) {
@@ -217,8 +220,8 @@ export function drawWater(g: Ctx, ground: Ground, l: number, t: number, r: numbe
   }
 
   // Foam: a collar on the upstream side of each stone and a tail below it that wavers.
-  const foam = new Path2D();
-  const thin = new Path2D();
+  const foam = run();
+  const thin = run();
   for (const s of ground.stones) {
     if (s.x < l - 20 || s.x > r + 20) continue;
     const y = TOP + s.y - ground.heightAt(s.x, s.y);
@@ -226,24 +229,26 @@ export function drawWater(g: Ctx, ground: Ground, l: number, t: number, r: numbe
     const k = 0.5 + 0.5 * Math.sin(time * 2.3 + s.seed);
     const w = Math.sin(time * 1.6 + s.seed * 1.7);
     const R = s.r * 1.08;
-    foam.moveTo(s.x - R * 0.2, y - R * 0.5);
-    foam.quadraticCurveTo(s.x - R * (1.25 + k * 0.12), y - R * 0.3, s.x - R * 0.75, y + R * (0.42 + k * 0.1));
+    const collar = foam.next();
+    const tail = thin.next();
+    collar.moveTo(s.x - R * 0.2, y - R * 0.5);
+    collar.quadraticCurveTo(s.x - R * (1.25 + k * 0.12), y - R * 0.3, s.x - R * 0.75, y + R * (0.42 + k * 0.1));
     for (const q of [-0.35, 0.45]) {
-      thin.moveTo(s.x + R * 0.95, y + R * q);
-      thin.bezierCurveTo(s.x + R * 1.8, y + R * q + w * 0.6, s.x + R * 2.4, y + R * q * 1.2 - w * 0.9, s.x + R * (3 + k * 0.9), y + R * q * 1.4 + w * 0.7);
+      tail.moveTo(s.x + R * 0.95, y + R * q);
+      tail.bezierCurveTo(s.x + R * 1.8, y + R * q + w * 0.6, s.x + R * 2.4, y + R * q * 1.2 - w * 0.9, s.x + R * (3 + k * 0.9), y + R * q * 1.4 + w * 0.7);
     }
   }
   g.lineWidth = 0.9;
   g.strokeStyle = 'rgba(214,224,222,.5)';
-  g.stroke(foam);
+  for (const q of foam.all) g.stroke(q);
   g.lineWidth = 0.6;
   g.strokeStyle = 'rgba(206,220,220,.26)';
-  g.stroke(thin);
+  for (const q of thin.all) g.stroke(q);
 
   // The becks: quick, and white where they drop.
-  const quick = new Path2D();
-  const shade = new Path2D();
-  const white = new Path2D();
+  const quick = run();
+  const shade = run();
+  const white = run();
   for (const beck of f.becks) for (let i = 0; i < beck.length; i++) {
     const e = beck[i];
     if (e.x < l - 20 || e.x > r + 20 || e.y < t - 30 || e.y > b + 30) continue;
@@ -256,24 +261,25 @@ export function drawWater(g: Ctx, ground: Ground, l: number, t: number, r: numbe
     const x = e.x + e.lean * p * 1.4 + side;
     const y = e.y + e.steep * p * 1.4;
     const n = swell * (0.2 + c * 0.45);
-    const w = fall > 0.32 ? white : c > 0.45 ? quick : shade;
+    const w = (fall > 0.32 ? white : c > 0.45 ? quick : shade).next();
     w.moveTo(x, y);
     w.quadraticCurveTo(x + e.lean * n * 0.5 + (c - 0.5), y + e.steep * n * 0.5, x + e.lean * n, y + e.steep * n);
   }
   g.lineWidth = 0.9;
   g.strokeStyle = 'rgba(8,22,28,.34)';
-  g.stroke(shade);
+  for (const q of shade.all) g.stroke(q);
   g.strokeStyle = `rgba(${sky},.3)`;
   g.lineWidth = 0.65;
-  g.stroke(quick);
+  for (const q of quick.all) g.stroke(q);
   g.strokeStyle = 'rgba(214,224,224,.4)';
   g.lineWidth = 1.1;
-  g.stroke(white);
+  for (const q of white.all) g.stroke(q);
   g.restore();
 }
 
 /** Three clouds, each a soft ragged shadow. Made small: they are only ever seen blurred. */
 let clouds: (HTMLCanvasElement | null)[] = [];
+kept.push(() => { clouds = []; waves.clear(); });
 const CW = 192;
 const CH = 112;
 function cloud(id: number): HTMLCanvasElement | null {

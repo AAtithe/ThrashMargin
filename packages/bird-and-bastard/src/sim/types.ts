@@ -239,7 +239,86 @@ export interface Account {
   since: string;
   /** What the year's raids cost, in a sentence. Left out in a year with none. */
   raids?: string;
+  /** What the head of the page shows and the stock and purse do not say (review.ts). Left out of accounts from before it was kept. */
+  review?: Review;
 }
+
+/** One decision, with what the books say came of it, and what that is put at in pence: below nought when it cost. */
+export interface Weighed {
+  text: string;
+  worth: number;
+}
+/** The year as the head of the account shows it, beside what the account itself says. */
+export interface Review {
+  /** Mean contentment at Michaelmas, 0 to 100, or -1 where there is no manor. */
+  heart: number;
+  /** Grown hands the lord could call on at Michaelmas, and how many of them stood without work on an ordinary day of the year. */
+  hands: number;
+  idle: number;
+  /** Loads eaten at table. The rest of what was used of food went to the oven, was burnt, or was lost. */
+  eaten: number;
+  /** Households that found no fuel in the winter. */
+  cold: number;
+  /** Grown people dead of the sickness, or by violence, and roofs burnt. */
+  dead: number;
+  burnt: number;
+  /** Decisions that can be measured, the weightiest first; at most four, and none when nothing stands out. */
+  did: Weighed[];
+  /** The year's record was begun part way through it. */
+  part?: boolean;
+}
+
+/**
+ * What the reeve jots down through the year so that he can say at Michaelmas what came of your orders (review.ts). Yours
+ * alone: a neighbour's dale has none. Nothing in the rules reads it, so it changes no play. An entry of the year before
+ * is kept one year more, marked `old`, because what is begun in summer has done nothing by Michaelmas.
+ */
+export interface YearBook {
+  /** The tick it was begun. */
+  from: number;
+  /** Things numbered from `first` were begun this year, and from `before` this year or last. */
+  first: number;
+  before: number;
+  /** Loads made by each building of that age: [building, good, loads]. */
+  made: [number, number, number][];
+  /** Workplaces begun last year that stood finished at Michaelmas, and so had the whole of this year to make something. */
+  stood: number[];
+  eaten: number;
+  cold: number;
+  dead: number;
+  burnt: number;
+  /** Looks round, and the sums over them of hands without work, hands at the levy, and hands shut behind gates. */
+  looks: number;
+  hands: number;
+  free: number;
+  levy: number;
+  shut: number;
+  /** Households taken in by cottages of that age, and by a second hearth in a raised one: [households, hands, hands times ticks]. */
+  taken: [number, number, number];
+  raised: [number, number, number];
+  /** Dealt with the packmen, to the penny: [good, loads sold, pence, loads bought, pence]. */
+  dealt: [number, number, number, number, number][];
+  /** Manors held when last looked at. */
+  holds: number[] | null;
+  notes: YearNote[];
+}
+export type YearNote = { old?: true } & (
+  /** Land: what was paid for it, when it became yours (0 until it does), and the first number no building found there has. */
+  | { k: 'land'; manor: number; how: Way | ''; paid: number; at: number; till: number }
+  /** Terms given to a household. */
+  | { k: 'let'; id: number }
+  /** Wages or rents as they stood before you changed them, and what the change has come to. */
+  | { k: 'wage'; was: Wage; more: number }
+  | { k: 'rent'; was: Rent }
+  /** A first order to sell a good, or to buy one. */
+  | { k: 'sell' | 'buy'; good: number }
+  | { k: 'gift'; to: number; pence: number; favour: number }
+  | { k: 'wed'; to: number; pence: number; got: number }
+  | { k: 'raid' | 'suit' | 'called' | 'gates'; n: number }
+  | { k: 'road'; shut: boolean }
+  /** The path the reeve named last year, and what has become of it: its number, or its parts' numbers. */
+  | { k: 'path'; ids: number[]; was: number; how: '' | 'flags' | 'stone' }
+);
 
 export type Tone = 'good' | 'bad' | 'plain';
 export interface News {
@@ -302,6 +381,8 @@ export interface GameState {
   idle: IdleLine[];
   since: Snapshot;
   accounts: Account[];
+  /** What the reeve has noted since Michaelmas for the year's review. Left out of a neighbour's dale, and of a save from before it. */
+  year?: YearBook;
   /** 0 hamlet, 1 township, 2 village, 3 market town, 4 honour. Never goes back. */
   tier: number;
   ponies: number;
@@ -348,6 +429,8 @@ export interface Guard {
   posture: Posture;
   /** People and stock are in the tower: nothing is worked while they are. */
   shut: boolean;
+  /** They were shut in good time, with the beasts and whatever could be carried inside. Told of the last time they were shut, and no matter while they are open. */
+  stowed?: boolean;
   /** How well the dale shoots, 0 to 100. It grows by the year at the butts, and never in a hurry. */
   practice: number;
   /** The dead in all, and buildings lost to fire. */

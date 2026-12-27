@@ -64,6 +64,8 @@ export const reachOf = (b: Building): number => 12 + b.level * 3;
 /** Ticks the gates stay shut after the last raider was seen coming, and how long when nobody was in sight at all. */
 export const ALL_QUIET = 100;
 export const FALSE_ALARM = 400;
+/** Said when they are shut in good time. */
+export const STOWED = ' The beasts are in the yard, and whatever could be carried is under the roof.';
 /** Loads of food carried in when a siege begins, for each level. */
 export const LARDER = 10;
 /** No tower yields sooner than this, however bare it is. */
@@ -76,9 +78,10 @@ export const FLEE = 14;
 export const LIFT_TICKS = 140;
 export const BURN_TICKS = 180;
 export const GATHER_TICKS = 60;
-/** Loads carried off, or beasts driven, by so many men in all, and the most out of any one place. */
+/** Loads and beasts so many men will be burdened with in all, before they turn for home. */
 export const laden = (men: number): number => men * 2;
-export const carries = (men: number): number => men;
+/** Loads carried off out of any one place: a pony takes one, and two men on foot take one between them, for it is a long way over the fell. */
+export const carries = (men: Men): number => men.horse + Math.ceil((men.bill + men.bow) / 2);
 /** Where nobody stirs against them, raiders go on from door to door: so many places, each within so many steps of the last. */
 export const DOORS = 3;
 export const NEXT_DOOR = 16;
@@ -92,8 +95,13 @@ export const CHOSEN = 15;
 export const DRIVEN_IN = 450;
 /** What a beast is worth on the hoof, in ticks of a vaccary's work: what is lost there is what is gained elsewhere. */
 export const BEAST_TICKS = 170;
+/** A beacon alight so many ticks tells raiders they are looked for. Where the dale could put enough men in their way to turn them back, so many in a hundred do not wait to see it done. */
+export const LOOKED_FOR = 240;
+export const THINK_AGAIN = 70;
 /** Raiders come for stock and not for a battle: they go home from anything stronger than this many hundredths of themselves. */
 export const NERVE = 175;
+/** What is called against them where there is time to call it: enough to be let alone. */
+export const PLENTY = 180;
 /** With a tower to go to, men stand only when they are so many hundredths of what is coming. Without one, when they are its match. */
 export const STAND_AT = 120;
 /** A neighbour with no tower turns out for his own byre against rather more than himself. Yours do not, unasked: that is for you to say. */

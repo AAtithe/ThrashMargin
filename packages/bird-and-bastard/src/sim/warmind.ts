@@ -4,15 +4,18 @@ import { mapFor } from './maps';
 import { inStore } from './logistics';
 import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
-import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
+import { nodeOf, paceOf, penned, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { ALL_QUIET, MEN_A_LOAD, count, STAND_AT, TURN_OUT, noMen } from './warrules';
+import { ALL_QUIET, DRIVEN_IN, MEN_A_LOAD, PLENTY, count, STAND_AT, STOWED, TURN_OUT, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
 export const GATES = 90;
 /** Ticks in hand when men are called to stand somewhere. */
 export const IN_HAND = 80;
+
+/** Raiders nearer than this to what they came for are too near for anybody to be called against them. */
+export const LATE = 40;
 
 /** So many men, armed as well as the stores allow: horse, then bills, then bows. */
 export function pickMen(d: GameState, n: number): Men {
@@ -32,6 +35,19 @@ export function enough(s: GameState, side: Side, d: GameState, need: number, nod
   const most = side === 0 ? canCall(d) : Math.ceil(canCall(d) / 2);
   for (let n = 2; n <= most; n += 2) { men = pickMen(d, n); if (strengthOf(s, side, men, node) >= need) break; }
   return men;
+}
+
+/**
+ * Whom a house calls against raiders: half as strong again as they are. With a beacon's warning there is time to call a few
+ * more, so that they are too many to come at and nobody need die of it; but only where that many are to be had.
+ */
+export function against(s: GameState, side: Side, d: GameState, foe: number, out: number, post: number, warned: boolean): Men {
+  if (warned) {
+    const need = Math.ceil((foe * PLENTY) / 100) - out;
+    const men = enough(s, side, d, need, post);
+    if (strengthOf(s, side, men, post) >= need) return men;
+  }
+  return enough(s, side, d, Math.floor((foe * 15) / 10) - out, post);
 }
 
 /** Ticks until a band is where it is going. */
@@ -109,8 +125,8 @@ function answer(t: Turn, i: Side, b: Band): void {
   const shut = () => {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
-    shutUp(t.dale(i), true);
-    if (i === 0) tell(s, sheltered(t.peek(0)).says);
+    shutUp(t.dale(i), true, i === 0 && g.posture === 'hide' && b.stage !== 'work');
+    if (i === 0) tell(s, `${sheltered(t.peek(0)).says}${penned(t.peek(0)) ? STOWED : ''}`);
   };
   if (i === 0 && g.posture === 'hide' && towers(d).length) return shut();
   // Men of yours already under arms stand where you put them, the hall if you have not said.
@@ -119,9 +135,9 @@ function answer(t: Turn, i: Side, b: Band): void {
   // Those out after them already are counted: nobody is called to do again what is being done.
   const out = s.war!.bands.filter(x => x.side === i && x.aim === 'chase' && x.target === b.id && x.stage !== 'home').reduce((n, x) => n + strengthOf(s, i, x.men, post), 0);
   if (out >= foe) return;
-  const men = enough(s, i, d, Math.floor((foe * 15) / 10) - out, post);
+  const men = against(s, i, d, foe, out, post, s.tick - b.seen + ticksLeft(s, b) >= DRIVEN_IN);
   const have = strengthOf(s, i, men, post) + out;
-  const late = b.stage === 'work' || ticksLeft(s, b) < 40;
+  const late = b.stage === 'work' || ticksLeft(s, b) < LATE;
   // Men are not called from their work to stand about: when they are wanted, and a little over, and not the moment a beacon is lit.
   const wanted = 30 + muster(s, d, post) + IN_HAND;
   if (b.stage === 'out' && ticksLeft(s, b) > wanted) return;

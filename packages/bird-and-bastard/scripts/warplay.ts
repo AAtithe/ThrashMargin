@@ -5,6 +5,7 @@
  *   ready:    butts, a beacon and a tower as it can spare them, and a few arms; answers by posture; settles its feuds.
  *   blind:    ready, but for the beacon.
  *   lookout:  a beacon and nothing else. plain: not even that; both stand if they can, as a dale does that has not been told otherwise.
+ *   hider:    ready, but shuts up in the tower once there is one, whoever is coming.
  *   raider:   ready, and rides out against a neighbour whenever the chance looks good.
  */
 import { growTurn } from '../src/sim/plan';
@@ -14,10 +15,11 @@ import { WAR_BUILDINGS, YEAR, seasonOf } from '../src/sim/rules';
 import { count, feudWith, levyForecast, mostMen, noMen, raidForecast, raidTargets, termsOf } from '../src/sim/war';
 import type { GameAction, GameState, Kind, Memo, Men } from '../src/sim/types';
 import { inStore } from '../src/sim/logistics';
+import { foodInStore } from '../src/sim/tick';
 import { build } from './bot';
 import { landTurn } from './realm';
 
-export type Way = 'careless' | 'ready' | 'raider' | 'blind' | 'lookout' | 'plain';
+export type Way = 'careless' | 'ready' | 'raider' | 'blind' | 'lookout' | 'plain' | 'hider';
 /** So many men, bills before bows. */
 export function muster(s: GameState, n: number): Men {
   const most = mostMen(s);
@@ -32,13 +34,16 @@ export function warTurnOf(s: GameState, way: Way, memo: Memo): GameState {
   const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
   if (way === 'careless') { order({ type: 'POSTURE', posture: 'none' }); return s; }
   // Told to stand, they shut the gates by themselves when there are not the men or the arms to stand with.
-  if (s.guard!.posture !== 'stand') order({ type: 'POSTURE', posture: 'stand' });
+  const posture = way === 'hider' && s.buildings.some(b => b.kind === 'pele' && b.up) ? 'hide' : 'stand';
+  if (s.guard!.posture !== posture) order({ type: 'POSTURE', posture });
   const poor = way === 'lookout' || way === 'plain';
   if (poor) { if (way === 'lookout' && s.tier > 0 && !s.buildings.some(b => b.kind === 'watch') && homesIn(s) >= 18 && s.tick > 5.5 * YEAR && inStore(s, 'timber') >= 10 && inStore(s, 'stone') >= 6) s = build(s, 'watch', true); return s; }
   // Butts as soon as there is a township, for they take years. Then a beacon, and a tower when a tower's stone can be spared.
   const h = homesIn(s);
   const has = (k: Kind) => s.buildings.some(b => b.kind === k);
-  if (s.tier > 0 && !s.guard!.shut && !s.buildings.some(b => !b.up && WAR_BUILDINGS.includes(b.kind))) {
+  // Nobody builds a tower on an empty belly: stone, silver and the packmen's room are for bread until there is some.
+  const fed = foodInStore(s) * 2 >= h;
+  if (fed && s.tier > 0 && !s.guard!.shut && !s.buildings.some(b => !b.up && WAR_BUILDINGS.includes(b.kind))) {
     if (!has('butts') && inStore(s, 'timber') >= 8) s = build(s, 'butts', true);
     else if (!has('watch') && h >= 18 && s.tick > 5.5 * YEAR && inStore(s, 'timber') >= 10 && inStore(s, 'stone') >= 6 && way !== 'blind') s = build(s, 'watch', true);
     else if (!has('pele') && h >= 22) {
@@ -71,7 +76,7 @@ export function warTurnOf(s: GameState, way: Way, memo: Memo): GameState {
 }
 export function playWar(s: GameState, until: number, way: Way, memo: Memo = {}, each?: (s: GameState) => boolean | void, every = 100): GameState {
   while (s.status === 'active' && s.tick < until) {
-    if (s.tick % 100 === 0) s = warTurnOf(landTurn(growTurn(s, memo)), way, memo);
+    if (s.tick % 100 === 0) s = warTurnOf(landTurn(growTurn(s, memo, 100, true)), way, memo);
     s = processAction(s, { type: 'ADVANCE', ticks: every });
     if (each?.(s)) break;
   }

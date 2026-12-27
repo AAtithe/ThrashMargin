@@ -6,7 +6,7 @@
  * Soft shapes are painted once on small canvases and drawn many times: a gradient made afresh for every puff is what
  * makes smoke dear.
  */
-import { stream, type Ctx } from './kit';
+import { kept, stream, type Ctx } from './kit';
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
@@ -21,6 +21,7 @@ const hash = (a: number, b: number): number => {
 };
 
 const sprites = new Map<string, HTMLCanvasElement>();
+kept.push(() => { sprites.clear(); delete layers.tone; delete layers.edge; });
 function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   let c = sprites.get(key);
   if (!c) {
@@ -387,18 +388,30 @@ const rgba = (c: number[], k = 1): string => `rgba(${c.slice(0, 3).map(Math.roun
 
 /**
  * The light over everything, laid on last in screen pixels. `through` (0 to 1, how much of the season has gone) carries
- * it on toward the next, halfway by its end, and from 1 to 1.4 the rest of the way as the season turns. It is painted small, kept, and stretched over the screen.
+ * it on toward the next, halfway by its end, and from 1 to 1.4 the rest of the way as the season turns.
  */
 export function drawLight(g: Ctx, w: number, h: number, season: number, t: number, through = 0.4): void {
   const p = Math.round(ease((clamp(through, 0, 1.4) - 0.6) / 0.8) * 24);
   const a = LIGHT[((season % 4) + 4) % 4];
   const b = LIGHT[(season + 1) % 4];
   const now = (k: 'sun' | 'mid' | 'dusk' | 'edge') => a[k].map((v, i) => v + ((b[k][i] - v) * p) / 24);
-  const layer = (kind: string, draw: (q: CanvasRenderingContext2D) => void) => sprite(`light/${kind}/${season}/${p}`, 240, 150, q => {
-    // Only the latest few are worth keeping.
-    for (const k of [...sprites.keys()].filter(k => k.startsWith(`light/${kind}`)).slice(0, -1)) sprites.delete(k);
+  // Kept at the very size of the screen: fitting a small picture to it, or reckoning it afresh, costs three times as much every frame. Only on a large sharp screen are they kept small.
+  const m = g.getTransform().a;
+  let [ew, eh] = [Math.round(w * m), Math.round(h * m)];
+  if (ew * eh > 2.6e6) [ew, eh] = [240, 150];
+  const key = `${season}/${p}/${ew}/${eh}`;
+  const layer = (kind: 'tone' | 'edge', draw: (q: CanvasRenderingContext2D) => void): HTMLCanvasElement => {
+    const old = layers[kind];
+    if (old?.key === key) return old.c;
+    const c = old?.c ?? document.createElement('canvas');
+    c.width = ew;
+    c.height = eh;
+    const q = c.getContext('2d')!;
+    q.scale(ew / 240, eh / 150);
     draw(q);
-  });
+    layers[kind] = { key, c };
+    return c;
+  };
   const tone = layer('tone', q => {
     const l = q.createLinearGradient(0, 0, 240, 150);
     l.addColorStop(0, rgba(now('sun')));
@@ -408,7 +421,7 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
     q.fillRect(0, 0, 240, 150);
   });
   const edge = layer('edge', q => {
-    q.setTransform(1, 0, 0, 0.66, 0, 0);
+    q.scale(1, 0.66);
     const e = q.createRadialGradient(118, 108, 78, 120, 113, 176);
     e.addColorStop(0, rgba(now('edge'), 0));
     e.addColorStop(0.5, rgba(now('edge'), 0.26));
@@ -417,12 +430,17 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
     q.fillRect(0, 0, 240, 228);
   });
   const was = g.globalAlpha;
-  g.imageSmoothingEnabled = true;
+  const at = g.getTransform();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const [W, H] = [w * m, h * m];
+  const put = (c: HTMLCanvasElement) => { if (Math.abs(c.width - W) < 1.5 && Math.abs(c.height - H) < 1.5) g.drawImage(c, 0, 0); else g.drawImage(c, 0, 0, W, H); };
   // The day is never quite even: thin cloud passes over the sun.
   g.globalAlpha = was * (0.93 + 0.07 * Math.sin(t * 0.09));
   g.globalCompositeOperation = 'soft-light';
-  g.drawImage(tone, 0, 0, w, h);
+  put(tone);
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = was;
-  g.drawImage(edge, 0, 0, w, h);
+  put(edge);
+  g.setTransform(at);
 }
+const layers: Partial<Record<'tone' | 'edge', { key: string; c: HTMLCanvasElement }>> = {};

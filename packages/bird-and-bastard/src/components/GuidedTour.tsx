@@ -9,6 +9,8 @@
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../lib/Kit';
+import { insets } from './dialog';
+import { homesIn } from '../sim/growth';
 import { network } from '../sim/route';
 import type { GameState, Kind } from '../sim/types';
 import type { View } from '../game/scene';
@@ -25,8 +27,8 @@ export interface TourScreen {
 }
 interface Step {
   id: string;
-  title: string;
-  body: string;
+  title: string | ((s: GameState) => string);
+  body: string | ((s: GameState) => string);
   /** What to ring. Where there are several, the first that is on the screen: a list may have been shut again. */
   target: string | readonly string[] | null;
   manual: boolean;
@@ -36,16 +38,16 @@ const cutters = (s: GameState) => s.buildings.filter(b => b.kind === 'woodcutter
 const joined = (s: GameState) => { const d = network(s).to(s.buildings[0].flag); return cutters(s).filter(b => d.has(b.flag)).length; };
 
 export const STEPS: Step[] = [
-  { id: 'welcome', title: 'Austhwaite, Lady Day 1345', body: 'You have married its heiress. The dale is a hall, a farm and six households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.', target: null, manual: true },
-  { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked and a red one is not. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
+  { id: 'welcome', title: s => (s.setup.mode === 'story' ? 'Austhwaite, Lady Day 1345' : s.name), body: s => `${s.setup.mode === 'story' ? 'You have married its heiress. ' : ''}The dale is a hall, a farm and ${homesIn(s) === 6 ? 'six' : homesIn(s)} households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.`, target: null, manual: true },
+  { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked, an amber one waits, and a red one has stopped. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
   { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. The pictures here are the trades. Open Timber.', target: '[data-testid="rail-timber"]', manual: false, done: n => n.building === 'timber' || n.placing !== null },
   { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: ['[data-build="woodcutter"]', '[data-testid="rail-timber"]'], manual: false, done: n => n.placing === 'woodcutter' },
   { id: 'place', title: 'Where he can reach the trees', body: 'White marks show where he may live. This spot stands by a good wood. Tap it.', target: '[data-testid="map-target"]', manual: false, done: (n, a) => cutters(n.s).length > cutters(a.s).length },
   { id: 'path', title: 'Give him a path', body: 'A building without a path gets nothing and sends nothing. You could tap any flag or path to lead one there. This button takes the quickest way.', target: '[data-testid="join"]', manual: false, done: (n, a) => joined(n.s) > joined(a.s) },
   { id: 'watch', title: 'Watch it come', body: 'A carrier brings the timber from the hall, flag to flag. A builder walks out after it. Press Fast if you like.', target: '[data-testid="speed"]', manual: false, done: n => cutters(n.s).some(b => b.up) },
-  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. When a sentence is red, that is where to look first.', target: '[data-testid="side"]', manual: true },
+  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. With nothing chosen, the card at its head says what to put right first, and does it for you.', target: '[data-testid="side"]', manual: true },
   { id: 'load', title: 'Find the bottleneck', body: 'This view paints every path by how hard its carrier works. Wide and red cannot keep up. Turn it on.', target: '[data-testid="view-load"]', manual: false, done: (n, a) => n.view === 'load' && a.view !== 'load' },
-  { id: 'finish', title: 'The dale is yours', body: 'Next: a sawpit, then a mill by the beck and a bakehouse, all before the harvest. Peat too, for the winter. Each new cottage brings more hands, and every hand is needed.', target: null, manual: true },
+  { id: 'finish', title: 'The dale is yours', body: 'You need a sawpit, a mill by the beck and a bakehouse before the harvest, and peat before the winter. Each new cottage brings more hands, and every hand is needed.', target: null, manual: true },
 ];
 
 export function tourDone(id: string): boolean {
@@ -105,18 +107,20 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
   }, [finished, index, setIndex]);
 
   if (!step || hidden || index === null) return null;
+  const words = (t: string | ((s: GameState) => string)) => (typeof t === 'string' ? t : t(screen.s));
   const last = index === STEPS.length - 1;
   const end = () => { markDone(screen.s.id); setIndex(null); };
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const width = Math.min(340, vw - 24);
+  const edge = insets();
+  const vw = window.innerWidth - edge.right;
+  const vh = window.innerHeight - edge.bottom;
+  const width = Math.min(340, vw - edge.left - 24);
   const place = (): CSSProperties => {
-    if (!step.target || !rect) return { left: (vw - width) / 2, top: Math.max(12, (vh - tall) / 2) };
-    const left = Math.max(12, Math.min(vw - width - 12, rect.left + rect.width / 2 - width / 2));
+    if (!step.target || !rect) return { left: (vw + edge.left - width) / 2, top: Math.max(edge.top + 12, (vh - tall) / 2) };
+    const left = Math.max(edge.left + 12, Math.min(vw - width - 12, rect.left + rect.width / 2 - width / 2));
     if (rect.top + rect.height + 14 + tall < vh - 8) return { left, top: rect.top + rect.height + 14 };
-    if (rect.top - 14 - tall > 8) return { left, top: rect.top - 14 - tall };
+    if (rect.top - 14 - tall > edge.top + 8) return { left, top: rect.top - 14 - tall };
     // No room above or below: beside it.
-    return { left: rect.left > width + 24 ? rect.left - width - 14 : Math.min(vw - width - 12, rect.left + rect.width + 14), top: Math.max(12, Math.min(vh - tall - 12, rect.top)) };
+    return { left: rect.left > width + 24 ? rect.left - width - 14 : Math.min(vw - width - 12, rect.left + rect.width + 14), top: Math.max(edge.top + 12, Math.min(vh - tall - 12, rect.top)) };
   };
   return (
     <>
@@ -125,15 +129,15 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
       <div
         ref={card}
         role="dialog"
-        aria-label={step.title}
+        aria-label={words(step.title)}
         className="bb-panel bb-tour"
         data-tour-step={step.id}
         data-tour-target={ringed ?? undefined}
         data-tour-manual={step.manual ? '' : undefined}
         style={{ position: 'fixed', zIndex: 60, width, padding: 16, borderRadius: 8, boxShadow: '0 6px 26px rgba(0, 0, 0, 0.5)', ...place() }}
       >
-        <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{step.title}</h2>
-        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{step.body}</p>
+        <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{words(step.title)}</h2>
+        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{words(step.body)}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {step.manual && <Button tone="primary" data-testid="tour-next" onClick={() => (last ? end() : setIndex(index + 1))}>{last ? 'Begin' : index === 0 ? 'Show me' : 'Next'}</Button>}
           {!last && <Button tone="quiet" data-testid="tour-skip" onClick={end}>Skip the tour</Button>}
