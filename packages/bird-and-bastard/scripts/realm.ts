@@ -42,6 +42,7 @@ export function landTurn(s: GameState): GameState {
 
 export function playRealm(s: GameState, until: number, memo: Memo, each?: (s: GameState) => void): GameState {
   while (s.status === 'active' && s.tick < until) {
+    if (s.war && (s.war.reports.length || s.war.feuds.length)) memo.raided = s.tick;
     s = landTurn(growTurn(s, memo));
     s = processAction(s, { type: 'ADVANCE', ticks: 100 });
     each?.(s);

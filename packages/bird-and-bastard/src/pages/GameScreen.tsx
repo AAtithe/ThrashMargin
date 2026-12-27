@@ -14,6 +14,9 @@ import { SupplyStrip } from '../components/Supply';
 import Radar, { type RadarView } from '../components/Radar';
 import { AccountSheet, ManorPanel } from '../components/Manor';
 import { ValleyPanel } from '../components/Valley';
+import { GuardPanel, Reckoning, WarStrip, onPlace, placeAt, useAlarms } from '../components/War';
+import { bandNode, upper } from '../components/warwords';
+import { sheltered, underArms, wouldSee } from '../sim/war';
 import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
@@ -81,6 +84,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [group, setGroup] = useState('timber');
   const building = GROUPS.some(g => g.id === panel);
   const narrow = useNarrow();
+  const finger = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []) || narrow;
   // On a phone the console and the small map are put away until they are wanted.
   const [sheet, setSheet] = useState(false);
   const [charted, setCharted] = useState(false);
@@ -88,10 +92,17 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const lastAccount = state.accounts.length ? state.accounts[state.accounts.length - 1].tick : 0;
   const readAccount = useRef(lastAccount);
   const [account, setAccount] = useState(false);
-  useEffect(() => { if (lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount]);
   const [placing, setPlacing] = useState<Kind | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // Raids and feuds: choosing where the men stand, the levy opened within the Guard panel, and the place last looked at.
+  const [posting, setPosting] = useState(false);
+  const [levy, setLevy] = useState(false);
+  const [ring, setRing] = useState<{ node: number; band?: number; n: number } | null>(null);
+  const [told, setTold] = useState(false);
+  const screen = useRef<HTMLDivElement>(null);
+  const speedNow = useRef(speed);
+  speedNow.current = speed;
   const [said, setSaid] = useState<{ text: string; n: number }>({ text: '', n: 0 });
   const [tour, setTour] = useState<number | null>(() => (state.setup.mode === 'story' && state.tick === 0 && !tourDone(state.id) ? 0 : null));
   const dale = useRef<DaleHandle>(null);
@@ -103,7 +114,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const choice = state.chapter.stage === 'warned' && state.chapter.choice === null;
   const [closed, setClosed] = useState(false);
   const over = state.status === 'ended' && !closed;
-  const held = choice || account || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
+  const held = choice || account || told || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
@@ -148,9 +159,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setSheet(false);
     setCharted(false);
     if (GROUPS.some(g => g.id === id)) setGroup(id);
+    setLevy(false);
     setPanel(p => (p === id ? null : id));
   };
-  const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); }, []);
+  const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); setPosting(false); }, []);
   const lead = useCallback((flag: number) => {
     const f = latest.current.flags.find(x => x.id === flag);
     if (!f) return;
@@ -183,11 +195,17 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     if (!f && !r) { setFrom(end); setHover(null); } else { stopAiming(); if (f && reached.has(f.id)) say('The path is laid.'); }
   };
 
-  const onTap = (node: number, hit: Picked) => {
+  const onTap = (node: number, hit: Picked, touch = false) => {
     const s = latest.current;
+    if (posting) {
+      if (act({ type: 'POST', node })) { stopAiming(); say(`They are on their way to ${placeAt(latest.current, node)}.`); }
+      return;
+    }
     if (placing) {
       const no = siteProblem(map, occupied(s), s, placing, node);
       if (no) { say(no); return; }
+      // How far a beacon would see is what it is chosen by, and a finger shows nothing until it touches: the first touch tells it.
+      if (touch && placing === 'watch' && hover !== node) { setHover(node); return; }
       if (!act({ type: 'PLACE', kind: placing, node })) return;
       // Straight on to its path, from the flag at its door.
       const door = occupied(s).flag.get(doorNode(node, map.w));
@@ -211,11 +229,75 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setSheet(!!now);
   };
 
+  /** Show a place, or a band where it stands now, and ring it for a moment. On a phone the panels stand aside. */
+  const see = (node: number, band?: number, /** The panel stays, and on a phone hides the place anyway. */ stay = false) => {
+    if (node < 0 || (stay && narrow)) return;
+    if (narrow) { setPanel(null); setSheet(false); }
+    const s = latest.current;
+    // Where a fight is drawn, whoever was asked for. The panel that was open is gone by the next frame.
+    const f = s.war?.fights.find(x => x.node === node || (band !== undefined && (x.a === band || x.b === band)));
+    window.requestAnimationFrame(() => dale.current?.look(f?.node ?? node, !!f));
+    setRing(r => ({ node, band, n: (r?.n ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!ring) return;
+    const t = window.setTimeout(() => setRing(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [ring]);
+  const post = () => { setPanel(null); setSheet(false); setCharted(false); setPicked(null); setPosting(true); say(''); dale.current?.focus(); };
+  const callMen = () => { stopAiming(); setSheet(false); setCharted(false); setPanel('guard'); setLevy(true); window.requestAnimationFrame(() => screen.current?.querySelector<HTMLElement>('.bb-build')?.focus()); };
+
+  // Trouble, for the rest of the screen to make room for: a fight of yours above all, then anybody coming or at your door.
+  const sighted = useAlarms(state);
+  const mine = state.war?.fights.filter(f => f.sideA === 0 || f.sideB === 0) ?? [];
+  const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
+  // The reeve waits with his account until nobody is at the door.
+  useEffect(() => { if (!trouble && lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount, trouble]);
+  /** What of the map lies under a panel, and under what stands along its foot. */
+  const covered = useCallback(() => {
+    const el = screen.current;
+    if (!el) return { left: 0, foot: 0 };
+    const [map, strip, foot, over] = ['.bb-map', '.bb-strip', '.bb-foot', '.bb-build'].map(q => el.querySelector<HTMLElement>(q));
+    const small = window.matchMedia(NARROW).matches;
+    const down = el.dataset.aiming !== undefined || !foot;
+    const wide = map?.clientWidth ?? 0;
+    // The account of a fight stands in one corner of a wide screen, and across the whole foot of a narrow one.
+    const card = el.querySelector<HTMLElement>('.bb-reckoning');
+    const beside = !small && wide > 900;
+    const left = beside ? Math.max(over ? over.offsetLeft + over.offsetWidth : 0, card && !down ? card.offsetLeft + card.offsetWidth : 0) : 0;
+    return { left, foot: down ? 0 : small ? foot.offsetHeight : el.dataset.trouble === 'fight' ? 0 : (strip?.offsetHeight ?? 0) + (beside ? 0 : card?.offsetHeight ?? 0) };
+  }, []);
+  // A fight that begins where you are looking is brought clear of whatever lies over the map.
+  const joined = mine.map(f => `${f.node}/${f.a}/${f.b}`).join();
+  const aiming = placing !== null || posting || from !== null;
+  const busyHand = useRef(aiming);
+  busyHand.current = aiming || panel !== null;
+  const opened = useRef(false);
+  useEffect(() => {
+    const first = !opened.current;
+    opened.current = true;
+    if (!joined) return;
+    const node = Number(joined.split('/')[0]);
+    const t = window.setTimeout(() => { if (!busyHand.current && dale.current?.within(node)) dale.current.look(node, true); }, first ? 700 : 80);
+    return () => window.clearTimeout(t);
+  }, [joined]);
+  // When the button that had the keyboard is gone with what it did, the keyboard goes to what is there now, and not back to the top.
+  const last = useRef<HTMLElement | null>(null);
+  const lastIn = useRef(false);
+  useEffect(() => {
+    if (last.current && !last.current.isConnected && document.activeElement === document.body && !screen.current?.querySelector('[aria-modal]')) {
+      last.current = null;
+      const to = (lastIn.current && screen.current?.querySelector<HTMLElement>('.bb-war button:not([disabled])')) || screen.current?.querySelector<HTMLElement>('.bb-build');
+      if (to) to.focus({ preventScroll: true }); else dale.current?.focus();
+    }
+  });
+  const slow = useCallback(() => { if (speedNow.current <= 1) return false; setSpeed(1); return true; }, []);
+
   /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
   const begin = (k: Kind) => {
     const at = spotFor(state, k, 70);
     if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
-    setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k);
+    setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k); say('');
     dale.current?.show(at);
   };
 
@@ -249,15 +331,16 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, select, textarea')) return;
-      if (e.key === 'Escape') { if (placing || from !== null) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
+      if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
       if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setSpeed(x => (x ? 0 : 1)); }
       if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
+      if (e.key.toLowerCase() === 'g' && latest.current.guard) toggle('guard');
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placing, from, posting, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const overlay: Overlay = { view, picked, placing, from, way, hover };
+  const overlay: Overlay = { view, picked, placing, from, way, hover, posting };
   const all = totalHands(state);
   const busy = Math.min(all, busyHands(state));
   const homes = households(state);
@@ -277,7 +360,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   );
 
   return (
-    <div className="bb-game" data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
         <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
         <h1 title={state.name}>{state.name}</h1>
@@ -285,7 +368,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         <ul className="bb-people" aria-label="People and silver">
           {state.setup.manor && <li data-testid="silver">{money(silver)}<span className="kit-sr-only"> in silver</span></li>}
           <li>{homes} <small>{homes === 1 ? 'household' : 'households'}</small></li>
-          {narrow && <li>{busy} <small>of {all} hands at work</small></li>}
+          {narrow && <li>{state.guard?.shut ? <small>Nobody at work</small> : <>{busy} <small>of {all} hands at work</small></>}</li>}
         </ul>
         {!narrow && (
           <div className="bb-tools">
@@ -302,6 +385,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         </div>
       </header>
       {narrow && saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+      {state.war && state.guard && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
       <div className="bb-body">
         <Rail
           state={state}
@@ -319,6 +403,11 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             <>
               {state.setup.manor && <RailButton name="Manor" art="hall" on={panel === 'manor'} onClick={() => toggle('manor')} testid="manor-open" />}
               {state.realm && <RailButton name="Valley" art="chapel" on={panel === 'valley'} onClick={() => toggle('valley')} testid="valley-open" />}
+              {state.guard && state.war && (
+                <RailButton name="Guard" on={panel === 'guard'} bad={state.guard.shut} onClick={() => toggle('guard')} testid="guard-open">
+                  <svg viewBox="0 0 52 37" width="52" height="37" aria-hidden="true" className="bb-guard-art"><path d="M12 33 37 8M40 33 15 8" /><path d="M37 8c-3-1-3.5-3.5-2.5-6 1 1.700 2.5 2.200 4.5 2 3 0 4.700 2 4.300 5-2-1.600-4-1.700-6.300-1zM15 8c3-1 3.5-3.5 2.5-6-1 1.700-2.5 2.200-4.5 2-3 0-4.700 2-4.300 5 2-1.600 4-1.700 6.300-1z" /><path d="M20 15h12v7c0 5-3 8-6 9.5-3-1.5-6-4.5-6-9.5z" /></svg>
+                </RailButton>
+              )}
             </>
           )}
         />
@@ -330,8 +419,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             </section>
           )}
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
-          {panel === 'valley' && state.realm && <section className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} /></section>}
-          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : null} onTap={onTap} onHover={setHover} />
+          {panel === 'valley' && state.realm && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} call={callMen} /></section>}
+          {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} /></section>}
+          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} />
           <div className="bb-glass">
             <div className="bb-group bb-views bb-oak" role="group" aria-label="What to show">
               {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
@@ -343,9 +433,15 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <Button aria-label="Zoom out" onClick={() => dale.current?.zoom(1 / 1.3)}>−</Button>
             </div>
           </div>
+          {posting && (
+            <div className="bb-hint bb-oak" data-testid="hint">
+              <p aria-live="polite">{hover === null ? finger ? 'Tap where they are to stand' : 'Choose where they are to stand' : upper(refusal(state, { type: 'POST', node: hover }) ?? onPlace(state, hover))}</p>
+              <Button tone="quiet" size="small" onClick={stopAiming}>Cancel</Button>
+            </div>
+          )}
           {(placing || from !== null) && (
             <div className="bb-hint bb-oak" data-testid="hint">
-              <p>{placing ? `${RULES[placing].name}: tap a white mark` : 'Tap a flag, a path, or open ground'}</p>
+              <p>{placing ? `${RULES[placing].name}: tap a white mark${placing === 'watch' && hover !== null ? `. From here it would see ${wouldSee(state, hover)} steps${finger ? '. Tap again to build it here' : ''}` : ''}` : 'Tap a flag, a path, or open ground'}</p>
               {from !== null && home && <Button tone="primary" size="small" data-testid="join" onClick={() => layTo(home)}>Join it to the nearest path</Button>}
               <Button tone="quiet" size="small" onClick={stopAiming}>{placing ? 'Cancel' : 'Leave it'}</Button>
             </div>
@@ -353,7 +449,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
           <div className="bb-foot">
-            <Feed state={state} most={narrow ? 1 : 3} />
+            {state.war && <Reckoning state={state} look={see} brief={narrow} />}
+            {!told && <Feed state={state} most={trouble || narrow ? 1 : 3} fresh={trouble ? 80 : undefined} />}
             <SupplyStrip state={state} go={id => choose({ type: 'building', id }, true)} build={begin} />
           </div>
         </div>
@@ -364,7 +461,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             {saveError && !narrow && <p role="alert" className="bb-alert">{saveError}</p>}
             <div className="bb-boxes">
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
-              <Hands busy={busy} all={all} />
+              <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">
@@ -429,6 +526,12 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
     </div>
   );
+}
+
+/** Where the ring goes: with the band, for as long as it is abroad. */
+function ringed(s: GameState, ring: { node: number; band?: number }): number {
+  const b = ring.band === undefined ? undefined : s.war?.bands.find(x => x.id === ring.band);
+  return b ? bandNode(b) : ring.node;
 }
 
 /** The node a chosen thing stands at, or the middle of a path. */

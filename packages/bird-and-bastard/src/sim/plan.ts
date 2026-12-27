@@ -13,7 +13,7 @@ import { busyHands, inStore, totalHands } from './logistics';
 import { processAction, refusal } from './orders';
 import { foodInStore } from './tick';
 import { roadLoad } from './roads';
-import { FLAG_CAP, FOOD, GOODS, RULES } from './rules';
+import { FLAG_CAP, FOOD, GOODS, RULES, WAR_BUILDINGS, seasonOf } from './rules';
 import type { GameAction, GameState, Good, Kind, Memo } from './types';
 
 /** How far from its hall a house with manors looks for a plot. */
@@ -22,7 +22,7 @@ const SELL: Partial<Record<Good, number>> = { boards: 24, stone: 24, timber: 24,
 
 const jams = (s: GameState) => s.flags.filter(f => f.goods.length >= FLAG_CAP).length;
 /** How many of each trade so many households want, once its tier is open. */
-function wanted(s: GameState): [Kind, number][] {
+function wanted(s: GameState, wary: boolean, armed: boolean): [Kind, number][] {
   const h = homesIn(s);
   const t = s.tier;
   // A store full of oats wants stones and ovens, not more ploughs.
@@ -33,6 +33,8 @@ function wanted(s: GameState): [Kind, number][] {
     ['quarry', s.rocks.length ? 1 + h / 60 : 0], ['coppice', 1 + h / 16], ['store', h / 11 + jams(s) / 5], ['meadow', t ? h / 11 : 0], ['vaccary', t ? h / 24 : 0], ['slate', t ? 1 + h / 18 : 0],
     ['malthouse', t ? 1 + h / 110 : 0], ['brewhouse', t ? 1 + h / 110 : 0], ['bridge', t ? 1 : 0], ['sheepfold', t > 1 ? 1 + h / 45 : 0], ['weaver', t > 1 ? h / 60 : 0], ['fulling', t > 1 ? 1 : 0],
     ['market', t > 1 ? 1 : 0], ['charcoal', t > 1 ? 1 + h / 90 : 0], ['ironpit', t > 1 ? 1 + h / 70 : 0], ['bloomery', t > 1 ? 1 + h / 110 : 0], ['tannery', t > 1 ? 1 : 0], ['stable', t > 1 ? 1 : 0], ['smithy', t > 1 ? 1 : 0], ['quay', t > 2 ? 1 : 0],
+    // A house that has been raided, or is at feud, wants somewhere to go, warning in time to go there, and bowmen.
+    ...(wary && t ? [['pele', h < 80 ? 1 : 2], ['watch', 1], ['butts', 1]] as [Kind, number][] : s.guard && t && (h > 22 || armed) ? [['butts', 1]] as [Kind, number][] : []),
   ];
 }
 
@@ -65,6 +67,17 @@ function placeFor(s: GameState, kind: Kind): number {
     if (jam && off(jam.node) > 5) for (const n of within(m, jam.node, 5)) if (off(n) > 5 && siteProblem(m, o, s, kind, n) === null) return n;
     for (const n of within(m, m.hall, 34)) if (stores.every(b => distance(m, b.node, n) >= 11) && siteProblem(m, o, s, kind, n) === null) return n;
     return -1;
+  }
+  if (kind === 'pele') {
+    // By the hall and its stores, or it guards nothing.
+    const n = spotFor(s, kind, 9);
+    if (n >= 0) return n;
+  }
+  if (kind === 'watch') {
+    // As high as there is, within a walk of the hall.
+    let best = -1; let top = -1;
+    for (const n of within(m, m.hall, 24)) { const v = m.height[n] * 2 - distance(m, n, m.hall); if (v > top && siteProblem(m, o, s, kind, n) === null) { top = v; best = n; } }
+    return best;
   }
   if (kind === 'woodcutter' || kind === 'coppice') {
     const cutters = s.buildings.filter(b => b.kind === 'woodcutter');
@@ -119,11 +132,20 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   if (s.status !== 'active') return s;
   const order = (a: GameAction) => { if (refusal(s, a) === null) { s = processAction(s, a); return true; } return false; };
   const h = homesIn(s);
+  const wary = !!s.guard && (memo.raided ?? -99999) > s.tick - 4800;
+  // A lord with neighbours like these keeps something in the armoury, and his tenants at the butts, from the day he has a township to lose, or will have soon.
+  const armed = !!s.guard && (s.tier > 0 || h >= 17) && (memo.armed ?? -99999) > s.tick - 4800;
+  // A tower is a great heap of stone. In the winter, until it is begun, none goes on tracks or on raising what stands.
+  const saving = wary && s.tier > 0 && h >= 18 && seasonOf(s.tick) === 3 && !s.buildings.some(b => b.kind === 'pele') && (memo.pele ?? -9999) < s.tick - 1200;
+  const arms = !s.guard || (!s.tier && !armed) ? 0 : wary ? Math.min(12, 2 + Math.floor(h / 14)) : Math.min(4, Math.max(armed ? 4 : 0, Math.floor(h / 14)));
+  // The packmen carry so much and no more: while the armoury is to be filled, nothing but bread is asked for before it.
+  const arming = armed && s.silver > 300 && inStore(s, 'arms') < arms;
   if (s.setup.manor) for (const g of GOODS) {
+    if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (armed ? 300 : wary ? 600 : 700) ? arms : 0 }); continue; }
     const sell = SELL[g] === undefined ? -1 : FOOD.includes(g) ? Math.floor(SELL[g]! / 3) + h : SELL[g]!;
-    const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > 300 && inStore(s, 'stone') < 10 ? 16 : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
+    const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > (saving ? 200 : 300) && inStore(s, 'stone') < (saving ? 20 : 10) ? (saving ? 22 : 16) : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
     const rich = s.silver > 1200 && (g === 'timber' || g === 'peat' || g === 'boards' || g === 'bread') ? Math.min(60, 8 + Math.floor(h / 3)) : 0;
-    order({ type: 'TRADE', good: g, sell: sell < 0 ? -1 : Math.min(99, Math.max(sell, buy, rich)), buy: Math.max(buy, rich) });
+    order({ type: 'TRADE', good: g, sell: sell < 0 ? -1 : Math.min(99, Math.max(sell, buy, rich)), buy: arming && g !== 'bread' ? 0 : Math.max(buy, rich) });
   }
   if (s.setup.manor && s.terms.wage !== 'good' && s.silver > 1500) order({ type: 'TERMS', wage: 'good', rent: 'custom' });
   if (s.setup.manor && s.terms.wage === 'good' && s.silver < 500) order({ type: 'TERMS', wage: 'custom', rent: 'custom' });
@@ -134,10 +156,11 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
     if (t('customary') * 3 < h || (inStore(s, 'oats') > h * 2 + 20 && t('customary') * 3 < h * 2)) order({ type: 'TENURE', id: b.id, tenure: 'customary' });
     else if (t('husbandman') * 3 < h) order({ type: 'TENURE', id: b.id, tenure: 'husbandman' });
   }
+  if (arms) for (const b of s.buildings) if (b.kind === 'smithy') order({ type: 'MAKE', id: b.id, make: inStore(s, 'arms') < arms && inStore(s, 'tools') > 1 ? 'arms' : 'tools' });
   const farms = s.buildings.filter(b => b.kind === 'farm' && b.up);
   if (s.tier > 0) { const f = farms.filter(b => b.crop === 'barley').length; if (f < 1 + h / 70 && farms.length > 1) for (const b of farms) if (b.crop === 'oats' && order({ type: 'CROP', id: b.id, crop: 'barley' })) break; }
   for (const r of s.roads.filter(x => x.path.length > 4 && roadLoad(s, x).level === 'full').slice(0, 2)) order({ type: 'SPACE', road: r.id });
-  if (s.tier > 0 && inStore(s, 'stone') > 10) {
+  if (s.tier > 0 && inStore(s, 'stone') > 10 && !saving) {
     const net = network(s);
     const r = s.roads.filter(x => !x.track).map(x => ({ x, l: roadLoad(s, x, net) })).filter(x => x.l.level !== 'light').sort((p, q) => q.l.share + q.l.waiting * 10 - p.l.share - p.l.waiting * 10 || p.x.id - q.x.id)[0];
     if (r) order({ type: 'TRACK', road: r.x.id });
@@ -168,14 +191,15 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const raise = wantHomes ? s.buildings.filter(b => b.kind === 'cottage' && refusal(s, { type: 'RAISE', id: b.id }) === null && GOODS.every(g => (raiseCost(b, b.level + 1)[g] ?? 0) <= inStore(s, g))).sort((p, q) => p.level - q.level || p.id - q.id)[0] : undefined;
   if (raise) order({ type: 'RAISE', id: raise.id });
   else if (wantHomes && afford('cottage')) s = build(s, 'cottage', memo);
+  else if (saving && afford('pele')) s = build(s, 'pele', memo);
   else if (sites.length - homeSites < crews - 1) {
     // What is furthest behind its share comes first; with no hands to spare, only what is far behind.
-    const behind = wanted(s).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || x[2] < x[1] * 0.7 || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
+    const behind = wanted(s, wary, armed).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || (x[2] < x[1] * 0.7 && (!WAR_BUILDINGS.includes(x[0]) || (armed && x[0] === 'butts'))) || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
     for (const [k] of behind) if (afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
   }
-  if (raising < 1 + s.tier) {
+  if (raising < 1 + s.tier && !saving) {
     const first = needsFor(s, s.tier + 1).some(n => n.now < n.need && /church|hall/.test(n.text));
-    const rank = (k: Kind) => (first && (k === 'chapel' || (k === 'hall' && s.tier === 3)) ? 0 : k === 'cottage' ? 6 : k === 'mill' || k === 'bakehouse' || k === 'farm' ? 2 : k === 'hall' ? 5 : 4);
+    const rank = (k: Kind) => (first && (k === 'chapel' || (k === 'hall' && s.tier === 3)) ? 0 : k === 'pele' || k === 'watch' ? 7 : k === 'cottage' ? 6 : k === 'mill' || k === 'bakehouse' || k === 'farm' ? 2 : k === 'hall' ? 5 : 4);
     if (inStore(s, 'stone') >= 6 && (s.tier < 2 || inStore(s, 'slate') >= 4)) for (const b of s.buildings.filter(x => x.up && !x.pile).sort((p, q) => rank(p.kind) - rank(q.kind) || p.level - q.level || p.id - q.id).slice(0, 12)) if (order({ type: 'RAISE', id: b.id })) break;
   }
   return s;

@@ -152,6 +152,92 @@ export function drawSplash(g: Ctx, x: number, y: number, age: number, k = 1, id 
   g.restore();
 }
 
+/** One tongue of flame, from a foot this wide to a tip that has blown over. */
+function tongue(g: Ctx, x: number, y: number, w: number, h: number, over: number, curl: number): void {
+  g.moveTo(x - w, y);
+  g.bezierCurveTo(x - w * 1.25, y - h * 0.34, x - w * 0.2 + over * 0.3 - curl, y - h * 0.55, x + over, y - h);
+  g.bezierCurveTo(x + w * 0.35 + over * 0.55 - curl * 0.4, y - h * 0.6, x + w * 1.5, y - h * 0.36, x + w, y);
+  g.quadraticCurveTo(x, y + w * 0.5, x - w, y);
+}
+/**
+ * A fire in the open: flame along a foot from (x0, y0) to (x1, y1), `h` high at its best. `blow` is what `wind` gives
+ * there. It is red and smoky without and yellow only at the root, as wood and straw burn by daylight.
+ */
+export function blaze(g: Ctx, x0: number, y0: number, x1: number, y1: number, h: number, t: number, blow: number, id = 0, sparks = 8): void {
+  const long = Math.hypot(x1 - x0, y1 - y0);
+  const n = Math.max(6, Math.round(long / (h * 0.15)) + 3);
+  const wide = Math.min(h * 0.1, long * 0.24);
+  const was = g.globalAlpha;
+  for (const [k, c, a] of [[1, '#9c2f16', 0.42], [0.82, '#d95d1b', 0.62], [0.6, '#f59a30', 0.72], [0.36, '#ffdf94', 0.8]] as const) {
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const q = hash(id, i);
+      // Each leaps, thins and is gone, and springs again from a little to one side.
+      const beat = t * (1.5 + q * 1.3) + q * 9;
+      const m = Math.floor(beat);
+      const b = beat - m;
+      const u = clamp((i + 0.5) / n + (hash(i, m) - 0.5) * 0.3);
+      const up = ease(b * 3.4) * (0.35 + 0.65 * hash(m, i + id)) * (0.65 + b * 0.45);
+      const fade = 1 - ease((b - 0.62) / 0.38);
+      const tall = h * up * (1 - Math.abs(u - 0.5) * 0.85) * k;
+      const w = wide * (0.45 + k * 0.6) * (0.35 + 0.65 * fade) * (0.8 + q * 0.5);
+      const x = x0 + (x1 - x0) * u;
+      // At the last it lets go of what it burns, and goes up by itself.
+      const off = ease((b - 0.6) / 0.4) * h * 0.34;
+      const y = y0 + (y1 - y0) * u - off;
+      tongue(g, x + off * blow * 0.4, y, w, tall * (0.5 + 0.5 * fade) + 0.5, tall * (0.02 + blow * 0.3) + Math.sin(t * 5.6 + i * 1.9) * h * 0.06, Math.sin(t * 7.3 + i * 2.7) * h * 0.06);
+    }
+    g.globalAlpha = was * a;
+    g.fillStyle = c;
+    g.fill();
+  }
+  // Sparks go up with the heat and over with the wind.
+  if (sparks) {
+    g.fillStyle = '#ffcf7a';
+    for (let i = 0; i < sparks; i++) {
+      const beat = t * (0.55 + hash(id, i + 60) * 0.5) + hash(id, i + 80);
+      const a = beat - Math.floor(beat);
+      const u = hash(Math.floor(beat), i + id);
+      const r = 0.5 * (1 - a) + 0.15;
+      const px = x0 + (x1 - x0) * u + blow * 42 * Math.pow(a, 1.4) + Math.sin(a * 11 + i) * 2.4;
+      const py = y0 + (y1 - y0) * u - h * 0.6 - a * h * 1.7;
+      g.globalAlpha = was * Math.min(1, (1 - a) * 1.6);
+      g.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+  }
+  g.globalAlpha = was;
+}
+
+/** The dark smoke of thatch or pitch: thick, low and brown, and it goes a long way. */
+export function reek(g: Ctx, x: number, y: number, t: number, k: number, blow: number, N = 22): void {
+  const id = Math.round(x * 5 + y * 3);
+  const beat = t * 0.085 + hash(id, 2);
+  const was = g.globalAlpha;
+  for (let i = 0; i < N; i++) {
+    const s = beat + i / N;
+    const n = Math.floor(s);
+    const a = s - n;
+    const h = hash(id + i * 17, n);
+    const h2 = hash(id + i * 31, n + 5);
+    const rise = 96 * Math.pow(a, 0.74) * (1.14 - blow * 0.46);
+    const carry = blow * 118 * Math.pow(a, 1.4) + a * 8 + (h - 0.5) * 16 * (0.3 + a);
+    const r = (6 + 23 * Math.pow(a, 0.8) * (0.75 + h2 * 0.5)) * k;
+    const thick = ease(a / 0.06) * Math.pow(1 - a, 1.1) * (0.8 + h * 0.2);
+    if (thick < 0.015) continue;
+    g.globalAlpha = was * thick;
+    g.drawImage(soot(Math.floor(h2 * 5)), x + (carry + Math.sin(a * 7 + h * TAU + t * 0.4) * 6 * a) * k - r * 1.1, y - rise * k - r, r * 2.2, r * 2);
+  }
+  g.globalAlpha = was;
+}
+function soot(n: number): HTMLCanvasElement {
+  return sprite(`soot/${n}`, 48, 48, g => {
+    const r = stream(n * 57 + 9);
+    const lump = (x: number, y: number, q: number, c: string, a: number) => { const m = g.createRadialGradient(x, y, 0, x, y, q); m.addColorStop(0, `rgba(${c},${a})`); m.addColorStop(0.55, `rgba(${c},${a * 0.45})`); m.addColorStop(1, `rgba(${c},0)`); g.fillStyle = m; g.fillRect(x - q, y - q, q * 2, q * 2); };
+    for (let i = 0; i < 11; i++) { const a = r() * TAU; const d = r() * 11; lump(25 + Math.cos(a) * d, 26 + Math.sin(a) * d, 8 + r() * 6, '48,42,38', 0.42); }
+    for (let i = 0; i < 6; i++) { const a = r() * TAU; const d = r() * 8; lump(20 + Math.cos(a) * d, 19 + Math.sin(a) * d, 5 + r() * 5, '138,126,112', 0.3); }
+  });
+}
+
 /** Firelight on whatever is round it, never quite steady: `r` is how far it reaches. */
 export function glow(g: Ctx, x: number, y: number, r: number, t: number): void {
   const id = Math.round(x * 5 + y * 11);

@@ -108,6 +108,12 @@ export default function Lobby() {
                 <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same dale." onChange={e => setSeed(e.target.value)} />
               </>
             )}
+            {preset === 'houses' && (
+              <div>
+                <Toggle pressed={setup.conflict} onPressedChange={v => setSetup({ ...setup, conflict: v })} data-testid="conflict">Raids and feuds</Toggle>
+                <p className="kit-hint">{setup.conflict ? 'From 1351 your neighbours, and riders from over the border, may come for your stock and stores. You may call up men, build towers, and ride against them. Expect a raid about ' + { gentle: 'one year in four.', fair: 'one year in three.', hard: 'every other year.' }[setup.difficulty] : 'Nobody takes up arms. The four houses contend by land, law and marriage alone.'}</p>
+              </div>
+            )}
             {preset === 'houses' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same valley. Your neighbours always begin with a full store, and are given nothing after. Difficulty is how much less you begin with." onChange={e => setSeed(e.target.value)} />}
             <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={preset === 'story' ? 'Austhwaite' : preset === 'long' ? 'The Long Dale' : preset === 'houses' ? 'Four Houses' : 'A new dale'} onChange={e => setName(e.target.value)} />
             {error && refused && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}

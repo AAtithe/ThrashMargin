@@ -4,6 +4,7 @@ import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
 import { Household } from './Manor';
 import { HoldingPanel } from './Valley';
+import { WarBuilding } from './War';
 import { houseName } from '../sim/realm';
 import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';
@@ -17,6 +18,7 @@ import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck,
 import { objectives, finalAim } from '../sim/objectives';
 import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
+import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
@@ -65,7 +67,7 @@ function Raise({ state: s, b, act }: { state: GameState; b: Building; act: (a: G
   return (
     <>
       <h3>Raise it: {LEVEL_NAME[b.level + 1].toLowerCase()}</h3>
-      <p className="bb-soft">{b.kind === 'cottage' ? 'Room for one more household, on the same plot.' : b.kind === 'chapel' ? (b.level === 1 ? 'The chapel becomes a church.' : 'A finer church, and prouder parishioners.') : b.kind === 'hall' || b.kind === 'store' ? 'A sounder house, and a finer one.' : 'A quarter more done by the same hands.'} It goes on working meanwhile.</p>
+      <p className="bb-soft">{b.kind === 'cottage' ? 'Room for one more household, on the same plot.' : b.kind === 'chapel' ? (b.level === 1 ? 'The chapel becomes a church.' : 'A finer church, and prouder parishioners.') : b.kind === 'pele' ? `Room for ${ROOM} more people within, and a longer reach.` : b.kind === 'watch' ? `It will see ${SIGHT_LEVEL} steps farther.` : b.kind === 'butts' ? 'A better kept ground. Nobody shoots the better for it.' : b.kind === 'hall' && s.setup.conflict && b.level + 1 === HALL_HOLDS ? 'A strong house: people can be shut up in it from then on.' : b.kind === 'hall' || b.kind === 'store' ? 'A sounder house, and a finer one.' : 'A quarter more done by the same hands.'} It goes on working meanwhile.</p>
       <Goods list={GOODS.filter(g => cost[g]).map(g => [g, String(cost[g])])} />
       <div className="bb-acts"><Button disabled={no !== null} disabledReason={no ?? ''} onClick={() => act({ type: 'RAISE', id: b.id })} data-testid="raise">Raise it</Button></div>
     </>
@@ -142,6 +144,7 @@ function BuildingPanel(props: Props & { b: Building }) {
           <p className="bb-soft">Tools of your own save buying gear from the packmen each time you build.</p>
         </>
       )}
+      {s.setup.conflict && <WarBuilding state={s} id={b.id} />}
       {b.up && s.setup.growth && <Raise state={s} b={b} act={act} />}
       <div className="bb-acts">
         {!joined && <Button tone="primary" onClick={() => lead(b.flag)} data-testid="lead">Lead a path from here</Button>}
@@ -278,9 +281,10 @@ export const GROUPS: readonly { id: string; name: string; art: Kind; kinds: read
   { id: 'stores', name: 'Stores', art: 'store', kinds: ['store', 'stable', 'bridge', 'market', 'quay'] },
   { id: 'cloth', name: 'Cloth', art: 'weaver', kinds: ['sheepfold', 'weaver', 'fulling', 'tannery'] },
   { id: 'iron', name: 'Iron', art: 'smithy', kinds: ['ironpit', 'bloomery', 'smithy'] },
+  { id: 'defence', name: 'Defence', art: 'pele', kinds: ['pele', 'watch', 'butts'] },
 ];
 /** The groups with something in them this dale may build today. */
-export const groupsOpen = (s: GameState) => GROUPS.filter(x => x.kinds.some(k => closed(s, k) === null));
+export const groupsOpen = (s: GameState) => GROUPS.filter(x => (x.id !== 'defence' || s.setup.conflict) && x.kinds.some(k => closed(s, k) === null));
 
 export function BuildList({ state: s, group, pick }: { state: GameState; group: string; pick: (k: Kind) => void }) {
   const have = useMemo(() => Object.fromEntries(GOODS.map(g => [g, inStore(s, g)])) as Record<Good, number>, [s]);

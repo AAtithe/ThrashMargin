@@ -10,6 +10,7 @@
  */
 import type { Good } from '../sim/types';
 import { type Ctx, K, mix, type P2, type P3, type Season, SHADE, SHADOW, shone, stream } from './kit';
+import { DRILLS, bear, drill, harness, seated, type Armed, type Drill } from './arms';
 import { CHORES, chore, type Chore } from './life';
 
 export const STRIDE = 14;
@@ -24,7 +25,7 @@ export interface Person {
   x: number; y: number; dx: number; dy: number;
   /** Distance walked so far, in px. */
   walk: number;
-  act?: Act | Chore | null;
+  act?: Act | Chore | Drill | null;
   /** Seconds. Stands still when motion is off. */
   t: number;
   id: number;
@@ -60,6 +61,12 @@ export interface Person {
   wait?: boolean;
   /** Coming out of a door or going in at it. */
   fade?: number;
+  /** Under arms, and whose (arms.ts). */
+  arms?: Armed;
+  /** Seconds since he was struck, for one who reels or falls. */
+  since?: number;
+  /** How high he aims, in radians. */
+  aim?: number;
 }
 export interface Pony { x: number; y: number; dx: number; dy: number; walk: number; loads: readonly (Good | null)[]; t: number; id: number; season: Season; pace?: number; k?: number; stretch?: number; near?: boolean; /** The hand that leads it. */ hand?: P2 | null }
 export type Beast = 'sheep' | 'cow' | 'ox' | 'pony' | 'hen' | 'dog' | 'heron' | 'goose' | 'pig' | 'cat';
@@ -400,23 +407,26 @@ const HOSE = ['#4c4238', '#5b4c3b', '#463c3a', '#5a5548', '#3f4348'];
 const SKIN = ['#d3a37c', '#c9966f', '#dcb08c', '#bb8761'];
 const HAIR = ['#4a3423', '#6a4a2b', '#2f241c', '#8a6a3e'];
 
-type Cap = 'hood' | 'coif' | 'straw' | 'veil' | 'hair' | 'felt' | 'tonsure';
-export interface Look { coat: string; hood: string; hose: string; skin: string; hair: string; cap: Cap; woman: boolean; old: boolean; apron: boolean; beard: boolean; size: number; off: number; stand: number; stout: number; cloak: string; /** Skirts to the ankle. */ gown: boolean; /** Length of step against the common run. */ step: number; patch: boolean; /** Black over the shoulders and down the front, on a monk. */ scapular: boolean; wimple: boolean }
+type Cap = 'hood' | 'coif' | 'straw' | 'veil' | 'hair' | 'felt' | 'tonsure' | 'kettle' | 'steel';
+export interface Look { coat: string; hood: string; hose: string; skin: string; hair: string; cap: Cap; woman: boolean; old: boolean; apron: boolean; beard: boolean; size: number; off: number; stand: number; stout: number; cloak: string; /** Skirts to the ankle. */ gown: boolean; /** Length of step against the common run. */ step: number; patch: boolean; /** Black over the shoulders and down the front, on a monk. */ scapular: boolean; wimple: boolean; /** A quilted jack, the band of his house across it, and a bag of arrows at his back. */ jack?: boolean; sash?: string; bag?: boolean }
 const looks = new Map<string, Look>();
 /** The heaviest work was men's, by the custom of the time. */
-const MEN = new Set<Act | Chore>(['saw', 'chop', 'pick', 'hammer', 'scythe', 'mow', 'plough', 'fish', 'dig']);
-function lookOf(id: number, role: Person['role'], season: Season, act?: Act | Chore | null, as?: Guise): Look {
-  const man = !!act && MEN.has(act);
-  const own = `${as ?? role}${season}${man ? 'm' : ''}/${id}`;
+const MEN = new Set<Act | Chore | Drill>(['saw', 'chop', 'pick', 'hammer', 'scythe', 'mow', 'plough', 'fish', 'dig']);
+function lookOf(id: number, role: Person['role'], season: Season, act?: Act | Chore | Drill | null, as?: Guise, arms?: Armed): Look {
+  const man = !!arms || (!!act && MEN.has(act));
+  const own = `${as ?? role}${season}${man ? 'm' : ''}${arms ? `${arms.arm}${arms.house}${arms.lead ? 'l' : ''}${arms.plain ? 'p' : ''}` : ''}/${id}`;
   const known = looks.get(own);
   if (known) return known;
   if (looks.size > 3000) looks.clear();
   // Two dozen of each calling, so that frames can be shared; each still keeps his own time and his own way of standing.
   const make = dress(((id % VARIANTS) + VARIANTS) % VARIANTS, role, season, man, as);
-  const l = { ...make, off: hash(id, 41), stand: Math.floor(hash(id, 43) * 4) };
+  const own1 = { ...make, off: hash(id, 41), stand: Math.floor(hash(id, 43) * 4) };
+  const l = arms ? harness(own1, ((id % 12) + 12) % 12, arms) : own1;
   looks.set(own, l);
   return l;
 }
+/** What sets one man off from the next in time: known to whoever must keep step with him. */
+export const offOf = (id: number): number => hash(id, 41);
 const VARIANTS = 24;
 function dress(id: number, role: Person['role'], season: Season, man: boolean, as?: Guise): Look {
   const q = stream(id * 7919 + (role === 'carrier' ? 1 : role === 'worker' ? 2 : role === 'mason' ? 3 : 4) * 101);
@@ -842,7 +852,7 @@ function setUp(o: Person) {
   return q;
 }
 function poseOf(o: Person) {
-  const l = lookOf(o.id, o.role, o.season, o.act, o.as);
+  const l = lookOf(o.id, o.role, o.season, o.act, o.as, o.arms);
   const n = Math.hypot(o.dx, o.dy);
   const pace = o.pace ?? (n > 0 ? 1 : 0);
   // Standing, he turns a little toward the viewer, not flat to the side.
@@ -854,7 +864,7 @@ function poseOf(o: Person) {
   const phase = o.walk / ((load || o.act === 'plough' ? LADEN : STRIDE) * k * l.step) + l.off;
   const going = () => walking(phase, heavy, !!load, l.old, o.stretch, o.rush, l.step, o.slope);
   const P: Put = (f, r, z) => [f * dx - r * dy, (f * dy + r * dx) * BODY - z];
-  const work = !o.act ? null : CHORES.has(o.act as Chore) ? chore(o, o.act as Chore, l, P, phase) : working(o, o.act as Act, l, P, o.props !== false, phase);
+  let work = !o.act ? null : CHORES.has(o.act as Chore) ? chore(o, o.act as Chore, l, P, phase) : DRILLS.has(o.act) ? drill(o, o.act as Drill, l, P, phase) : working(o, o.act as Act, l, P, o.props !== false, phase);
   let pose = work?.pose;
   if (!pose) {
     pose = pace >= 1 ? going() : pace <= 0 ? idling(o.t, l) : blend(idling(o.t, l), going(), ease(pace));
@@ -868,6 +878,7 @@ function poseOf(o: Person) {
       else { pose.l = [3.9 + pose.lean * 0.6, -1.7, 10.2 - pose.drop + up]; pose.r = [3.9 + pose.lean * 0.6, 1.7, 10.2 - pose.drop + up]; }
     }
   }
+  if (o.arms && !work && !load) { work = bear(o, l, P, pose); pose = work.pose; }
   if (!work && !load && o.season === 3 && l.off < 0.6 && pace < 1.01 && !(o.stretch && o.stretch > 1.3)) {
     // Cold: arms wrapped about himself, or hands up his sleeves.
     pose = { ...pose, l: [2.2 + pose.lean, 1 - l.off, 11.6 - pose.drop], r: [2.4 + pose.lean, -1 + l.off, 11 - pose.drop], nod: pose.nod + 0.35, lean: pose.lean + 0.35 };
@@ -898,6 +909,14 @@ function poseOf(o: Person) {
 
 /** The shadow he throws: legs, body and head laid along the ground. One path. */
 export function castPerson(shade: Ctx, o: Person): void {
+  if (mounted(o)) { rider(null, shade, o); return; }
+  if (o.act === 'lie' || (o.act === 'fall' && (o.since ?? 1) > 0.5)) {
+    // Down, he throws no more shadow than a log.
+    const th = laidOver(o);
+    const n = 9.5 * (o.k ?? 1);
+    shade.fillStyle = SHADE; shade.beginPath(); shade.ellipse(o.x + Math.sin(th) * n + 1, o.y - Math.cos(th) * n * 0.6 + 1.4, n * 1.05, 2.9 * (o.k ?? 1), th - Math.PI / 2, 0, TAU); shade.fill();
+    return;
+  }
   const { dx, dy, k, pose, load, l, work, phase } = setUp(o);
   const z = (work?.ride ?? 0) * k;
   const x = o.x + (z / K) * SHADOW[0];
@@ -922,6 +941,8 @@ export function castPerson(shade: Ctx, o: Person): void {
   shade.moveTo(h[0] + 2 * k, h[1]); shade.ellipse(h[0], h[1], 2.2 * k, 1.8 * k, 0.3, 0, TAU);
   // His weight on the ground, close under him.
   if (!z) { shade.moveTo(o.x + 3 * k, o.y); shade.ellipse(o.x, o.y + 0.2, 3 * k, 1.3 * k, 0, 0, TAU); }
+  // A pole twice his own height throws the longest shadow of all.
+  if (o.arms && !load && !o.arms.plain && o.arms.arm !== 'bow') { if (o.act === 'guard' || o.arms.lead) quad(at(2.6, 2.4, 0), at(3, 2.4, o.arms.lead ? 33 : 22), 0.55, 0.45); else if (!o.act) quad(at(4.6, 2.4, 9), at(-5, 3, 25), 0.55, 0.5); }
   if (load) {
     const c = CARRY[load];
     if (c === 'long') { const n = LONG[load]! / 2; quad(at(-n, 2, 17), at(n, 2, 17), 1.4, 1.4); }
@@ -948,7 +969,7 @@ let next = 0;
 /** Frames asked for and not yet made. They are made two dozen at a time, since each change to a sheet costs a copy of it. */
 const wanted = new Map<string, () => void>();
 function kept(g: Ctx, o: Person): void {
-  const l = lookOf(o.id, o.role, o.season, null, o.as);
+  const l = lookOf(o.id, o.role, o.season, null, o.as, o.arms);
   const n = Math.hypot(o.dx, o.dy);
   const walks = (o.pace ?? (n > 0 ? 1 : 0)) >= 0.5;
   const face = n > 0 ? Math.round((Math.atan2(o.dy, o.dx) / TAU) * 16) & 15 : Math.floor(l.off * 7) + 1;
@@ -957,7 +978,7 @@ function kept(g: Ctx, o: Person): void {
   const beat = walks ? Math.floor(frac(o.walk / (stride * size * l.step) + l.off) * 12) : Math.floor(hash(Math.floor(o.t / 2.6 + l.off * 9), 5) * 3);
   const pull = walks ? Math.round(clamp(((o.stretch ?? 1) - 1) / 0.35, 0, 3)) : 0;
   const rush = walks && (o.rush ?? 0) > 0.2 ? 1 : 0;
-  const key = `${o.as ?? o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
+  const key = `${o.arms ? o.arms.arm + o.arms.house : o.as ?? o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
   const c = cells.get(key);
   if (c === undefined) {
     const a = (face / 16) * TAU;
@@ -998,10 +1019,12 @@ export function person(g: Ctx, o: Person): void {
   if (o.fade !== undefined && o.fade < 1) {
     // Drawn whole or not at all: a half-made figure shows its own insides, so it is taken from the store.
     if (o.fade <= 0.02) return;
+    if (o.act === 'lie') { g.globalAlpha = o.fade; draw(g, o); g.globalAlpha = 1; return; }
     g.globalAlpha = o.fade; kept(g, { ...o, act: null }); g.globalAlpha = 1;
     return;
   }
-  if (o.fine === false && !o.act && !o.stoop) { kept(g, o); return; }
+  if (mounted(o)) { rider(g, null, o); return; }
+  if (o.fine === false && !o.act && !o.stoop && !o.arms?.lead) { kept(g, o); return; }
   draw(g, o);
 }
 function draw(g: Ctx, o: Person): void {
@@ -1011,6 +1034,13 @@ function draw(g: Ctx, o: Person): void {
   g.scale(k, k);
   g.lineCap = 'round';
   g.lineJoin = 'round';
+  if (o.act === 'fall' || o.act === 'lie') {
+    // Laid over about his heels; and what he held lies where it dropped.
+    const v = o.act === 'lie' ? 1 : clamp(((o.since ?? 1) - 0.32) / 0.6);
+    if (o.arms && v >= 1) dropped(g, o);
+    g.rotate(laidOver(o) * v * v);
+    g.scale(1, mid(1, 0.86, v));
+  }
   if (o.rush && o.rush > 0.15 && !o.act) streaks(g, o, P);
   if (o.act === 'plough') {
     const ahead = () => oxen(g, null, o, dx, dy, phase, k);
@@ -1025,6 +1055,59 @@ function draw(g: Ctx, o: Person): void {
     const q = frac(o.t / long + l.off * 5) / 0.62;
     if (q < 1) { const h = P(pose.hf + pose.lean + 2 + q * 2.6, pose.hr, 17.4 - pose.drop + q * 1.3 + (work?.ride ?? 0)); puff(g, h[0], h[1], 0.5 + q * 1.7, '240,246,250', 0.62 * Math.sin(Math.PI * Math.min(1, q * 1.1 + 0.08)) * (1 - q * 0.5)); }
   }
+  g.restore();
+}
+/** Which way he fell: to one side or the other, a little up the picture or down it. */
+const laidOver = (o: Person) => (hash(o.id, 13) < 0.5 ? -1 : 1) * (1.25 + hash(o.id, 17) * 0.75);
+function dropped(g: Ctx, o: Person): void {
+  if (o.arms!.plain) return;
+  const [x, y, a] = [(hash(o.id, 19) - 0.5) * 14, 2 + hash(o.id, 21) * 5, (hash(o.id, 23) - 0.5) * 1.6];
+  g.save(); g.translate(x, y); g.rotate(a);
+  if (o.arms!.arm === 'bow') { g.beginPath(); g.moveTo(-8, 1); g.quadraticCurveTo(0, -3.4, 8, 1); g.strokeStyle = '#a3743c'; g.lineWidth = 0.8; g.stroke(); seg(g, [[-8, 1], [8, 1]], 'rgba(238,230,206,.6)', 0.25); }
+  else { seg(g, [[-9, 0], [8, 0]], '#5d4730', 0.9); path(g, [[8, -0.6], [11, -1.8], [13, 0], [10.6, 1], [8, 0.6]], '#9aa3a7'); }
+  g.restore();
+}
+/** On horseback, unless he has got down or been brought down. */
+const mounted = (o: Person) => o.arms?.arm === 'horse' && !o.arms.foot && !o.load && o.act !== 'fall' && o.act !== 'lie' && o.act !== 'kneel' && o.act !== 'warm' && o.act !== 'chop' && o.act !== 'torch' && o.act !== 'ram';
+/** A fell pony of thirteen hands and the man on it. */
+function rider(g: Ctx | null, shade: Ctx | null, o: Person): void {
+  const l = lookOf(o.id, o.role, o.season, null, undefined, o.arms);
+  const n = Math.hypot(o.dx, o.dy) || 1;
+  const dx = n && (o.dx || o.dy) ? o.dx / n : 0.95;
+  const dy = o.dx || o.dy ? o.dy / n : 0.31;
+  const k = (o.k ?? 1) * 1.02;
+  const pace = o.pace ?? 0;
+  const b: Build = { ...HORSE, coat: BAY[((o.id % 5) + 5) % 5], mane: o.id % 5 === 3 ? '#55504a' : HORSE.mane };
+  const phase = o.walk / (b.stride * k) + hash(o.id, 2);
+  const fight = o.act === 'strike';
+  const s = Math.sin(o.t * 0.6 + o.id) * (1 - pace);
+  if (shade) {
+    castBeast(shade, o.x, o.y, dx, dy, b, k, 0);
+    const at = (z: number): P2 => [o.x + (z / K) * SHADOW[0] * k, o.y + (z / K) * SHADOW[1] * k];
+    const [p, q] = [at(12), at(25)];
+    shade.beginPath(); shade.moveTo(p[0] - 2 * k, p[1] + 1); shade.lineTo(p[0] + 2 * k, p[1] - 2); shade.lineTo(q[0] + 1.6 * k, q[1] - 2); shade.lineTo(q[0] - 1.6 * k, q[1] + 1); shade.closePath(); shade.ellipse(q[0] + 1, q[1], 2.4 * k, 2 * k, 0, 0, TAU); shade.fill();
+  }
+  if (!g) return;
+  const P: Put = (f, r, z) => [f * dx - r * dy, (f * dy + r * dx) * BODY - z];
+  const w = seated(o, (o.act as Drill | null) ?? null, l, P, phase, pace);
+  const up = 4.4 + Math.sin(phase * TAU * 2) * 0.3 * pace;
+  g.save();
+  g.translate(o.x, o.y); g.scale(k, k); g.lineCap = g.lineJoin = 'round';
+  if (o.rush && o.rush > 0.15) streaks(g, o, P);
+  // In a press he dances under his rider, and throws up his head.
+  if (fight) g.translate(0, -Math.abs(Math.sin(o.t * 5.2 + o.id)) * 0.7);
+  beast(g, b, {
+    dx, dy, phase: fight ? o.t * 0.9 + o.id : phase, pace: fight ? 0.35 : pace, graze: 0.04 + 0.08 * Math.max(0, s), nod: Math.sin(phase * TAU * 2 + 0.8) * 0.55 * pace + s * 0.5 + (fight ? Math.sin(o.t * 4 + o.id) * 0.9 : 0), tail: o.t * 2.1 + o.id, t: o.t, stretch: o.stretch, look: s * 0.3, near: o.near,
+    ride: (rise) => {
+      // The saddle and its cloth, then the man, his far leg behind the barrel.
+      const side = dx >= 0 ? 1 : -1;
+      const c = o.arms!.house === 4 ? '#54483c' : l.coat;
+      const [p, q, r, u] = [P(3, side * 2.4, b.back + 0.2 + rise), P(-3.4, side * 2.4, b.back + 0.1 + rise), P(-3.6, side * (b.chest + 0.3), b.back - 5 + rise), P(3, side * (b.chest + 0.3), b.back - 5 + rise)];
+      if (Math.abs(dx) > 0.3) { path(g, [p, q, r, u], L(c, side > 0 ? 0.86 : 0.7)); seg(g, [r, u], l.sash ? L(l.sash, 0.95) : '#8a7a5c', 0.55); }
+      seg(g, [P(2.6, 0, b.back + 0.9 + rise), P(-2.8, 0, b.back + 0.9 + rise)], '#4a3222', 3); seg(g, [P(2.4, 0, b.back + 1.5 + rise), P(-2.6, 0, b.back + 1.5 + rise)], '#7a5535', 1.4);
+      g.save(); g.translate(0, -up); figure(g, o, l, dx, dy, w.pose, w, null, P); g.restore();
+    },
+  });
   g.restore();
 }
 /** Going faster than legs can: a little dust kept low behind the heels, drawn out along the way he came. */
@@ -1046,6 +1129,7 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
   const flow = p.flow ?? 0;
   const carrier = o.role === 'carrier';
   const away = dy < -0.3;
+  const fore1 = Math.abs(dx);
   const drop = p.drop;
   // Joints, in the round.
   const sf = p.hf + p.lean;
@@ -1057,9 +1141,12 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
     const T = (q: P3, ground = FEET): P2 => [q[0] * dx - q[1] * dy, q[0] * dy * ground + q[1] * dx * BODY - q[2]];
     return { hip: T(hip), knee: T(knee), foot: T([foot[0], foot[1], foot[2] + 0.75]), toe: T([foot[0] + 1.7, foot[1] + side * 0.15, Math.max(0.35, foot[2] * 0.45 + 0.35)]), depth: foot[0] * dy + foot[1] * dx, side };
   };
+  const rides = mounted(o);
   const legs = [leg(p.fl, -1), leg(p.fr, 1)].sort((a, b) => a.depth - b.depth);
   // Lost in the gown, a woman's legs show only at the hem.
   legs.forEach((q, i) => {
+    // The horse is between us and the far one.
+    if (rides && !i && fore1 > 0.35) return;
     const v = i ? 0.92 : 0.66;
     if (!l.gown) { seg(g, [q.hip, q.knee], L(l.hose, v), 2.4); seg(g, [q.knee, q.foot], L(l.hose, v), 1.75); if (i) seg(g, [[q.knee[0] - 0.45, q.knee[1]], [q.foot[0] - 0.4, q.foot[1] - 0.4]], L(l.hose, 1.25), 0.55); }
     else seg(g, [q.knee, q.foot], L(l.hose, v), 1.6);
@@ -1076,7 +1163,7 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
     }
   });
 
-  const fore = Math.abs(dx);
+  const fore = fore1;
   const flat = Math.abs(dy);
   const half = (w: number, d: number) => Math.hypot(w * flat, d * fore) * l.stout;
   const A = P(sf, p.hr * 0.4, top);
@@ -1182,6 +1269,8 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
     }
   }
   seg(g, [[B[0] - wB * 0.93, B[1] - 0.1], [B[0], B[1] + 0.42], [B[0] + wB * 0.93, B[1] - 0.1]], '#4a3220', 0.85);
+  if (l.jack) quilt(g, l, A, B, C, wS, wB, left, right, dx, away, o.fine !== false || near);
+  if (l.bag) quiver(g, P, B, wB, hipz, dx, away);
   if (l.scapular) {
     // A monk's black apron, front and back, wider than his neck and stopping short of his feet.
     const w = wS * (0.3 + 0.32 * flat);
@@ -1197,7 +1286,7 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
   if (!l.gown) { const q = P(0.3, 2.3, hipz + 0.1); if (dx > -0.4) { path(g, [[q[0] - 0.8, q[1] - 0.5], [q[0] + 0.8, q[1] - 0.5], [q[0] + 0.7, q[1] + 1.5], [q[0] - 0.7, q[1] + 1.5]], '#5d432b'); if (near) { path(g, [[q[0] - 0.85, q[1] - 0.5], [q[0] + 0.85, q[1] - 0.5], [q[0] + 0.5, q[1] + 0.5], [q[0], q[1] + 0.8], [q[0] - 0.5, q[1] + 0.5]], '#7d5d3d'); oval(g, q[0], q[1] + 0.55, 0.2, 0.2, '#d0b06a'); } } }
 
   // In winter a cloak from the shoulders; a carrier's stops at the elbow, so his pale coat still shows.
-  if (winter && !(load && CARRY[load] === 'back')) {
+  if (winter && !l.jack && !(load && CARRY[load] === 'back')) {
     const cz = carrier || work ? 10.8 : l.gown ? 4 : 5.6;
     const D = P(-1 - p.lean * 0.1, 0, cz - drop);
     const w = half(3.5, 2.5);
@@ -1257,6 +1346,26 @@ function bearing(g: Ctx, load: Good, A: P2, B: P2, wS: number, wB: number, dx: n
     const x = A[0] + i * wS * 0.62 + dx * 0.4;
     g.beginPath(); g.moveTo(x, A[1] + 0.5); g.quadraticCurveTo(x + dx * 0.9, mid(A[1], B[1], 0.45), B[0] + i * wB * 0.86, mid(A[1], B[1], 0.8)); g.strokeStyle = '#6d5030'; g.lineWidth = 0.62; g.stroke(); g.strokeStyle = 'rgba(204,170,114,.6)'; g.lineWidth = 0.2; g.stroke();
   } else if (c === 'long') oval(g, A[0] - dx * 0.2 + (dx < 0 ? 0.6 : -0.6), A[1] + 0.2, 1.9, 0.9, '#a3906a');
+}
+/** A jack: many folds of linen stitched through in rows, and over it the band of his house, shoulder to hip. */
+function quilt(g: Ctx, l: Look, A: P2, B: P2, C: P2, wS: number, wB: number, left: number, right: number, dx: number, away: boolean, fine: boolean): void {
+  if (fine) {
+    for (const i of [-0.6, -0.2, 0.2, 0.6]) seg(g, [[A[0] + wS * i, A[1] + 1.2], [B[0] + wB * i, B[1] - 0.6]], L(l.coat, i < 0.1 ? 0.74 : 0.5), 0.3);
+    for (const i of [0.18, 0.5, 0.82]) seg(g, [[mid(left, right, i), C[1] - 0.6], [B[0] + wB * (i * 2 - 1) * 0.9, B[1] + 0.9]], L(l.coat, i < 0.6 ? 0.76 : 0.5), 0.3);
+    seg(g, [[A[0] - wS * 0.8, A[1] + 3.2], [A[0] + wS * 0.8, A[1] + 3.3]], L(l.coat, 0.62), 0.28);
+  }
+  if (!l.sash) { seg(g, [[A[0] - wS * 0.3, A[1] + 0.8], [B[0] + wB * 0.5, B[1]]], '#3a2a1c', 0.7); return; }
+  const s = away ? 1 : -1;
+  seg(g, [[A[0] + s * wS * 0.82, A[1] + 0.5], [mid(A[0], B[0], 0.5) + dx * 0.3, mid(A[1], B[1], 0.5)], [B[0] - s * wB * 0.86, B[1] - 0.3]], L(l.sash, 0.7), 1.75);
+  seg(g, [[A[0] + s * wS * 0.82, A[1] + 0.3], [mid(A[0], B[0], 0.5) + dx * 0.3, mid(A[1], B[1], 0.5) - 0.2], [B[0] - s * wB * 0.86, B[1] - 0.5]], L(l.sash, 1.04), 1.25);
+}
+/** A sheaf in a linen bag at the belt behind, feathers up. */
+function quiver(g: Ctx, P: Put, B: P2, wB: number, hipz: number, dx: number, away: boolean): void {
+  const [x, y] = P(-1.6, 1.9, hipz + 1);
+  if (!away && dx > 0.5 && x > B[0] - wB) return;
+  const s = dx >= 0 ? -1 : 1;
+  path(g, [[x - 1, y - 1.4], [x + 1, y - 1.4], [x + 0.8 - s, y + 4.4], [x - 0.8 - s, y + 4.4]], '#8d7c58'); path(g, [[x - 1, y - 1.4], [x, y - 1.4], [x - 0.2 - s, y + 4.4], [x - 0.8 - s, y + 4.4]], '#c0ae84');
+  for (const i of [-0.7, 0, 0.7]) seg(g, [[x + i, y - 1.2], [x + i * 1.5 + s * 0.5, y - 3.4]], '#efeadd', 0.7);
 }
 /** Seams, folds and wear, seen only close to. */
 function clothes(g: Ctx, l: Look, A: P2, B: P2, C: P2, wS: number, wB: number, left: number, right: number, dx: number, dy: number, away: boolean): void {
@@ -1351,6 +1460,18 @@ function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number,
     if (seen) face();
     return;
   }
+  if (l.cap === 'kettle' || l.cap === 'steel') {
+    // A coif under it, and a hat of beaten iron: broad in the brim for a footman, close to the skull for a rider.
+    oval(g, x - fx * 0.25, y + 0.2, 1.65, 1.8, L('#a99c80', 0.7)); oval(g, x - 0.25 - fx * 0.25, y, 1.3, 1.5, L('#b9ac8e', 0.98));
+    if (seen) face();
+    const wide = l.cap === 'kettle';
+    if (wide) { oval(g, x, y - 0.95, 3.2, 1.25, '#3f474c'); oval(g, x - 0.2, y - 1.15, 3, 1.02, '#7c878d'); oval(g, x - 0.75, y - 1.3, 1.7, 0.55, '#b4bfc4'); }
+    else { oval(g, x, y - 0.85, 2.05, 0.95, '#3f474c'); seg(g, [[x - 1.9, y - 0.7], [x, y - 0.35], [x + 1.9, y - 0.7]], '#93a0a6', 0.55); }
+    const h = wide ? 0 : 0.3;
+    oval(g, x + 0.05, y - 1.75 + h, 1.75, 1.45, '#4a5359'); oval(g, x - 0.2, y - 1.95 + h, 1.42, 1.2, '#8b979d'); oval(g, x - 0.6, y - 2.35 + h, 0.62, 0.55, '#e3eaec');
+    if (near) { seg(g, [[x - 0.1, y - 3 + h], [x + 0.35, y - 1.2 + h]], 'rgba(40,48,54,.7)', 0.24); for (const i of [-1, 0, 1]) oval(g, x + i * 1.05, y - 1.15 + h + Math.abs(i) * -0.12, 0.17, 0.17, '#dfe6e8'); if (seen) seg(g, [[x - 1.2 + fx * 0.6, y - 0.4], [x + fx * 0.9, y + 2], [x + 1.2 + fx * 0.4, y - 0.4]], 'rgba(66,46,28,.8)', 0.24); }
+    return;
+  }
   if (l.cap === 'tonsure') {
     oval(g, x - fx * 0.2, y - 0.1, 1.75, 1.9, L(l.hair, 0.7)); oval(g, x - 0.3 - fx * 0.2, y - 0.35, 1.4, 1.5, L(l.hair, 1.05));
     if (seen) face();
@@ -1432,7 +1553,7 @@ const EWE: Build = { long: 3.1, back: 7.7, rump: 2.8, chest: 2.75, neck: [2.6, 1
 const HOUND: Build = { long: 2.7, back: 5.7, rump: 1.2, chest: 1.5, neck: [2, 1.7], graze: [2.7, -2.8], head: 2.4, neckW: 1.2, muzzle: 0.5, leg: 0.75, stride: 9, coat: '#7b6650', legs: '#66543f', tail: -3.4 };
 const HOG: Build = { long: 3.7, back: 7.9, rump: 2.9, chest: 2.75, neck: [2.5, -0.9], graze: [3.1, -3.6], head: 3.1, neckW: 2.4, muzzle: 0.75, leg: 0.85, stride: 8, coat: '#a5806a', legs: '#5d4438', tail: 1.6, bristle: '#4a3a32' };
 
-interface Going { dx: number; dy: number; phase: number; pace: number; graze: number; nod: number; tail: number; t: number; pack?: readonly (Good | null)[]; near?: boolean; yoke?: boolean; look?: number; stretch?: number }
+interface Going { dx: number; dy: number; phase: number; pace: number; graze: number; nod: number; tail: number; t: number; pack?: readonly (Good | null)[]; near?: boolean; yoke?: boolean; look?: number; stretch?: number; /** Draws whoever is on its back, once the back is there. */ ride?: (rise: number) => void }
 
 /** Any beast on four legs. Local: the ground under its middle is (0, 0). */
 function beast(g: Ctx, b: Build, m: Going): void {
@@ -1503,7 +1624,7 @@ function beast(g: Ctx, b: Build, m: Going): void {
     if (dy > -0.35) { const q: P2 = [mid(H[0], M[0], 0.22) + s[0] * 0.2, mid(H[1], M[1], 0.22) - r0 * 0.15]; g.fillStyle = '#17110d'; g.fillRect(q[0] - 0.28, q[1] - 0.28, 0.6, 0.6); if (m.near) { g.fillStyle = 'rgba(255,250,230,.9)'; g.fillRect(q[0] - 0.2, q[1] - 0.24, 0.2, 0.2); } }
     if (m.near) {
       oval(g, M[0] + (hx / hn) * r1 * 0.45, M[1] + (hy / hn) * r1 * 0.45 - 0.1, 0.24, 0.2, '#17110d');
-      if (m.pack || b.mane) {
+      if (m.pack || m.ride || b.mane) {
         // The halter: over the poll, down the cheek and round the nose, with a brass at each ear.
         const on = (k: number, w: number): P2 => [mid(H[0], M[0], k) + s[0] * w, mid(H[1], M[1], k) + s[1] * w];
         seg(g, [on(0.68, -r1 * 1.15), on(0.68, r1 * 1.15)], '#5b3d25', 0.42); seg(g, [on(0.02, r0 * 0.7), on(0.68, r1 * 0.8)], '#5b3d25', 0.36); seg(g, [on(0.02, -r0 * 0.7), on(0.68, -r1 * 0.8)], '#7a5535', 0.36); seg(g, [on(0.1, -r0), on(0.1, r0)], '#a2442f', 0.42);
@@ -1557,9 +1678,11 @@ function beast(g: Ctx, b: Build, m: Going): void {
   legs.slice(2).forEach(q => drawLeg(q, 0.88));
   if (b.wool) barrelSkirt(g, R, C, b);
   if (m.pack) packs(g, m, P, b, rise);
+  if (m.ride && dy >= -0.2) m.ride(rise);
   if (m.near && b.collar) { const p: P2 = [mid(N[0], H[0], 0.55), mid(N[1], H[1], 0.55)]; seg(g, [[p[0] - 0.7, p[1] - 0.6], [p[0] + 0.5, p[1] + 0.9]], b.collar, 0.5); }
   if (m.yoke) { const q = P(b.long + 1.6, 0, b.back + 0.6); seg(g, [[q[0] - 1.6 - Math.abs(dy) * 2, q[1] + 0.2], [q[0] + 1.6 + Math.abs(dy) * 2, q[1] - 0.2]], '#6b4f31', 1.8); seg(g, [[q[0], q[1]], P(b.long + 1.2, 0, b.back - b.chest * 1.9)], '#54402a', 0.7); }
   if (dy < 0) drawTail(); else drawHead();
+  if (m.ride && dy < -0.2) m.ride(rise);
 }
 /** Wool hangs over the top of the legs. */
 function barrelSkirt(g: Ctx, R: P2, C: P2, b: Build): void {

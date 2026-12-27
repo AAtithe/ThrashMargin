@@ -11,7 +11,9 @@ export type Kind =
   | 'hall' | 'cottage' | 'woodcutter' | 'coppice' | 'sawpit' | 'quarry'
   | 'farm' | 'mill' | 'bakehouse' | 'peat' | 'fishery' | 'store'
   | 'chapel' | 'meadow' | 'sheepfold' | 'vaccary' | 'malthouse' | 'brewhouse' | 'weaver' | 'fulling' | 'tannery'
-  | 'slate' | 'ironpit' | 'charcoal' | 'bloomery' | 'smithy' | 'stable' | 'bridge' | 'market' | 'quay';
+  | 'slate' | 'ironpit' | 'charcoal' | 'bloomery' | 'smithy' | 'stable' | 'bridge' | 'market' | 'quay'
+  // Raids and feuds (D7): a tower that people and stock are shut up in, a beacon that sees trouble coming, and a place to shoot.
+  | 'pele' | 'watch' | 'butts';
 
 export type Mode = 'story' | 'plain';
 export type Difficulty = 'gentle' | 'fair' | 'hard';
@@ -32,6 +34,8 @@ export interface Setup {
   growth: boolean;
   /** Houses beside yours on the same ground, each a whole dale of its own (realm.ts): none, or three. */
   neighbours: 0 | 3;
+  /** Levies, raids, feuds and sieges (war.ts). Needs growth. */
+  conflict: boolean;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
@@ -106,6 +110,7 @@ export interface Building {
   pile: Stock | null;
   /** A mason at work on it, and the tick he will be done. */
   mason: number;
+  /** On a site, with no mason: the tick raiders burnt what stood there, or 0. */
   masonAt: number;
   /** Which of its goods comes next, where it makes more than one. */
   turn: number;
@@ -115,8 +120,9 @@ export interface Building {
   homes: number;
   adults: number;
   health: number;
-  /** A household's next meal. In a workshop, the tick its work ran out, or 0. */
+  /** A household's next meal. In a workshop, the tick its work ran out, or 0. In a tower, the tick a siege of it began, or 0. */
   eat: number;
+  /** A household's next hearth. In a vaccary or fold, the tick it has beasts again after a raid, or 0. */
   fire: number;
   hungry: number;
   cold: boolean;
@@ -164,7 +170,7 @@ export interface BookLine {
 export type Tenure = 'cottar' | 'husbandman' | 'customary';
 export type Wage = 'none' | 'custom' | 'good';
 export type Rent = 'low' | 'custom' | 'high';
-export type PurseLine = 'rents' | 'sales' | 'fines' | 'received' | 'wages' | 'tools' | 'bought' | 'tax' | 'land' | 'law' | 'gifts';
+export type PurseLine = 'rents' | 'sales' | 'fines' | 'received' | 'wages' | 'tools' | 'bought' | 'tax' | 'land' | 'law' | 'gifts' | 'war';
 export type Purse = Record<PurseLine, number>;
 /** A standing order with the packmen: sell what is over `sell` (-1: none), buy up to `buy` (0: none). */
 export interface TradeOrder {
@@ -179,8 +185,23 @@ export interface IdleLine {
   lost: number;
   ticks: number;
 }
+/**
+ * What war has taken out of the books and brought into them, load by load, since the first day. Nothing here is a second
+ * count: every load `taken` is in the book under `sold` as well (it went to another house, or over the fell, and nobody
+ * paid), every one `lost` under `used`, and every one `won` under `in`.
+ */
+export interface RaidBook {
+  /** Lifted by raiders, or gone with a manor taken by the sword. */
+  taken: [Good, number][];
+  /** Burnt, or left on the field by men who fell. */
+  lost: [Good, number][];
+  /** Lifted by yours, taken back from raiders, or come with a manor taken. */
+  won: [Good, number][];
+}
 /** The books as they stood at the last account. */
 export interface Snapshot {
+  /** Only once there has been any war to count. */
+  raid?: RaidBook;
   tick: number;
   silver: number;
   purse: Purse;
@@ -194,6 +215,10 @@ export interface StockLine {
   used: number;
   sold: number;
   left: number;
+  /** Of those `sold`, what raiders lifted: nobody paid for it. Of those `used`, what was burnt or lost in the field. Of those `in`, what was lifted or won back. Left out when nought. */
+  taken?: number;
+  lost?: number;
+  won?: number;
 }
 /** One Michaelmas account, as it was presented. */
 export interface Account {
@@ -212,6 +237,8 @@ export interface Account {
   text: string;
   ask: string;
   since: string;
+  /** What the year's raids cost, in a sentence. Left out in a year with none. */
+  raids?: string;
 }
 
 export type Tone = 'good' | 'bad' | 'plain';
@@ -237,7 +264,7 @@ export interface Chapter {
 export type Result = 'thriving' | 'held' | 'faded' | 'lost';
 
 export interface GameState {
-  schema: 4;
+  schema: 5;
   id: string;
   name: string;
   createdAt: number;
@@ -287,6 +314,148 @@ export interface GameState {
   seat: number;
   /** The other houses and all that passes between them and yours. Null in every dale without neighbours, and in the neighbours' own. */
   realm: Realm | null;
+  /** This house's men under arms and what it has suffered. Null where conflict is off. A neighbour's dale has its own. */
+  guard: Guard | null;
+  /** Bands abroad and feuds alive, whoever's they are. Held by your state only, and null where conflict is off. */
+  war: War | null;
+}
+
+/** How a man is armed. Billmen hold, archers break a line before it meets, horse are quick and ride down whoever runs. */
+export type Arm = 'bill' | 'bow' | 'horse';
+export type Men = Record<Arm, number>;
+/** What is done, without being told, when raiders are seen: shut up in the tower, stand at the hall, or neither. */
+export type Posture = 'hide' | 'stand' | 'none';
+export interface Guard {
+  /** Men called up and at home, by how they are armed. They are hands the dale does not have until they are sent home. */
+  men: Men;
+  /** Of those, how many came from each cottage: [building, men]. Their dead are that household's dead. */
+  from: [number, number][];
+  /** The same of those away in bands. Each band carries its own as well; these let a dale be run without looking at the war. */
+  away: Men;
+  awayFrom: [number, number][];
+  /** The tick those at home are mustered and standing where they were sent. */
+  ready: number;
+  /** When the gates are shut: the last tick there was a reason for it. They open a while after, whoever shut them. */
+  alert: number;
+  /** Hands shut in a besieged tower, who cannot work while the rest of the dale can. */
+  pent: number;
+  /** Where those at home stand, or -1 when none are out. Bands of yours abroad carry their own men. */
+  post: number;
+  /** The tick the levy was called, or 0. Forty days' service is owed in a year; past that hearts fall. */
+  since: number;
+  /** Days' service given this year, in ticks. */
+  served: number;
+  posture: Posture;
+  /** People and stock are in the tower: nothing is worked while they are. */
+  shut: boolean;
+  /** How well the dale shoots, 0 to 100. It grows by the year at the butts, and never in a hurry. */
+  practice: number;
+  /** The dead in all, and buildings lost to fire. */
+  dead: number;
+  burnt: number;
+  /** Raiders walked through the dale and nobody stirred: until this tick no household will come to settle in it. Left out when it has never been so. */
+  shy?: number;
+  /** Loads taken, lost and won. Left out until there are any. */
+  raid?: RaidBook;
+}
+
+/** Whose band it is: a house by number (0 is yours), or RIDERS, who belong to nobody (war.ts). */
+export type Side = number;
+export type BandAim = 'lift' | 'burn' | 'siege' | 'chase' | 'relieve';
+export type BandStage = 'gather' | 'out' | 'fight' | 'work' | 'sit' | 'home';
+export interface Band {
+  id: number;
+  side: Side;
+  /** The house it goes against. */
+  against: Side;
+  aim: BandAim;
+  stage: BandStage;
+  men: Men;
+  /** Men it set out with, for when it loses heart. */
+  began: number;
+  /** 0 to 100. It breaks and runs for home long before its last man. */
+  morale: number;
+  /** The building it is making for, in the dale of `against`; or the band, for a chase. */
+  target: number;
+  /** Walking as a walker does: at path[i], reaching path[i + 1] at t1. Bands keep to no path but fear the deep river. */
+  path: number[];
+  i: number;
+  t0: number;
+  t1: number;
+  /** Goods and beasts being driven home. Beasts go at a beast's pace. */
+  loot: [Good, number][];
+  beasts: number;
+  /** Buildings it has been through already, for a band nobody has stood up to and which goes on to the next. Left out until there is one. */
+  been?: number[];
+  /** The tick `against` first saw it, or 0 while it comes unseen. */
+  seen: number;
+  /** The tick it was called together. */
+  since: number;
+  /** The levied men in it, by cottage, as in Guard.from. Empty for riders. */
+  from: [number, number][];
+}
+/** A fight going on, for as long as it lasts: a round is fought every FIGHT_ROUND ticks. */
+export interface Fight {
+  node: number;
+  /** The bands in it; a dale's men at home are band 0 of their side. */
+  a: number;
+  b: number;
+  sideA: Side;
+  sideB: Side;
+  round: number;
+  next: number;
+  fellA: number;
+  fellB: number;
+}
+export interface Tally {
+  dead: number;
+  burnt: number;
+  /** Loads and beasts. */
+  lifted: number;
+}
+export interface Feud {
+  house: number;
+  cause: string;
+  since: number;
+  /** 0 to 100. It cools by the year, and flares with every wrong done. */
+  heat: number;
+  /** What you have done to them, and they to you. */
+  done: Tally;
+  had: Tally;
+  /** No blow is struck until this tick, under a truce or a settlement; 0 when there is none. */
+  truce: number;
+  /** Percy has been asked to judge it, and gives his word at this tick; 0 when he has not. */
+  judged: number;
+}
+/** A tower shut up with an enemy round it. It holds as long as its food does. */
+export interface Siege {
+  band: number;
+  side: Side;
+  against: Side;
+  building: number;
+  since: number;
+  /** Mouths within, and loads of food left to them. */
+  mouths: number;
+  food: number;
+}
+export interface War {
+  rng: number;
+  bands: Band[];
+  fights: Fight[];
+  sieges: Siege[];
+  feuds: Feud[];
+  /** What a house remembers past all mending, by house: the most its favour can reach. 100 when it has nothing to remember. */
+  grudge: number[];
+  /** The last things that happened, newest last, at most twelve: for the screen's account of a raid. */
+  reports: Report[];
+  /** Manors taken by the sword that Percy may yet order given back: by whom, from whom, and when. */
+  taken: { manor: number; by: Side; from: Side; at: number }[];
+}
+export interface Report {
+  tick: number;
+  node: number;
+  text: string;
+  tone: Tone;
 }
 
 /** Who has a manor: a house by number (0 is yours), waste nobody has walled, or a freeholder. */
@@ -351,7 +520,7 @@ export interface Realm {
   gained: Record<Way, number>;
   houses: House[];
 }
-export type Way = 'walled' | 'bought' | 'leased' | 'married' | 'won';
+export type Way = 'walled' | 'bought' | 'leased' | 'married' | 'won' | 'taken';
 
 export type GameAction =
   | { type: 'ADVANCE'; ticks: number }
@@ -381,5 +550,24 @@ export type GameAction =
   | { type: 'MARRY'; house: number }
   /** To a house by number, or to the overlord (-1): silver, or loads of a good out of your stores. */
   | { type: 'GIFT'; house: number; good: Good | null; n: number }
+  /** Call up so many men so armed. They come from the cottages of the manors named, or from all. */
+  | { type: 'LEVY'; men: Men; manors: number[] | null }
+  | { type: 'STAND_DOWN' }
+  /** Send the men at home to stand at a node, or -1 for the hall. */
+  | { type: 'POST'; node: number }
+  | { type: 'POSTURE'; posture: Posture }
+  /** Into the tower with people and stock, or out again. */
+  | { type: 'SHUT'; shut: boolean }
+  /** Lift from, burn or besiege a building of a neighbour's. */
+  | { type: 'RAID'; house: number; target: number; men: Men; aim: 'lift' | 'burn' | 'siege' }
+  /** Ride after a band that is on your land or driving off your stock. */
+  | { type: 'CHASE'; band: number; men: Men }
+  /** March on the besiegers of your own tower. */
+  | { type: 'RELIEVE'; siege: number; men: Men }
+  | { type: 'RECALL'; band: number }
+  /** Pay the price of what you did more than they did, and shake hands. */
+  | { type: 'SETTLE'; house: number }
+  /** Put it to Percy. */
+  | { type: 'ARBITRATE'; house: number }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
   | { type: 'CONTINUE' };

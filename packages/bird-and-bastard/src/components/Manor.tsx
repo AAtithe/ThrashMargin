@@ -104,6 +104,8 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
   const spent = OUT.reduce((n, k) => n + a.purse[k], 0);
   const road = a.held?.kind === 'path' && s.roads.some(r => r.id === a.held!.road) ? a.held.road : 0;
   const stock = a.stock.filter(l => l.had || l.made || l.in || l.left);
+  // What raiders lifted is out of the store like what was sold, but nobody paid for it: it has a column of its own in a year with any.
+  const raided = stock.some(l => l.taken);
   return (
     <div className="bb-over">
       <section className="bb-paper" role="dialog" aria-modal="true" aria-labelledby="account-title" data-testid="account">
@@ -130,10 +132,11 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
         <h3>Stock, in loads</h3>
         <div className="bb-scroll" tabIndex={0} role="group" aria-label="Stock table">
           <table>
-            <thead><tr><th scope="col">Good</th><th scope="col">Had</th><th scope="col">Made</th>{manor && <th scope="col">Came in</th>}<th scope="col">Used</th>{manor && <th scope="col">Sold</th>}<th scope="col">Left</th></tr></thead>
-            <tbody>{stock.map(l => <tr key={l.good}><td>{GOOD_NAME[l.good]}</td><td>{l.had}</td><td>{l.made}</td>{manor && <td>{l.in}</td>}<td>{l.used}</td>{manor && <td>{l.sold}</td>}<td>{l.left}</td></tr>)}</tbody>
+            <thead><tr><th scope="col">Good</th><th scope="col">Had</th><th scope="col">Made</th>{manor && <th scope="col">Came in</th>}<th scope="col">Used</th>{manor && <th scope="col">Sold</th>}{raided && <th scope="col">Taken</th>}<th scope="col">Left</th></tr></thead>
+            <tbody>{stock.map(l => <tr key={l.good}><td>{GOOD_NAME[l.good]}</td><td>{l.had}</td><td>{l.made}</td>{manor && <td>{l.in}</td>}<td>{l.used}</td>{manor && <td>{l.sold - (l.taken ?? 0)}</td>}{raided && <td>{l.taken ?? 0}</td>}<td>{l.left}</td></tr>)}</tbody>
           </table>
         </div>
+        {a.raids && <p data-testid="raids">{a.raids}</p>}
         <h3>What held the dale back</h3>
         <p data-testid="held">{a.text}</p>
         {a.since && <p>{a.since}</p>}

@@ -3,6 +3,7 @@
  * the wind handed in, so with the time stood still it is a still picture, and a good one.
  */
 import { K, OAK, SNOW, Stage, mix, shone as lit, type P2, type Season } from '../kit';
+import { blaze } from '../fx';
 import type { Live } from './pen';
 
 export interface LiveState {
@@ -16,6 +17,12 @@ export interface LiveState {
   house?: number;
   /** Whether anybody lives there: an empty house has no washing out. */
   lived?: boolean;
+  /** Trouble is in sight: the beacon burns. */
+  alarm?: boolean;
+  /** People and stock are within the wall, and the gate is shut. */
+  shut?: boolean;
+  /** Its beasts have been driven off, and there are no others yet. */
+  robbed?: boolean;
 }
 type G = CanvasRenderingContext2D;
 type Of<T extends Live['t']> = Extract<Live, { t: T }>;
@@ -41,7 +48,10 @@ export function drawLivePart(g: G, l: Live, s: LiveState): void {
     case 'hung': hung(g, l, s); break;
     case 'awning': awning(g, l, s); break;
     case 'boat': boat(g, l, s); break;
-    case 'beast': beast(g, l, s); break;
+    case 'beast': if ((!l.shut || s.shut) && !s.robbed) beast(g, l, s); break;
+    case 'beacon': if (s.alarm) beacon(g, l, s); break;
+    case 'leaves': if (s.shut || !l.only) leaves(g, l, s); break;
+    case 'heads': if (s.shut) heads(g, l, s); break;
     case 'steam': if (s.on) steam(g, l, s); break;
     case 'ripple': ripple(g, l, s); break;
   }
@@ -132,9 +142,9 @@ function fire(g: G, l: Of<'fire'>, { on, t }: LiveState): void {
 }
 
 /** The lord's banner: a wave runs out along it, growing as it goes, and it sinks against the pole when the wind drops. */
-/** Each house's cloth, its dye, and how the dye lies on it: a bend for yours, then a fess, a chevron and a cross. */
-const ARMS = [['#d9d0ba', '#3d5f94'], ['#cdbd92', '#9c3b2c'], ['#4a4238', '#c79a34'], ['#8f2f2c', '#e4dcc8']] as const;
-function banner(g: G, l: Of<'banner'>, { t, wind, house = 0 }: LiveState): void {
+/** Each house's cloth, its dye, and how the dye lies on it: a bend for yours, then a fess, a chevron and a cross. The last is no house's: what the border clans ride behind. */
+const ARMS = [['#d9d0ba', '#3d5f94'], ['#cdbd92', '#9c3b2c'], ['#4a4238', '#c79a34'], ['#8f2f2c', '#e4dcc8'], ['#2c2925', '#a98a4e']] as const;
+export function banner(g: G, l: Of<'banner'>, { t, wind, house = 0 }: LiveState): void {
   const [ground, dye0] = ARMS[house] ?? ARMS[0];
   const w = Math.min(1.25, Math.abs(wind)) * gust(t, 1);
   const n = 22;
@@ -162,6 +172,7 @@ function banner(g: G, l: Of<'banner'>, { t, wind, house = 0 }: LiveState): void 
     const bend = (u: number): [number, number] => {
       if (house === 1) return [0.34, 0.66];
       if (house === 2) { const e = Math.abs(u - 0.36) * 1.5; return [Math.min(0.72, 0.16 + e), Math.min(1, 0.46 + e)]; }
+      if (house === 4) return u < 0.3 ? [0.3, 0.7] : [0.5, 0.5];
       if (house === 3) return u > 0.26 && u < 0.4 ? [0, 1] : [0.4, 0.6];
       return [Math.max(0, Math.min(1, u * 1.18 - 0.14)), Math.max(0, Math.min(1, u * 1.18 + 0.24))];
     };
@@ -202,6 +213,56 @@ function tenter(g: G, l: Of<'tenter'>, { on, t, wind, season }: LiveState): void
   g.strokeStyle = lit(c, 1.3); g.lineWidth = 0.6; g.beginPath(); for (let i = 0; i <= cols; i++) { const p = at(i, 0); if (i) g.lineTo(...p); else g.moveTo(...p); } g.stroke();
   for (let i = 0; i <= 4; i++) { const X = l.x + (l.l * i * Math.cos(l.a)) / 4; const Y = l.y + (l.l * i * Math.sin(l.a)) / 4; line(g, [X, Y - 12 * K], [X, Y - 9 * K], '#5d4a36', 1.6); }
   line(g, [l.x - 1, l.y - 1.6 * K], [l.x + l.l * Math.cos(l.a) + 1, l.y + l.l * Math.sin(l.a) - 1.6 * K], '#6d583f', 1.3);
+}
+
+/** The basket alight: the flame stands well above it, and burning stuff drops through the bars. */
+function beacon(g: G, l: Of<'beacon'>, { t, wind }: LiveState): void {
+  const s = l.s;
+  const f = 0.86 + 0.09 * Math.sin(t * 8.3) + 0.07 * Math.sin(t * 13.1);
+  g.globalCompositeOperation = 'lighter';
+  const r = 34 * s * f;
+  const q = g.createRadialGradient(l.x, l.y - 8 * s, 0, l.x, l.y - 8 * s, r);
+  q.addColorStop(0, 'rgba(255,150,60,.5)'); q.addColorStop(0.35, 'rgba(230,100,34,.2)'); q.addColorStop(1, 'rgba(160,60,16,0)');
+  g.fillStyle = q; g.fillRect(l.x - r, l.y - 8 * s - r, r * 2, r * 2);
+  g.globalCompositeOperation = 'source-over';
+  blaze(g, l.x - 4.4 * s, l.y + 1.4, l.x + 4.4 * s, l.y + 1.4, 27 * s, t, Math.min(1.2, Math.abs(wind)), 7, 12);
+  for (let i = 0; i < 4; i++) { const u = frac(t * (0.7 + lot(i) * 0.4) + lot(i + 8)); disc(g, l.x + (lot(i + 3) - 0.5) * 7, l.y + 4 + u * u * 24, 0.7 * (1 - u * 0.6), `rgba(255,${170 - Math.round(u * 90)},70,${1 - u})`); }
+}
+
+/** Two leaves of oak on their pins: back against the wall by day, and barred when there is somebody to keep out. */
+function leaves(g: G, l: Of<'leaves'>, { shut }: LiveState): void {
+  for (const k of [-1, 1]) {
+    // Open they stand inward, edge on to us and in the shade of the wall.
+    const at = (u: number, z: number): P2 => (shut ? [l.x + k * l.w * (1 - u * 0.98), l.y - z * K] : [l.x + k * (l.w - u * 2.6), l.y - u * 6.4 - z * K]);
+    const v = shut ? 1 : k < 0 ? 0.6 : 0.84;
+    for (let i = 0; i < 4; i++) { poly(g, [at(i / 4, l.h), at((i + 0.95) / 4, l.h), at((i + 0.95) / 4, 0), at(i / 4, 0)], lit('#6a523a', v * (0.9 + (i % 2) * 0.12))); line(g, at((i + 1) / 4, l.h), at((i + 1) / 4, 0), 'rgba(14,8,4,.5)', 0.4); }
+    for (const z of [0.2, 0.55, 0.86]) { line(g, at(0, l.h * z), at(0.95, l.h * z), '#26211e', 0.95); for (const u of [0.2, 0.5, 0.8]) disc(g, ...at(u, l.h * z), 0.35, 'rgba(200,196,186,.6)'); }
+  }
+  if (shut) { line(g, [l.x - l.w, l.y - l.h * 0.4 * K], [l.x + l.w, l.y - l.h * 0.4 * K], '#3f2e1e', 2); line(g, [l.x - l.w, l.y - l.h * 0.4 * K - 0.5], [l.x + l.w, l.y - l.h * 0.4 * K - 0.5], '#947650', 0.6); }
+}
+
+/** Those within, looking out: heads that come up to see, and go down again. */
+function heads(g: G, l: Of<'heads'>, { t }: LiveState): void {
+  l.at.forEach(([x, y], i) => {
+    const q = t * 0.21 + lot(l.seed + i) * 9;
+    const n = Math.floor(q);
+    const here = lot(n * 7 + i * 3 + l.seed) < 0.78 ? ease((q - n) * 9) * ease((1 - q + n) * 9) : 0;
+    if (here < 0.04) return;
+    const skin = ['#d3a37c', '#c9966f', '#dcb08c'][i % 3];
+    if (l.slit) { disc(g, x, y, 0.75, lit(skin, 0.55 * here + 0.15)); return; }
+    const turn = Math.sin(t * 0.8 + i * 2) * 0.6;
+    g.save();
+    g.beginPath(); g.rect(x - 4, y - 14, 8, 13.2); g.clip();
+    g.translate(x, y + (1 - here) * 6.4);
+    // Shoulders, then a face under a steel hat or a hood.
+    const steel = (i + n) % 3 !== 1;
+    poly(g, [[-2.7, 0], [-2.2, -2.8], [2.2, -2.8], [2.7, 0]], lit(steel ? '#9a8c6c' : '#6d5342', 0.72)); poly(g, [[-2.7, 0], [-2.2, -2.8], [0.2, -2.8], [0.1, 0]], lit(steel ? '#b0a17d' : '#7d624e', 1));
+    disc(g, turn, -4, 1.45, lit(skin, 0.7)); disc(g, turn - 0.2, -4.1, 1.15, lit(skin, 1.05));
+    disc(g, turn * 1.4 - 0.45, -4.1, 0.2, '#22170f'); disc(g, turn * 1.4 + 0.45, -4.1, 0.2, '#22170f');
+    if (steel) { g.fillStyle = '#5f676c'; g.beginPath(); g.ellipse(turn * 0.4, -4.9, 2.7, 0.9, 0, 0, 7); g.fill(); g.fillStyle = '#8f999e'; g.beginPath(); g.ellipse(turn * 0.4, -5.5, 1.55, 1.3, 0, Math.PI, 0); g.fill(); line(g, [turn * 0.4 - 0.9, -6.1], [turn * 0.4 - 0.2, -6.6], '#dfe6e8', 0.35); }
+    else { g.strokeStyle = lit('#7b5a63', 1); g.lineWidth = 0.9; g.beginPath(); g.arc(turn * 0.5, -4.1, 1.7, 2.7, 6.7); g.stroke(); }
+    g.restore();
+  });
 }
 
 const LONG = [[0, 0.35], [0.35, 0.7], [0.7, 1]] as const;

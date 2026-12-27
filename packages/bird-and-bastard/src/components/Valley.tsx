@@ -1,5 +1,7 @@
 /** The other houses, and the land between you: one manor at a time, and the whole valley. */
+import { useState } from 'react';
 import { Button } from '../lib/Kit';
+import { FeudCard, RaidPlan } from './Feuds';
 import { GoodIcon } from './icons';
 import { homesIn, tierName } from '../sim/growth';
 import { FREEHOLD, WASTE, manorsOf } from '../sim/land';
@@ -14,7 +16,7 @@ import { GOOD_NAME, yearOf } from '../sim/rules';
 import type { GameAction, GameState, Good, House } from '../sim/types';
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
-interface Props { state: GameState; act: (a: GameAction) => void }
+interface Props { state: GameState; act: (a: GameAction) => boolean | void }
 
 /** One order, with what it costs, and why not when it cannot be given. */
 function Offer({ state: s, act, order, children, tone, testid }: Props & { order: GameAction; children: React.ReactNode; tone?: 'primary' | 'danger'; testid?: string }) {
@@ -79,7 +81,7 @@ export function HoldingPanel({ state: s, id, act }: Props & { id: number }) {
   );
 }
 
-function HouseCard({ state: s, act, i, h, look }: Props & { i: number; h: House; look: (manor: number) => void }) {
+function HouseCard({ state: s, act, i, h, look, see, plan }: Props & { i: number; h: House; look: (manor: number) => void; see: (node: number, band?: number) => void; plan: () => void }) {
   const who = HOUSES.find(x => x.key === h.key)!;
   const d = h.dale;
   if (h.failed) return <section className="bb-house"><h3>{who.name}</h3><p>Nobody is left at {who.seat}. Its land can be bought of the estate.</p></section>;
@@ -94,6 +96,7 @@ function HouseCard({ state: s, act, i, h, look }: Props & { i: number; h: House;
       <div className="bb-meter" role="img" aria-label={`Favour ${h.favour} of 100`}><i style={{ width: `${h.favour}%` }} /></div>
       <p>Favour {h.favour}. A {tierName(d.tier).toLowerCase()} of {many(homesIn(d), 'household')} on {many(d.holds!.length, 'manor')}.{hungry ? ' Its people are short of food, and a gift of it would count double.' : ''}{h.wed ? ` Your kin by marriage since ${yearOf(h.wed)}.` : ''}</p>
       {h.deeds.length > 0 && <ul className="bb-lines">{h.deeds.slice(-4).reverse().map((x, k) => <li key={k} className="bb-aim"><span>{x.text}, {x.year}</span><b data-tone={x.by < 0 ? 'bad' : 'good'}>{x.by > 0 ? `+${x.by}` : `−${-x.by}`}</b></li>)}</ul>}
+      {s.war && <FeudCard state={s} act={act} i={i} look={see} plan={plan} />}
       <div className="bb-row">
         {gifts.map(g => {
           const a: GameAction = { type: 'GIFT', house: i, ...g };
@@ -112,13 +115,16 @@ function HouseCard({ state: s, act, i, h, look }: Props & { i: number; h: House;
   );
 }
 
-export function ValleyPanel({ state: s, act, look }: Props & { look: (manor: number) => void }) {
+export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Open the levy, in the Guard panel. */ call: () => void; look: (manor: number) => void; /** Show a node, and follow a band that stands there. */ see: (node: number, band?: number, stay?: boolean) => void }) {
+  // Planning a raid takes the panel over until it is ordered or thought better of.
+  const [against, setAgainst] = useState<number | null>(null);
   const r = s.realm!;
   const l = manorsOf(s);
   const name = (id: number) => l.manors[id].name;
   const near = l.manors.filter(m => r.owner[m.id] < 0 && borders(l, s.holds!, m.id));
   const forSale = near.filter(m => r.sale.some(x => x.manor === m.id));
   const waste = near.filter(m => r.owner[m.id] === WASTE && !r.walling.some(w => w.manor === m.id));
+  if (against !== null && s.war && !r.houses[against - 1].failed) return <RaidPlan state={s} act={act} house={against} back={() => setAgainst(null)} look={n => see(n, undefined, true)} call={call} />;
   const go = (id: number, text: string) => <li key={`${id}${text}`}><button type="button" onClick={() => look(id)}>{text}</button></li>;
   return (
     <>
@@ -144,7 +150,7 @@ export function ValleyPanel({ state: s, act, look }: Props & { look: (manor: num
         {waste.map(m => go(m.id, `${m.name}: waste, to wall in for ${WALL_STONE} stone and ${money(wallFee(s, m.id))}`))}
         {forSale.length + waste.length === 0 && <li>Nothing is to be had just now but from the other houses.</li>}
       </ul>
-      {r.houses.map((h, k) => <HouseCard key={h.key} state={s} act={act} i={k + 1} h={h} look={look} />)}
+      {r.houses.map((h, k) => <HouseCard key={h.key} state={s} act={act} i={k + 1} h={h} look={look} see={see} plan={() => setAgainst(k + 1)} />)}
     </>
   );
 }

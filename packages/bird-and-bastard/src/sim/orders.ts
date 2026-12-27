@@ -10,9 +10,11 @@ import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './rou
 import { inStore, isStore } from './logistics';
 import { draft, tell } from './tick';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
+import { hasMenOut } from './warmen';
+import { isWarOrder, warOrder, warRefusal } from './war';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
-import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, noStock } from './rules';
+import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
 import type { Building, Flag, GameAction, GameState, Kind, Road } from './types';
 
 export const MAX_ADVANCE = 2400;
@@ -37,11 +39,12 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   if (isLandOrder(a)) return landRefusal(s, a);
+  if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
   switch (a.type) {
     case 'PLACE':
-      if (!BUILDABLE.includes(a.kind)) return 'That cannot be built.';
+      if (!BUILDABLE.includes(a.kind) && !(s.setup.conflict && WAR_BUILDINGS.includes(a.kind))) return 'That cannot be built.';
       if (closed(s, a.kind)) return closed(s, a.kind);
       if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : a.kind === 'market' ? 'the king’s charter' : 'its gear'}.`;
       return node(a.node) ? siteProblem(m, occupied(s), s, a.kind, a.node) : 'Off the edge of the dale.';
@@ -49,7 +52,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       const b = s.buildings.find(x => x.id === a.id);
       if (!s.setup.growth) return 'Nothing is raised in this dale yet.';
       if (!b || !b.up) return 'There is nothing standing to raise.';
-      if (b.kind === 'bridge' || b.kind === 'sheepfold' || b.kind === 'market') return 'It is as good as it need be.';
+      if (b.kind === 'bridge' || b.kind === 'sheepfold' || b.kind === 'market' || b.kind === 'butts') return 'It is as good as it need be.';
       if (b.pile) return 'It is being raised already.';
       if (b.level >= MAX_LEVEL) return 'It is as fine as such a building can be.';
       return b.level >= levelCap(s.tier) ? `A ${tierName(s.tier).toLowerCase()} can raise it no higher. The next tier will.` : null;
@@ -73,6 +76,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (!s.setup.manor) return 'There are no tenures in this game.';
       if (!b || b.kind !== 'cottage' || b.adults < 1) return 'Nobody lives there to hold on any terms.';
       if (!TENURE_IDS.includes(a.tenure)) return 'There is no such tenure.';
+      if (hasMenOut(s, b.id)) return 'A man of that house is at the levy. Speak of terms when he is home.';
       if (b.tenure === a.tenure) return 'He holds on those terms already.';
       return s.tick - b.since < TERMS_STAND && b.since > 0 ? 'His terms were set within the year, and stand until it is out.' : null;
     }
@@ -131,6 +135,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (!b) return 'There is no such building.';
       if (b.kind === 'hall') return 'This is your house.';
       if (b.adults > 0) return 'A household lives here.';
+      if (b.kind === 'pele' && b.up && (b.eat > 0 || s.guard?.shut)) return 'There are people shut up in it.';
       if (b.kind === 'bridge' && b.up && s.roads.some(r => r.path.some(n => b.span.includes(n)))) return 'Paths cross it. Take them up first.';
       if (isStore(b) && GOODS.reduce((n, g) => n + b.stock[g], 0) > FLAG_CAP) return 'It is too full to clear. Stop goods coming to it first.';
       return null;
@@ -160,6 +165,7 @@ export function processAction(s: GameState, a: GameAction): GameState {
   const m = landOf(d);
   d.orders++;
   if (isLandOrder(a)) { landOrder(d, a); return d; }
+  if (isWarOrder(a)) { warOrder(d, a); return d; }
   switch (a.type) {
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));

@@ -10,18 +10,19 @@ import { handsOf } from './manor';
 import { homesIn, raiseCost } from './growth';
 import { inSeason } from './work';
 import { CALL_AHEAD, FLAG_CAP, GOODS, RECIPES, RULES, IDLE_REST, STORE_OUT_CAP, WORK_TICKS, seasonOf } from './rules';
-import type { Building, Flag, GameState, Good, Load, Role } from './types';
+import { FLEE, count, isTower, roomIn } from './warrules';
+import type { Building, Flag, GameState, Good, Kind, Load, Role } from './types';
 
 export const inStore = (s: GameState, g: Good) => s.buildings.filter(isStore).reduce((n, b) => n + b.stock[g], 0);
 export const isStore = (b: Building) => b.kind === 'hall' || (b.kind === 'store' && b.up);
 
 /** Loads of each good already on their way to each building, on flags or on backs. */
 export function onTheWay(s: GameState): (building: number, g: Good) => number {
-  const n = new Map<string, number>();
-  const count = (l: Load) => n.set(`${l.to}/${l.g}`, (n.get(`${l.to}/${l.g}`) ?? 0) + 1);
+  const n = new Map<number, Partial<Record<Good, number>>>();
+  const count = (l: Load) => { let x = n.get(l.to); if (!x) n.set(l.to, (x = {})); x[l.g] = (x[l.g] ?? 0) + 1; };
   for (const f of s.flags) f.goods.forEach(count);
   for (const r of s.roads) { if (r.c?.load) count(r.c.load); if (r.c?.second) count(r.c.second); }
-  return (b, g) => n.get(`${b}/${g}`) ?? 0;
+  return (b, g) => n.get(b)?.[g] ?? 0;
 }
 
 /** What raising it a level still leaves room for, in the pile beside it. */
@@ -37,6 +38,11 @@ export function receive(b: Building, g: Good): void {
   if (b.pile && b.pile[g] < forPile(b, g)) b.pile[g]++;
   else b.stock[g]++;
 }
+
+/** The goods a building of each kind works on, and those it is built of: what is worth asking about, in the order of GOODS. */
+const TAKES = {} as Record<Kind, Good[]>;
+const COSTS = {} as Record<Kind, Good[]>;
+for (const k of Object.keys(RULES) as Kind[]) { TAKES[k] = GOODS.filter(g => RULES[k].takes[g]); COSTS[k] = GOODS.filter(g => RULES[k].cost[g]); }
 
 /** Buildings in the order they are served: those the player put first, then building sites, then by age. */
 export function served(s: GameState): Building[] {
@@ -59,15 +65,17 @@ export function nearestStore(s: GameState, net: Net, flag: number): Building | n
 
 /** Where a new load should go: to whoever is short of it, else to the nearest store. */
 export function destination(s: GameState, net: Net, from: number, g: Good): Building | null {
-  const coming = onTheWay(s);
+  let coming: ReturnType<typeof onTheWay> | null = null;
   const d = net.to(from);
   let best: Building | null = null;
   let bd = Infinity;
   let firstOnly = false;
   for (const b of s.buildings) {
     if (b.flag === from && isStore(b)) continue;
+    const most = wants(b, g);
+    if (holds(b, g) >= most) continue;
     const v = d.get(b.flag);
-    if (v === undefined || holds(b, g) + coming(b.id, g) >= wants(b, g)) continue;
+    if (v === undefined || holds(b, g) + (coming ??= onTheWay(s))(b.id, g) >= most) continue;
     if (b.first && !firstOnly) { firstOnly = true; best = b; bd = v; }
     else if (b.first === firstOnly && v < bd) { best = b; bd = v; }
   }
@@ -89,7 +97,7 @@ export function sendGoods(s: GameState, net: Net): void {
   const coming = onTheWay(s);
   const sent = new Map<string, number>();
   for (const b of served(s)) {
-    for (const g of GOODS) {
+    for (const g of b.pile ? GOODS : b.up ? TAKES[b.kind] : COSTS[b.kind]) {
       const max = wants(b, g);
       if (!max) continue;
       const key = `${b.id}/${g}`;
@@ -132,13 +140,19 @@ export function setDown(s: GameState, net: Net, b: Building, g: Good): boolean {
 }
 
 /** Hands the lord can call on: a tenant with land of his own keeps one back. */
-export const totalHands = (s: GameState) => s.buildings.reduce((n, b) => n + handsOf(b), 0);
+export const totalHands = (s: GameState) => {
+  const n = s.buildings.reduce((t, b) => t + handsOf(b), 0);
+  const g = s.guard;
+  // Men at the levy work for nobody, and nobody works in a tower.
+  return !g ? n : g.shut ? 0 : Math.max(0, n - count(g.men) - count(g.away) - g.pent);
+};
 
 /** Hands with work: carriers, builders, workers, and whoever is walking to a job. */
 export function busyHands(s: GameState): number {
   let n = 0;
   for (const r of s.roads) if (r.c) n++;
-  for (const b of s.buildings) n += b.staff + b.mason;
+  // The old men and the boys keep the watch by turns: it takes nobody from work.
+  for (const b of s.buildings) n += (b.up && b.kind === 'watch' ? 0 : b.staff) + b.mason;
   for (const w of s.walkers) if (w.role === 'carrier' || w.role === 'builder' || w.role === 'worker') n++;
   return n;
 }
@@ -151,13 +165,31 @@ export function lacking(b: Building): Good | null {
   return r.fuel && b.reaped < 1 && b.stock[r.fuel.good] < 1 ? r.fuel.good : null;
 }
 
+/** Raiders have had its beasts, and it has nothing to milk or shear until there are more. */
+export const robbed = (s: GameState, b: Building): boolean => s.guard !== null && b.fire > s.tick && (b.kind === 'vaccary' || b.kind === 'sheepfold');
+
 /** Whether a workplace has anything for its hands to do in this season, with these goods. */
 export function hasWork(s: GameState, b: Building): boolean {
   const season = seasonOf(s.tick);
+  if (robbed(s, b)) return false;
   if (b.kind === 'farm') return season === 0 ? b.sown < b.fields.length : season === 2 && b.reaped < cropOf(b, s.harvest);
   if (!inSeason(b, s.tick)) return false;
   if (!RECIPES[b.kind]) return true;
   return b.sown === 1 || lacking(b) === null;
+}
+
+/**
+ * Hands for so many farms with seed to sow or corn to cut, two to each when everybody is at home. With men at the levy
+ * there are fewer in the corn in the same measure: harvest is the whole dale's work, and they are the ones not there.
+ */
+export const reapers = (farms: number, all: number, out: number): number => Math.max(1, Math.ceil((farms * 2 * Math.max(0, all - out)) / Math.max(1, all)));
+function farmHands(s: GameState, b: Building): number {
+  const out = s.guard ? count(s.guard.men) + count(s.guard.away) : 0;
+  if (!out) return RULES.farm.staff;
+  const open = s.buildings.filter(x => x.kind === 'farm' && x.up && x.on && hasWork(s, x));
+  const n = reapers(open.length, s.buildings.reduce((k, x) => k + handsOf(x), 0), out);
+  const k = open.indexOf(b);
+  return Number(k < n) + Number(k + open.length < n);
 }
 
 /**
@@ -167,7 +199,7 @@ export function hasWork(s: GameState, b: Building): boolean {
 export function staffWanted(s: GameState, b: Building): number {
   if (!b.up) return GOODS.some(g => b.stock[g] > 0) || b.done > 0 ? 1 : 0;
   if (!b.on) return 0;
-  if (hasWork(s, b)) return RULES[b.kind].staff;
+  if (hasWork(s, b)) return b.kind === 'farm' ? farmHands(s, b) : RULES[b.kind].staff;
   // Those already there wait a little before they go (`eat` is the tick the work ran out).
   return WORK_TICKS[b.kind] && b.eat > 0 && s.tick - b.eat < IDLE_REST ? b.staff : 0;
 }
@@ -176,10 +208,56 @@ export function staffWanted(s: GameState, b: Building): number {
 const LENDS = ['smithy', 'tannery', 'fulling', 'weaver', 'stable', 'bloomery', 'charcoal', 'ironpit', 'slate', 'coppice', 'quarry', 'sawpit', 'woodcutter', 'peat', 'fishery'];
 const FOOD_FIRST = ['farm', 'mill', 'bakehouse', 'fishery', 'vaccary', 'meadow', 'peat', 'woodcutter', 'sawpit', 'quarry', 'coppice', 'sheepfold', 'malthouse', 'brewhouse', 'slate', 'charcoal', 'ironpit', 'bloomery', 'smithy', 'weaver', 'fulling', 'tannery', 'stable'];
 
+/**
+ * Whose work matters least now, when hands are wanted at the levy or in the tower: the order is the same every time, and
+ * told before the order is given. The last farm, mill and oven are left last of all, and what you put first before them.
+ */
+export const SPARED: readonly (Kind | 'carrier' | 'site' | 'mason' | 'path')[] = ['stable', 'tannery', 'fulling', 'weaver', 'smithy', 'bloomery', 'ironpit', 'charcoal', 'slate', 'coppice', 'brewhouse', 'malthouse', 'sheepfold', 'quarry', 'sawpit',
+  'path', 'site', 'mason', 'woodcutter', 'meadow', 'vaccary', 'fishery', 'peat', 'carrier', 'bakehouse', 'mill', 'farm'];
+export interface Job { kind: Kind | 'carrier'; at: number; rank: number; leave: () => void }
+export function jobsHeld(s: GameState): Job[] {
+  const jobs: Job[] = [];
+  const add = (kind: Job['kind'], as: (typeof SPARED)[number], at: number, leave: () => void, late = 0) => jobs.push({ kind, at, rank: SPARED.indexOf(as) + late, leave });
+  const by = new Map(s.buildings.map(b => [b.id, b]));
+  for (const w of s.walkers) {
+    const b = by.get(w.to);
+    const leave = () => { s.walkers.splice(s.walkers.indexOf(w), 1); };
+    if (w.role === 'carrier') add('carrier', 'path', w.to, leave);
+    else if (b && w.role === 'builder') add(b.kind, b.up ? 'mason' : 'site', b.id, leave);
+    else if (b && w.role === 'worker') add(b.kind, b.kind, b.id, leave, b.first ? 40 : 0);
+  }
+  for (const r of s.roads) if (r.c) {
+    const c = r.c;
+    add('carrier', c.load || c.second ? 'carrier' : 'path', r.id, () => {
+      const f = s.flags.find(x => x.id === (c.i * 2 < r.path.length ? r.a : r.b))!;
+      for (const l of [c.load, c.second]) if (l) f.goods.push({ g: l.g, to: l.to });
+      r.c = null;
+    });
+  }
+  const last = new Set<Kind>();
+  for (const b of s.buildings) {
+    if (b.mason) add(b.kind, 'mason', b.id, () => { b.mason = 0; b.masonAt = 0; });
+    for (let k = 0; k < b.staff && !(b.up && b.kind === 'watch'); k++) {
+      const food = b.up && (b.kind === 'farm' || b.kind === 'mill' || b.kind === 'bakehouse') && !last.has(b.kind);
+      if (food) last.add(b.kind);
+      add(b.kind, b.up ? b.kind : 'site', b.id, () => dismiss(s, b), food ? 80 : b.up && b.first ? 40 : 0);
+    }
+  }
+  return jobs.sort((p, q) => p.rank - q.rank || q.at - p.at);
+}
+/** So many hands leave their work, as it stands. Returns how many did. */
+export function downTools(s: GameState, n: number): number {
+  const go = jobsHeld(s).slice(0, Math.max(0, n));
+  for (const j of go) j.leave();
+  return go.length;
+}
+
 /** Give free hands work: roads with loads waiting, then sites, then workplaces. Take it away when there are too few. */
 export function findWork(s: GameState, m: DaleMap, net: Net): void {
+  for (const b of s.buildings) if (b.up && b.kind === 'watch') { b.staff = b.on ? 1 : 0; if (s.walkers.some(w => w.to === b.id && w.role === 'worker')) s.walkers = s.walkers.filter(w => w.to !== b.id || w.role !== 'worker'); }
   let free = totalHands(s) - busyHands(s);
   // Too many jobs held (deaths, or a household gone): the least pressing are left first.
+  if (free < 0 && s.guard) free += downTools(s, -free);
   if (free < 0) {
     for (const w of s.walkers.slice().reverse()) {
       if (free >= 0) break;
@@ -194,14 +272,18 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   for (const b of s.buildings) while (b.staff > staffWanted(s, b)) { dismiss(s, b); free++; }
   // Next winter's fuel comes with the food, until there is a load in store for every household and some over.
   const fuelShort = s.setup.growth && inStore(s, 'peat') < Math.floor((homesIn(s) * 5) / 4);
+  const levied = (x: GameState) => !!x.guard && count(x.guard.men) + count(x.guard.away) > 0;
   // Seed-time and harvest come first: a farm short of hands takes them from the woods, the saw and the quarry.
   for (const farm of s.buildings) {
     if (farm.kind !== 'farm' || !farm.up || nearestStore(s, net, farm.flag) === null) continue;
     const walking = s.walkers.filter(w => w.role === 'worker' && w.to === farm.id).length;
     for (let n = farm.staff + walking + Math.max(0, free); n < staffWanted(s, farm); n++) {
       const from = s.buildings.filter(b => b.up && b.staff > 0 && !b.first && LENDS.includes(b.kind) && !(b.kind === 'peat' && fuelShort)).sort((a, b) => LENDS.indexOf(a.kind) - LENDS.indexOf(b.kind) || b.id - a.id)[0];
-      if (!from) break;
-      dismiss(s, from);
+      if (from) { dismiss(s, from); free++; continue; }
+      // With men at the levy everybody else is called to the corn, whatever he is at, but for the mill and the oven.
+      const j = levied(s) ? jobsHeld(s).find(x => x.kind !== 'farm' && x.kind !== 'mill' && x.kind !== 'bakehouse' && x.kind !== 'watch') : undefined;
+      if (!j) break;
+      j.leave();
       free++;
     }
   }
@@ -279,6 +361,17 @@ export function dismiss(s: GameState, b: Building): void {
   }
 }
 
+/** The homes whose people are in a besieged tower: the nearest first, while there is room. */
+export function within(s: GameState, m: DaleMap, tower: Building): Building[] {
+  let room = roomIn(tower);
+  return s.buildings.filter(b => b.kind === 'cottage' && b.adults > 0 && distance(m, b.node, tower.node) <= FLEE).sort((p, q) => distance(m, p.node, tower.node) - distance(m, q.node, tower.node) || p.id - q.id).filter(b => b.adults <= room && (room -= b.adults, true));
+}
+
 /** The stores a household can draw on, nearest first: people fetch their own food and fuel. */
-export const storesNear = (s: GameState, m: DaleMap, node: number) =>
+export const storesNear = (s: GameState, m: DaleMap, node: number) => {
+  // In a besieged tower they have what was carried in, and nothing else.
+  const held = s.guard ? s.buildings.find(b => isTower(b) && b.eat > 0 && within(s, m, b).some(h => h.node === node)) : undefined;
+  return held ? [held] : nearStores(s, m, node);
+};
+const nearStores = (s: GameState, m: DaleMap, node: number) =>
   s.buildings.filter(isStore).sort((a, b) => distance(m, node, a.node) - distance(m, node, b.node) || a.id - b.id);

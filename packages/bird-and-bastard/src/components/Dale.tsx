@@ -4,8 +4,12 @@ import type { GameState } from '../sim/types';
 
 export interface DaleHandle {
   zoom(k: number): void;
-  /** Bring a node to the middle of the view. */
-  look(node: number): void;
+  /** Bring a node to the middle of what can be seen of the map, or a fight at it, which is drawn on the clear ground beside. */
+  look(node: number, fight?: boolean): void;
+  /** Whether a node is anywhere within the map as it stands, covered or not. */
+  within(node: number): boolean;
+  /** Take the keyboard. */
+  focus(): void;
   /** The same, but only when it is out of sight or close to the edge. */
   show(node: number): void;
   /** So many pixels along the foot of the map are covered, and the middle of the view is the middle of what is left. */
@@ -35,10 +39,16 @@ const Dale = forwardRef<DaleHandle, {
   still: boolean;
   /** A node to keep a marker over (the guided start points at it). */
   marker: number | null;
-  onTap: (node: number, picked: Picked) => void;
+  /** How much of the map lies under a panel at its left and under what stands along its foot, in pixels, as things are now. */
+  covered?: () => { left: number; foot: number };
+  onTap: (node: number, picked: Picked, /** By a finger, which showed nothing before it touched. */ touch: boolean) => void;
   onHover: (node: number | null) => void;
-}>(function Dale({ state, overlay, clock, still, marker, onTap, onHover }, handle) {
+}>(function Dale({ state, overlay, clock, still, marker, covered, onTap, onHover }, handle) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const cross = useRef<HTMLDivElement>(null);
+  // Moved about by the keyboard: what is under the middle of the view is what the pointer would be over.
+  const keyed = useRef(false);
+  const top = useRef<number | null>(null);
   const mark = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
   const cam = useRef<Cam>({ x: 0, y: 0, z: 1, set: false });
@@ -46,8 +56,8 @@ const Dale = forwardRef<DaleHandle, {
   const run = useRef({ vx: 0, vy: 0 });
   const trip = useRef<{ x0: number; y0: number; x1: number; y1: number; at: number; long: number } | null>(null);
   const grow = useRef<{ to: number; px: number; py: number } | null>(null);
-  const live = useRef({ state, overlay, clock, still, marker, onTap, onHover });
-  live.current = { state, overlay, clock, still, marker, onTap, onHover };
+  const live = useRef({ state, overlay, clock, still, marker, covered, onTap, onHover });
+  live.current = { state, overlay, clock, still, marker, covered, onTap, onHover };
 
   const low = useRef(0);
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: number; pinch: number; at: number; lx: number; ly: number } | null>(null);
@@ -92,12 +102,27 @@ const Dale = forwardRef<DaleHandle, {
     if (live.current.still || !v.set) { trip.current = null; v.x = x; v.y = y; clamp(); return; }
     trip.current = { x0: v.x, y0: v.y, x1: x, y1: y, at: performance.now(), long };
   };
-  const look = (node: number) => {
+  /** The middle of what can be seen of the map. */
+  const middle = (): [number, number] => {
+    const c = canvas.current!;
+    const under = live.current.covered?.() ?? { left: 0, foot: 0 };
+    return [(c.clientWidth + under.left) / 2, (c.clientHeight - Math.max(low.current, under.foot)) / 2];
+  };
+  const look = (node: number, fight = false) => {
     const c = canvas.current;
     const s = scene.current;
     if (!c || !s || node < 0) return;
-    const [x, y] = s.ground.at(node);
-    travel(x - c.clientWidth / 2 / cam.current.z, y - (c.clientHeight - low.current) / 2 / cam.current.z);
+    const [x, y] = fight ? s.fightAt(node) : s.ground.at(node);
+    const [mx, my] = middle();
+    travel(x - mx / cam.current.z, y - my / cam.current.z);
+  };
+  const tapMiddle = (use: (node: number, x: number, y: number) => void) => {
+    const s = scene.current;
+    if (!canvas.current || !s) return;
+    const [mx, my] = middle();
+    const [x, y] = [cam.current.x + mx / cam.current.z, cam.current.y + my / cam.current.z];
+    const { overlay: o, state: now } = live.current;
+    use((o.placing && s.snap(now, o.placing, x, y)) ?? s.nodeAt(x, y), x, y);
   };
   /** Carry the view on by one frame. */
   const drift = (now: number, dt: number) => {
@@ -130,6 +155,15 @@ const Dale = forwardRef<DaleHandle, {
   useImperativeHandle(handle, () => ({
     zoom: k => { const c = canvas.current; if (c) zoomTo(k, c.clientWidth / 2, c.clientHeight / 2); },
     look,
+    within: node => {
+      const c = canvas.current;
+      const s = scene.current;
+      if (!c || !s || node < 0 || !cam.current.set) return false;
+      const [x, y] = s.ground.at(node);
+      const v = cam.current;
+      return x > v.x && y > v.y && x < v.x + c.clientWidth / v.z && y < v.y + c.clientHeight / v.z;
+    },
+    focus: () => canvas.current?.focus({ preventScroll: true }),
     show: node => {
       const c = canvas.current;
       const s = scene.current;
@@ -167,6 +201,7 @@ const Dale = forwardRef<DaleHandle, {
     },
   }));
 
+  const lastHover = useRef<number | null>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   useEffect(() => {
     const c = canvas.current!;
@@ -197,6 +232,26 @@ const Dale = forwardRef<DaleHandle, {
         cam.current.set = true;
       }
       drift(now, dt);
+      // Something has come or gone above the map. The ground stays where it was, and does not jump up and down with it.
+      const edge = Math.round(c.getBoundingClientRect().top + window.scrollY);
+      if (top.current !== null && edge !== top.current) {
+        const by = (edge - top.current) / cam.current.z;
+        cam.current.y += by;
+        if (trip.current) { trip.current.y0 += by; trip.current.y1 += by; }
+        clamp();
+      }
+      top.current = edge;
+      if (!l.overlay.placing && !l.overlay.posting && l.overlay.from === null) lastHover.current = null;
+      if (cross.current) {
+        const on = keyed.current && document.activeElement === c;
+        cross.current.style.visibility = on ? 'visible' : 'hidden';
+        if (on) {
+          const [mx, my] = middle();
+          cross.current.style.transform = `translate(${mx}px, ${my}px)`;
+          const o = l.overlay;
+          if (o.placing || o.posting || o.from !== null) tapMiddle(n => { if (n !== lastHover.current) { lastHover.current = n; l.onHover(n); } });
+        }
+      }
       s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1);
       if (mark.current) {
         if (l.marker === null) mark.current.style.visibility = 'hidden';
@@ -230,13 +285,14 @@ const Dale = forwardRef<DaleHandle, {
     return { x: cam.current.x + (e.clientX - r.left) / cam.current.z, y: cam.current.y + (e.clientY - r.top) / cam.current.z };
   };
   const down = (e: React.PointerEvent) => {
+    keyed.current = false;
     canvas.current!.setPointerCapture(e.pointerId);
     halt();
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     drag.current = { x: e.clientX, y: e.clientY, cx: cam.current.x, cy: cam.current.y, moved: fingers.current.size > 1 ? 99 : 0, pinch: 0, at: e.timeStamp, lx: e.clientX, ly: e.clientY };
   };
-  const lastHover = useRef<number | null>(null);
   const move = (e: React.PointerEvent) => {
+    if (e.movementX || e.movementY) keyed.current = false;
     const f = fingers.current;
     if (f.has(e.pointerId)) f.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const d = drag.current;
@@ -265,7 +321,7 @@ const Dale = forwardRef<DaleHandle, {
       }
       return;
     }
-    if (e.pointerType === 'mouse' && scene.current && (live.current.overlay.placing || live.current.overlay.from !== null)) {
+    if (e.pointerType === 'mouse' && scene.current && (live.current.overlay.placing || live.current.overlay.posting || live.current.overlay.from !== null)) {
       const p = at(e);
       const { overlay: o, state: now } = live.current;
       const n = (o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y);
@@ -281,10 +337,17 @@ const Dale = forwardRef<DaleHandle, {
     if (e.type === 'pointercancel' || !d || d.moved > 6 || !scene.current) return;
     const p = at(e);
     const { overlay: o, state: now } = live.current;
-    live.current.onTap((o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y));
+    live.current.onTap((o.placing && scene.current.snap(now, o.placing, p.x, p.y)) ?? scene.current.nodeAt(p.x, p.y), scene.current.pick(live.current.state, p.x, p.y), e.pointerType === 'touch');
   };
   const key = (e: React.KeyboardEvent) => {
     const by = { ArrowLeft: [-90, 0], ArrowRight: [90, 0], ArrowUp: [0, -90], ArrowDown: [0, 90] }[e.key];
+    if (by || e.key === '+' || e.key === '=' || e.key === '-') keyed.current = true;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // The first press shows the mark; the next chooses what is under it.
+      if (!keyed.current) { keyed.current = true; return; }
+      tapMiddle((n, x, y) => live.current.onTap(n, scene.current!.pick(live.current.state, x, y), false));
+    }
     if (by) { e.preventDefault(); const v = cam.current; const j = trip.current; travel((j?.x1 ?? v.x) + by[0] / v.z, (j?.y1 ?? v.y) + by[1] / v.z, 170); }
     if (e.key === '+' || e.key === '=') zoomTo(1.2, canvas.current!.clientWidth / 2, canvas.current!.clientHeight / 2);
     if (e.key === '-') zoomTo(1 / 1.2, canvas.current!.clientWidth / 2, canvas.current!.clientHeight / 2);
@@ -296,17 +359,19 @@ const Dale = forwardRef<DaleHandle, {
         ref={canvas}
         className="bb-dale"
         data-testid="dale"
-        data-aim={overlay.placing || overlay.from !== null ? '' : undefined}
+        data-aim={overlay.placing || overlay.posting || overlay.from !== null ? '' : undefined}
         tabIndex={0}
         role="application"
-        aria-label="The dale. Drag or use the arrow keys to move, plus and minus to zoom, tap to choose."
+        aria-label="The dale. Drag or use the arrow keys to move, plus and minus to zoom. Tap to choose, or press Enter for whatever is at the mark in the middle."
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={up}
         onPointerLeave={() => { if (lastHover.current !== null) { lastHover.current = null; onHover(null); } }}
         onKeyDown={key}
+        onFocus={e => { if (e.currentTarget.matches(':focus-visible')) keyed.current = true; }}
       />
+      <div ref={cross} className="bb-cross" data-testid="map-cross" aria-hidden="true" />
       <div ref={mark} className="bb-mark" data-testid="map-target" aria-hidden="true" />
     </>
   );

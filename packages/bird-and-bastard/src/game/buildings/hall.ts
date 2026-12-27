@@ -107,6 +107,9 @@ export function hall(p: Pen, e: number, v: number): void {
   }
 
   gate(p, e);
+  // Shut up against raiders: the leaves are swung to, and there is somebody on the leads.
+  p.live.push({ t: 'leaves', x: 6, y: 61, w: e ? 7.4 : 9.4, h: e ? 15.4 : 20, only: true });
+  if (e > 1) { const [w, h] = e > 2 ? [30, 76] : [25, 58]; p.live.push({ t: 'heads', at: [-0.3, 0, 0.31].map((u): P2 => up([-58 + u * w, -24 + w / 2 - 1, h + 1])), seed: 8 }); }
   const [bx, by, bz] = e > 2 ? [-45, -37, 103] : e > 1 ? [-58, -24, 62] : [72, -19, 0];
   const mast = e > 1 ? 24 : 62;
   st.rod([bx, by, bz], [bx, by, bz + mast], 1, '#a59676', e > 1 ? 40 : 50);

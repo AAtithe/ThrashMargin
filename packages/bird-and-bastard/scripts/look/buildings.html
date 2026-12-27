@@ -1,11 +1,11 @@
 <!doctype html><meta charset="utf-8"><title>drawing</title>
 <style>body{margin:0;background:#4f5e35}canvas{display:block}</style><canvas id=c></canvas>
 <script type="module">
-// Every building at each of its levels. ?k=cottage,mill picks kinds, ?l=1,3 levels, ?s=3 the season, ?m=site|works|bridge|variants, ?z=2 the scale,
-// ?empty has nobody at home, ?a marks the anchors, with somebody at the door, the garden and the churchyard,
+// Every building at each of its levels. ?k=cottage,mill picks kinds, ?l=1,3 levels, ?s=3 the season, ?m=site|ruin|works|bridge|variants, ?z=2 the scale,
+// ?fire=0.6 sets it alight, so far. ?alarm lights the beacon, ?shut has everybody in the tower, ?h=1 whose banner it is. ?empty has nobody at home, ?a marks the anchors, with somebody at the door, the garden and the churchyard,
 // ?bench prints what each body costs to draw, ?time what the moving parts cost. ?from=8 the first variant shown and ?n8=24 how many.
 import { Stage, SHADE_ALPHA } from '/src/game/kit.ts';
-import { drawBuilding, drawSite, drawWorks, drawBridge, drawLive, ANCHORS, BUILDING_ROOM } from '/src/game/buildings.ts';
+import { drawBuilding, drawSite, drawWorks, drawBridge, drawLive, drawFire, drawRuin, ANCHORS, BUILDING_ROOM } from '/src/game/buildings.ts';
 import { person } from '/src/game/people.ts';
 import { RULES } from '/src/sim/rules.ts';
 const q = new URLSearchParams(location.search), season = +(q.get('s') ?? 1), Z = +(q.get('z') ?? 2), mode = q.get('m') ?? 'all';
@@ -26,6 +26,7 @@ const made = cells.map(([k, l, v, p], i) => {
   const st = new Stage(b.getContext('2d'), a.getContext('2d'), v * 13 + 3, season), t0 = performance.now();
   if (mode === 'bridge') drawBridge(st, p, l, cells[i][4] ?? 1);
   else if (mode === 'site') drawSite(st, k, l, v, p, { boards: 3, stone: 5, timber: 3 });
+  else if (mode === 'ruin') drawRuin(st, k, l, v, {});
   else drawBuilding(st, k, l, v, q.has('empty'));
   st.flush();
   if (mode === 'works') { const w = new Stage(b.getContext('2d'), a.getContext('2d'), 5, season); drawWorks(w, k, l, v); w.flush(); }
@@ -39,7 +40,8 @@ function frame(t) {
   for (const [k, l, v, a, b, x, y] of made) {
     g.globalAlpha = SHADE_ALPHA; g.filter = `blur(${Z * 0.8}px)`; g.drawImage(a, x - CW * Z / 2, y - CH * Z * 0.6); g.filter = 'none'; g.globalAlpha = 1; g.drawImage(b, x - CW * Z / 2, y - CH * Z * 0.6);
     g.setTransform(Z, 0, 0, Z, x, y);
-    if (mode === 'all' || mode === 'variants' || mode === 'roomv') { const t0 = performance.now(); drawLive(g, k, l, v, { on, t, season, wind, lived: !q.has('empty') }); ms.push(performance.now() - t0); }
+    if (mode === 'all' || mode === 'variants' || mode === 'roomv') { const t0 = performance.now(); drawLive(g, k, l, v, { on, t, season, wind, lived: !q.has('empty'), alarm: q.has('alarm'), shut: q.has('shut'), house: +(q.get('h') ?? 0) }); ms.push(performance.now() - t0); }
+    if (q.has('fire')) drawFire(g, k, l, v, +(q.get('fire') || 1), t, wind);
     if (q.has('a')) { const A = ANCHORS(k, l, v); g.font = '5px sans-serif'; for (const [n, c] of [['smoke', '#fff'], ['glow', '#fa0'], ['work', '#0ff']]) for (const p of A[n]) { g.strokeStyle = c; g.lineWidth = 0.6; g.strokeRect(p.x - 1.5, p.y - 1.5, 3, 3); if (p.act) { g.fillStyle = c; g.fillText(p.act, p.x + 2, p.y); } } for (const [n, act] of [['door', null], ['bed', 'hoe'], ['green', 'bless']]) if (A[n]) person(g, { x: A[n][0], y: A[n][1], dx: 0, dy: act === 'hoe' ? -1 : 1, walk: 0, pace: 0, act, t: 2, id: v, role: 'settler', as: n === 'green' ? 'priest' : 'wife', season, k: 1.1, near: true }); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (q.has('n')) { g.fillStyle = '#fff'; g.font = '12px sans-serif'; g.fillText(`${k} ${l}`, x - CW * Z / 2 + 6, y - CH * Z * 0.6 + 14); }

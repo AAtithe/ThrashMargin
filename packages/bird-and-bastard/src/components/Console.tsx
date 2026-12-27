@@ -31,8 +31,8 @@ export function Rail({ state: s, group, open, before, after }: { state: GameStat
 }
 
 /** The last few pieces of news, over the corner of the map, until they are a season old. */
-export function Feed({ state: s, most }: { state: GameState; most: number }) {
-  const list = latest(s.news, most).filter(n => s.tick - n.tick < SEASON).reverse();
+export function Feed({ state: s, most, fresh = SEASON }: { state: GameState; most: number; /** For how many ticks a piece of news is news. */ fresh?: number }) {
+  const list = latest(s.news, most).filter(n => s.tick - n.tick < fresh).reverse();
   return (
     <ul className="bb-feed" aria-label="Latest news" data-testid="feed">
       {list.map(n => <li key={`${n.tick}/${n.text}`} data-tone={n.tone}>{n.text}{n.times > 1 ? ` (${n.times} times)` : ''} <span className="kit-sr-only">{when(n.tick)}</span></li>)}
@@ -41,14 +41,16 @@ export function Feed({ state: s, most }: { state: GameState; most: number }) {
 }
 
 /** The dale's hands as a row of cells: one each while they fit, then each stands for its share. */
-export function Hands({ busy, all }: { busy: number; all: number }) {
+export function Hands({ busy, all, arms = 0, shut = null }: { busy: number; all: number; /** The gates are shut: how many grown people are within, and how many found no room and took to the woods. */ shut?: { within: number; without: number } | null; /** Men under arms, who are not among the hands. */ arms?: number }) {
   const cells = Math.min(all, 24);
   const lit = all ? Math.round((busy / all) * cells) : 0;
   return (
     <div className="bb-box">
       <h3>Hands</h3>
       <div className="bb-cells" aria-hidden="true">{Array.from({ length: cells }, (_, i) => <i key={i} data-on={i < lit ? '' : undefined} />)}</div>
-      <p data-testid="hands">{busy} of {all} at work</p>
+      <p data-testid="hands">{shut ? 'Nobody at work' : `${busy} of ${all} at work`}</p>
+      {shut && <p data-testid="within">{shut.without ? `${shut.within} in the tower, ${shut.without} in the woods` : 'All in the tower'}</p>}
+      {arms > 0 && <p data-testid="under-arms">{arms} under arms</p>}
     </div>
   );
 }

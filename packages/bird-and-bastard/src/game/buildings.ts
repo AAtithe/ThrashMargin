@@ -10,11 +10,13 @@ import { Stage, type Ctx, type Season } from './kit';
 import { drawLivePart, type LiveState } from './buildings/live';
 import { Pen, type Anchors, type Live, type Part } from './buildings/pen';
 import { PLANS } from './buildings/plans';
+import { burningAt, drawBurning, drawShell } from './buildings/ruin';
 import { SiteStage, brought, rising, scaffold } from './buildings/site';
 import { stream } from './kit';
 
 export type { Act, Anchors } from './buildings/pen';
 export type { LiveState } from './buildings/live';
+export { LANES, lanesOf } from './buildings/war';
 export { drawBridge, drawBridgeRail } from './buildings/bridge';
 
 /** How many cottages (or anything else) there are before one repeats. Any whole number may be given as a variant. */
@@ -58,12 +60,13 @@ const ROOM: Record<Kind, [number, number, number]> = {
   meadow: [49, 50, 48], mill: [80, 68, 56], peat: [53, 36, 49], quarry: [61, 35, 46], quay: [80, 61, 60],
   sawpit: [57, 60, 50], sheepfold: [48, 44, 42], slate: [54, 34, 51], smithy: [70, 67, 45], stable: [64, 60, 51],
   store: [80, 63, 50], tannery: [69, 63, 48], vaccary: [65, 58, 52], weaver: [64, 66, 46], woodcutter: [53, 48, 43],
+  pele: [90, 128, 52], watch: [50, 54, 36], butts: [66, 44, 50],
 };
 /** Half the width a building's canvas needs, and how far it reaches above and below its node, in pixels at full size. */
 export function BUILDING_ROOM(kind: Kind, level: number): [number, number, number] {
-  // Only the hall and the chapel grow a tower, so a low one need not carry the space for it.
+  // Only the hall, the chapel and the pele grow tall, so a low one need not carry the space for it.
   const [w, above, below] = ROOM[kind];
-  return [w, tier(kind, level) < 2 && kind === 'hall' ? 100 : above, below];
+  return [w, tier(kind, level) < 2 && (kind === 'hall' || kind === 'pele') ? 100 : above, below];
 }
 
 export function drawBuilding(st: Stage, kind: Kind, level: number, variant: number, empty = false): void {
@@ -118,4 +121,18 @@ export function drawWorks(st: Stage, kind: Kind, level: number, variant = 0): vo
   // A mortar tub, sand, and dressed stone to hand.
   st.block(x - 16, y + d / 2 + 13, 9, 6, 2.6, { a: 0.1, wall: 'board', top: '#a9a190' });
   for (let i = 0; i < 4; i++) st.block(x - 4 + (i % 3) * 6.6, y + d / 2 + 16, 5.6, 4.4, 4, { a: r() * 0.2 - 0.1, wall: 'ashlar', base: Math.floor(i / 3) * 4, sort: Math.floor(i / 3) });
+}
+
+/** Fire in its roofs, laid over it every frame: `k` from a lick at the eaves to the whole of it alight. */
+export function drawFire(g: CanvasRenderingContext2D, kind: Kind, level: number, variant: number, k: number, t: number, wind: number): void {
+  drawBurning(g, about(kind, level, variant).parts, k, t, wind);
+}
+/** Where the smoke of that fire rises, and how wide it is. */
+export const FIRES = (kind: Kind, level: number, variant: number): { x: number; y: number; w: number }[] => burningAt(about(kind, level, variant).parts);
+/** What raiders leave: the walls it had, broken and black. `stock` is what has been brought to build it up again. */
+export function drawRuin(st: Stage, kind: Kind, level: number, variant: number, stock?: Partial<Record<string, number>>): void {
+  const { parts } = about(kind, level, variant);
+  const m = parts.filter(q => !q.o.base)[0];
+  drawShell(st, parts, { x: 0, y: 6 });
+  if (stock) brought(st, m ? m.x + 6 : 0, m ? m.y + m.o.d / 2 + 15 : 14, stock, stream(seedOf(kind, variant) + 5));
 }

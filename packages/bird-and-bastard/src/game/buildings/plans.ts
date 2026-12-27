@@ -8,6 +8,7 @@ import { hall } from './hall';
 import { cottage } from './homes';
 import { Pen, LOG, PLANK } from './pen';
 import { chest, coil, dairy, gull, hurdles, loom, lych, peel, picks, pitsaw, plough, rack, sawhorse, scales, stocks, sundial, threshing, traps, wedges } from './trades';
+import { beacon, butts, pele } from './war';
 import { billets, cat, coop, faggots, fruit, herbs, hooks, kennel, midden, pails, settle, skeps, sled, spinning, stool, tools } from './yard';
 
 type Cloth = Pick<HouseShape, 'wall' | 'roof' | 'round'>;
@@ -304,6 +305,9 @@ export const PLANS: Record<Kind, Plan> = {
     p.work(wx, wy - 3.5, 'fish'); p.work(hx + 1, hy + 26, 'carry');
   },
 
+  pele,
+  watch: beacon,
+  butts,
   store(p, e, v) {
     p.yard(0, 6, 40, 27);
     p.house(-3, -6, { l: 53 + e * 1.5, d: 30, h: 25 + e * 1.5, r: 19, a: -0.05, wall: wallOf(e), roof: (['shingle', 'thatch', 'slate', 'slate'] as const)[e], door: null, win: e ? [0.14, 0.8] : [] });

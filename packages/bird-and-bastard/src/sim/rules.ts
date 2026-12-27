@@ -109,10 +109,15 @@ export const RULES: Record<Kind, BuildingRule> = {
   stable: { name: 'Pony stable', does: 'Breeds fell ponies for the busiest paths', cost: { boards: 4, stone: 2 }, staff: 1, size: 2, takes: { hay: 4, leather: 1 }, gives: null, tier: 2 },
   market: { name: 'Market', does: 'Doubles what the packmen will carry', cost: { boards: 3, stone: 6 }, staff: 0, size: 2, takes: {}, gives: null, tier: 2 },
   quay: { name: 'Quay', does: 'Boats to the sea: twice the trade again, at better prices', cost: { boards: 8, stone: 8 }, staff: 0, size: 2, takes: {}, gives: null, near: { what: 'water', within: 2 }, tier: 3 },
+  pele: { name: 'Pele tower', does: 'Shuts people, stock and stores up out of raiders’ reach', cost: { boards: 3, stone: 8 }, staff: 0, size: 2, takes: {}, gives: null, tier: 1 },
+  watch: { name: 'Beacon', does: 'Sees raiders coming, the farther the higher it stands; the old men keep it', cost: { timber: 4, stone: 2 }, staff: 1, size: 1, takes: {}, gives: null, tier: 1 },
+  butts: { name: 'Archery butts', does: 'Makes bowmen, by the year and not before', cost: { timber: 3 }, staff: 0, size: 2, takes: {}, gives: null, tier: 1 },
 };
 /** The order the build list shows. The hall is never built. */
 export const BUILDABLE: readonly Kind[] = ['cottage', 'woodcutter', 'sawpit', 'quarry', 'farm', 'mill', 'bakehouse', 'peat', 'fishery', 'coppice', 'store',
   'chapel', 'meadow', 'sheepfold', 'vaccary', 'malthouse', 'brewhouse', 'weaver', 'slate', 'bridge', 'fulling', 'tannery', 'ironpit', 'charcoal', 'bloomery', 'smithy', 'stable', 'market', 'quay'];
+/** Offered only where there are raids and feuds (setup.conflict). */
+export const WAR_BUILDINGS: readonly Kind[] = ['pele', 'watch', 'butts'];
 export const FIRST_BUILDINGS = BUILDABLE.slice(0, 11);
 /** The steepest step to a neighbour a building of each size will stand on. */
 export const MAX_SLOPE = { 1: 3, 2: 2, 3: 1 } as const;
@@ -184,10 +189,10 @@ export const OPEN_GIFT: Partial<Stock> = { bread: 8, boards: 8 };
 export type PresetId = 'story' | 'long' | 'houses' | 'plain';
 /** Every preset states every rule (CLAUDE.md, invariant 3); scripts/drive.ts compares the key sets. */
 export const PRESETS: Record<PresetId, { label: string; blurb: string; setup: Setup }> = {
-  story: { label: 'The Heiress, 1345', blurb: 'Six households, six years, and the pestilence in the fourth. The best way to learn.', setup: { mode: 'story', size: 'hamlet', difficulty: 'gentle', pestilence: true, weather: true, manor: true, growth: false, neighbours: 0 } },
-  plain: { label: 'Plain', blurb: 'Roads, goods and households on a dale of your own. No pestilence, no silver, no bad years, no end.', setup: { mode: 'plain', size: 'dale', difficulty: 'fair', pestilence: false, weather: false, manor: false, growth: false, neighbours: 0 } },
-  long: { label: 'The Long Dale', blurb: 'From hamlet to honour on a wide dale: iron, cloth, ponies, bridges and silver, with no pestilence and no end.', setup: { mode: 'plain', size: 'wide', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 0 } },
-  houses: { label: 'Four Houses', blurb: 'Your house and three neighbours on one valley: manors to wall in, buy, lease, marry into or go to law for.', setup: { mode: 'plain', size: 'houses', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 3 } },
+  story: { label: 'The Heiress, 1345', blurb: 'Six households, six years, and the pestilence in the fourth. The best way to learn.', setup: { mode: 'story', size: 'hamlet', difficulty: 'gentle', pestilence: true, weather: true, manor: true, growth: false, neighbours: 0, conflict: false } },
+  plain: { label: 'Plain', blurb: 'Roads, goods and households on a dale of your own. No pestilence, no silver, no bad years, no end.', setup: { mode: 'plain', size: 'dale', difficulty: 'fair', pestilence: false, weather: false, manor: false, growth: false, neighbours: 0, conflict: false } },
+  long: { label: 'The Long Dale', blurb: 'From hamlet to honour on a wide dale: iron, cloth, ponies, bridges and silver, with no pestilence and no end.', setup: { mode: 'plain', size: 'wide', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 0, conflict: false } },
+  houses: { label: 'Four Houses', blurb: 'Your house and three neighbours on one valley: manors to wall in, buy, lease, marry into or go to law for.', setup: { mode: 'plain', size: 'houses', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 3, conflict: true } },
 };
 
 /**

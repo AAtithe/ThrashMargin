@@ -14,6 +14,9 @@ import { growTurn } from './plan';
 import { roll } from './rng';
 import { GOODS, GOOD_NAME, PRICE, SEASON, YEAR, noStock, seasonOf, yearOf } from './rules';
 import { settleDale } from './state';
+import { WAR_FROM, WAR_LOOK, newWar } from './warrules';
+import { abroad, afield, callOff, landPasses, warTurn } from './warfare';
+import { seedFromString } from './rng';
 import { draft, foodInStore, run, tell } from './tick';
 import type { GameAction, GameState, Good, House, HouseKey, Lease, Realm, Suit, Way } from './types';
 
@@ -39,10 +42,12 @@ export const WED_PEACE = 10 * YEAR;
 export const FIRST_MANORS = 3;
 
 export const houseName = (s: GameState, i: number) => (i === 0 ? 'your house' : HOUSES.find(h => h.key === s.realm!.houses[i - 1].key)!.name);
-const the = (s: GameState, i: number) => (s.realm!.houses[i - 1].key === 'furness' ? 'the abbey' : houseName(s, i));
-const The = (s: GameState, i: number) => { const t = the(s, i); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const the = (s: GameState, i: number) => (s.realm!.houses[i - 1].key === 'furness' ? 'the abbey' : houseName(s, i));
+export const The = (s: GameState, i: number) => { const t = the(s, i); return t.charAt(0).toUpperCase() + t.slice(1); };
 const ofHouse = (s: GameState, i: number) => HOUSES.find(h => h.key === s.realm!.houses[i - 1].key)!;
 export const dales = (s: GameState): GameState[] => [s, ...(s.realm?.houses.map(h => h.dale) ?? [])];
+/** The manor a node lies in, by name. */
+export const placeName = (s: GameState, node: number): string => manorsOf(s).manors[manorsOf(s).of[node]].name;
 export const manorOf = (s: GameState, id: number): Manor | undefined => manorsOf(s).manors[id];
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 
@@ -52,16 +57,17 @@ export function foundRealm(s: GameState): void {
   const setup = { ...s.setup, neighbours: 0 as const, difficulty: 'gentle' as const };
   s.realm = {
     owner: l.manors.map(x => x.first), sale: [], leases: [], suits: [], walling: [], standing: 40, courted: 0,
-    gained: { walled: 0, bought: 0, leased: 0, married: 0, won: 0 },
+    gained: { walled: 0, bought: 0, leased: 0, married: 0, won: 0, taken: 0 },
     houses: HOUSES.map((h, i): House => ({
       key: h.key, favour: 50, deeds: [], courted: 0, wed: 0, failed: false, memo: {},
       dale: { ...settleDale({ id: `${s.id}/${h.key}`, name: h.seat, createdAt: s.createdAt, seed: s.seed, setup }, i + 1, null), news: [] },
     })),
   };
+  if (s.setup.conflict) s.war = newWar(seedFromString(`${s.seed}/war`), s.realm.houses.length);
   s.news.push({ tick: 0, text: 'Pennington, Hudleston and the abbey have halls along the valley. The rest is waste, or held by freeholders.', tone: 'plain' });
 }
 
-const draftRealm = (r: Realm): Realm => ({
+export const draftRealm = (r: Realm): Realm => ({
   ...r, owner: r.owner.slice(), sale: r.sale.map(x => ({ ...x })), leases: r.leases.map(x => ({ ...x })), suits: r.suits.map(x => ({ ...x })),
   walling: r.walling.map(x => ({ ...x })), gained: { ...r.gained }, houses: r.houses.map(h => ({ ...h, deeds: h.deeds.slice(), memo: { ...h.memo } })),
 });
@@ -157,6 +163,7 @@ export function landRefusal(s: GameState, a: LandOrder): string | null {
       if (s.tier < 1) return 'They will not look at a hamlet. Be a township first.';
       if (h!.favour < MARRY_FAVOUR) return `${The(s, a.house)} would need to think better of you: ${h!.favour} of ${MARRY_FAVOUR}.`;
       if (r.suits.some(x => x.by === a.house || x.against === a.house)) return 'Not while the two houses are at law.';
+      if (afield(s, a.house)) return 'Not while there are men in the field between you.';
       if (inStore(s, 'ale') < FEAST.ale) return `A wedding wants ${FEAST.ale} loads of ale, and the stores hold ${inStore(s, 'ale')}.`;
       return short(s, FEAST.silver);
     }
@@ -226,9 +233,11 @@ export function giftWorth(s: GameState, a: Extract<GameAction, { type: 'GIFT' }>
   return PRICE[a.good] * a.n * (d && food && foodInStore(d) < homesIn(d) ? 2 : 1);
 }
 
-function deed(s: GameState, i: number, by: number, text: string): void {
+/** The most a house can think of you: a burning is remembered past all mending (War.grudge). */
+const favourMost = (s: GameState, i: number) => s.war?.grudge[i] ?? 100;
+export function deed(s: GameState, i: number, by: number, text: string): void {
   const h = s.realm!.houses[i - 1];
-  h.favour = clamp(h.favour + by);
+  h.favour = clamp(h.favour + by, 0, favourMost(s, i));
   h.deeds.push({ year: yearOf(s.tick), text, by });
   if (h.deeds.length > 8) h.deeds.shift();
 }
@@ -247,6 +256,14 @@ function open(s: GameState, i: number): GameState {
   const h = s.realm!.houses[i - 1];
   h.dale = draft(h.dale);
   return h.dale;
+}
+
+/** Whatever was between two houses is over when they are one family. */
+function kin(s: GameState, house: number): void {
+  if (!s.war) return;
+  callOff(s, house);
+  if (s.war.feuds.some(f => f.house === house)) tell(s, `The feud with ${the(s, house)} is ended at the church door.`, 'good');
+  s.war.feuds = s.war.feuds.filter(f => f.house !== house);
 }
 
 /** An order that has not been refused, on a draft. */
@@ -297,6 +314,7 @@ export function landOrder(s: GameState, a: LandOrder): void {
       const id = dowryOf(s, a.house);
       h.wed = s.tick;
       deed(s, a.house, 15, 'The two houses were joined in marriage');
+      kin(s, a.house);
       if (id >= 0) { gain(s, id, 'married'); tell(s, `You are joined with ${the(s, a.house)}, and ${l.manors[id].name} comes with the bride.`, 'good'); }
       else {
         const d = open(s, a.house);
@@ -334,9 +352,11 @@ function gain(s: GameState, id: number, way: Way): void {
   passTo(s, id, 0);
 }
 /** A manor changes hands. */
-function passTo(s: GameState, id: number, to: number): void {
+export function passTo(s: GameState, id: number, to: number): void {
   const r = s.realm!;
   const from = r.owner[id];
+  // Before anybody's dale is opened: letting its men go may send others home as well.
+  landPasses(s, id, from);
   const d = open(s, to);
   if (from >= 0) handOver(open(s, from), d, manorsOf(s), id);
   d.holds = [...d.holds!, id].sort((a, b) => a - b);
@@ -385,6 +405,12 @@ export function handOver(from: GameState, to: GameState, l: Land, id: number): v
   from.roads = from.roads.filter(r => !gone.has(r.id));
   from.buildings = from.buildings.filter(b => !gone.has(b.id));
   from.walkers = from.walkers.filter(w => !gone.has(w.to));
+  // Whoever had gone out from his own land to plant, fell or dig on this has no business there now, and begins again.
+  for (const w of from.walkers.filter(x => x.role === 'out' && inside(x.path[x.path.length - 1]))) {
+    from.walkers.splice(from.walkers.indexOf(w), 1);
+    const b = from.buildings.find(x => x.id === w.to);
+    if (b) b.due = from.tick + 5;
+  }
   // The woods and the stone as they stand.
   const trees = to.trees.split('');
   for (const n of l.manors[id].nodes) trees[n] = from.trees[n];
@@ -403,12 +429,15 @@ export function advanceAll(before: GameState, ticks: number): GameState {
   if (!before.realm) return run(before, ticks);
   let s = before;
   for (let left = ticks; left > 0 && s.status === 'active'; ) {
-    const n = Math.min(left, COURT - (s.tick % COURT));
+    // With bands abroad the valley is looked at five times as often; with none, only at the court's looks.
+    const every = abroad(s) ? WAR_LOOK : COURT;
+    const n = Math.min(left, every - (s.tick % every));
     const mine = run(s, n);
     const gone = mine.tick - s.tick;
     left -= n;
     s = { ...mine, realm: { ...s.realm!, houses: s.realm!.houses.map(h => (h.failed || h.dale.status !== 'active' ? h : { ...h, dale: run(h.dale, gone) })) } };
     if (s.tick % COURT === 0) { s.realm = draftRealm(s.realm!); court(s); }
+    if (s.war && s.tick % WAR_LOOK === 0 && s.status === 'active') warTurn(s);
   }
   return s;
 }
@@ -427,6 +456,8 @@ function court(s: GameState): void {
       return;
     }
     if (s.tick % every === (k * COURT) % every) {
+      if (s.war && (s.war.feuds.some(f => f.house === k + 1 && f.heat > 0) || s.war.bands.some(b => b.against === k + 1 && b.seen > 0))) h.memo.raided = s.tick;
+      if (s.war && s.tick >= WAR_FROM - YEAR) h.memo.armed = s.tick;
       h.dale = growTurn(h.dale, h.memo, every);
       // Its own news and old accounts are nobody's business, and would only fill the save.
       h.dale = { ...h.dale, news: [], accounts: h.dale.accounts.slice(-1) };
@@ -486,14 +517,14 @@ function michaelmas(s: GameState): void {
     } else if (x.until - s.tick <= YEAR && h.favour < LEASE_FAVOUR(h)) tell(s, `The lease of ${name} has a year to run, and ${the(s, x.of)} does not mean to renew it.`, 'bad');
     pay(s, 'land', x.rent);
     pay(open(s, x.of), 'received', x.rent);
-    h.favour = clamp(h.favour + 1);
+    h.favour = clamp(h.favour + 1, 0, favourMost(s, x.of));
   }
   r.houses.forEach((h, k) => {
     if (h.failed) return;
     const i = k + 1;
     h.courted = 0;
     // Time heals, slowly; kinship warms; and nobody likes a neighbour who swallows the valley.
-    h.favour = clamp(h.favour + Math.sign(50 - h.favour) + (h.wed ? 2 : 0) - (s.holds!.length > h.dale.holds!.length + 4 ? 2 : 0));
+    h.favour = clamp(h.favour + Math.sign(50 - h.favour) + (h.wed ? 2 : 0) - (s.holds!.length > h.dale.holds!.length + 4 ? 2 : 0), 0, favourMost(s, i));
     landHungry(s, i, l);
   });
   // Freeholders die, marry and fall into debt: some of them sell each year.
