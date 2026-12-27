@@ -1107,6 +1107,23 @@ section('war: a beacon keeps raiders from a house that could beat them', () => {
   check(gone(weak, 4) === 0, 'and to one with nothing to put in its men’s hands');
 });
 
+section('war: a raid’s chance is told by what they will have time to do', () => {
+  for (const seed of ['war', 'arms']) {
+    const s = armed(seed);
+    for (const house of [1, 2]) for (const x of raidTargets(s, house).slice(0, 6)) {
+      const f = raidForecast(s, house, x.id, TWELVE, 'lift');
+      if (!f || !(f.beasts || f.loot.length)) continue;
+      const with_ = (dale: Partial<GameState>, men = TWELVE) => raidForecast({ ...s, realm: { ...s.realm!, houses: s.realm!.houses.map((h, k) => (k === house - 1 ? { ...h, dale: { ...h.dale, ...dale } } : h)) } }, house, x.id, men, 'lift')!;
+      const d = dales(s)[house];
+      const blind = with_({ holds: [], buildings: d.buildings.filter(b => b.kind !== 'watch' && b.kind !== 'pele' && !(b.kind === 'hall' && b.level > 2)) });
+      check(blind.odds >= 90 && blind.guard === 0, `${seed}: nobody is called against what is seen too late (${blind.odds})`);
+      check(f.odds <= blind.odds, `${seed}: and being looked for is never better (${f.odds})`);
+      const few = with_({}, { bill: 2, bow: 0, horse: 0 });
+      check(few.odds <= f.odds + 8, `${seed}: nor is going with fewer (${few.odds} against ${f.odds})`);
+    }
+  }
+});
+
 section('war: every answer has its reason', () => {
   const s = armed('war');
   // Pulled down and built again: the first tower a dale has.

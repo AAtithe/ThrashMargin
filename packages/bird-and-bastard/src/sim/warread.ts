@@ -12,7 +12,7 @@ import { weatherOf } from './tick';
 import { GOES_OUT, inSeason } from './work';
 import { allOut, callable, canCall, covered, wouldDraw } from './warmen';
 import { afield, bandName, breaks, fallen, heads, HEART_LOST, kindName, nodeOf, paceOf, prizes, strengthOf, takings } from './warfare';
-import { enough, ticksLeft } from './warmind';
+import { LATE, enough, muster, ticksLeft } from './warmind';
 import { owedTo } from './warpeace';
 import { doorAt, sees, sightOf, ticksOf, wayFor } from './warroad';
 import { FAVOUR, GATHER_TICKS, HEAT, NERVE, PAY, STAND_AT, TURN_OUT, STANDING, count, isTower, noMen } from './warrules';
@@ -204,6 +204,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   // not, shut the gates or stay within doors. Nobody can be sure of it from here: a house short of bowstaves today may have
   // them tomorrow, and one with plenty may be looking the other way. So neither is ever counted as certain.
   const at = strengthOf(s, 0, men, door);
+  const shut = { ...d, guard: { ...d.guard, shut: true } };
   const tower = d.buildings.some(isTower);
   const would = (x: GameState): Men => {
     if (count(x.guard!.men)) return x.guard!.men;
@@ -212,13 +213,21 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   };
   const against = (g: Men): number => {
     const theirs = strengthOf(s, house, g, door);
-    if (!count(g)) return tower && aim !== 'siege' && covered({ ...d, guard: { ...d.guard!, shut: true } }, b.node) ? (prizes({ ...d, guard: { ...d.guard!, shut: true } }, aim, count(men)).length ? 45 : 10) : 92;
+    if (!count(g)) return tower && aim !== 'siege' && covered(shut, b.node) ? (prizes(shut, aim, count(men)).length ? 45 : 10) : 92;
     if (theirs * 100 > at * NERVE) return 0;
-    return Math.floor(chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) }) * 17 / 20);
+    return Math.floor(chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) }) * 7 / 8);
   };
-  const guard = would(d);
+  // They cannot stand in the way of what they have not seen, and men take time to come in from their work. Near the edge of
+  // their land a band is at the door before anybody is called; a little farther in, some of the goods are gone by then.
+  const pace = paceOf({ men, beasts: 0 });
+  const from = way.path.findIndex(n => sees(d, n));
+  const left = from < 0 ? 0 : ticksOf(s, way.path, from, pace);
+  const late = left < LATE && !count(d.guard.men);
+  const before = left < 30 + muster(s, d, door) ? 15 : 4;
+  const guard = late ? noMen() : would(d);
   const more = would({ ...d, buildings: d.buildings.map((x, i) => (i ? x : { ...x, stock: { ...x.stock, timber: x.stock.timber + 5, arms: x.stock.arms + 1 } })) });
-  let odds = count(guard) ? Math.floor((against(guard) * 90 + 92 * 10) / 100) : Math.floor((against(guard) * 75 + against(more) * 25) / 100);
+  let odds = Math.floor((against(guard) * 65 + against(late ? guard : more) * 35) / 100);
+  odds = late ? Math.min(95, odds + 3) : before + Math.floor((odds * (100 - before)) / 100);
   if (aim === 'siege') { const food = Math.min(10 * b.level, inStore(d, 'bread') + inStore(d, 'meal') + inStore(d, 'fish')); odds = Math.floor((odds * (food * 1200 > homesIn(d) * 0 + SEASON * 3 * Math.min(homesIn(d), b.level * 10) ? 15 : 60)) / 100); }
   if (aim === 'lift' && !k.beasts && !k.loot.length) odds = 0;
   return {

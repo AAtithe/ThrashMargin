@@ -14,6 +14,9 @@ export const GATES = 90;
 /** Ticks in hand when men are called to stand somewhere. */
 export const IN_HAND = 80;
 
+/** Raiders nearer than this to what they came for are too near for anybody to be called against them. */
+export const LATE = 40;
+
 /** So many men, armed as well as the stores allow: horse, then bills, then bows. */
 export function pickMen(d: GameState, n: number): Men {
   const most = mostMen(d);
@@ -121,7 +124,7 @@ function answer(t: Turn, i: Side, b: Band): void {
   if (out >= foe) return;
   const men = enough(s, i, d, Math.floor((foe * 15) / 10) - out, post);
   const have = strengthOf(s, i, men, post) + out;
-  const late = b.stage === 'work' || ticksLeft(s, b) < 40;
+  const late = b.stage === 'work' || ticksLeft(s, b) < LATE;
   // Men are not called from their work to stand about: when they are wanted, and a little over, and not the moment a beacon is lit.
   const wanted = 30 + muster(s, d, post) + IN_HAND;
   if (b.stage === 'out' && ticksLeft(s, b) > wanted) return;

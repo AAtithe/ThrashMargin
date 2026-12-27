@@ -34,7 +34,8 @@ type Sums = Record<string, number>;
 const sums: Sums = {};
 const add = (k: string, n = 1) => { sums[k] = (sums[k] ?? 0) + n; };
 const fresh = (seed: string, difficulty: Difficulty, conflict = true) => createInitialState('ladder', 'Dale', { seed, setup: { ...PRESETS.houses.setup, difficulty, conflict }, createdAt: 0 });
-const mine = (n: number) => Array.from({ length: n }, (_, i) => i).filter(i => i % parts === part - 1);
+/** `--from n` begins at the nth seed: a range nothing was tuned on. */
+const mine = (n: number) => Array.from({ length: n }, (_, i) => i + Number(opt('--from', '0'))).filter(i => i % parts === part - 1);
 
 const corn = (s: GameState) => s.book.oats.made + s.book.barley.made;
 function harvest(n: number): void {
