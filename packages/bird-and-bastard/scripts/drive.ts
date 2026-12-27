@@ -1083,6 +1083,43 @@ section('war: a beacon, and what it is worth', () => {
   }
 });
 
+section('war: the news says who is in the tower, and who is not', () => {
+  const s = armed('war');
+  const pele = s.buildings.find(b => b.kind === 'pele')!;
+  const with_ = (levels: { pele: number; hall: number }): GameState => {
+    const d = structuredClone(s);
+    d.buildings[0].level = levels.hall;
+    const p = d.buildings.find(b => b.id === pele.id)!;
+    if (levels.pele) p.level = levels.pele; else d.buildings = d.buildings.filter(b => b !== p);
+    return d;
+  };
+  const x = s.buildings.find(b => b.kind === 'store' && b.up) ?? s.buildings[0];
+  const said = new Set<string>();
+  // One small tower, a tall one with room for all, a strong hall by itself, and a hall and a tower.
+  for (const levels of [{ pele: 1, hall: 1 }, { pele: 9, hall: 1 }, { pele: 0, hall: 3 }, { pele: 1, hall: 3 }, { pele: 9, hall: 3 }]) for (const how of ['word', 'hide', 'stand'] as const) {
+    let t = with_(levels);
+    if (how === 'word') t = processAction(t, { type: 'SHUT', shut: true });
+    else {
+      t.guard!.posture = how;
+      // Those told to stand have nothing to stand with, and shut the gates at the last.
+      for (const b of t.buildings) for (const g of ['arms', 'timber'] as const) { t.book[g].used += b.stock[g]; b.stock[g] = 0; }
+      for (const g of ['arms', 'timber'] as const) t.trade[g].buy = 0;
+      t = ridersAt(t, 12, 'lift', x);
+      for (let k = 0; k < 250 && !t.guard!.shut; k++) t = processAction(t, { type: 'ADVANCE', ticks: 10 });
+    }
+    const at = `${how}, tower ${levels.pele}, hall ${levels.hall}`;
+    const who = sheltered(t);
+    const people = t.buildings.reduce((n, b) => n + b.adults, 0);
+    const news = t.news.filter(n => /gates are shut/.test(n.text)).pop()?.text ?? '';
+    said.add(`${who.without > 0}`);
+    check(t.guard!.shut && news.startsWith(who.says), `${at}: the news says what the console does (${news} | ${who.says})`);
+    check(who.within === Math.min(people, 24 * (levels.pele + (levels.hall > 2 ? levels.hall : 0))) && who.within + who.without === people, `${at}: as many as there is room for (${who.within} of ${people})`);
+    check(/Everybody/.test(news) === (who.without === 0) && (who.without === 0 || (news.includes(`with ${who.within} in`) && /woods/.test(news))), `${at}: everybody only when it is everybody`);
+    check(/towers/.test(news) === (levels.pele > 0 && levels.hall > 2), `${at}: one tower or two`);
+  }
+  check(said.size === 2, 'with room for all, and without');
+});
+
 section('war: a beacon keeps raiders from a house that could beat them', () => {
   const s = processAction(armed('war'), { type: 'ADVANCE', ticks: 10 });
   const x = s.buildings.find(b => b.kind === 'store' && b.up) ?? s.buildings[0];
@@ -1399,6 +1436,7 @@ section('war: the saves the pictures are looked at with', () => {
     check(isCurrentShape(s), `${f} opens`);
     if (!isCurrentShape(s)) continue;
     invariants(s, f);
+    for (const n of s.news) check(!/Everybody is in/.test(n.text), `${f}: nobody is told that all of them are in one small tower`);
     for (let k = 0; k < 12; k++) { s = processAction(s, { type: 'ADVANCE', ticks: 100 }); invariants(s, `${f} plays on`); }
   }
 });
