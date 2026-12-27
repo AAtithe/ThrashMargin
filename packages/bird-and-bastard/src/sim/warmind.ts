@@ -64,7 +64,7 @@ export function mind(t: Turn): void {
     // They have been seen off with nothing: whoever was called for them goes back to his work, and does not stand to watch them out of sight.
     if (count(g.men) && !siege && !g.shut && !w.fights.some(f => f.sideB === i && !f.b) && seen.every(b => b.stage === 'home' && !b.beasts && !b.loot.length)) {
       sendHome(t.dale(i));
-      if (i === 0) tell(s, 'They have gone with nothing. The men are back at their work.', 'good');
+      if (i === 0) tell(s, seen.some(b => b.been?.length) ? 'They have gone. The men are back at their work.' : 'They have gone with nothing. The men are back at their work.', 'good');
       continue;
     }
     if (i === 0) continue;

@@ -360,7 +360,7 @@ function work(t: Turn, b: Band): void {
 /** Whether anybody has done anything about a band: shut the gates, called men up, or sent them after it. */
 const stirred = (t: Turn, b: Band): boolean => {
   const g = t.peek(b.against).guard!;
-  return g.shut || g.pent > 0 || count(g.men) > 0 || t.w.bands.some(x => x.side === b.against && x.target === b.id);
+  return g.shut || g.pent > 0 || count(g.men) > 0 || t.w.bands.some(x => x.side === b.against && x.aim === 'chase' && x.target === b.id);
 };
 /** Whether they were seen from far enough off for people to look to themselves and their beasts, in a dale where anybody has been told to. */
 const heeded = (t: Turn, b: Band): boolean => b.seen > 0 && (b.stage === 'work' ? b.t0 : t.s.tick) - b.seen >= DRIVEN_IN && (b.against !== 0 || t.s.guard!.posture !== 'none' || stirred(t, b));

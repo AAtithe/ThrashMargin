@@ -139,7 +139,7 @@ export interface Alarm {
   toward: string;
 }
 /** Bands your people can see, or are in: what the picture may show. */
-export const inView = (s: GameState): Band[] => (s.war?.bands ?? []).filter(b => b.side === 0 || (b.stage !== 'gather' && (b.against === 0 ? b.seen > 0 && (b.stage !== 'home' || sees(s, nodeOf(b)) || s.war!.bands.some(x => x.side === 0 && x.target === b.id)) : sees(s, nodeOf(b)))));
+export const inView = (s: GameState): Band[] => (s.war?.bands ?? []).filter(b => b.side === 0 || (b.stage !== 'gather' && (b.against === 0 ? b.seen > 0 && (b.stage !== 'home' || sees(s, nodeOf(b)) || s.war!.bands.some(x => x.side === 0 && x.aim === 'chase' && x.target === b.id)) : sees(s, nodeOf(b)))));
 export function alarms(s: GameState): Alarm[] {
   if (!s.war || !s.guard) return [];
   return inView(s).filter(b => b.side !== 0).map((band): Alarm => {
