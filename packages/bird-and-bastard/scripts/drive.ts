@@ -22,7 +22,7 @@ import { IN, OUT, TENURE_IDS, openingSilver } from '../src/sim/manor';
 import { isWanted, lostIn } from '../src/sim/account';
 import { households } from '../src/sim/tick';
 import { bottlenecks, whyBuilding, whyRaise, whyRoad } from '../src/sim/why';
-import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, FOOD as FOODS, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, WAR_BUILDINGS, YEAR } from '../src/sim/rules';
+import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, FOOD as FOODS, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, WAR_BUILDINGS, YEAR, noStock } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
 import type { Account, Building, GameAction, GameState, Kind, MapSize } from '../src/sim/types';
 import { spotFor } from '../src/sim/suggest';
@@ -143,13 +143,16 @@ function one(s: GameState, at: string): void {
   const m = landOf(s);
   const flags = new Map(s.flags.map(f => [f.id, f]));
   const buildings = new Map(s.buildings.map(b => [b.id, b]));
+  // Every load there is, counted once over, and then set against the books.
+  const held = noStock();
+  for (const f of s.flags) for (const l of f.goods) held[l.g]++;
+  for (const r of s.roads) { if (r.c?.load) held[r.c.load.g]++; if (r.c?.second) held[r.c.second.g]++; }
+  for (const b of s.buildings) { for (const g of GOODS) held[g] += b.stock[g] + (b.pile?.[g] ?? 0); for (const g of b.out) held[g]++; }
+  if (s.guard) { const gear = gearOf(allOut(s.guard)); held.arms += gear.arms; held.timber += gear.timber; }
   for (const g of GOODS) {
-    let n = 0;
-    for (const f of s.flags) n += f.goods.filter(l => l.g === g).length;
-    for (const r of s.roads) n += Number(r.c?.load?.g === g) + Number(r.c?.second?.g === g);
-    for (const b of s.buildings) n += b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(x => x === g).length;
-    if (s.guard && (g === 'arms' || g === 'timber')) n += gearOf(allOut(s.guard))[g];
-    check(s.book[g].open + s.book[g].made + s.book[g].in - s.book[g].used - s.book[g].sold === n, `${at}: ${g} balances (opened ${s.book[g].open}, made ${s.book[g].made}, used ${s.book[g].used}, found ${n})`);
+    const l = s.book[g];
+    const ok = l.open + l.made + l.in - l.used - l.sold === held[g];
+    check(ok, ok ? '' : `${at}: ${g} balances (opened ${l.open}, made ${l.made}, used ${l.used}, found ${held[g]})`);
   }
   const p = s.purse;
   check(s.silver >= 0 && s.owed >= 0, `${at}: the strongbox is never below nothing`);
@@ -157,11 +160,12 @@ function one(s: GameState, at: string): void {
   check(s.setup.manor || (s.silver === 0 && s.buildings.every(b => b.tenure === 'cottar')), `${at}: no silver and no tenures without a manor`);
   const ids = [...s.flags, ...s.roads, ...s.buildings].map(x => x.id);
   check(new Set(ids).size === ids.length && ids.every(i => i < s.nextId), `${at}: ids are unique`);
+  const poles = new Set(s.flags.map(f => f.node));
   const nodes = new Set<number>();
   for (const f of s.flags) {
     check(!nodes.has(f.node), `${at}: one thing to a node`);
     nodes.add(f.node);
-    check(!around(m, f.node).some(n => s.flags.some(x => x.node === n)), `${at}: flags stand apart`);
+    check(!around(m, f.node).some(n => poles.has(n)), `${at}: flags stand apart`);
   }
   for (const b of s.buildings) {
     check(!nodes.has(b.node), `${at}: a building has its node to itself`);

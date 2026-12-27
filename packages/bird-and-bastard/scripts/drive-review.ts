@@ -216,6 +216,13 @@ export function driveReview(section: Section, check: Check): void {
     const good = processAction(s, { type: 'TERMS', wage: 'good', rent: 'high' });
     check(at(good, 'wage') === 1 && at(good, 'rent') === 1 && at(s, 'wage') === 0, 'a change of terms is noted, on a copy');
     check(at(processAction(good, { type: 'TERMS', wage: 'custom', rent: 'custom' }), 'rent') === 0, 'and one put back is forgotten');
+    // Raised for three quarter days and put back: what it cost is said, and that it weighs nothing now.
+    let w = processAction(s, { type: 'TERMS', wage: 'good', rent: s.terms.rent });
+    w = processAction({ ...w, silver: w.silver + 400, purse: { ...w.purse, received: w.purse.received + 400 } }, { type: 'ADVANCE', ticks: 3 * SEASON });
+    w = processAction(w, { type: 'TERMS', wage: s.terms.wage, rent: s.terms.rent });
+    w = processAction(w, { type: 'ADVANCE', ticks: YEAR });
+    const said = w.accounts.flatMap(x => x.review?.did.map(d => d.text) ?? []).filter(x => /wages/.test(x));
+    check(said.length > 0 && said.every(x => !/ 0 /.test(x) && /for a time.*as they did before/.test(x)), `a change taken back is told as one (${said.join(' ')})`);
     const sold = processAction(processAction(s, { type: 'TRADE', good: 'fish', sell: 4, buy: 0 }), { type: 'TRADE', good: 'fish', sell: -1, buy: 0 });
     check(at(sold, 'sell') === at(s, 'sell'), 'so is an order to sell, taken back before anybody came');
     // An extra record is an extra record: with the book torn out, the dale goes on the same.

@@ -17,7 +17,7 @@ import { siteProblem } from '../src/sim/build';
 import { landOf, raiseCost } from '../src/sim/growth';
 import { within } from '../src/sim/lattice';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';
-import { processAction, refusal, toolsFor } from '../src/sim/orders';
+import { processAction, refusal, spots, toolsFor } from '../src/sim/orders';
 import { network, occupied } from '../src/sim/route';
 import { CHAPTER_END, GOODS, PRESETS, RULES, SEASON, YEAR } from '../src/sim/rules';
 import { createInitialState, migrateState } from '../src/sim/state';
@@ -101,6 +101,9 @@ function sound(check: Check, s: GameState, x: Advice, at: string, first = true):
     if (first) check(!RULES[act.kind].staff || busyHands(s) < totalHands(s) || !bottlenecks(s).some(b => b.kind === 'building' && /every hand in the dale is busy/.test(b.text)), `${where} is more work for a dale with no hands`);
   }
   if (act.do === 'order' && act.order.type === 'RAISE') { const b = s.buildings.find(q => q.id === (act.order as { id: number }).id)!; const c = raiseCost(b, b.level + 1); check(GOODS.every(g => (c[g] ?? 0) <= inStore(s, g)), `${where} cannot be paid for`); }
+  if (act.do === 'order' && act.order.type === 'SPACE') { const r = s.roads.find(q => q.id === (act.order as { road: number }).road)!; check(spots(s, landOf(s), r).length <= Math.max(2, totalHands(s) - busyHands(s)), `${where} asks for more carriers than there are hands`); }
+  if (act.do === 'order' && act.order.type === 'WORK' && !act.order.on) { const b = s.buildings.find(q => q.id === (act.order as { id: number }).id)!; check(b.kind !== 'peat' || inStore(s, 'peat') > 0 || s.buildings.some(q => q !== b && q.kind === 'peat' && q.on), `${where} lets the last fire go out`); }
+  if (act.do === 'order' && act.order.type === 'TRADE' && act.order.good === 'peat' && act.order.sell >= 0) check(act.order.sell * 2 >= households(s), `${where} sells what the hearths will want`);
   if (act.do === 'lead') check(s.flags.some(f => f.id === act.flag), `${where} leads from no flag`);
   for (const q of [act.do === 'look' ? act.at : null, x.more]) if (q) check((q.type === 'building' ? s.buildings : s.roads).some(b => b.id === q.id), `${where} points at nothing`);
   const said = [x.title, x.why, x.cost, x.brings, act.label];
