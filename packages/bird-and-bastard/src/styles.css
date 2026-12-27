@@ -247,6 +247,11 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-map canvas.bb-dale { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
 .bb-map canvas.bb-dale[data-aim] { cursor: crosshair; }
 .bb-map canvas:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+/* Where the keyboard is, while it moves the map: the middle of what can be seen of it. */
+.bb-cross { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; visibility: hidden; }
+.bb-cross::before, .bb-cross::after { content: ""; position: absolute; background: var(--mark); box-shadow: 0 0 0 1.5px var(--on-mark); }
+.bb-cross::before { left: 0; right: 0; top: 15.5px; height: 3px; clip-path: polygon(-5% -200%, 34% -200%, 34% 300%, 66% 300%, 66% -200%, 105% -200%, 105% 300%, -5% 300%); }
+.bb-cross::after { top: 0; bottom: 0; left: 15.5px; width: 3px; clip-path: polygon(-200% -5%, 300% -5%, 300% 34%, -200% 34%, -200% 66%, 300% 66%, 300% 105%, -200% 105%); }
 .bb-mark { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: none; left: 0; top: 0; }
 .bb-glass { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
 .bb-glass > * { pointer-events: auto; }
@@ -256,6 +261,9 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-zoom .kit-btn { width: 36px; min-height: 36px; padding: 0; }
 .bb-foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; pointer-events: none; transition: transform 0.28s var(--ease), opacity 0.2s ease, visibility 0.28s; }
 /* While a plot or a path is being chosen the ground is all that matters. */
+/* A fight wants the whole of the map: what is in the stores can wait till it is over. */
+.bb-game[data-trouble="fight"] .bb-strip { transform: translateY(100%); visibility: hidden; height: 0; }
+.bb-strip { transition: transform 0.28s var(--ease), visibility 0.28s; }
 .bb-game[data-aiming] .bb-foot { transform: translateY(100%); opacity: 0; visibility: hidden; }
 .bb-feed { list-style: none; margin: 0 0 9px 10px; padding: 0; display: grid; gap: 4px; justify-items: start; max-width: min(440px, calc(100% - 20px)); }
 .bb-feed li { background: var(--news); color: var(--news-ink); border-left: 3px solid var(--oak-edge); padding: 4px 12px 5px 10px; line-height: 1.3; border-radius: 0 3px 3px 0; animation: bb-in-left 0.32s var(--ease) both; }
@@ -292,6 +300,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 
 /* A panel beside the rail. */
 .bb-build { position: absolute; left: 10px; top: 10px; z-index: 6; width: 420px; max-width: calc(100% - 20px); max-height: calc(100% - 106px); overflow-y: auto; border-radius: 7px; padding: 14px; border: 1px solid var(--rule-strong); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); animation: bb-in-left 0.24s var(--ease); }
+.bb-build:focus { outline: none; }
+.bb-build:focus-visible { outline: 2px solid var(--brass-ink); outline-offset: -2px; }
 .bb-build h2, .bb-side h2, .bb-side h3, .bb-card h2, .bb-tour h2, .bb-h2 { font-family: var(--fell); font-weight: 400; line-height: 1.1; margin: 0; color: var(--title); }
 .bb-build h2 { font-size: 1.55rem; margin-bottom: 9px; }
 .bb-build h3 { font-family: var(--fell); font-weight: 400; font-size: 1.2rem; margin: 14px 0 5px; line-height: 1.1; color: var(--title); }
@@ -454,7 +464,6 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-alarm-acts .kit-btn-wrap { flex: 0 1 auto; }
 .bb-alarm-acts .kit-reason { max-width: 32ch; }
 .bb-war[data-first] { max-height: 66%; }
-.bb-alarm-locked { margin: 0; max-width: 26ch; line-height: 1.3; align-self: center; }
 .bb-alarm-note { margin: 0; padding: 0 14px 8px; }
 .bb-first { display: flex; gap: 8px 20px; align-items: center; padding: 11px 14px; background: var(--paper); color: var(--paper-ink); --kit-accent: var(--paper-ink); --kit-on-accent: var(--paper); --kit-focus: var(--paper-ink); }
 .bb-first p { margin: 0; max-width: 130ch; line-height: 1.4; }
@@ -468,10 +477,11 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 /* The same news is in the reckoning: it is not said twice in one corner. */
 .bb-reckoning + .bb-feed { display: none; }
 .bb-alarm-says > .bb-alarm-else { grid-column: 1 / -1; font-size: 0.96rem; }
-.bb-fight-ground { grid-column: 1 / -1; white-space: normal !important; font-size: 0.96rem; }
-.bb-reckoning h2 { font-family: var(--fell); font-weight: 400; font-size: 1.32rem; line-height: 1.1; margin: 0 0 4px; color: var(--title); }
+.bb-reckoning h2 { font-family: var(--fell); font-weight: 400; font-size: 1.32rem; line-height: 1.1; margin: 0; color: var(--title); }
+/* Always in reach, however long the tale. */
+.bb-reckoning-top { position: sticky; top: -11px; z-index: 1; margin: -11px -14px 2px; padding: 9px 14px 7px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--wood); }
 .bb-reckoning p { margin: 2px 0; }
-.bb-reckoning .kit-btn { min-height: 40px; margin-top: 8px; }
+.bb-reckoning .kit-btn { min-height: 40px; }
 
 /* A ring round the place or the band last asked after. */
 .bb-game[data-ring] .bb-mark::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--mark); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--on-mark), inset 0 0 0 1.5px var(--on-mark); animation: bb-ring 1.1s ease-out infinite; }
@@ -653,7 +663,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-alarm-acts { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bb-alarm-acts .kit-btn, .bb-alarm-acts .kit-btn-wrap { width: 100%; }
   .bb-alarm-acts .kit-btn { padding-inline: 6px; }
-  .bb-alarm-acts .kit-reason, .bb-alarm-locked { max-width: none; }
+  .bb-alarm-acts .kit-reason { max-width: none; }
   /* The ground matters more than the larder while there is trouble. */
   .bb-war ~ .bb-body .bb-strip { display: none; }
   .bb-alarm-note { padding: 0 10px 7px; }
@@ -661,6 +671,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-fight > div { align-content: start; grid-template-columns: auto minmax(20px, 1fr); }
   .bb-fight p { grid-column: 1 / -1; }
   .bb-fight p + .bb-warbar { grid-column: 1 / -1; }
+  /* One tall thing at a time: the orders come when this has been read. */
+  .bb-war[data-first] .bb-alarm-acts { display: none; }
   .bb-first { flex-direction: column; align-items: stretch; padding: 9px 10px; }
   .bb-first p { font-size: 0.97rem; }
   .bb-reckoning { margin: 0 7px 6px; width: auto; }

@@ -9,10 +9,10 @@ import { refusal } from '../sim/orders';
 import { houseName } from '../sim/realm';
 import { RULES, yearOf } from '../sim/rules';
 import { when } from './Panels';
-import { count, feudWith, noMen, raidForecast, raidTargets, termsOf } from '../sim/war';
-import { kindName } from '../sim/warfare';
+import { count, feudWith, isTower, noMen, raidForecast, raidTargets, termsOf } from '../sim/war';
+import { kindName, takings } from '../sim/warfare';
 import { percyAward } from '../sim/warpeace';
-import { PERCY_FEE, RAID_HEAT, SIEGE_HEAT, WAR_FROM, WAR_TIER } from '../sim/warrules';
+import { NEVER_BURNT, PERCY_FEE, RAID_HEAT, SIEGE_HEAT, WAR_FROM, WAR_TIER } from '../sim/warrules';
 import type { BandAim, GameAction, GameState, Men } from '../sim/types';
 
 interface Order { state: GameState; act: (a: GameAction) => boolean | void }
@@ -38,7 +38,7 @@ export function FeudCard({ state: s, act, i, look, plan }: Order & { i: number; 
     <div className="bb-feud" data-testid={`feud-${i}`}>
       {f ? (
         <>
-          <h4>At feud since {yearOf(f.since)}</h4>
+          <h4>At feud since {yearOf(f.since)}{f.truce > s.tick ? ', and at truce' : ''}</h4>
           <p>{upper(f.cause)}{/[.!?]$/.test(f.cause) ? '' : '.'}</p>
           <div className="bb-heat">
             <Bar share={f.heat / 100} tone={f.heat >= SIEGE_HEAT ? 'bad' : 'warn'} label={`Heat ${f.heat} of 100`} />
@@ -81,6 +81,8 @@ const AIMS: { id: 'lift' | 'burn' | 'siege'; label: string; says: string }[] = [
   { id: 'siege', label: 'Besiege', says: 'Sit round a tower until its food is gone.' },
 ];
 
+const NOTHING: Record<(typeof AIMS)[number]['id'], string> = { lift: 'They have nothing worth the carrying.', burn: 'They have nothing that would burn.', siege: 'They have no tower or strong hall to sit down round.' };
+
 export function RaidPlan({ state: s, act, house, back, look, call }: Order & { house: number; back: () => void; /** Open the levy. */ call: () => void; look: (node: number) => void }) {
   const k = warKey(s);
   const targets = useMemo(() => raidTargets(s, house), [k, house]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,10 +92,20 @@ export function RaidPlan({ state: s, act, house, back, look, call }: Order & { h
   const [sure, setSure] = useState(false);
   const home = s.guard!.men;
   const men = within(want, home);
-  const at = targets.find(t => t.id === target) ?? targets[0];
+  // Only what can be done: nothing to lift is no use to men sent to lift, stone does not burn, and only a tower is sat round.
+  const theirs = s.realm!.houses[house - 1].dale;
+  const fit = targets.filter(t => {
+    const b = theirs.buildings.find(x => x.id === t.id);
+    if (!b) return false;
+    if (aim === 'siege') return isTower(b);
+    if (aim === 'burn') return !NEVER_BURNT.includes(b.kind);
+    const k = takings(theirs, b, Math.max(1, count(men)));
+    return k.beasts > 0 || k.loot.length > 0;
+  });
+  const at = fit.find(t => t.id === target) ?? fit[0];
   const f = useMemo(() => (at && anyMen(men) ? raidForecast(s, house, at.id, men, aim as BandAim) : null), [k, at?.id, aim, men.bill, men.bow, men.horse]); // eslint-disable-line react-hooks/exhaustive-deps
   const order: GameAction | null = at ? { type: 'RAID', house, target: at.id, men, aim } : null;
-  const no = order ? refusal(s, order) : 'They have nothing a band could go against.';
+  const no = order ? refusal(s, order) : NOTHING[aim];
   const name = houseName(s, house);
   const changed = <T,>(set: (x: T) => void) => (x: T) => { setSure(false); set(x); };
   return (
@@ -105,13 +117,13 @@ export function RaidPlan({ state: s, act, house, back, look, call }: Order & { h
       </div>
       <p className="bb-soft">{AIMS.find(a => a.id === aim)!.says}</p>
       <h3>Where</h3>
-      {targets.length === 0 ? <p>There is nothing of theirs to go against.</p> : (
+      {fit.length === 0 ? <p>{NOTHING[aim]}</p> : (
         <ul className="bb-targets" data-testid="targets">
-          {targets.slice(0, 8).map(t => (
+          {fit.slice(0, 8).map(t => (
             <li key={t.id}>
               <button type="button" aria-pressed={at?.id === t.id} onClick={() => { changed(setTarget)(t.id); look(t.node); }}>
                 <span className="bb-thumb"><BuildingIcon kind={t.kind} width={46} /></span>
-                <span><b>{RULES[t.kind].name === RULES.hall.name ? 'Their hall' : RULES[t.kind].name}</b><small>{t.says}</small></span>
+                <span><b>{RULES[t.kind].name === RULES.hall.name ? 'Their hall' : RULES[t.kind].name}</b><small>{upper(t.says)}</small></span>
               </button>
             </li>
           ))}

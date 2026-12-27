@@ -455,6 +455,9 @@ export class Scene {
     return lines;
   }
 
+  /** Where a fight at a node is drawn, on the picture. */
+  fightAt(node: number): readonly [number, number] { return this.hosts.fieldAt(node); }
+
   /** The nearest node to a point on the picture, each where its path would run. */
   nodeAt(x: number, y: number): number {
     let best = -1;
@@ -922,6 +925,37 @@ export class Scene {
   }
 
   /** His legs, his turning and his stopping, carried on from where he was last seen. */
+  /** Where each man who is keeping out of the way of a fight stands on his path, which is not where the rules have him. */
+  private readonly held = new Map<number, number>();
+  /**
+   * Nobody walks through a fight, or up to a door that is being robbed. The rules take no notice of either, so the picture
+   * holds a man back at the edge of it, or walks him out of it, and lets him catch up when it is over.
+   */
+  private aside(key: number, l: Line, far: number, dt: number, still: boolean, passed: number): { far: number; way: number; held: boolean } {
+    const hot = this.hosts.hot;
+    const old = this.held.get(key);
+    if (old === undefined && !hot.some(q => l.box[0] < q.x + q.rx && l.box[2] > q.x - q.rx && l.box[1] < q.y + q.ry && l.box[3] > q.y - q.ry - 60)) return { far, way: 0, held: false };
+    const long = l.far[l.far.length - 1];
+    const within = (u: number) => { const p = along(l, stepsAt(l, u)); return hot.some(q => ((p.x - q.x) / q.rx) ** 2 + ((p.d - q.y) / q.ry) ** 2 < 1); };
+    const at = clamp(old ?? far, 0, long);
+    let to = far;
+    if (within(at)) {
+      // The nearer way out, or as far off as his path goes.
+      to = -1;
+      for (let k = 8; k <= long && to < 0; k += 8) to = at - k >= 0 && !within(at - k) ? at - k : at + k <= long && !within(at + k) ? at + k : -1;
+      if (to < 0) to = at < long / 2 ? 0 : long;
+    } else {
+      // On toward where he should be, and no farther than the edge of it.
+      const way = Math.sign(far - at);
+      for (let u = at; way && (far - u) * way > 0; u += way * 8) if (within(u + way * 8)) { to = u; break; }
+      if (old === undefined && to === far && !within(far)) return { far, way: 0, held: false };
+    }
+    const go = still ? long : dt * 80 + passed * 7;
+    const now = Math.abs(to - at) <= go ? to : at + Math.sign(to - at) * go;
+    if (now === far && !within(far)) this.held.delete(key); else this.held.set(key, now);
+    return { far: now, way: Math.abs(now - at) > 0.02 ? Math.sign(now - at) : 0, held: true };
+  }
+
   private gait(key: number, x: number, y: number, dx: number, dy: number, moving: boolean, k: number, dt: number, stride = STRIDE): Gait {
     let g = this.gaits.get(key);
     const to = Math.atan2(dy, dx);
@@ -1140,7 +1174,7 @@ export class Scene {
         if (b.mason) body(this.works(b, season), x, y);
         if (b.up && z > 0.42 && seen(x, y, 110)) {
           g.translate(x, y);
-          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived, alarm: alarm[house], shut: held, robbed: war !== null && b.fire > s.tick && (b.kind === 'vaccary' || b.kind === 'sheepfold') });
+          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived, alarm: alarm[house], shut: held, robbed: war !== null && (b.fire > s.tick || shut[house]) && (b.kind === 'vaccary' || b.kind === 'sheepfold') });
           g.translate(-x, -y);
         }
         if (fire > 0.01) { const down = b.up ? 0 : 15; g.translate(x, y + down); drawFire(g, b.kind, b.level, v, fire, t + b.id, wind(t, x, y)); g.translate(-x, -y - down); }
@@ -1227,6 +1261,7 @@ export class Scene {
       return { x, y, d: p.d + (p.over === DECK ? 24 : 3), a, slope: clamp(p.climb * way * 2.4, -1, 1) };
     };
     const total = (l: Line) => l.far[l.far.length - 1];
+    if (!this.hosts.hot.length && this.held.size > 300) this.held.clear();
     for (const { r, l, house, land: m } of roads) {
       const c = r.c;
       if (!c || shut[house]) continue;
@@ -1258,17 +1293,21 @@ export class Scene {
         far = stop(e.from) + (stop(e.to) - stop(e.from)) * stroll((now - from) / walk, Math.min(0.15, 4 / walk));
         stoop = Math.max(from && now < from ? 1 - ease(now / from) : 0, to && now > all - to ? ease((now - all + to) / to) : 0);
       } else if (going) far = (stop(c.i) + stop(c.i + way)) / 2;
+      const wait = this.aside(key, l, far, dt, still, passed);
+      far = wait.far;
+      const [on, face] = wait.held ? [wait.way !== 0, wait.way || way] : [going, way];
+      if (wait.held) stoop = 0;
       const stride = c.load ? LADEN : STRIDE;
       if (r.pony) {
         // He leads it by the head, on the near side; when they turn about he walks round to it.
         e.lead += Math.sign(way - e.lead) * Math.min(Math.abs(way - e.lead), still ? 2 : dt * 2.4 + passed * 0.12);
-        const p = move(key, l, far - way * 5, way, going, size, 0, PONY, r.track);
-        const o = move(key + 4e6, l, clamp(far + e.lead * 15, 0, long), way, going, size, 4, STRIDE, r.track);
+        const p = move(key, l, far - way * 5, face, on, size, 0, PONY, r.track);
+        const o = move(key + 4e6, l, clamp(far + e.lead * 15, 0, long), face, on, size, 4, STRIDE, r.track);
         if (seen(p.x, p.y)) ponies.push({ d: p.d, o: { x: p.x, y: p.y, ...legs(p.a), loads: [c.load?.g ?? null, c.second?.g ?? null], t, id: r.id, season, k: size, near, hand: [o.x, o.y - 9.6 * size] } });
         if (seen(o.x, o.y)) { const who: Person = { x: o.x, y: o.y, ...legs(o.a), t, id: r.id * 5 + house, role: 'carrier', season, k: size, stoop, slope: o.slope, near }; folk.push({ d: o.d, o: who }); goers.push(who); }
         continue;
       }
-      const p = move(key, l, far, way, going, size, going ? 1.6 : 4, stride, r.track);
+      const p = move(key, l, far, face, on, size, going ? 1.6 : 4, stride, r.track);
       if (seen(p.x, p.y)) { const who: Person = { x: p.x, y: p.y, ...legs(p.a), load: c.load?.g ?? null, t, id: r.id * 5 + house, role: 'carrier', season, k: size, stoop, tired: c.stuck, wait: c.stuck, slope: p.slope, near }; folk.push({ d: p.d, o: who }); goers.push(who); }
     }
     for (const { d: dale, net: ways, house, land: m } of all) {
@@ -1291,15 +1330,17 @@ export class Scene {
           for (let i = w.i; i < last; i++) t1 += ticks(i);
           far = still ? (far + l.far[(w.i + 1) * PER]) / 2 : total(l) * stroll((clock - t0) / Math.max(1, t1 - t0), Math.min(0.15, 4 / Math.max(1, t1 - t0)));
         }
-        const p = move(w.id * 8 + house + 8e6, l, far, 1, going, size, 0, good ? LADEN : STRIDE);
+        const wait = this.aside(w.id * 8 + house + 8e6, l, far, dt, still, passed);
+        const p = move(w.id * 8 + house + 8e6, l, wait.far, wait.way || 1, wait.held ? wait.way !== 0 : going, size, 0, good ? LADEN : STRIDE);
         if (!seen(p.x, p.y)) continue;
-        if (w.act && b) { this.toil(b, w, p.x, p.y, p.d, t, folk, season, near); continue; }
+        if (w.act && b && !wait.held) { this.toil(b, w, p.x, p.y, p.d, t, folk, season, near); continue; }
         const who: Person = { x: p.x, y: p.y, ...legs(p.a), load: good, t, id: w.id * 5 + house, role: w.role === 'builder' ? 'mason' : w.role === 'carrier' ? 'carrier' : 'worker', season, k: size, slope: p.slope, near };
         folk.push({ d: p.d, o: who });
         goers.push(who);
       }
     }
     if (s.war && (s.war.bands.length || this.hosts.busy || this.lie.practice.length || all.some(q => q.d.guard?.shut || q.d.guard?.men.bill || q.d.guard?.men.bow || q.d.guard?.men.horse || (q.d.guard?.post ?? -1) >= 0))) this.hosts.muster({ s, dales: all.map(q => q.d), bands: this.trouble.bands, dry: [0, 0], g, h, t, dt, clock, passed, season, size, near, frame: this.frame, seen, add, folk, beasts, ponies, smokes, splash, heap: goods => this.heap(goods, season), practice: close ? this.lie.practice : [] });
+    else if (s.war) this.hosts.quiet(all.map(q => q.d));
     // Two who pass on the road look at each other and nod.
     if (near && !still) for (let i = 0; i < goers.length; i++) for (let j = i + 1; j < goers.length; j++) {
       const [a, b] = [goers[i], goers[j]];

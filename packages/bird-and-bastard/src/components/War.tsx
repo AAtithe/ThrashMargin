@@ -13,13 +13,13 @@ import { distance } from '../sim/lattice';
 import { within as inside } from '../sim/logistics';
 import { money } from '../sim/money';
 import { refusal } from '../sim/orders';
-import { GOOD_NAME, MEAL_EVERY, RULES, yearOf } from '../sim/rules';
+import { GOOD_NAME, MEAL_EVERY, RULES, SEASON, seasonOf, yearOf } from '../sim/rules';
 import { when } from './Panels';
 import { dales } from '../sim/realm';
 import { ARMS_KINDS, alarms, bandName, canCall, count, grown, isTower, levyForecast, menOut, mostMen, noMen, roomIn, sight, strengthOf } from '../sim/war';
 import type { Alarm } from '../sim/war';
 import { HEART_LOST } from '../sim/warfare';
-import { PRACTICE_UP, SERVICE, WAR_FROM, WAR_TIER, reachOf } from '../sim/warrules';
+import { PRACTICE_UP, SERVICE, SIEGE_MOST, WAR_FROM, WAR_TIER, reachOf } from '../sim/warrules';
 import type { Band, Fight, GameAction, GameState, Men, Posture, Siege } from '../sim/types';
 
 interface Order { state: GameState; act: (a: GameAction) => boolean | void }
@@ -65,7 +65,6 @@ const onPlace = (s: GameState, node: number) => { const p = placeAt(s, node); re
 
 function FightBars({ s, f }: { s: GameState; f: Fight }) {
   const sides = [sideIn(s, f.sideA, f.a, f.fellA), sideIn(s, f.sideB, f.b, f.fellB)].sort((p, q) => Number(q.side === 0) - Number(p.side === 0));
-  const ground = groundWords(s, f);
   return (
     <div className="bb-fight" data-testid="fight">
       {sides.map(x => (
@@ -75,7 +74,6 @@ function FightBars({ s, f }: { s: GameState; f: Fight }) {
           <small>Heart</small><Bar share={x.heart / 100} tone={x.heart > 50 ? 'good' : x.heart > 25 ? 'warn' : 'bad'} label={`Heart ${x.heart} of 100`} />
         </div>
       ))}
-      {ground && <p className="bb-fight-ground">{ground}</p>}
     </div>
   );
 }
@@ -97,7 +95,22 @@ function groundWords(s: GameState, f: Fight): string {
 
 const DOING: Record<Band['aim'], string> = { lift: 'driving out the stock', burn: 'with torches', siege: 'sitting down round it', chase: 'hunting', relieve: 'fighting' };
 
-const ELSE: Record<Posture, string> = { hide: 'everybody goes into the tower when they are near', stand: 'men are called up to meet them, if enough can be found', none: 'they take what they came for' };
+/** What will happen if nothing is ordered, as warmind.ts has it. */
+function unsaid(s: GameState): string {
+  const tower = s.buildings.some(isTower);
+  const p = s.guard!.posture;
+  if (p === 'stand') return `men are called up to meet them, if enough can be found and armed. If not, ${tower ? 'the gates are shut when they are near' : 'they take what they came for'}`;
+  return p === 'hide' && tower ? 'everybody goes into the tower when they are near' : 'they take what they came for';
+}
+/** Where the men at home are, in a sentence. */
+function standing(s: GameState): string {
+  const g = s.guard!;
+  const n = count(g.men);
+  if (!n || g.shut) return '';
+  const who = n === 1 ? 'Your one man' : `Your ${n}`;
+  const at = g.post < 0 ? 'at the hall' : onPlace(s, g.post);
+  return g.ready > s.tick ? `${who} ${n === 1 ? 'is' : 'are'} on the way to stand ${at}.` : `${who} ${n === 1 ? 'stands' : 'stand'} ${at}.`;
+}
 
 function AlarmRow({ s, a, long, act, look, call }: Order & Look & { s: GameState; a: Alarm; long: number; call: () => void }) {
   const b = a.band;
@@ -108,26 +121,28 @@ function AlarmRow({ s, a, long, act, look, call }: Order & Look & { s: GameState
   const going = b.stage === 'home';
   const there = b.stage === 'work' || b.stage === 'sit';
   const mine = b.against === 0;
+  // Men of yours who have gone out after these already.
+  const out = s.war!.bands.find(x => x.side === 0 && x.aim === 'chase' && x.target === b.id && x.stage !== 'home');
   // Hand to hand with your men at home, nothing can be ordered but to watch: one sentence says so, not one to a button.
-  const locked = fight && !fight.b && fight.sideB === 0 ? refusal(s, { type: 'POST', node: b.path[0] }) : null;
+  const locked = !!fight && !fight.b && fight.sideB === 0;
   return (
     <li className="bb-alarm" data-testid="alarm" data-stage={fight ? 'fight' : b.stage} data-lone={going && none ? '' : undefined}>
       <div className="bb-alarm-says">
         <p className="bb-alarm-who"><SideMark side={b.side} size={22} /> <b>{a.who}</b><span>, about {a.about}</span></p>
-        <p>{fight ? `Fighting now ${onPlace(s, fight.node)}.` : going ? `Going home${loot ? ` with ${loot}` : ' with nothing'}.` : there ? `At ${a.toward} now, ${DOING[b.aim]}.` : a.ticks >= 0 ? <>Making for {a.toward}. <b>{upper(soon(a.ticks))}.</b></> : 'Going by.'}</p>
+        <p>{fight ? `Fighting now ${onPlace(s, fight.node)}.${locked ? ' Nothing can be ordered till it is over.' : ''} ${groundWords(s, fight)}` : going ? `Going home${loot ? ` with ${loot}` : ' with nothing'}.` : there ? `At ${a.toward} now, ${DOING[b.aim]}.` : a.ticks >= 0 ? <>Making for {a.toward}. <b>{upper(soon(a.ticks))}.</b></> : 'Going by.'}{mine && !fight && !going && !none ? ` ${standing(s)}` : ''}{out && !fight ? ` ${count(out.men)} of yours ${count(out.men) === 1 ? 'is' : 'are'} out after them.` : ''}</p>
         {!fight && !going && !there && a.ticks >= 0 && <Bar share={a.ticks / Math.max(1, long)} tone="bad" label={`They will be here in ${soon(a.ticks)}`} />}
         {fight && <FightBars s={s} f={fight} />}
-        {mine && b.stage === 'out' && !fight && none && !s.guard!.shut && <p className="bb-alarm-else">Say nothing, and {ELSE[s.guard!.posture]}.</p>}
+        {mine && b.stage === 'out' && !fight && none && !out && !s.guard!.shut && <p className="bb-alarm-else">Say nothing, and {unsaid(s)}.</p>}
       </div>
       <div className="bb-alarm-acts">
-        {locked && <p className="bb-alarm-locked">{locked}</p>}
         {mine && !going && !locked && (s.guard!.shut
           ? <Command state={s} act={act} order={{ type: 'SHUT', shut: false }} testid="alarm-out">Come out of the tower</Command>
           : <Command state={s} act={act} order={{ type: 'SHUT', shut: true }} testid="alarm-shut">Shut up in the tower</Command>)}
         {mine && !going && !locked && !s.guard!.shut && (none
           ? <Button onClick={call} data-testid="alarm-call">Call men up</Button>
-          : <Command state={s} act={act} order={{ type: 'POST', node: -1 }} testid="alarm-stand">Stand at the hall</Command>)}
-        {mine && !none && !locked && !s.guard!.shut && <Command state={s} act={act} order={{ type: 'CHASE', band: b.id, men: home }} testid="alarm-chase">Ride after them, {count(home)}</Command>}
+          : s.guard!.post >= 0 && <Command state={s} act={act} order={{ type: 'POST', node: -1 }} testid="alarm-stand">Stand at the hall</Command>)}
+        {mine && !none && !locked && !out && !s.guard!.shut && <Command state={s} act={act} order={{ type: 'CHASE', band: b.id, men: home }} testid="alarm-chase">{going ? 'Go after them' : 'Go out to them'}, {count(home)}</Command>}
+        {out && !fight && <Command state={s} act={act} order={{ type: 'RECALL', band: out.id }} testid="recall">Call yours back</Command>}
         <Button onClick={() => (fight ? look(fight.node) : look(bandNode(b), b.id))} data-testid="alarm-look">Look</Button>
       </div>
     </li>
@@ -141,15 +156,17 @@ function SiegeRow({ s, x, at, act, look, call }: Order & Look & { s: GameState; 
   const band = s.war!.bands.find(y => y.id === x.band);
   if (!b) return null;
   const left = mine ? siegeDays(s, x) : -1;
+  const till = mine ? harvestDays(s, x) : 0;
   return (
     <li className="bb-alarm" data-testid="siege" data-stage="sit">
       <div className="bb-alarm-says">
-        <p className="bb-alarm-who"><SideMark side={x.side} size={22} /> <b>{mine ? `${band ? bandName(s, band) : 'They'} are round ${placeAt(s, b.node)}` : `Your men are round ${placeAt(s, b.node)}`}</b></p>
-        <p>{mine ? `${many(x.mouths, 'mouth')} within, and food for ${many(left, 'day')}. ${left < 30 ? 'It will have to yield soon.' : 'They will be gone by harvest, if you can hold.'}` : `${many(x.mouths, 'mouth')} within. It holds as long as its food does.`}{band ? ` ${count(band.men)} men outside.` : ''}</p>
+        <p className="bb-alarm-who"><SideMark side={x.side} size={22} /> <b>{mine ? `${band ? `${bandName(s, band)}, ${count(band.men)} of them,` : 'They'} are round ${placeAt(s, b.node)}` : `Your ${band ? count(band.men) : 'men'} are round ${placeAt(s, b.node)}`}</b></p>
+        <p>{mine ? `${many(x.mouths, 'mouth')} within, and food for ${many(left, 'day')}. ${till <= left ? `That is enough: they go home in ${many(till, 'day')} at the latest.` : till - left < 20 ? 'It will be a near thing: they go home at harvest, if not before.' : 'It will not last them out. Break the siege, or the tower must yield.'}` : `${many(x.mouths, 'mouth')} within. It holds as long as its food does.`}</p>
       </div>
       <div className="bb-alarm-acts">
-        {mine && !anyMen(s.guard!.men) && <Button onClick={call} data-testid="siege-call">Call men up</Button>}
-        {mine && anyMen(s.guard!.men) && <Command state={s} act={act} order={{ type: 'RELIEVE', siege: at, men: s.guard!.men }} testid="relieve">March out to break it</Command>}
+        {mine && s.guard!.shut && <Command state={s} act={act} order={{ type: 'SHUT', shut: false }} testid="siege-out">Everybody else out to work</Command>}
+        {mine && !s.guard!.shut && !anyMen(s.guard!.men) && <Button onClick={call} data-testid="siege-call">Call men up</Button>}
+        {mine && !s.guard!.shut && anyMen(s.guard!.men) && <Command state={s} act={act} order={{ type: 'RELIEVE', siege: at, men: s.guard!.men }} testid="relieve">March out to break it</Command>}
         {!mine && band && <Command state={s} act={act} order={{ type: 'RECALL', band: band.id }} testid="recall">Call them home</Command>}
         <Button onClick={() => look(b.node)}>Look</Button>
       </div>
@@ -163,6 +180,13 @@ function siegeDays(s: GameState, x: Siege): number {
   // A household eats a load in so many ticks, and a husbandman's strip feeds his for half the time.
   const loads = inside(s, landOf(s), tower).reduce((n, b) => n + b.homes / (b.tenure === 'husbandman' ? 2 : 1), 0);
   return loads ? Math.floor(days((x.food * MEAL_EVERY) / loads)) : 0;
+}
+
+/** Days until they would go home of themselves: at harvest, or when they have sat long enough (warfare.ts, sieges). */
+function harvestDays(s: GameState, x: Siege): number {
+  let t = s.tick;
+  while (t - x.since <= SIEGE_MOST && !(seasonOf(t) === 2 && t - x.since > SEASON)) t += 20;
+  return days(t - s.tick);
 }
 
 export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look & { /** Open the levy. */ call: () => void; /** Bring the clock down to Normal if it runs faster, and say whether it did. */ slow: () => boolean; /** Stop the clock while the first alarm is explained. */ hold: (on: boolean) => void }) {
@@ -180,7 +204,8 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
     if (!fresh) return;
     for (const id of fresh.split(',')) heard.current.add(Number(id));
     setSlowed(slow());
-    if (!told()) { setFirst(true); hold(true); }
+    // Only before a blow is struck: nobody is made to read over a fight that has begun.
+    if (!told() && !war.fights.length && coming.some(a => a.band.stage === 'out')) { setFirst(true); hold(true); }
   }, [fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const learnt = () => { if (!first) return; setFirst(false); hold(false); try { localStorage.setItem(TOLD, '1'); } catch { /* it will be told again */ } };
   useEffect(() => { if (first && !coming.length) learnt(); }, [coming.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -214,9 +239,8 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
           {rows.slice(0, 2).map(a => <AlarmRow key={a.band.id} s={s} state={s} a={a} long={far.current.get(a.band.id) ?? a.ticks} act={doing} look={look} call={() => { learnt(); call(); }} />)}
           {ours.map(f => (
             <li key={`f${f.a}/${f.b}/${f.node}`} className="bb-alarm" data-stage="fight">
-              <div className="bb-alarm-says"><p className="bb-alarm-who"><SideMark side={0} size={22} /> <b>Your men are fighting</b></p><p>{upper(onPlace(s, f.node))}.</p><FightBars s={s} f={f} /></div>
+              <div className="bb-alarm-says"><p className="bb-alarm-who"><SideMark side={0} size={22} /> <b>Your men are fighting</b></p><p>{upper(onPlace(s, f.node))}. {f.b ? 'Nobody can be called off till it is settled. ' : ''}{groundWords(s, f)}</p><FightBars s={s} f={f} /></div>
               <div className="bb-alarm-acts">
-                {[f.a, f.b].filter(id => war.bands.some(b => b.id === id && b.side === 0)).map(id => <Command key={id} state={s} act={act} order={{ type: 'RECALL', band: id }} testid="recall">Call them off</Command>)}
                 <Button onClick={() => look(f.node)}>Look</Button>
               </div>
             </li>
@@ -225,7 +249,7 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
         </ul>
         {idle && (
           <div className="bb-alarm" data-testid="still-shut">
-            <div className="bb-alarm-says"><p className="bb-alarm-who"><b>Everybody is still in the tower</b></p><p>Nobody is coming now, and nothing in the dale is being worked.</p></div>
+            <div className="bb-alarm-says"><p className="bb-alarm-who"><b>The gates are still shut</b></p><p>Nobody is coming now, and nothing in the dale is being worked. They open by themselves before long.</p></div>
             <div className="bb-alarm-acts"><Command state={s} act={act} tone="primary" order={{ type: 'SHUT', shut: false }} testid="strip-out">Open the gates</Command></div>
           </div>
         )}
@@ -242,30 +266,39 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
 export function Reckoning({ state: s, look }: { state: GameState } & Look) {
   const war = s.war!;
   const newest = war.reports.length ? war.reports[war.reports.length - 1].tick : 0;
-  const [read, setRead] = useState(newest);
+  const kept = `bird_quiet_${s.id}`;
+  // How things stood when it was last quiet, kept with the device so that a reload in the middle of a raid does not lose count.
+  const was = useRef<Quiet | null | undefined>(undefined);
+  if (was.current === undefined) was.current = quietly(kept, s.tick);
+  // Never opened here before: what has happened since the oldest band now abroad set out is part of this trouble.
+  const [read, setRead] = useState(() => was.current?.read ?? (war.bands.length ? Math.min(...war.bands.map(b => b.since)) - 1 : newest));
   const busy = useAlarms(s).some(a => a.band.against === 0) || war.fights.some(f => f.sideA === 0 || f.sideB === 0);
   const list = war.reports.filter(r => r.tick > read);
-  // The dead and the burnt as they stood when it was last quiet, to say what this has cost.
+  // The dead and the burnt as they stood when it was last quiet, to say what this has cost. Opened in the middle of it for
+  // the first time, nobody knows how things stood before, and nothing is claimed.
   const g = s.guard!;
-  // Opened in the middle of it, nobody knows how things stood before, and nothing is claimed.
-  const was = useRef<{ dead: number; burnt: number } | null>(null);
-  if (!busy && !list.length) was.current = { dead: g.dead, burnt: g.burnt };
+  const quiet = !busy && !list.length;
+  if (quiet) was.current = { read, dead: g.dead, burnt: g.burnt };
+  useEffect(() => { if (quiet) try { localStorage.setItem(kept, JSON.stringify({ read, dead: g.dead, burnt: g.burnt })); } catch { /* it is only not remembered */ } }, [quiet, read, g.dead, g.burnt, kept]); // eslint-disable-line react-hooks/exhaustive-deps
   const dead = g.dead - (was.current?.dead ?? 0);
   const burnt = g.burnt - (was.current?.burnt ?? 0);
   if (busy || !list.length) return null;
   return (
     <section className="bb-reckoning bb-panel" aria-labelledby="reckoning" data-testid="reckoning">
-      <h2 id="reckoning">What came of it</h2>
+      <div className="bb-reckoning-top"><h2 id="reckoning">What came of it</h2><Button size="small" onClick={() => setRead(newest)} data-testid="reckoning-close">Put it away</Button></div>
       {was.current && <p><b>{dead ? `${many(dead, 'man', 'men')} of yours dead` : 'None of yours dead'}, and {burnt ? `${many(burnt, 'building')} burnt` : 'nothing burnt'}.</b></p>}
       <Reports list={list} look={look} />
-      <Button size="small" onClick={() => setRead(newest)} data-testid="reckoning-close">Put it away</Button>
     </section>
   );
+}
+interface Quiet { read: number; dead: number; burnt: number }
+function quietly(key: string, now: number): Quiet | null {
+  try { const q = JSON.parse(localStorage.getItem(key) ?? 'null') as Quiet | null; return q && Number.isFinite(q.read) && q.read <= now && Number.isFinite(q.dead) && Number.isFinite(q.burnt) ? q : null; } catch { return null; }
 }
 function Reports({ list, look }: { list: readonly { tick: number; node: number; text: string; tone: string }[] } & Look) {
   return (
     <ul className="bb-lines">
-      {list.map((r, i) => <li key={`${r.tick}/${i}`} data-tone={r.tone}>{r.node >= 0 ? <button type="button" onClick={() => look(r.node)}>{r.text}</button> : r.text} <span className="bb-soft">{when(r.tick)}</span></li>)}
+      {list.map((r, i) => <li key={`${r.tick}/${i}`} data-tone={r.tone}>{r.node >= 0 ? <button type="button" onClick={() => look(r.node)}>{r.text}</button> : r.text}{i === list.length - 1 || when(list[i + 1].tick) !== when(r.tick) ? <> <span className="bb-soft">{when(r.tick)}</span></> : null}</li>)}
     </ul>
   );
 }
@@ -275,9 +308,9 @@ function Reports({ list, look }: { list: readonly { tick: number; node: number; 
 
 
 const POSTURES: { id: Posture; label: string; says: string }[] = [
-  { id: 'hide', label: 'Shut up', says: 'Everybody goes into the tower when they are near, and comes out when they turn for home.' },
-  { id: 'stand', label: 'Stand', says: 'Men are called up to meet them, if enough can be found and armed. If not, everybody goes into the tower, where there is one.' },
-  { id: 'none', label: 'Do nothing', says: 'Work goes on, and they take what they came for.' },
+  { id: 'hide', label: 'Shut up', says: 'Everybody there is room for goes into the tower when they are near, and nobody works until they turn for home.' },
+  { id: 'stand', label: 'Stand', says: 'Men are called up, if enough can be found and armed to beat them, and stand where the raiders are heading. If not, the gates are shut when they are near, where there is a tower. Men you have called already stay where you put them.' },
+  { id: 'none', label: 'Do nothing', says: 'Work goes on, and they take what they came for. Men you have called stay under arms until you send them home.' },
 ];
 
 /** How many manors that are not yours a watch looks into. */
@@ -308,7 +341,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post }: Order &
           <ul className="bb-ranks" aria-label="Men under arms">
             {ARMS_KINDS.map(a => <li key={a} data-none={g.men[a] ? undefined : ''}><ArmIcon arm={a} size={30} /><b>{g.men[a]}</b><span>{upper(menWords({ ...noMen(), [a]: g.men[a] || 2 }).replace(/^\d+ /, ''))}</span></li>)}
           </ul>
-          <p>{n ? g.shut ? 'Shut up in the tower with everybody else.' : g.ready > s.tick ? g.post < 0 ? 'They are coming in to arms.' : `They are on their way to ${placeAt(s, g.post)}.` : g.post < 0 ? 'They stand at the hall.' : `They stand ${onPlace(s, g.post)}.` : 'All of them are abroad.'} They have served {many(days(g.served), 'day')} this year{g.served > SERVICE ? ', which is past what is owed, and hearts are falling' : `. After ${days(SERVICE)} hearts begin to fall`}.</p>
+          <p>{n ? g.shut ? 'They are shut up in the tower.' : g.ready > s.tick && g.post < 0 ? 'They are coming in to arms.' : standing(s) : 'All of them are abroad.'} They have served {many(days(g.served), 'day')} this year{g.served > SERVICE ? ', which is past what is owed, and hearts are falling' : `. After ${days(SERVICE)} hearts begin to fall`}.</p>
           <div className="bb-acts">
             {n > 0 && <Command state={s} act={act} order={{ type: 'STAND_DOWN' }} testid="stand-down">Send them home to their work</Command>}
             <Button onClick={() => setLevy(true)} data-testid="levy-open">Call up more</Button>
@@ -344,9 +377,9 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post }: Order &
       <div className="bb-row" role="group" aria-label="When raiders are seen">
         {POSTURES.map(p => <Button key={p.id} size="small" aria-pressed={g.posture === p.id} disabled={g.posture !== p.id && refusal(s, { type: 'POSTURE', posture: p.id }) !== null} onClick={() => g.posture !== p.id && act({ type: 'POSTURE', posture: p.id })} data-testid={`posture-${p.id}`}>{p.label}</Button>)}
       </div>
-      <p className="bb-soft">{POSTURES.find(p => p.id === g.posture)!.says}</p>
+      <p className="bb-soft">{POSTURES.find(p => p.id === g.posture)!.says}{towers.length > 0 && ' Gates you shut yourself open again a little after there is nobody left to keep out.'}</p>
       <h3>Watch</h3>
-      <p>{beacons.length === 0 ? 'No beacon. Raiders are seen only when they are on your land.' : `${beacons.length === 1 ? 'Your beacon looks' : `Your ${beacons.length} beacons look`} out over ${sees.length ? said(sees.length > 5 ? [...sees.slice(0, 5), `${sees.length - 5} more manors`] : sees) : 'your own land and little more'}.`}</p>
+      <p>{beacons.length === 0 ? `No beacon. Raiders are seen only when they are on your land${towers.length ? ' or under your tower' : ''}.` : !beacons.some(b => b.staff > 0) && !g.shut ? `Nobody is on watch at your ${beacons.length === 1 ? 'beacon' : 'beacons'}, so raiders are seen only when they are on your land.` : `${beacons.length === 1 ? 'Your beacon looks' : `Your ${beacons.length} beacons look`} out over ${sees.length ? said(sees.length > 5 ? [...sees.slice(0, 5), `${sees.length - 5} more manors`] : sees) : 'your own land and little more'}.`}</p>
       <h3>Archery</h3>
       <Bar share={g.practice / 100} label={`Practice ${g.practice} of 100`} />
       <p>Practice {g.practice} of 100. {butts ? `It grows by ${PRACTICE_UP * 4} a year at the butts, and cannot be hurried.` : g.practice ? 'With no butts to shoot at it fades.' : 'Nobody here shoots. Archery butts would begin it, and it takes years.'}</p>
@@ -398,7 +431,7 @@ function LevyForm({ state: s, act, back }: Order & { back: () => void }) {
     <>
       <div className="bb-turnback"><h2 id="guard-title">Call men up</h2><Button tone="quiet" size="small" onClick={back}>Back to the guard</Button></div>
       <p className="bb-soft">Each is a pair of hands out of a cottage. His work stands open until he is home. {all ? `${many(all, 'more man', 'more men')} at most would come.` : 'Nobody more would come.'}</p>
-      <MenPicker men={men} most={most} all={all} set={setWant} what="could be called" />
+      <MenPicker men={men} most={most} all={all} set={setWant} what="could be called" why={a => refusal(s, { type: 'LEVY', men: { ...noMen(), [a]: 1 }, manors: null })} />
       <h3>What it takes</h3>
       <div className="bb-cost-of-it" data-testid="forecast">
         {!f ? <p className="bb-soft">{n ? 'Nobody can be called up as things stand.' : 'Choose how many of each, and the cost is told here before you give the order.'}</p> : (
