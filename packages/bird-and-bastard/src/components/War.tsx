@@ -365,7 +365,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post }: Order &
         </>
       ) : (
         <>
-          <p>Nobody is under arms. Every hand in the dale is at its own work.{s.tier < WAR_TIER ? ' A hamlet is not worth robbing, and nobody answers a call here until it is a township.' : s.tick < WAR_FROM ? ` No band sets out before Lady Day ${yearOf(WAR_FROM)}.` : ''}</p>
+          <p>Nobody is under arms.{s.tier < WAR_TIER ? ' A hamlet is not worth robbing, and nobody answers a call here until it is a township.' : s.tick < WAR_FROM ? ` No band sets out before Lady Day ${yearOf(WAR_FROM)}.` : ''}</p>
           <div className="bb-acts"><Button tone="primary" onClick={() => setLevy(true)} data-testid="levy-open">Call men up</Button></div>
         </>
       )}

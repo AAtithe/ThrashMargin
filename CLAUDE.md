@@ -516,7 +516,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `npm run tours -- mahjong`. Design and build log: `mahjong-design.md`.
 - **Rise of The Bird and The Bastard** (`packages/bird-and-bastard`, key `bird_bastard`, at `/bird-and-bastard/`; design and
   build log in `dalegarth-design.md`, whose working title it replaced): a settlement game of roads and carriers in
-  1345. **`npm run drive:bird`** (in `npm run check`; about 2.2 million assertions in about a minute, `-- --deep`
+  1345. **`npm run drive:bird`** (in `npm run check`; about 12 million assertions in about a minute and a half, `-- --deep`
   for 200 seeds) holds what the game rests on: no load is made or lost whatever is done to the roads, everything in
   the state is a whole number, any number of ticks at once equals the same ticks one by one, a save plays on the same
   with its keys in any order, and a dale that has stopped for a season always gives a reason (`src/sim/why.ts`: a new
@@ -536,6 +536,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the same ground, run alone between looks every `COURT` ticks. No two hold the same manor, and nothing may stand across two
   (`siteProblem`), which is what keeps them independent: anything that passes between houses goes through `realm.ts` and both
   books. The planner decides for them, so a change to it moves every neighbour: run `-- --deep` (150 valleys) after one.
+  **Raids and feuds** (`setup.conflict`, `war.ts` the door to `war*.ts`): off everywhere but Four Houses, and then nothing reads it. Dice from `war.rng`, acts only on multiples of `WAR_LOOK`. The screens and the picture ask `war.ts`
+  and show another house's band only once `seen > 0`. Any change to it or to the planner needs `scripts/war-ladder.ts` over 150 seeds: preparing must pay (at least 97 in 100 of the careless house on Gentle, level or better on Fair and
+  Hard). `scripts/look/war_*.json.gz` are saves of an alarm, a fight, a burning, a siege and a raid, for looking at.
   `npx tsx scripts/realm.ts <seed> <years>` prints a valley. `GROUND` in `drive.ts` holds the sums of the old grounds. The picture
   (`src/game/`) reads the state and never the other way round; its squares are painted in workers. Everything that stands is drawn through `Stage`
   in `kit.ts` (one projection, one sun, shadows on their own layer), and anything on or beside a path asks `ways.ts` where it runs, never `Ground.at`. A building's body, site, live parts and

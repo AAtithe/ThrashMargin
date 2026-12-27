@@ -366,7 +366,7 @@ is the last account: 1345 against 1485, line by line.
 Where sources disagree the game chooses and says so in the notes: the Stanley host is put at anywhere from 3,000 to 8,000 men; the battlefield is taken as Fenn Lane,
 following the 2005 to 2010 survey, not Ambion Hill.
 
-### D7 as it is to be built: the rules of raids and feuds
+### D7 as built: the rules of raids and feuds
 
 Where this differs from the sketch above, this stands. The names are in `src/sim/war.ts` and `types.ts`.
 
@@ -406,6 +406,16 @@ They raid you when feud and favour drive them, and each other now and then. Ride
 **Accepted when.** The harvest a levy costs is within a tenth, or two loads, of its forecast in 95 of 100 cases; books balance at every tick; any number of ticks at once is the same as one by one; a thousand played raids leave no band standing with nowhere
 to go; over 150 valleys of twelve years with nobody helped, at least 95 in 100 neighbours are alive and the valley's households are no fewer than nine tenths of what they are at peace; and over 150 seeds a scripted dale that prepares loses less than one
 that does not at every difficulty, and one that raids does not outgrow both.
+
+**Changed in the building**, after play and the ladder, and in force over what is said above:
+
+- Riders nobody goes out to rob from door to door, up to three; a neighbour's men rob one. After a raid nobody stirred against, no household settles for a year and a half.
+- Riders lie up on the fell for 300 ticks first, where only a beacon sees them. With 450 ticks of warning nobody is killed, the beasts are driven off, half the goods are hidden, and your men choose their ground. The watch takes no hand from work.
+- Harvest is shared: a levy takes its share of all the reapers, and everybody else is put to the corn. In these dales corn waits in the barn when the farm's flag is full, and the weather comes of the seed and the year, for no forecast could be honest otherwise.
+- A bow is worth 7 against a bill, and how many bowmen there are goes by practice. The stronger side loses fewer. A pele costs 3 boards and 8 stone, and holds 24 to a level.
+- `stand` calls men up by itself, posts them where raiders are heading, and falls back on shutting the gates. Gates open by themselves under every posture, some time after the danger has gone.
+- A wedding, a handshake or Percy's hearing calls home raids already on the road. A tower that yields brings two years' truce. Lifted stock is 2s a load or beast in the tally. A band's own dead are not counted in a feud.
+- Goods taken, lost and won are kept apart in the books (`taken`, `lost`, `won` on a stock line), so theft is never shown as a sale.
 
 ## 11. Neighbours
 
@@ -872,3 +882,29 @@ Nobody shows at an empty cottage. The hall's windows are dark by day and lit in 
 
 Three people each stayed inside the speed limit and together went 17 per cent over it, so the sum was measured and brought back: 9.4 ms a frame against 8.4 in the small dale, 11.1 against 11.7 in the big one, without a graphics card. Paths are
 painted bare first, everywhere in view, and their detail after: the other order once left flags with no path to them for five seconds.
+
+### 2026-12-27: D7, raids and feuds
+
+Levies, pele towers, beacons, butts, raids, chases, feuds, sieges, riders over the Solway, and neighbours who do all of it. On in Four Houses with a switch in the lobby; off everywhere else and in every older save, where nothing changes (`GOLDEN` unmoved).
+The rules are in `src/sim/war*.ts` behind `war.ts`; the screens in `War.tsx`, `Feuds.tsx` and `warwords.tsx`; the picture in `arms.ts`, `host.ts`, `camp.ts` and `buildings/war.ts`, `ruin.ts`. Schema 5. War adds about 2 KB to a packed save.
+
+150 seeds a difficulty, 18 years. Households in all, for a house that takes no care, one that prepares, and one that raids:
+
+| | Careless | Prepared | Raider | The same at peace |
+|---|---|---|---|---|
+| Gentle | 4,636 | 4,837 | 4,691 | 5,407 |
+| Fair | 4,321 | 4,715 | 4,496 | 5,432 |
+| Hard | 3,535 | 3,946 | 3,806 | 4,438 |
+
+| Accepted when | Found |
+|---|---|
+| A levy's harvest cost within a tenth or two loads of its forecast, 95 in 100 | 97.1 |
+| Neighbours alive over 150 valleys, 95 in 100 | 99.1 |
+| Their households against peace, nine tenths | 96.4 per cent |
+| A thousand raids, no band left standing | 1,109, none |
+
+- In the first version the careless house ended a tenth larger than the prepared one: defence cost more than raids did, and the best play was to ignore the phase. Raids now bite where nobody stirs, and preparing costs less.
+- Raids come to a township about once in 4.4, 3.2 and 2.2 years.
+
+Known weaknesses: for a house already strong a beacon hardly shows. A raid's odds are a little generous in the middle (24 told came to 17). "Shut up" is weaker than "stand" once there is a tower, and is still what the first tower sets. The prepared
+house lost 13 dales of 150 on Gentle against the careless one's 9, and nobody has found out why. A melee with many horse still overlaps. The dead are kept by the picture only, and are gone after a reload.
