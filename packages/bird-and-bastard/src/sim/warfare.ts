@@ -245,7 +245,7 @@ function headOff(s: GameState, b: Band, q: Band): number[] | null {
 }
 
 /** Buildings of a house a band could go against, with what each is worth to it in pence. Nothing with people round it in a tower. */
-export function prizes(d: GameState, aim: BandAim, men: number, been: readonly number[] = []): { b: Building; worth: number }[] {
+export function prizes(d: GameState, aim: BandAim, men: Men | number, been: readonly number[] = []): { b: Building; worth: number }[] {
   if (aim === 'siege') return d.buildings.filter(isTower).map(b => ({ b, worth: b.kind === 'pele' ? 100 : 50 }));
   const out: { b: Building; worth: number }[] = [];
   for (const b of d.buildings) {
@@ -263,11 +263,16 @@ export function prizes(d: GameState, aim: BandAim, men: number, been: readonly n
  * Those who meant to stand, and thought better of it at the last, have only themselves in.
  */
 export const penned = (d: GameState): boolean => !!d.guard?.shut && !!d.guard.stowed;
-/** What so many men could carry and drive off from a building: beasts first, then the dearest goods, and never more than half of any. */
-export function takings(d: GameState, b: Building, men: number, driven = false, room = Infinity): { loot: [Good, number][]; beasts: number } {
-  let most = penned(d) ? 0 : Math.max(0, Math.min(carries(men), room));
+/**
+ * What so many men could carry and drive off from a building: beasts first, one to a man, then the dearest goods, a load to
+ * a pony and half a load to a man on foot, and never more than half of any. A bare number is so many riders. `driven`: the
+ * beasts were away in time, and half of the rest was hidden.
+ */
+export function takings(d: GameState, b: Building, men: Men | number, driven = false, room = Infinity): { loot: [Good, number][]; beasts: number } {
+  const half = (n: number) => (driven ? Math.floor(n / 2) : n);
+  let most = penned(d) ? 0 : Math.max(0, Math.min(half(typeof men === 'number' ? men : count(men)), room));
   const beasts = !driven && (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
-  most -= beasts;
+  most = Math.min(most - beasts, half(typeof men === 'number' ? men : carries(men)));
   const loot: [Good, number][] = [];
   for (const g of BY_PRICE()) { const n = Math.min(most, Math.ceil(b.stock[g] / 2)); if (n > 0) { loot.push([g, n]); most -= n; } }
   return { loot, beasts };
@@ -297,7 +302,7 @@ function arrive(t: Turn, b: Band): void {
 function elsewhere(t: Turn, b: Band): void {
   const { s } = t;
   const m = mapFor(s.seed, s.setup.size);
-  const near = prizes(t.peek(b.against), b.aim, count(b.men), b.been).find(p => p.b.id !== b.target && distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR);
+  const near = prizes(t.peek(b.against), b.aim, b.men, b.been).find(p => p.b.id !== b.target && distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR);
   if (near && s.tick - b.since < RAID_MOST) { b.target = near.b.id; b.stage = 'out'; if (turnTo(s, b, doorAt(s, near.b))) return; }
   if (b.against === 0 && !b.been?.length) report(s, nodeOf(b), `${bandName(s, b)} found nothing within reach, and have gone home with nothing.`, 'good');
   if (b.side === 0 && !b.been?.length) report(s, nodeOf(b), 'Your men found nothing they could come at, and are coming home.', 'plain');
@@ -326,7 +331,7 @@ function work(t: Turn, b: Band): void {
   // What stands in the byre and on the shelves goes with them, whether they burn the place after or not. Where they were
   // seen from far enough off, the beasts are on the fell by now and the best of the rest is hidden.
   const been = b.been ?? [];
-  const k = takings(d, x, warned ? Math.floor(count(b.men) / 2) : count(b.men), warned, laden(count(b.men)) - b.beasts - b.loot.reduce((q, l) => q + l[1], 0));
+  const k = takings(d, x, b.men, warned, laden(count(b.men)) - b.beasts - b.loot.reduce((q, l) => q + l[1], 0));
   for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; noted(d, 'taken', g, n); const l = b.loot.find(q => q[0] === g); if (l) l[1] += n; else b.loot.push([g, n]); }
   if (k.beasts) x.fire = s.tick + k.beasts * BEAST_TICKS;
   b.beasts += k.beasts;
@@ -377,7 +382,7 @@ function onward(t: Turn, b: Band): Building | undefined {
   // A neighbour's men are known by their faces: they take what they came for and are gone.
   if (b.side !== RIDERS || b.been!.length >= DOORS || stirred(t, b) || heeded(t, b) || b.beasts + b.loot.reduce((n, l) => n + l[1], 0) >= laden(men) || s.tick - b.since > RAID_MOST) return undefined;
   const m = mapFor(s.seed, s.setup.size);
-  return prizes(t.peek(b.against), 'lift', men, b.been).find(p => distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR && wayFor(s, nodeOf(b), doorAt(s, p.b), paceOf(b)))?.b;
+  return prizes(t.peek(b.against), 'lift', b.men, b.been).find(p => distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR && wayFor(s, nodeOf(b), doorAt(s, p.b), paceOf(b)))?.b;
 }
 
 /** Where a band on its way out is going, or -1 when that is no longer anywhere. */

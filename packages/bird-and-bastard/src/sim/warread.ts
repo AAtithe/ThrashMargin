@@ -199,7 +199,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   const door = doorAt(s, b);
   const way = wayFor(s, hall, door, paceOf({ men, beasts: 0 }));
   if (!way) return null;
-  const k = aim !== 'siege' && b.up ? takings(d, b, count(men)) : { loot: [], beasts: 0 };
+  const k = aim !== 'siege' && b.up ? takings(d, b, men) : { loot: [], beasts: 0 };
   // What they would do is what they do whenever they see a band: stand if they have the men and the arms for it, and if
   // not, shut the gates or stay within doors. Nobody can be sure of it from here: a house short of bowstaves today may have
   // them tomorrow, and one with plenty may be looking the other way. So neither is ever counted as certain.
@@ -216,7 +216,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   };
   const odd = (g: Men): number => {
     const theirs = Math.floor((strengthOf(s, house, g, door) * (warned ? 100 + CHOSEN : 100)) / 100);
-    if (!count(g)) return tower && aim !== 'siege' && covered(shut, b.node) ? (prizes(shut, aim, count(men)).length ? 45 : 10) : 92;
+    if (!count(g)) return tower && aim !== 'siege' && covered(shut, b.node) ? (prizes(shut, aim, men).length ? 45 : 10) : 92;
     if (theirs * 100 > at * NERVE) return 0;
     return Math.floor(chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) }) * 7 / 8);
   };
@@ -239,7 +239,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
 export function raidTargets(s: GameState, house: number): { id: number; kind: Kind; node: number; says: string }[] {
   const d = s.realm?.houses[house - 1]?.dale;
   if (!s.guard || !d?.guard) return [];
-  const g = Math.max(4, count(s.guard.men));
+  const g = count(s.guard.men) > 3 ? s.guard.men : { ...noMen(), bill: 4 };
   const lift = prizes(d, 'lift', g);
   const words = (id: number): string => { const x = takings(d, d.buildings.find(b => b.id === id)!, g); return [...(x.beasts ? [`${x.beasts} beasts`] : []), ...x.loot.slice(0, 2).map(l => GOOD_NAME[l[0]])].join(', ').replace(/^./, c => c.toUpperCase()); };
   const near = (node: number) => (d.buildings.some(b => isTower(b)) && covered({ ...d, guard: { ...d.guard!, shut: true } }, node) ? ' Within reach of their tower.' : '');

@@ -122,7 +122,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
         if (count(a.men) < 8) return 'It takes eight men at the least to shut up a tower.';
       }
       if (a.aim === 'burn' && NEVER_BURNT.includes(b.kind)) return b.kind === 'store' ? 'Nobody burns what he might carry off.' : 'That would not burn.';
-      if (a.aim === 'lift') { const k = takings(h.dale, b, count(a.men)); if (!k.beasts && !k.loot.length) return 'There is nothing there worth the carrying.'; }
+      if (a.aim === 'lift') { const k = takings(h.dale, b, a.men); if (!k.beasts && !k.loot.length) return 'There is nothing there worth the carrying.'; }
       return wayFor(s, doorAt(s, s.buildings[0]), doorAt(s, b), 'foot') ? null : 'There is no way there on foot.';
     }
     case 'CHASE': {

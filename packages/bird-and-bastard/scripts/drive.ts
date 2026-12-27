@@ -742,7 +742,7 @@ function against(s: GameState, side: number, to: number, aim: BandAim, men: Men,
   const d = structuredClone(s);
   const t = turnOf(d);
   const from = t.dale(side);
-  const x = t.peek(to).buildings.find(b => (target === undefined ? prizes(t.peek(to), aim, count(men))[0]?.b.id === b.id : b.id === target));
+  const x = t.peek(to).buildings.find(b => (target === undefined ? prizes(t.peek(to), aim, men)[0]?.b.id === b.id : b.id === target));
   if (!x) return s;
   callUp(from, men, null);
   sendBand(t, side, to, aim, men, x.id);
@@ -1123,6 +1123,17 @@ section('war: a raid’s chance is told by what they will have time to do', () =
       check(few.odds <= f.odds + 8, `${seed}: nor is going with fewer (${few.odds} against ${f.odds})`);
     }
   }
+});
+
+section('war: a man on foot carries half what a pony does', () => {
+  const s = armed('war');
+  const hall = structuredClone(s.buildings[0]);
+  hall.stock.cloth += 60;
+  const n = (men: Men, driven = false) => takings(s, hall, men, driven).loot.reduce((k, l) => k + l[1], 0);
+  check(n({ bill: 8, bow: 2, horse: 0 }) === 5 && n({ bill: 0, bow: 0, horse: 10 }) === 10 && n({ bill: 5, bow: 0, horse: 2 }) === 5, 'half a load to a man, and a load to a pony');
+  check(n({ bill: 8, bow: 2, horse: 0 }, true) === 2 && n({ bill: 0, bow: 0, horse: 10 }, true) === 5, 'and half of that where the best was hidden');
+  const byre = { ...hall, kind: 'vaccary' as const, level: 1, fire: 0 };
+  check(takings(s, byre, { bill: 6, bow: 0, horse: 0 }).beasts === 4, 'but beasts walk by themselves');
 });
 
 section('war: every answer has its reason', () => {

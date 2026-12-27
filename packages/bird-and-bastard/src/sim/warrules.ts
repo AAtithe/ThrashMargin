@@ -78,9 +78,10 @@ export const FLEE = 14;
 export const LIFT_TICKS = 140;
 export const BURN_TICKS = 180;
 export const GATHER_TICKS = 60;
-/** Loads carried off, or beasts driven, by so many men in all, and the most out of any one place. */
+/** Loads and beasts so many men will be burdened with in all, before they turn for home. */
 export const laden = (men: number): number => men * 2;
-export const carries = (men: number): number => men;
+/** Loads carried off out of any one place: a pony takes one, and two men on foot take one between them, for it is a long way over the fell. */
+export const carries = (men: Men): number => men.horse + Math.ceil((men.bill + men.bow) / 2);
 /** Where nobody stirs against them, raiders go on from door to door: so many places, each within so many steps of the last. */
 export const DOORS = 3;
 export const NEXT_DOOR = 16;
