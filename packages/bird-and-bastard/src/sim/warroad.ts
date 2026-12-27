@@ -101,6 +101,8 @@ export function overFell(s: GameState, to: number, die: number, pace: Pace): num
 
 /** A beacon with somebody on it. In time of trouble the watch does not come down with the rest. */
 const lit = (s: GameState, b: Building) => b.kind === 'watch' && b.up && b.on && (b.staff > 0 || s.guard!.shut);
+/** Whether there is a beacon to be lit at all. */
+export const watching = (s: GameState): boolean => s.guard !== null && s.buildings.some(b => lit(s, b));
 /** How far a beacon sees: by its own height above the valley, and the ground's. */
 export const beaconSees = (m: DaleMap, b: Pick<Building, 'node' | 'level'>): number => SIGHT + (b.level - 1) * SIGHT_LEVEL + Math.min(SIGHT_HEIGHT_MOST, Math.floor(m.height[b.node] / 2));
 /** Whether a dale's own people can see a node: on its land, from its beacons, or from the head of a tower. */

@@ -3,12 +3,15 @@
  *   npx tsx scripts/war-ladder.ts harvest|raids|valleys|ways [--n N] [--part k/n]
  * harvest  what a levy costs the harvest, against what was forecast, on dales of every house at odd times.
  * raids    raids of your own played out from the order to the last man home: does anybody stand with nowhere to go, and
- *          does a chance of 70 in 100 come off 70 times in 100?
+ *          does a chance of 70 in 100 come off 70 times in 100? It has come off when they are home with something, or have
+ *          burnt what they went to burn: what is taken back from them on the road is not brought away. `--keep file` keeps each, with the
+ *          dale as it was, for `--odds file ...` to tell the odds of again: how a change to the forecast is tried in a minute.
  * valleys  valleys of twelve years with nobody helped, with war and without it.
  * ways     your dale played careless, ready and as a raider, at each difficulty (`--ways peace,careless` and so on).
  * The parts print one line of JSON each; `--sum file ...` adds up what several parts wrote.
  */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { homesIn } from '../src/sim/growth';
 import { inStore, totalHands } from '../src/sim/logistics';
 import { processAction, refusal } from '../src/sim/orders';
@@ -18,7 +21,7 @@ import { meanHeart } from '../src/sim/manor';
 import { GOODS, PRESETS, PRICE, SEASON, YEAR, seasonOf } from '../src/sim/rules';
 import { RIDERS, alarms, count, levyForecast, noMen, raidForecast, raidTargets } from '../src/sim/war';
 import { callUp, canCall } from '../src/sim/warmen';
-import type { Difficulty, GameState, Memo } from '../src/sim/types';
+import type { Difficulty, GameAction, GameState, Memo } from '../src/sim/types';
 import { muster, playWar, type Way } from './warplay';
 import { playRealm } from './realm';
 import { dales } from '../src/sim/realm';
@@ -63,12 +66,24 @@ function harvest(n: number): void {
   });
 }
 
+const BANDS = [90, 70, 40, 15, 0];
+const bandOf = (odds: number) => { const k = BANDS.findIndex(x => odds >= x); return ['90 to 95', '70 to 89', '40 to 69', '15 to 39', '0 to 14'][k]; };
+function odds(files: string[]): void {
+  for (const f of files) for (const line of gunzipSync(readFileSync(f)).toString().split('\n')) if (line) {
+    const { s, order, done } = JSON.parse(line) as { s: GameState; order: Extract<GameAction, { type: 'RAID' }>; done: boolean };
+    const said = raidForecast(s, order.house, order.target, order.men, order.aim)!.odds;
+    const k = bandOf(said);
+    add(`odds ${k}`); add(`odds ${k} said`, said); if (done) add(`odds ${k} done`);
+  }
+  for (const k of BANDS.map(bandOf)) { const n = sums[`odds ${k}`] ?? 0; if (n) console.log(`${k.padEnd(10)} ${String(n).padStart(5)} raids: told ${(sums[`odds ${k} said`] / n).toFixed(1)}, came to ${(((sums[`odds ${k} done`] ?? 0) * 100) / n).toFixed(1)}`); }
+}
 function raids(n: number): void {
+  const keep = opt('--keep', '');
   for (const i of mine(n)) {
     let dice = i * 7919 + 13;
     const die = (k: number) => { dice = (Math.imul(dice, 1103515245) + 12345) & 0x7fffffff; return (dice >> 8) % k; };
     playWar(fresh(`raids${i}`, 'gentle'), 14 * YEAR, 'ready', {}, t => {
-      if (t.tick < 6 * YEAR || t.tick % 500 || t.tier < 1 || t.war!.bands.length || t.guard!.shut) return;
+      if (t.tick < 6 * YEAR || t.tick % 250 || t.tier < 1 || t.war!.bands.length || t.guard!.shut) return;
       const house = 1 + die(3);
       const targets = raidTargets(t, house);
       const x = targets[die(Math.min(8, targets.length || 1))];
@@ -79,26 +94,28 @@ function raids(n: number): void {
       const order = { type: 'RAID', house, target: x.id, men, aim } as const;
       if (s === t || refusal(s, order) !== null) return;
       const f = raidForecast(s, house, x.id, men, aim)!;
+      const before = s;
       s = processAction(s, order);
       const id = s.war!.bands[0].id;
-      let done = false; let met = false; const first = !t.war!.feuds.some(q => q.house === house); let at = -1; let still = 0; let back = -1; let there = -1;
+      let done = false; let met = false; let has = 0; const first = !t.war!.feuds.some(q => q.house === house); let at = -1; let still = 0; let back = -1; let there = -1;
       const from = s.tick;
       for (let k = 0; k < 500 && s.status === 'active'; k++) {
         s = processAction(s, { type: 'ADVANCE', ticks: 10 });
         if (dales(s)[house].guard!.shut || s.war!.reports.some(r => r.tick > from && /come up with|too many waiting|nothing they could come at/.test(r.text))) met = true;
         const b = s.war!.bands.find(q => q.id === id);
-        if (!b) { back = s.tick - from; break; }
+        if (!b) { back = s.tick - from; if (has && !s.war!.reports.some(r => r.tick > from && /None of your band/.test(r.text))) done = true; break; }
         const node = b.path[b.i] * 8 + ['gather', 'out', 'fight', 'work', 'sit', 'home'].indexOf(b.stage);
         still = node === at ? still + 1 : 0; at = node;
         if (there < 0 && b.stage === 'work') there = s.tick - from;
         if (still > 45) { add('stood still'); break; }
-        if (b.loot.length || b.beasts) done = true;
+        has = b.loot.length + b.beasts;
       }
       if (aim === 'burn') done = s.war!.feuds.some(q => q.house === house && q.done.burnt > (t.war!.feuds.find(p => p.house === house)?.done.burnt ?? 0));
       add('raids');
       if (first) { add('first raids on a house'); if (met) add('first raids met'); if (dales(t)[house].guard!.practice > 0) add('first raids, house with butts'); add('first raids, arms there', inStore(dales(t)[house], 'arms')); }
       if (back < 0) add('never home');
-      const bin = f.odds >= 90 ? '90 to 95' : f.odds >= 70 ? '70 to 89' : f.odds >= 40 ? '40 to 69' : f.odds >= 15 ? '15 to 39' : '0 to 14';
+      const bin = bandOf(f.odds);
+      if (keep) appendFileSync(keep, gzipSync(`${JSON.stringify({ s: before, order, done, seed: i })}\n`));
       add(`odds ${bin}`); add(`odds ${bin} said`, f.odds); if (done) { add(`odds ${bin} done`); add('done'); }
       if (there > 0) { add('there'); add('there said', f.there); add('there took', there); }
       add('killed', s.guard!.dead - t.guard!.dead); add('men', count(men));
@@ -139,6 +156,7 @@ function ways(n: number): void {
         if (/Your men have beaten/.test(r.text)) add(`${k}: won`);
         if (/Your men have broken/.test(r.text)) add(`${k}: beaten`);
         if (/saw how many were waiting/.test(r.text)) add(`${k}: turned back`);
+        if (/thought better of it/.test(r.text)) add(`${k}: turned back by the beacon`);
         if (/found nothing within reach/.test(r.text)) add(`${k}: found nothing`);
         if (/(have burnt|have taken|have found)/.test(r.text)) add(`${k}: had their way`);
       }
@@ -161,7 +179,8 @@ function ways(n: number): void {
     if (s.buildings.some(b => b.kind === 'pele' && b.up)) add(`${k}: towers`);
   }
 }
-if (args[0] === '--sum' || args.includes('--sum')) {
+if (mode === '--odds') odds(args.slice(1));
+else if (args[0] === '--sum' || args.includes('--sum')) {
   const files = args.slice(args.indexOf('--sum') + 1);
   for (const f of files) for (const line of readFileSync(f, 'utf8').split('\n')) if (line.startsWith('{')) for (const [k, v] of Object.entries(JSON.parse(line) as Sums)) add(k, v);
   for (const k of Object.keys(sums).sort()) console.log(`${k.padEnd(44)} ${sums[k]}`);

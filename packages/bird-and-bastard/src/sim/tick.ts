@@ -20,7 +20,7 @@ import {
 } from './rules';
 import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
-import { copyGuard, copyWar, HALL_HOLDS, isTower } from './warrules';
+import { copyGuard, copyWar, isTower } from './warrules';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
 import type { Building, Carrier, GameState, Good, Road, Tone, Walker } from './types';
 
@@ -280,7 +280,6 @@ function raised(s: GameState, b: Building): void {
   b.pile = null;
   b.mason = 0;
   b.masonAt = 0;
-  if (b.kind === 'hall' && b.level === HALL_HOLDS && s.guard?.posture === 'stand' && s.buildings.filter(isTower).length === 1) s.guard.posture = 'hide';
   tell(s, `The ${b.kind === 'chapel' && b.level === 2 ? 'chapel is raised to a church' : `${RULES[b.kind].name.toLowerCase().replace('austhwaite ', '')} is raised: ${LEVEL_NAME[b.level].toLowerCase()}`}.`, 'good');
 }
 
@@ -303,8 +302,6 @@ function finish(s: GameState, b: Building): void {
   b.reaped = 0;
   if (b.masonAt > 0) { rebuilt(s, b); return; }
   b.eat = 0;
-  // The first tower changes what is done, unasked, when raiders are seen. You may change it back.
-  if (b.kind === 'pele' && s.guard?.posture === 'stand' && s.buildings.filter(isTower).length === 1) s.guard.posture = 'hide';
   tell(s, b.kind === 'pele' ? 'The pele tower is built. There is somewhere to go now when the beacon is lit.' : b.kind === 'cottage' ? 'A new cottage stands ready for a household.' : b.kind === 'bridge' ? 'The bridge stands. The river is no longer in the way.' : `The ${RULES[b.kind].name.toLowerCase()} is built.`, 'good');
 }
 

@@ -4,7 +4,7 @@ import { mapFor } from './maps';
 import { inStore } from './logistics';
 import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
-import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
+import { nodeOf, paceOf, penned, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
 import { ALL_QUIET, MEN_A_LOAD, count, STAND_AT, TURN_OUT, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
@@ -110,7 +110,7 @@ function answer(t: Turn, i: Side, b: Band): void {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
     shutUp(t.dale(i), true);
-    if (i === 0) tell(s, sheltered(t.peek(0)).says);
+    if (i === 0) tell(s, `${sheltered(t.peek(0)).says}${penned(t.peek(0)) && d.buildings.some(y => y.up && (y.kind === 'vaccary' || y.kind === 'sheepfold')) ? ' The beasts are in the yard.' : ''}`);
   };
   if (i === 0 && g.posture === 'hide' && towers(d).length) return shut();
   // Men of yours already under arms stand where you put them, the hall if you have not said.

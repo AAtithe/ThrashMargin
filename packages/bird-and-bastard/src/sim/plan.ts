@@ -127,9 +127,41 @@ function put(s: GameState, kind: Kind, node: number): GameState {
   return network(u).to(u.buildings[0].flag).has(b.flag) ? u : s;
 }
 
-/** One look at the dale and a few things begun, through the orders and refusals a person has. `memo` is changed. */
-export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
+/** What is still worth a hand and a place in the queue when the store is nearly bare: food, fuel, and the watch. */
+const FEEDS: readonly Kind[] = ['farm', 'mill', 'bakehouse', 'fishery', 'vaccary', 'meadow', 'peat', 'watch'];
+/**
+ * A dale is in want when there is not half a load of food in store for each household, and until there is a load. It was
+ * in want that dales died: buying stone with the silver and the packmen's room, sowing barley, raising a chapel, and the
+ * meal lying at a flag behind forty loads of timber.
+ */
+function inWant(s: GameState, memo: Memo): boolean {
+  const food = foodInStore(s);
+  const h = homesIn(s);
+  if (food * 4 < h) memo.want = s.tick;
+  else if (food * 2 >= h) delete memo.want;
+  return memo.want !== undefined;
+}
+/** In want everything that feeds nobody stops, but for one axe where there is no peat. When it is over it is all set going again. */
+function stopWork(s: GameState, want: boolean): GameState {
+  const order = (a: GameAction) => { if (refusal(s, a) === null) s = processAction(s, a); };
+  const fuel = inStore(s, 'peat') + inStore(s, 'timber') < homesIn(s);
+  let axes = 0;
+  for (const b of s.buildings) {
+    if (!b.up || !RULES[b.kind].staff) continue;
+    const on = !want || FEEDS.includes(b.kind) || (b.kind === 'woodcutter' && fuel && axes++ < 1);
+    if (b.on !== on) order({ type: 'WORK', id: b.id, on });
+  }
+  return s;
+}
+
+/**
+ * One look at the dale and a few things begun, through the orders and refusals a person has. `memo` is changed.
+ * `careful` has it look to its food before anything else. Neighbours in a valley at peace are planned for without it, as they always were.
+ */
+export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guard !== null): GameState {
   if (s.status !== 'active') return s;
+  const want = careful && inWant(s, memo);
+  if (careful) s = stopWork(s, want);
   const order = (a: GameAction) => { if (refusal(s, a) === null) { s = processAction(s, a); return true; } return false; };
   const h = homesIn(s);
   const wary = !!s.guard && (memo.raided ?? -99999) > s.tick - 4800;
@@ -140,7 +172,12 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const arms = !s.guard || (!s.tier && !armed) ? 0 : wary ? Math.min(12, 2 + Math.floor(h / 14)) : Math.min(4, Math.max(armed ? 4 : 0, Math.floor(h / 14)));
   // The packmen carry so much and no more: while the armoury is to be filled, nothing but bread is asked for before it.
   const arming = armed && s.silver > 300 && inStore(s, 'arms') < arms;
-  if (s.setup.manor) for (const g of GOODS) {
+  if (s.setup.manor && want) for (const g of GOODS) {
+    // Bread, with whatever is in the box, and nothing else: the packmen carry so many loads and no more. What can be spared is sold for it.
+    const poor = s.silver < 12 * h;
+    const sell = g === 'arms' || g === 'tools' ? s.trade[g].sell : g === 'bread' || g === 'meal' || g === 'fish' ? 99 : g === 'timber' || g === 'boards' || g === 'stone' || g === 'slate' ? (poor ? 6 : 12) : SELL[g] === undefined ? -1 : Math.min(FOOD.includes(g) ? h : g === 'oats' ? h + 10 : g === 'peat' ? h + 12 : 12, SELL[g]!);
+    order({ type: 'TRADE', good: g, sell, buy: g === 'bread' ? Math.min(60, h + 8) : 0 });
+  } else if (s.setup.manor) for (const g of GOODS) {
     if (g === 'arms' && arms) { order({ type: 'TRADE', good: g, sell: arms, buy: s.silver > (armed ? 300 : wary ? 600 : 700) ? arms : 0 }); continue; }
     const sell = SELL[g] === undefined ? -1 : FOOD.includes(g) ? Math.floor(SELL[g]! / 3) + h : SELL[g]!;
     const buy = g === 'bread' && s.silver > (h < 20 ? 160 : 400) && foodInStore(s) < h ? Math.min(60, h) : g === 'stone' && s.silver > (saving ? 200 : 300) && inStore(s, 'stone') < (saving ? 20 : 10) ? (saving ? 22 : 16) : g === 'boards' && s.silver > 260 && inStore(s, 'boards') < 12 ? 16 : g === 'timber' && s.silver > 120 && inStore(s, 'timber') < 8 ? 12 : 0;
@@ -158,7 +195,10 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   }
   if (arms) for (const b of s.buildings) if (b.kind === 'smithy') order({ type: 'MAKE', id: b.id, make: inStore(s, 'arms') < arms && inStore(s, 'tools') > 1 ? 'arms' : 'tools' });
   const farms = s.buildings.filter(b => b.kind === 'farm' && b.up);
-  if (s.tier > 0) { const f = farms.filter(b => b.crop === 'barley').length; if (f < 1 + h / 70 && farms.length > 1) for (const b of farms) if (b.crop === 'oats' && order({ type: 'CROP', id: b.id, crop: 'barley' })) break; }
+  // Bread before ale: with little corn in the barn it is all oats.
+  const bare = careful && (want || inStore(s, 'oats') < h / 2);
+  if (bare) for (const b of farms) if (b.crop === 'barley' && farms.length < 1 + h / 8) order({ type: 'CROP', id: b.id, crop: 'oats' });
+  if (s.tier > 0 && !bare) { const f = farms.filter(b => b.crop === 'barley').length; if (f < 1 + h / 70 && farms.length > 1) for (const b of farms) if (b.crop === 'oats' && order({ type: 'CROP', id: b.id, crop: 'barley' })) break; }
   for (const r of s.roads.filter(x => x.path.length > 4 && roadLoad(s, x).level === 'full').slice(0, 2)) order({ type: 'SPACE', road: r.id });
   if (s.tier > 0 && inStore(s, 'stone') > 10 && !saving) {
     const net = network(s);
@@ -189,6 +229,11 @@ export function growTurn(s: GameState, memo: Memo, every = 100): GameState {
   const fed = ['mill', 'bakehouse'].every(k => s.buildings.some(b => b.kind === k && b.up)) && h + homeSites < 4 + s.buildings.reduce((n, b) => n + (b.up && b.kind === 'farm' ? 6 : b.up && b.kind === 'fishery' ? 5 : 0), 0);
   const wantHomes = short && (h >= 24 || fed) && homeSites + room + s.buildings.filter(b => b.pile && b.kind === 'cottage').length < 2 + s.tier && foodInStore(s) * 2 > h;
   const raise = wantHomes ? s.buildings.filter(b => b.kind === 'cottage' && refusal(s, { type: 'RAISE', id: b.id }) === null && GOODS.every(g => (raiseCost(b, b.level + 1)[g] ?? 0) <= inStore(s, g))).sort((p, q) => p.level - q.level || p.id - q.id)[0] : undefined;
+  if (want) {
+    // Only what will feed them is begun, and that not three at a time.
+    if (sites.filter(b => FEEDS.includes(b.kind)).length < 2) for (const [k, n] of wanted(s, false, false)) if (FEEDS.includes(k) && k !== 'watch' && n - count(k) > 0.35 && afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
+    return s;
+  }
   if (raise) order({ type: 'RAISE', id: raise.id });
   else if (wantHomes && afford('cottage')) s = build(s, 'cottage', memo);
   else if (saving && afford('pele')) s = build(s, 'pele', memo);

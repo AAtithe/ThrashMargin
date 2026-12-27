@@ -24,7 +24,7 @@ import { households } from '../src/sim/tick';
 import { bottlenecks, whyBuilding, whyRaise, whyRoad } from '../src/sim/why';
 import { BUILDABLE, CHAPTER_END, DIFFICULTY, FIRST_BUILDINGS, FIRST_GOODS, FLAG_CAP, FOOD as FOODS, GOODS, MAX_LEVEL, PRESETS, RULES, SEASON, WARNED_AT, WAR_BUILDINGS, YEAR, noStock } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
-import type { Account, Building, GameAction, GameState, Kind, MapSize } from '../src/sim/types';
+import type { Account, Building, GameAction, GameState, Kind, MapSize, Memo } from '../src/sim/types';
 import { spotFor } from '../src/sim/suggest';
 import { STEADY, botTurn, build, joinUp, playBot, type Plan } from './bot';
 import { playGrow } from './grow';
@@ -35,7 +35,8 @@ import { LEASE_YEARS, WALL_STONE, askingPrice, borders, dales, dowryOf, leaseRen
 import { playRealm } from './realm';
 import { packState } from '../src/sim/pack';
 import { gearOf, allOut, burnDown, callUp, letGo } from '../src/sim/warmen';
-import { prizes, sendBand, sendRiders, takeManor, turnOf } from '../src/sim/warfare';
+import { prizes, sendBand, sendRiders, takeManor, takings, turnOf } from '../src/sim/warfare';
+import { growTurn } from '../src/sim/plan';
 import { peaceTurn } from '../src/sim/warpeace';
 import { draft, run } from '../src/sim/tick';
 import { playWar } from './warplay';
@@ -46,6 +47,8 @@ import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostM
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
 
 /** Whole games without growth, as they came out when D4 was finished (the third since D5 freed a two-season gridlock in it). Change them only on purpose (scripts/golden.ts). */
+/** The four dales of a valley at peace after four years. */
+const PEACE = '164c586e,75835139,b30c6e89,2c19155f';
 const GOLDEN = ['135f6e5b', '79e9d591', '15c4ee0a', '18e16efc'];
 
 /** Dales the scripted player takes to honour, for the deep run. */
@@ -1027,6 +1030,7 @@ function ridersAt(s: GameState, n: number, aim: 'lift' | 'burn', x: Building): G
   sendRiders(turnOf(d), 0, x, n, aim);
   return d;
 }
+const FOOD_KINDS: readonly Kind[] = ['farm', 'mill', 'bakehouse', 'fishery', 'vaccary', 'meadow', 'peat', 'watch'];
 const noPosture = (s: GameState): GameState => { const d = structuredClone(s); d.guard!.posture = 'none'; return d; };
 
 section('war: what is taken is told', () => {
@@ -1076,6 +1080,75 @@ section('war: a beacon, and what it is worth', () => {
     const after = processAction(men, { type: 'ADVANCE', ticks: 10 });
     check((after.war!.bands[0]?.beasts ?? 0) === 0, 'no beast is lifted that was driven off in time');
   }
+});
+
+section('war: a beacon keeps raiders from a house that could beat them', () => {
+  const s = processAction(armed('war'), { type: 'ADVANCE', ticks: 10 });
+  const x = s.buildings.find(b => b.kind === 'store' && b.up) ?? s.buildings[0];
+  // Of so many bands: how many went back without coming down, and whether anybody was called for them or lost anything.
+  const gone = (d: GameState, of: number): number => {
+    let n = 0;
+    for (let k = 0; k < of; k++) {
+      const e = ridersAt(d, 8, 'lift', x);
+      e.war!.rng += k * 104729;
+      const t = processAction(e, { type: 'ADVANCE', ticks: 260 });
+      if (!t.war!.bands.some(b => b.stage === 'out')) { n++; check(count(t.guard!.men) === 0 && t.guard!.dead === d.guard!.dead && t.war!.reports.some(q => /thought better of it/.test(q.text)), 'nobody was called for them, and it is told why they went'); }
+    }
+    return n;
+  };
+  const strong = gone(s, 12);
+  check(strong > 2 && strong < 12, `riders who see the beacon burning over a strong house often go home, and not always (${strong} of 12)`);
+  const dark = structuredClone(s);
+  for (const b of dark.buildings) if (b.kind === 'watch') b.on = false;
+  check(gone(dark, 4) === 0, 'with no beacon alight they come');
+  check(gone(noPosture(s), 4) === 0, 'and to a house that will do nothing');
+  const weak = structuredClone(s);
+  for (const g of ['arms', 'timber'] as const) for (const b of weak.buildings) { weak.book[g].used += b.stock[g]; b.stock[g] = 0; }
+  check(gone(weak, 4) === 0, 'and to one with nothing to put in its men’s hands');
+});
+
+section('war: every answer has its reason', () => {
+  const s = armed('war');
+  // Pulled down and built again: the first tower a dale has.
+  const old = s.buildings.find(b => b.kind === 'pele')!;
+  const bare = processAction(s, { type: 'DEMOLISH', id: old.id });
+  let up = processAction(bare, { type: 'PLACE', kind: 'pele', node: old.node });
+  check(up !== bare, 'a tower is begun');
+  up = joinUp(up, up.buildings[up.buildings.length - 1].flag, false);
+  up = until(up, y => y.buildings.some(b => b.kind === 'pele' && b.up), 2400, 'a first tower', 50);
+  check(up.buildings.some(b => b.kind === 'pele' && b.up) && up.guard!.posture === 'stand', 'the first tower does not change what is to be done');
+  // The beasts of a byre no tower covers.
+  const p = structuredClone(processAction(s, { type: 'PLACE', kind: 'vaccary', node: spotFor(s, 'vaccary', 60) }));
+  const byre = p.buildings[p.buildings.length - 1];
+  if (byre.kind !== 'vaccary') { check(false, 'there is a vaccary'); return; }
+  Object.assign(byre, { up: true, done: 0, due: -1 });
+  const had = (posture: 'hide' | 'stand', shut: boolean) => takings({ ...s, guard: { ...s.guard!, posture, shut } }, { ...byre, fire: 0 }, 12).beasts;
+  check(had('hide', true) === 0, 'those told to shut up have their beasts in before they bar the gate');
+  check(had('stand', true) > 0 && had('hide', false) > 0, 'those who meant to stand, and those whose gates are open, have not');
+  const t = processAction(p, { type: 'POSTURE', posture: 'hide' });
+  const came = until(ridersAt(t, 8, 'lift', byre), y => y.guard!.shut || !y.war!.bands.length, 2500, 'they come to a shut gate');
+  check(came.guard!.shut && /The beasts are in the yard/.test(came.news.map(n => n.text).join()), 'and it says so');
+  const over = until(came, y => !y.war!.bands.length, 3000, 'and go', 50);
+  check(over.guard!.dead === s.guard!.dead && count(over.guard!.men) === 0, 'nobody is called, and nobody dies');
+});
+
+section('war: a dale in want looks to its bread', () => {
+  const s = structuredClone(armed('arms'));
+  // Seven years in, silver in the box, and the food gone.
+  for (const b of s.buildings) for (const g of FOODS) { s.book[g].used += b.stock[g]; b.stock[g] = 0; }
+  const memo: Memo = {};
+  const bare = freeze(s);
+  const t = growTurn(bare, memo);
+  invariants(t, 'in want');
+  check(GOODS.every(g => (g === 'bread') === (t.trade[g].buy > 0)), 'the packmen are asked for bread and for nothing else');
+  const idle = t.buildings.filter(b => b.up && !b.on).map(b => b.kind);
+  check(idle.length > 0 && !idle.some(k => FOOD_KINDS.includes(k)), `what feeds nobody stands still (${idle.join()})`);
+  check(!t.buildings.some(b => !b.up && !bare.buildings.some(q => q.id === b.id) && !FOOD_KINDS.includes(b.kind)), 'and nothing is begun that will not feed them');
+  const fed = structuredClone(t);
+  stock(fed, 'bread', 200);
+  const u = growTurn(freeze(fed), memo);
+  check(u.buildings.every(b => b.on || !RULES[b.kind].staff), 'when there is bread again everything is set going');
+  check(growTurn(bare, {}, 100, false).buildings.every(b => b.on), 'a planner not told to be careful is what it was');
 });
 
 section('war: at the edges', () => {
@@ -1310,7 +1383,11 @@ section('war: a save from before it stays at peace', () => {
   const s = migrateState(old);
   check(isCurrentShape(s) && isDeepStrictEqual(s, JSON.parse(JSON.stringify(now))), 'it opens, and is the same valley at peace');
   const later = (x: GameState) => { for (let k = 0; k < 24; k++) x = processAction(x, { type: 'ADVANCE', ticks: 100 }); return x; };
-  check(isDeepStrictEqual(later(s), JSON.parse(JSON.stringify(later(now)))), 'and plays on as it would have');
+  const year = later(now);
+  check(isDeepStrictEqual(later(s), JSON.parse(JSON.stringify(year))), 'and plays on as it would have');
+  // Four houses at peace play as they did before anything was changed for war: PEACE is re-recorded only on purpose.
+  const prints = dales(year).map(fingerprint).join();
+  check(prints === PEACE, `four years of peace: ${prints}, was ${PEACE}`);
   invariants(s, 'migrated from 4');
 });
 

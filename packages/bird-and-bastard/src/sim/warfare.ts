@@ -14,12 +14,12 @@ import { roll } from './rng';
 import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
 import { mapFor } from './maps';
-import { abroadIn, burnDown, bury, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
-import { mind } from './warmind';
+import { abroadIn, burnDown, bury, canCall, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
+import { mind, pickMen } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
-import { doorAt, fieldOf, overFell, sees, skyline, spread, stride, trace, wayFor } from './warroad';
+import { doorAt, fieldOf, overFell, sees, skyline, spread, stride, trace, watching, wayFor } from './warroad';
 import {
-  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, CHOSEN, DOORS, DRIVEN_IN, HOLDS_LEAST, LIE_UP, NEXT_DOOR, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SHY, SIEGE_MOST, WORTH, YIELDED, carries, copyWar, count, isTower, laden, noMen, noted,
+  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, CHOSEN, DOORS, DRIVEN_IN, HOLDS_LEAST, LIE_UP, NEXT_DOOR, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, LOOKED_FOR, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SHY, SIEGE_MOST, THINK_AGAIN, WORTH, YIELDED, carries, copyWar, count, isTower, laden, noMen, noted,
   type Pace,
 } from './warrules';
 import type { Band, BandAim, Building, Fight, GameState, Good, Men, Side, Siege, Tone, War } from './types';
@@ -257,10 +257,12 @@ export function prizes(d: GameState, aim: BandAim, men: number, been: readonly n
   }
   return out.sort((p, q) => q.worth - p.worth || p.b.id - q.b.id);
 }
+/** Told to shut up when raiders are seen, people have their beasts in the barmkin before they bar the gate. Those who meant to stand, and thought better of it at the last, have only themselves in. */
+export const penned = (d: GameState): boolean => !!d.guard?.shut && d.guard.posture === 'hide';
 /** What so many men could carry and drive off from a building: beasts first, then the dearest goods, and never more than half of any. */
 export function takings(d: GameState, b: Building, men: number, driven = false, room = Infinity): { loot: [Good, number][]; beasts: number } {
   let most = Math.max(0, Math.min(carries(men), room));
-  const beasts = !driven && (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
+  const beasts = !driven && !penned(d) && (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
   most -= beasts;
   const loot: [Good, number][] = [];
   for (const g of BY_PRICE()) { const n = Math.min(most, Math.ceil(b.stock[g] / 2)); if (n > 0) { loot.push([g, n]); most -= n; } }
@@ -709,10 +711,29 @@ export function warTurn(s: GameState): void {
     step(t, b);
   }
   for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && (b.side === RIDERS && b.i === 0 ? skyline : sees)(t.peek(b.against), nodeOf(b))) spotted(t, b);
+  for (const b of w.bands.slice()) if (b.seen > 0 && b.stage === 'out' && s.tick - b.seen === LOOKED_FOR) thinkAgain(t, b);
   meet(t);
   sieges(t);
   mind(t);
   if (court) peaceTurn(t);
+}
+/**
+ * They have had time to see the beacon burning, and men turning out under it. Riders on the fell, or a neighbour's men on
+ * the road, do not always come on to a house that is strong enough to beat them and knows that they are coming.
+ * It is nothing to a house with nobody to turn out, or that has been told to do nothing or to shut its gates; and your own men go on until you call them home.
+ */
+function thinkAgain(t: Turn, b: Band): void {
+  const { s, w } = t;
+  const d = t.peek(b.against);
+  const g = d.guard;
+  if (b.side === 0 || (b.aim !== 'lift' && b.aim !== 'burn') || !g || g.shut || (b.against === 0 && g.posture !== 'stand' && !count(g.men)) || !watching(d)) return;
+  const x = d.buildings.find(k => k.id === b.target);
+  if (!x) return;
+  const node = doorAt(s, x);
+  const theirs = strengthOf(s, b.against, g.men, node) + strengthOf(s, b.against, pickMen(d, canCall(d)), node);
+  if (theirs * 100 <= strengthOf(s, b.side, b.men, node) * NERVE || die(w, 100) >= THINK_AGAIN) return;
+  if (b.against === 0) report(s, nodeOf(b), `${bandName(s, b)} have seen the beacon burning and men turning out under it. They have thought better of it, and gone.`, 'good');
+  goHome(t, b);
 }
 /** Heads, as a watch counts them: in fives from a beacon, in tens without. */
 export function heads(s: GameState, n: number): number {
