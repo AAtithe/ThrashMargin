@@ -20,6 +20,7 @@ import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEV
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
+import { Advice } from './Advice';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -231,6 +232,7 @@ export function SidePanel(props: Props) {
   const story = s.setup.mode === 'story';
   return (
     <>
+      <Advice state={s} act={act} choose={choose} lead={lead} begin={props.begin} />
       <h3 className="bb-rule">What is held up</h3>
       <ul className="bb-lines" data-testid="stuck">
         {stuck.length === 0 && <li>Nothing. Everybody has what they need.</li>}

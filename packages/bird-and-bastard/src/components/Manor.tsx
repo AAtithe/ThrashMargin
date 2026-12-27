@@ -1,4 +1,5 @@
 /** The manor's own screens: terms and the packmen's orders on the console, and the reeve's account, the one page of paper. */
+import { YearReview } from './YearReview';
 import { useState } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon } from './icons';
@@ -111,6 +112,7 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
       <section className="bb-paper" role="dialog" aria-modal="true" aria-labelledby="account-title" data-testid="account">
         <h2 id="account-title">Michaelmas account, {a.year}</h2>
         <p>{a.whole ? 'For the year since last Michaelmas.' : a.year === 1345 ? 'For the half year since Lady Day.' : 'For the time since the books were opened.'} {a.households} {a.households === 1 ? 'household' : 'households'} in the dale.</p>
+        <YearReview state={s} account={a} before={s.accounts[at - 1]} />
         {manor && (
           <>
             <div className="bb-books">

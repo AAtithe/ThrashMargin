@@ -7,6 +7,8 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
+import { Sound, SoundToggle } from '../components/Sound';
+import { WarTour } from '../components/WarTour';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
 import { BuildList, GROUPS, SidePanel, goodsSeen, groupsOpen, when } from '../components/Panels';
 import { Feed, Hands, Rail, RailButton, Works } from '../components/Console';
@@ -102,6 +104,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [levy, setLevy] = useState(false);
   const [ring, setRing] = useState<{ node: number; band?: number; n: number } | null>(null);
   const [told, setTold] = useState(false);
+  const [taught, setTaught] = useState(false);
   const screen = useRef<HTMLDivElement>(null);
   const speedNow = useRef(speed);
   speedNow.current = speed;
@@ -116,7 +119,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const choice = state.chapter.stage === 'warned' && state.chapter.choice === null;
   const [closed, setClosed] = useState(false);
   const over = state.status === 'ended' && !closed;
-  const held = choice || account || told || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
+  const held = choice || account || told || taught || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
@@ -374,6 +377,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     <>
       {picked && <Button tone="quiet" onClick={() => { setPicked(null); if (narrow) setSheet(false); }}>{narrow ? 'Done' : 'Back to the whole dale'}</Button>}
       {!picked && state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)} data-testid="account-open">The reeve’s account</Button>}
+      {!picked && narrow && <SoundToggle small />}
       {!picked && narrow && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
       {!picked && narrow && <Button size="small" onClick={keep} data-testid="save"><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
     </>
@@ -392,6 +396,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         </ul>
         {!narrow && (
           <div className="bb-tools">
+            <SoundToggle />
             <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>
             <Button size="small" data-testid="save" title={saveError ?? 'The dale saves itself as you play'} onClick={keep}><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>
           </div>
@@ -562,6 +567,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </section>
         </div>
       )}
+      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} hold={setTaught} />}
+      <Sound state={state} dale={dale} still={held || paused} pace={speed} />
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
     </div>
   );
