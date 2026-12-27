@@ -13,6 +13,7 @@ import { HOUSES, dales } from '../sim/realm';
 import { slopeAt, type DaleMap } from '../sim/maps';
 import { alarms, inView, warRefusal } from '../sim/war';
 import { isTower } from '../sim/warrules';
+import { fieldOf } from '../sim/warroad';
 import { doorOf, fieldsFor, siteProblem } from '../sim/build';
 import { landOf } from '../sim/growth';
 import { cropOf } from '../sim/farm';
@@ -146,6 +147,9 @@ const CLEAR = 1.6;
 const DOWN_TO_WATER = new Set<Kind>(['bridge', 'mill', 'fulling', 'quay', 'fishery', 'quarry', 'slate', 'ironpit', 'meadow']);
 /** Building kinds whose men are at their work whenever the piece is in hand. */
 const atWork = (b: Building) => b.up && b.staff > 0 && (RECIPES[b.kind] ? b.sown === 1 : false);
+
+/** How `fieldOf` (warroad.ts) marks shallow water a man can wade. */
+const FORDED = 3;
 
 export class Scene {
   readonly map: DaleMap;
@@ -544,7 +548,9 @@ export class Scene {
     if (this.posts.of !== of) {
       const at = new Set<number>();
       for (const f of s.flags) if (warRefusal(s, { type: 'POST', node: f.node }) === null) at.add(f.node);
-      for (const b of s.buildings) if (b.kind === 'bridge' && b.up) for (const n of this.ways.banks(b)) at.add(n);
+      const free = (n: number) => warRefusal(s, { type: 'POST', node: n }) === null;
+      for (const b of s.buildings) if (b.kind === 'bridge' && b.up) for (const n of this.ways.banks(b)) if (free(n)) at.add(n);
+      fieldOf(s).walk.forEach((w, n) => { if (w === FORDED && free(n)) at.add(n); });
       this.posts = { of, at: [...at] };
     }
     return this.posts.at;

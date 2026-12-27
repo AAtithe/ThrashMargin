@@ -19,6 +19,7 @@ import { dales } from '../sim/realm';
 import { ARMS_KINDS, alarms, bandName, canCall, count, grown, isTower, levyForecast, menOut, mostMen, noMen, roomIn, sight, strengthOf } from '../sim/war';
 import type { Alarm } from '../sim/war';
 import { HEART_LOST } from '../sim/warfare';
+import { fieldOf } from '../sim/warroad';
 import { PRACTICE_UP, SERVICE, SIEGE_MOST, WAR_FROM, WAR_TIER, reachOf } from '../sim/warrules';
 import type { Band, Fight, GameAction, GameState, Men, Posture, Siege } from '../sim/types';
 
@@ -58,6 +59,8 @@ export function placeAt(s: GameState, node: number): string {
   if (own) return own.kind === 'hall' ? 'your hall' : `your ${RULES[own.kind].name.toLowerCase()}`;
   for (const h of s.realm?.houses ?? []) { const b = h.dale.buildings.find(x => x.node === node); if (b) return b.kind === 'hall' ? `${h.dale.name} Hall` : `the ${RULES[b.kind].name.toLowerCase()} at ${h.dale.name}`; }
   const m = s.realm ? manorsOf(s).of[node] : -1;
+  // Shallow water, as the ways of the valley have it (warroad.ts).
+  if (m >= 0 && fieldOf(s).walk[node] === 3) return `the ford at ${manorsOf(s).manors[m].name}`;
   return m >= 0 ? `open ground in ${manorsOf(s).manors[m].name}` : 'open ground';
 }
 /** The same, as where something happens. */
@@ -252,7 +255,7 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
               </div>
             </li>
           ))}
-          {sieges.map(({ x, at }) => <SiegeRow key={`s${x.building}`} s={s} state={s} x={x} at={at} act={act} look={look} call={call} />)}
+          {sieges.filter(({ x }) => !ours.some(f => f.a === x.band || f.b === x.band)).map(({ x, at }) => <SiegeRow key={`s${x.building}`} s={s} state={s} x={x} at={at} act={act} look={look} call={call} />)}
         </ul>
         {idle && (
           <div className="bb-alarm" data-testid="still-shut">

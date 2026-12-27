@@ -286,9 +286,9 @@ export class Hosts {
       const horse = m.arm === 'horse';
       const row = horse ? Math.floor(n / 2) : Math.floor((n - riders) / wide);
       const col = horse ? (n % 2) * 2 - 1 : wide === 3 ? ((n - riders) % 3) - 1 : ((n - riders) % 2) * 2 - 1;
-      let lag = (horse ? row * 27 : Math.ceil(riders / 2) * 27 + row * 14) * open + (hash(m.id, 3) - 0.5) * 11 + Math.sin(t * 0.6 + m.id) * 2;
+      let lag = (horse ? row * 27 : Math.ceil(riders / 2) * 27 + row * 17.5) * open + (hash(m.id, 3) - 0.5) * 11 + Math.sin(t * 0.6 + m.id) * 2;
       if (n === 0) lag = 0; else if (herd && n > 1) lag += start;
-      const side = n === 0 ? 0 : col * (horse ? 9 : 7.5) + (hash(m.id, 4) - 0.5) * 7 + Math.sin(t * 0.37 + m.id * 2) * 2.4;
+      const side = n === 0 ? 0 : col * (horse ? 10 : 9.5) + (hash(m.id, 4) - 0.5) * 7 + Math.sin(t * 0.37 + m.id * 2) * 2.4;
       const p = spot(lag, side * (h.routed ? 2 : 1), m.id);
       if (!horse && n > 0 && laden < loads.length) p.load = loads[laden++];
       if (h.routed) { p.act = 'flee'; p.run = true; }
@@ -377,7 +377,7 @@ export class Hosts {
     const walls = this.walls.at.filter(p => Math.hypot(p[0] - x, p[1] - y) < 380);
     let best: P2 = [x, y];
     let top = -1e9;
-    for (const r of [0, 30, 60, 90]) for (let i = 0; i < (r ? 12 : 1); i++) {
+    for (const r of [0, 30, 60, 90, 120]) for (let i = 0; i < (r ? 12 : 1); i++) {
       const [px, py] = [x + Math.cos(i * 0.524) * r, y + Math.sin(i * 0.524) * r * 0.8];
       let q = -r;
       for (const [i2, j2] of [[0, 0], [-60, -45], [60, 45], [-60, 40], [60, -40]]) { if (this.ground.isWater(px + i2, py + j2)) q -= 170; for (const [wx, wy, ww, wh] of walls) { const m = Math.hypot((wx - px - i2) / ww, (wy - py - j2) / wh); if (m < 1.6) q -= (1.6 - m) * 70; } }
