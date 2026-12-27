@@ -39,6 +39,8 @@ import { prizes, sendBand, sendRiders, takeManor, turnOf } from '../src/sim/warf
 import { peaceTurn } from '../src/sim/warpeace';
 import { draft, run } from '../src/sim/tick';
 import { playWar } from './warplay';
+import { adviceSections } from './drive-advice';
+import { driveReview } from './drive-review';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
@@ -1433,6 +1435,9 @@ section('the Michaelmas account', () => {
   if (agree < judged * 0.9) off.slice(0, 12).forEach(x => console.log(`     ${x}`));
   check(judged > 20 / parts && agree >= judged * 0.9, `the reeve names what the harness finds nine times in ten (${agree} of ${judged})`);
 });
+
+driveReview(section, check);
+adviceSections(section, check);
 
 section('a save from before the manor', () => {
   const now = playBot(fresh('old', { ...PRESETS.plain.setup, size: 'hamlet' }), 2000);

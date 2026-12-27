@@ -7,6 +7,7 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
+import { Advice } from '../components/Advice';
 import { Sound, SoundToggle } from '../components/Sound';
 import { WarTour } from '../components/WarTour';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
@@ -34,7 +35,7 @@ import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, TICKS_PER_SECOND } from
 import type { GameAction, GameState, Kind } from '../sim/types';
 
 /** The narrow screen's layout: the rail along the foot, and the console a sheet over the map. As in styles.css. */
-const NARROW = '(max-width: 900px)';
+const NARROW = '(max-width: 900px), (max-height: 480px)';
 function useNarrow(): boolean {
   const [narrow, set] = useState(() => window.matchMedia(NARROW).matches);
   useEffect(() => {
@@ -97,6 +98,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const readAccount = useRef(lastAccount);
   const [account, setAccount] = useState(false);
   const [placing, setPlacing] = useState<Kind | null>(null);
+  /** The plot the advice has in mind for what is being placed. */
+  const [best, setBest] = useState<number | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   // Raids and feuds: choosing where the men stand, the levy opened within the Guard panel, and the place last looked at.
@@ -105,6 +108,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [ring, setRing] = useState<{ node: number; band?: number; n: number } | null>(null);
   const [told, setTold] = useState(false);
   const [taught, setTaught] = useState(false);
+  const [lesson, setLesson] = useState(0);
   const screen = useRef<HTMLDivElement>(null);
   const speedNow = useRef(speed);
   speedNow.current = speed;
@@ -299,8 +303,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const slow = useCallback(() => { if (speedNow.current <= 1) return false; setSpeed(1); return true; }, []);
 
   /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
-  const begin = (k: Kind) => {
-    const at = spotFor(state, k, 70);
+  const begin = (k: Kind, node?: number) => {
+    const at = node ?? spotFor(state, k, 70);
+    setBest(node ?? null);
     if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
     setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k); say('');
     dale.current?.show(at);
@@ -384,7 +389,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   );
 
   return (
-    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
         <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
         <h1 title={state.name}>{state.name}</h1>
@@ -449,8 +454,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           )}
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
           {panel === 'valley' && state.realm && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} call={callMen} /></section>}
-          {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} /></section>}
-          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} />
+          {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} teach={trouble ? undefined : () => { stopAiming(); setPaused(false); setLesson(n => n + 1); }} /></section>}
+          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : placing && best !== null ? best : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} />
           <div className="bb-glass">
             <div className="bb-group bb-views bb-oak" role="group" aria-label="What to show">
               {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
@@ -470,7 +475,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           )}
           {(placing || from !== null) && (
             <div className="bb-hint bb-oak" data-testid="hint">
-              <p>{placing ? `${RULES[placing].name}: tap a white mark${placing === 'watch' && hover !== null ? `. From here it would see ${wouldSee(state, hover)} steps${finger ? '. Tap again to build it here' : ''}` : ''}` : 'Tap a flag, a path, or open ground'}</p>
+              <p>{placing ? `${RULES[placing].name}: tap a white mark${best !== null ? ', best where the ring is' : ''}${placing === 'watch' && hover !== null ? `. From here it would see ${wouldSee(state, hover)} steps${finger ? '. Tap again to build it here' : ''}` : ''}` : 'Tap a flag, a path, or open ground'}</p>
               {from !== null && home && <Button tone="primary" size="small" data-testid="join" onClick={() => layTo(home)}>Join it to the nearest path</Button>}
               <Button tone="quiet" size="small" onClick={stopAiming}>{placing ? 'Cancel' : 'Leave it'}</Button>
             </div>
@@ -507,6 +512,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
+            {!picked && <Advice state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">
               <h2 className="bb-rule">Building</h2>
@@ -567,7 +573,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </section>
         </div>
       )}
-      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} hold={setTaught} />}
+      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
       <Sound state={state} dale={dale} still={held || paused} pace={speed} />
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
     </div>

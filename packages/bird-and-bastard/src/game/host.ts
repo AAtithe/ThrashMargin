@@ -13,7 +13,7 @@ import type { Arm, Band, Building, Fight, GameState, Good, Men, Siege } from '..
 import { LANES, lanesOf } from './buildings';
 import { banner, drawLivePart } from './buildings/live';
 import { LOOSED, POLE, ramAt, shaftOf, shot } from './arms';
-import { TENT_ROOM, drawGear, drawPole, drawRam, drawTent } from './camp';
+import { TENT_ROOM, drawPole, drawRam } from './camp';
 import { wind } from './fx';
 import { TOP, type Ground } from './ground';
 import { K, type P2, type Season } from './kit';
@@ -396,7 +396,9 @@ export class Hosts {
     const near = f.round > 1 ? 1 : f.round === 1 ? ease((13 - (f.next - clock)) / 13) : 0;
     const gap = 70 + (12 - 70) * near;
     const bows = all.filter(m => m.arm === 'bow').length;
-    const front = clamp(Math.ceil((all.length - (arrows ? bows : 0)) / 2), Math.min(all.length, 3), 10);
+    // A horse wants half as much room again as a man, to either side and behind, so a mounted band stands fewer to a rank.
+    const horse = all.filter(m => m.arm === 'horse').length > all.length * 0.4;
+    const front = clamp(Math.ceil((all.length - (arrows ? bows : 0)) / 2), Math.min(all.length, 3), horse ? 7 : 10);
     // Each side looks at the other, which way that is; the front of it gives and takes a step all along the line.
     const [ux, uy] = [-q.ux * way, -q.uy * way];
     const [vx, vy] = [-uy, ux];
@@ -408,11 +410,11 @@ export class Hosts {
     this.place(c, h, lead, house, m => {
       const i = seat.get(m.id) ?? -1;
       const shooter = arrows && m.arm === 'bow';
-      const spread = m.arm === 'horse' ? 29 : 19;
+      const spread = horse && !shooter ? 31 : m.arm === 'horse' ? 29 : 19;
       const rank = i < 0 ? 1.5 : shooter ? 1.7 : Math.floor(i / front);
       const file = i < 0 ? 0 : shooter ? i - (order.length - bows) - (bows - 1) / 2 : (i % front) - (Math.min(front, order.length - Math.floor(i / front) * front) - 1) / 2;
       const push = near > 0.9 ? Math.sin(t * 0.9 + file * 0.7) * 4.5 * (way > 0 ? 1 : -1) : 0;
-      const back = gap + (m.arm === 'horse' ? 5 : 0) + rank * (m.arm === 'horse' ? 33 : 23) + (hash(m.id, 6) - 0.5) * 7;
+      const back = gap + (m.arm === 'horse' ? 13 : 0) + rank * (horse ? 38 : m.arm === 'horse' ? 33 : 23) + (hash(m.id, 6) - 0.5) * 7;
       const s = file * spread + (hash(m.id, 7) - 0.5) * 5;
       const p: Place = { x: q.x - ux * back + (vx + Math.sign(vy) * 0.42) * s + q.ux * push, y: q.y - uy * back + vy * s * 0.86 + q.uy * push, dx: ux, dy: uy + (hash(m.id, 8) - 0.5) * 0.3, run: near > 0.05 && near < 1 };
       if (shooter) { p.act = near > 0.3 ? 'hold' : 'loose'; p.aim = 0.5; this.loosed(c, m, p, [q.x + ux * (58 + hash(m.id, Math.floor(t)) * 40), q.y + uy * 60 + (hash(Math.floor(t * 3), m.id) - 0.5) * 100], 0); }
@@ -551,7 +553,7 @@ export class Hosts {
     for (const q of camp.tents) {
       const y = this.high(q.x, q.y);
       if (!c.seen(q.x, y, 50)) continue;
-      const p = this.sprites.get(`tent/${house}/${q.v % 4}/${q.lord}/${c.season}`, TENT_ROOM, q.v + 3, c.season, st => drawTent(st, q.v, house, q.lord), { now: true });
+      const p = this.sprites.get(`tent/${house}/${q.v % 4}/${q.lord}/${c.season}`, TENT_ROOM, q.v + 3, c.season, { t: 'tent', v: q.v, house, lord: q.lord });
       if (p) { layShade(c.h, p, q.x, y); c.add(q.y + 3, () => lay(g, p, q.x, y)); }
       if (q.lord) c.add(q.y + 3.4, () => { g.save(); drawPole(g, q.x + 17, y + 5, 34); banner(g, { t: 'banner', x: q.x + 17.5, y: y - 29, s: 0.55 }, { on: true, t, season: c.season, wind: wind(t, q.x, y), house }); g.restore(); });
     }
@@ -571,7 +573,7 @@ export class Hosts {
     // Where the village leaves no room for ladders and a ram, there are none.
     const [gx, gy] = camp.gear ?? [bx, by];
     const yg = this.high(gx, gy);
-    const kit = this.sprites.get(`gear/${id % 2}/${c.season}`, [46, 22, 24], 5, c.season, st => drawGear(st, id), { now: true });
+    const kit = this.sprites.get(`gear/${id % 2}/${c.season}`, [46, 22, 24], 5, c.season, { t: 'gear', v: id });
     if (kit && camp.gear && c.seen(gx, yg, 50)) { layShade(c.h, kit, gx, yg); c.add(gy, () => lay(g, kit, gx, yg)); }
 
     // After the first days there is a ram, brought up to the gate for a while and then drawn off to rest its crew.

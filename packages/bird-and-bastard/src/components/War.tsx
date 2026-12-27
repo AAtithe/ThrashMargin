@@ -335,7 +335,7 @@ function seenFrom(s: GameState): string[] {
   return l.manors.filter(m => s.realm!.owner[m.id] !== 0 && m.nodes.filter(n => see[n]).length * 2 > m.nodes.length).map(m => m.name);
 }
 
-export function GuardPanel({ state: s, act, look, levy, setLevy, post }: Order & Look & { levy: boolean; setLevy: (on: boolean) => void; /** Take up choosing a place for the men to stand. */ post: () => void }) {
+export function GuardPanel({ state: s, act, look, levy, setLevy, post, teach }: Order & Look & { levy: boolean; setLevy: (on: boolean) => void; /** Take up choosing a place for the men to stand. */ post: () => void; /** Begin the guided levy again. Absent while there is trouble. */ teach?: () => void }) {
   const g = s.guard!;
   if (levy) return <LevyForm state={s} act={act} back={() => setLevy(false)} />;
   const n = count(g.men);
@@ -388,7 +388,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post }: Order &
           : <Command state={s} act={act} order={{ type: 'SHUT', shut: true }} testid="shut">Shut everybody up in it</Command>}
       </div>}
       <h3>When raiders are seen, and you say nothing</h3>
-      <div className="bb-row" role="group" aria-label="When raiders are seen">
+      <div className="bb-row" role="group" aria-label="When raiders are seen" data-testid="postures">
         {POSTURES.map(p => <Button key={p.id} size="small" aria-pressed={g.posture === p.id} disabled={g.posture !== p.id && refusal(s, { type: 'POSTURE', posture: p.id }) !== null} onClick={() => g.posture !== p.id && act({ type: 'POSTURE', posture: p.id })} data-testid={`posture-${p.id}`}>{p.label}</Button>)}
       </div>
       <p className="bb-soft">{POSTURES.find(p => p.id === g.posture)!.says}{towers.length > 0 && ' Gates you shut yourself open again a little after there is nobody left to keep out.'}</p>
@@ -397,6 +397,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post }: Order &
       <h3>Archery</h3>
       <Bar share={g.practice / 100} label={`Practice ${g.practice} of 100`} />
       <p>Practice {g.practice} of 100. {butts ? `It grows by ${PRACTICE_UP * 4} a year at the butts, and cannot be hurried.` : g.practice ? 'With no butts to shoot at it fades.' : 'Nobody here shoots. Archery butts would begin it, and it takes years.'}</p>
+      {teach && <div className="bb-acts"><Button tone="quiet" onClick={teach} data-testid="levy-tour">Show me how a levy works</Button></div>}
       {(g.dead > 0 || g.burnt > 0) && <><h3>Lost to war</h3><p>{said([...(g.dead ? [many(g.dead, 'hand')] : []), ...(g.burnt ? [many(g.burnt, 'building')] : [])])}.</p></>}
       {s.war!.reports.length > 0 && <><h3>Lately</h3><Reports list={s.war!.reports.slice(-6).reverse()} look={look} /></>}
     </>
@@ -445,7 +446,10 @@ function LevyForm({ state: s, act, back }: Order & { back: () => void }) {
     <>
       <div className="bb-turnback"><h2 id="guard-title">Call men up</h2><Button tone="quiet" size="small" onClick={back}>Back to the guard</Button></div>
       <p className="bb-soft">Each is a pair of hands out of a cottage. His work stands open until he is home. {all ? `${many(all, 'more man', 'more men')} at most would come.` : 'Nobody more would come.'}</p>
-      <MenPicker men={men} most={most} all={all} set={setWant} what="could be called" why={a => refusal(s, { type: 'LEVY', men: { ...noMen(), [a]: 1 }, manors: null })} />
+      {/* What is asked for and what it costs, for the guided levy to say as it changes: the bills, bows and horse, the idle, those who leave work, and the harvest. */}
+      <div data-testid="levy-men" data-asked={`${men.bill} ${men.bow} ${men.horse} ${f?.free ?? 0} ${left.reduce((t, x) => t + x.hands, 0)} ${f?.harvest ?? 0}`}>
+        <MenPicker men={men} most={most} all={all} set={setWant} what="could be called" why={a => refusal(s, { type: 'LEVY', men: { ...noMen(), [a]: 1 }, manors: null })} />
+      </div>
       <h3>What it takes</h3>
       <div className="bb-cost-of-it" data-testid="forecast">
         {!f ? <p className="bb-soft">{n ? 'Nobody can be called up as things stand.' : 'Choose how many of each, and the cost is told here before you give the order.'}</p> : (
@@ -474,7 +478,7 @@ function LevyForm({ state: s, act, back }: Order & { back: () => void }) {
         </>
       )}
       <div className="bb-orderbar">
-        <p>{f ? <><b>{upper(menWords(men))}</b>. {f.harvest > 0 ? `The harvest loses ${many(f.harvest, 'load')}.` : left.length ? `${left.reduce((t, x) => t + x.hands, 0)} leave their work.` : 'All of them idle now.'}</> : 'Nobody chosen yet.'}</p>
+        <p>{f ? <><b>{upper(menWords(men))}</b>. {f.harvest > 0 ? `The harvest loses ${many(f.harvest, 'load')}.` : left.length ? `${left.reduce((t, x) => t + x.hands, 0)} ${left.reduce((t, x) => t + x.hands, 0) === 1 ? 'leaves his' : 'leave their'} work.` : 'All of them idle now.'}</> : 'Nobody chosen yet.'}</p>
         <Button tone="primary" disabled={!n || no !== null} disabledReason={no ?? ''} onClick={() => { if (act(order) !== false) back(); }} data-testid="levy">{n ? `Call up ${n}` : 'Call them up'}</Button>
       </div>
     </>

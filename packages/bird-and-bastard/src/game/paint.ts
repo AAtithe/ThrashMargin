@@ -1,5 +1,5 @@
 /**
- * Paints one square of the ground. Runs in a worker (groundWorker.ts); pure of the page.
+ * Paints one square of the ground. Runs in a worker (work.ts); pure of the page.
  *
  * Three steps. Which point of the ground shows at each pixel is worked out first, column by column, so near slopes
  * cover far ones. The slow fields (light, moss, rock, how far to the water) are then read on a coarse net and
@@ -222,6 +222,8 @@ function half(t: Int8Array): Int8Array {
   }
   return o;
 }
+const none = new Int8Array(SIDE * SIDE);
+const FLAT: Tiles = { blade: none, soil: none, wide: none, rock: none, heath: none, bed: none };
 function tiles(): Mips {
   if (!made) {
     const soil = noiseTile([[64, 0.4], [16, 0.32], [8, 0.2], [4, 0.2], [2, 0.16]], 330, 3);
@@ -281,10 +283,15 @@ function fields(gr: Ground, x: number, y: number, o: Float32Array, k: number): v
   o[k + WOOD] = gr.read(gr.wood, x, y) + (b - 0.5) * 0.3;
 }
 
-/** The square whose top left corner is (cx, cy) in its own steps, as pixels ready for a canvas. */
-export function paintChunk(gr: Ground, season: number, cx: number, cy: number, res: Res = 1): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(CHUNK * CHUNK * 4);
-  const T = tiles()[res - 1];
+/**
+ * The square whose top left corner is (cx, cy) in its own steps, as pixels ready for a canvas. With `every` only one
+ * point in so many each way is worked out, and nothing grows in the grass: a draft, to be shown for the moment before the square itself.
+ */
+export function paintChunk(gr: Ground, season: number, cx: number, cy: number, res: Res = 1, every = 1): Uint8ClampedArray {
+  const side = CHUNK / every;
+  const out = new Uint8ClampedArray(side * side * 4);
+  // A draft has no grain to it: the grain takes a while to make, and one point in sixteen of it would only be specks.
+  const T = every > 1 ? FLAT : tiles()[res - 1];
   const N = (SIDE / 2) * res;
   const mask = N - 1;
   const L = LOOK[season];
@@ -344,13 +351,13 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const put = (t: Rgb, k: number) => { C[0] += (t[0] - C[0]) * k; C[1] += (t[1] - C[1]) * k; C[2] += (t[2] - C[2]) * k; };
   const tint = (r: number, g: number, b: number, k: number) => { C[0] += (r - C[0]) * k; C[1] += (g - C[1]) * k; C[2] += (b - C[2]) * k; };
   const shingle = SHINGLE[season];
-  for (let q = 0; q < CHUNK; q++) {
+  for (let q = every >> 1; q < CHUNK; q += every) {
     const sy = y0 + (q + 0.5) * px;
-    for (let i = 0; i < CHUNK; i++) {
+    for (let i = every >> 1; i < CHUNK; i += every) {
       const k = q * CHUNK + i;
       const y = seen[k];
       const x = x0 + (i + 0.5) * px;
-      const o = k * 4;
+      const o = (((q / every) | 0) * side + ((i / every) | 0)) * 4;
       if (y < 0) {
         // Beyond the last fell there is only cloud, seen from above.
         const c = cloud(x, sy);
@@ -593,7 +600,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
       out[o] = C[0]; out[o + 1] = C[1]; out[o + 2] = C[2]; out[o + 3] = 255;
     }
   }
-  if (near >= 0) grow(new Pen(out, x0, y0, res), gr, season, x0, x0 + span, far, near);
+  if (near >= 0 && every === 1) grow(new Pen(out, x0, y0, res), gr, season, x0, x0 + span, far, near);
   return out;
 }
 

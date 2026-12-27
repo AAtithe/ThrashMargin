@@ -9,6 +9,7 @@ import { network, occupied, pathTicks, stepTicks, type Net, type Occupied } from
 import { GOES_OUT, errand, inSeason } from './work';
 import { drift, deal, meanHeart, michaelmasDues, payWages, roadOpen, takeUpHolding } from './manor';
 import { lookRound, makeUpAccount } from './account';
+import { ate, dealtWith, keepBook, madeBy, payDay, tookIn } from './review';
 import { money } from './money';
 import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
@@ -189,7 +190,7 @@ function arrive(s: GameState, m: DaleMap, net: Net, w: Walker): void {
   const brings = BRINGS[b.kind];
   const g = brings ? brings[b.turn % brings.length] : RULES[b.kind].gives;
   if (brings) b.turn = (b.turn + 1) % brings.length;
-  if (g) { b.out.push(g); s.book[g].made++; }
+  if (g) { b.out.push(g); s.book[g].made++; madeBy(s, b, g); }
 }
 
 function walkerDue(s: GameState, m: DaleMap, net: Net, w: Walker): void {
@@ -249,6 +250,7 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
       if (recipe.out.length > 1) b.turn = (b.turn + 1) % recipe.out.length;
       b.out.push(g);
       s.book[g].made++;
+      madeBy(s, b, g);
     }
     return again(1);
   }
@@ -325,6 +327,7 @@ function farmDue(s: GameState, b: Building, again: (t: number) => void): void {
     b.reaped++;
     b.out.push(b.crop);
     s.book[b.crop].made++;
+    madeBy(s, b, b.crop);
     const t = Math.floor(50 / b.staff);
     b.w1 += t;
     return again(t);
@@ -348,6 +351,7 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
         from.stock[last]--;
         s.book[last].used++;
       }
+      ate(s, b.homes, 0);
       // A husbandman's own strip feeds his house half the time.
       b.eat = s.tick + (last === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (b.tenure === 'husbandman' ? 2 : 1);
       b.hungry = 0;
@@ -374,6 +378,7 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
     b.cold = cold;
     if (cold) {
       b.health -= 40;
+      ate(s, 0, b.homes);
       tell(s, 'A household has no fuel for the winter.', 'bad');
     }
   }
@@ -400,8 +405,10 @@ function incomers(s: GameState): void {
     if (!room || foodInStore(s) * 2 < households(s) + 1) return;
     // Nobody moves to a dale with a bad name.
     if (s.setup.manor && meanHeart(s) < 40) return;
-    settle(s, room, 2 + dice(s, 2));
+    const grown = 2 + dice(s, 2);
+    settle(s, room, grown);
     takeUpHolding(s);
+    tookIn(s, room, grown);
     tell(s, 'A household has taken the empty cottage.', 'good');
   }
 }
@@ -435,6 +442,7 @@ function takeFrom(s: GameState, g: Good, n: number): void {
 /** A quarter day on the manor: wages, then what each household makes of its lot. */
 function quarterDay(s: GameState): void {
   if (!s.setup.manor) return;
+  payDay(s);
   const short = payWages(s);
   if (short > 0) tell(s, `The strongbox was ${money(short)} short of the wages.`, 'bad');
   if (s.setup.growth) {
@@ -457,6 +465,7 @@ const TALE_AT = YEAR + 2 * SEASON + PACKMEN_AT;
 function packmen(s: GameState): void {
   if (!s.setup.manor || !roadOpen(s)) return;
   const d = deal(s);
+  dealtWith(s, d);
   const list = (x: [Good, number][]) => x.map(([g, n]) => `${n} ${GOOD_NAME[g]}`).join(', ');
   if (s.setup.mode === 'story' && s.tick === TALE_AT) tell(s, 'A packman has a tale from Lathom: a lord with no son, an eagle’s nest, and a child found crying under it. His lady believes it.');
   if (d.sold.length) tell(s, `The packmen took ${list(d.sold)} for ${money(d.got)}.`, 'good');
@@ -554,6 +563,7 @@ function endCheck(s: GameState): void {
 /** One house's dale `ticks` later: realm.ts runs the valley. Stops early if the chapter ends or a choice must be made. */
 export function run(before: GameState, ticks: number): GameState {
   const s = draft(before);
+  keepBook(s);
   let m = landOf(s);
   let net = network(s);
   let occ: Occupied | null = null;

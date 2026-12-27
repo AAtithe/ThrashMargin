@@ -9,13 +9,17 @@ import { GOES_OUT, errand, inSeason } from './work';
 import { hasWork, inStore, isStore, lacking, onTheWay, robbed, staffWanted } from './logistics';
 import { homesIn as households } from './growth';
 import { landOf } from './growth';
-import { IN, OUT } from './manor';
+import { IN, OUT, wageBill } from './manor';
+import { few, foodOf, handsNow, nameOf, reviewOf, turnBook } from './review';
 import { occupied, type Net } from './route';
 import { roadLoad } from './roads';
 import { FLAG_CAP, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, OUT_TICKS, PRICE, RECIPES, RULES, SEASON, WORK_TICKS, YEAR, makes, yearOf } from './rules';
 import { copyRaidBook, loadsOf } from './warrules';
 import { money } from './money';
 import type { Account, Building, GameState, Good, IdleLine, Road, Snapshot, StockLine } from './types';
+
+/** Years of accounts that are kept. */
+export const ACCOUNTS_KEPT = 10;
 
 export type CauseKind = IdleLine['kind'];
 export interface Cause { kind: CauseKind; good: Good | null; road: number }
@@ -89,6 +93,7 @@ export const lostIn = (b: Building) => Math.floor((IDLE_EVERY * 100) / (WORK_TIC
 
 /** One look round the dale, added to the year's tally. */
 export function lookRound(s: GameState, net: Net): void {
+  handsNow(s);
   for (const b of s.buildings) {
     const gives = RULES[b.kind].gives;
     if (!gives || !b.up || !isWanted(s, gives)) continue;
@@ -118,15 +123,51 @@ export function roadName(s: GameState, id: number): string {
 const loads = (hundredths: number) => { const n = Math.max(1, Math.round(hundredths / 100)); return `${n} ${n === 1 ? 'load' : 'loads'}`; };
 const days = (ticks: number) => Math.round((ticks * 365) / YEAR);
 
-function found(s: GameState, l: IdleLine): { text: string; ask: string } {
+function found(s: GameState, l: IdleLine): string {
   const cost = loads(l.lost);
   const stood = `${days(l.ticks)} days’ work stood idle`;
   switch (l.kind) {
-    case 'hands': return { text: `Want of hands. ${stood} with nobody to do it, and ${cost} went unmade.${s.guard && s.guard.served >= SEASON / 4 ? ' Some of them were at the levy.' : ''}`, ask: 'There was work and nobody to put to it. What would you have me do?' };
-    case 'path': return { text: `${l.road ? roadName(s, l.road).replace(/^t/, 'T').replace(/^a/, 'A') : 'A door with no path'}. It could not carry what was asked of it: ${stood}, and ${cost} went unmade.`, ask: 'Goods lay at a flag while those who needed them sat still. What would you have me do?' };
-    case 'none': return { text: `No ${GOOD_NAME[l.good!]}. Nobody in the dale makes it: ${stood}, and ${cost} went unmade.`, ask: `They sent to me for ${GOOD_NAME[l.good!]} and I had none to send. What would you have me do?` };
-    case 'more': return { text: `Too little ${GOOD_NAME[l.good!]}. Those who make it made all they could: ${stood} for want of more, and ${cost} went unmade.`, ask: `All the ${GOOD_NAME[l.good!]} we made was used the day it came. What would you have me do?` };
-    case 'spent': return { text: `${l.good === 'timber' ? 'The wood is felled out' : l.good === 'stone' ? 'The outcrop is worked out' : `No more ${GOOD_NAME[l.good!]} within reach`}. ${stood}, and ${cost} went unmade.`, ask: 'A man goes out each morning and finds nothing left to bring back. What would you have me do?' };
+    case 'hands': return `Want of hands. ${stood} with nobody to do it, and ${cost} went unmade.${s.guard && s.guard.served >= SEASON / 4 ? ' Some of them were at the levy.' : ''}`;
+    case 'path': return `${l.road ? roadName(s, l.road).replace(/^t/, 'T').replace(/^a/, 'A') : 'A door with no path'}. It could not carry what was asked of it: ${stood}, and ${cost} went unmade.`;
+    case 'none': return `No ${GOOD_NAME[l.good!]}. Nobody in the dale makes it: ${stood}, and ${cost} went unmade.`;
+    case 'more': return `Too little ${GOOD_NAME[l.good!]}. Those who make it made all they could: ${stood} for want of more, and ${cost} went unmade.`;
+    case 'spent': return `${l.good === 'timber' ? 'The wood is felled out' : l.good === 'stone' ? 'The outcrop is worked out' : `No more ${GOOD_NAME[l.good!]} within reach`}. ${stood}, and ${cost} went unmade.`;
+  }
+}
+
+/**
+ * The one question for the year to come. Bread first, then debts, and then whatever held the dale back; always with the
+ * figures it turns on, and never an instruction.
+ */
+export function askOf(s: GameState, a: Account, top: IdleLine | null): string {
+  const homes = a.households;
+  const food = foodOf(a);
+  // Another year like this one would empty the stores. The first account has no harvest in it, and proves nothing.
+  if (a.whole && food.eaten > food.made && food.left < food.eaten - food.made) return `We ate ${few(food.eaten)} loads of food and made ${food.made ? few(food.made) : 'none'}, and ${food.left ? few(food.left) : 'none'} ${food.left === 1 ? 'is' : 'are'} left. Where is next year’s bread to come from?`;
+  if (s.setup.manor) {
+    if (a.owed > 0) return `The king is owed ${money(a.owed)} and the strongbox holds ${money(a.closed)}. How is he to be paid?`;
+    const wages = wageBill(s);
+    if (wages > a.closed) return `The next wages come to ${money(wages)} and the strongbox holds ${money(a.closed)}. How are they to be paid?`;
+  }
+  const idle = a.review?.idle ?? 0;
+  if (!top && idle > 1 && idle * 4 >= a.review!.hands) return `${few(idle)} of our ${few(a.review!.hands)} pairs of hands had nothing to do on an ordinary day. What work is there for them?`;
+  if (!top) return `Nobody stood idle whose work was wanted, and the dale has ${few(homes)} ${homes === 1 ? 'household' : 'households'}. What would you ask of it next?`;
+  const cost = loads(top.lost);
+  switch (top.kind) {
+    case 'hands': {
+      const empty = s.buildings.reduce((n, b) => n + (b.kind === 'cottage' && b.up ? Math.max(0, b.level - b.homes) : 0), 0);
+      if (s.guard && s.guard.served >= SEASON / 4) return `${cost} went unmade for want of hands, and some of those hands were at the levy. How long are the men to be kept?`;
+      if (empty) return `${cost} went unmade for want of hands, and there are roofs for ${few(empty)} more ${empty === 1 ? 'household' : 'households'}. What would bring people in?`;
+      return `${cost} went unmade for want of hands, and every cottage is full. Which work is to wait, or where are more hands to live?`;
+    }
+    case 'path': return `${cost} went unmade while goods lay waiting ${top.road ? `on ${roadName(s, top.road)}` : 'at a door with no path'}. How is more to get through?`;
+    case 'none': return `They sent to me for ${GOOD_NAME[top.good!]} and I had none to send. ${s.setup.manor ? 'Is it to be made here, had of the packmen, or done without?' : 'Is it to be made here, or done without?'}`;
+    case 'more': {
+      const at = s.buildings.filter(b => b.up && makes(b.kind, top.good!));
+      const alone = at.length && at.every(b => b.kind === at[0].kind) ? `, with ${few(at.length)} ${nameOf(at[0].kind, at.length)} at work` : '';
+      return `Every load of ${GOOD_NAME[top.good!]} we made was used the day it came${alone}. Is there to be more, or less that needs it?`;
+    }
+    case 'spent': return `A man goes out for ${GOOD_NAME[top.good!]} each morning and finds nothing left to bring back. Where is he to look now?`;
   }
 }
 
@@ -153,7 +194,6 @@ export function makeUpAccount(s: GameState): Account {
   const from = s.since;
   const top = dearest(s.idle);
   const last = s.accounts[s.accounts.length - 1];
-  const said = top ? found(s, top) : { text: 'Nothing I could find. Nobody stood idle whose work was wanted.', ask: 'The dale did all that was asked of it. What would you ask of it next?' };
   let since = '';
   if (last?.held) {
     const h = last.held;
@@ -174,12 +214,17 @@ export function makeUpAccount(s: GameState): Account {
   }).filter(l => l.had || l.made || l.in || l.used || l.sold || l.left);
   const account: Account = {
     year: yearOf(s.tick), tick: s.tick, whole: s.tick - from.tick >= YEAR, opened: from.silver, purse, closed: s.silver, owed: s.owed, stock,
-    households: households(s), held: top, text: said.text, ask: said.ask, since,
+    households: households(s), held: top, text: top ? found(s, top) : 'Nothing I could find. Nobody stood idle whose work was wanted.', ask: '', since,
   };
   const raids = raidsOf(stock);
   if (raids) account.raids = raids;
+  const review = reviewOf(s, account);
+  if (review) account.review = review;
+  account.ask = askOf(s, account, top);
+  account.ask = account.ask.charAt(0).toUpperCase() + account.ask.slice(1);
   s.accounts.push(account);
-  if (s.accounts.length > 8) s.accounts.shift();
+  if (s.accounts.length > ACCOUNTS_KEPT) s.accounts.shift();
+  turnBook(s, account);
   s.since = snapshot(s);
   s.idle = [];
   return account;

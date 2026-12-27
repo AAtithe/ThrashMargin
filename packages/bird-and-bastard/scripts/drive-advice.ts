@@ -1,0 +1,215 @@
+/**
+ * "Put this right first" (src/sim/advice.ts), held to what it promises, and measured.
+ *
+ *   npx tsx scripts/drive-advice.ts [seeds] [story|long] [difficulty] [years]
+ *       a player who does nothing but what he is advised, beside the same dale left alone and the scripted players
+ *   npx tsx scripts/drive-advice.ts show <seed> [story|long] [years]
+ *       one such dale, order by order
+ *
+ * Its checks run inside `npm run drive:bird`.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { gunzipSync } from 'node:zlib';
+import path from 'node:path';
+import { advise, done, keepTo, notNow, nothingKept, possible, wayOn, type Advice, type Kept } from '../src/sim/advice';
+import { siteProblem } from '../src/sim/build';
+import { landOf, raiseCost } from '../src/sim/growth';
+import { within } from '../src/sim/lattice';
+import { busyHands, inStore, totalHands } from '../src/sim/logistics';
+import { processAction, refusal, toolsFor } from '../src/sim/orders';
+import { network, occupied } from '../src/sim/route';
+import { CHAPTER_END, GOODS, PRESETS, RULES, SEASON, YEAR } from '../src/sim/rules';
+import { createInitialState, migrateState } from '../src/sim/state';
+import { households } from '../src/sim/tick';
+import { bottlenecks } from '../src/sim/why';
+import type { GameState } from '../src/sim/types';
+import { joinUp, playBot } from './bot';
+import { playGrow } from './grow';
+
+const LOOK = path.join(__dirname, 'look');
+
+/** Do what the card says, as its button and the hints after it lead a player to. The same state when it could not be done. */
+export function follow(s: GameState, x: Advice): GameState {
+  const act = x.action;
+  if (act.do === 'order') return processAction(s, act.order);
+  if (act.do !== 'build') return s;
+  const m = landOf(s);
+  const o = occupied(s);
+  let tries = 0;
+  for (const n of [act.node, ...within(m, act.node, 12)]) {
+    if (tries > 6) break;
+    if (siteProblem(m, o, s, act.kind, n) !== null) continue;
+    tries++;
+    const t = processAction(s, { type: 'PLACE', kind: act.kind, node: n });
+    if (t === s) return s;
+    const b = t.buildings[t.buildings.length - 1];
+    const u = joinUp(t, b.flag, false);
+    if (network(u).to(u.buildings[0].flag).has(b.flag)) return u;
+  }
+  return s;
+}
+
+export interface Followed { s: GameState; done: { tick: number; id: string }[]; turns: number }
+/** One look every `every` ticks: do it, or put it off if there is nothing to do but look. */
+export function playAdvice(s: GameState, until: number, each?: (s: GameState, k: Kept) => void, every = 100): Followed {
+  let k = nothingKept();
+  const did: Followed['done'] = [];
+  let turns = 0;
+  while (s.status === 'active' && s.tick < until) {
+    if (s.chapter.stage === 'warned' && s.chapter.choice === null) s = processAction(s, { type: 'CHOOSE', choice: 'shut' });
+    const was = k.now?.id;
+    k = keepTo(s, k);
+    if (k.now?.id !== was) turns++;
+    each?.(s, k);
+    if (k.now) {
+      const t = follow(s, k.now);
+      if (t === s) k = notNow(s, k);
+      else { did.push({ tick: s.tick, id: k.now.id }); if (log)   console.log(`${(s.tick / YEAR).toFixed(2)} h${households(s)} ${busyHands(s)}/${totalHands(s)} ${k.now.grade.padEnd(6)} ${String(k.now.worth).padStart(4)} ${k.now.title} | ${k.now.why} | ${k.now.cost} | ${k.now.brings}`); s = t; }
+    }
+    s = processAction(s, { type: 'ADVANCE', ticks: every });
+  }
+  return { s, done: did, turns };
+}
+let log = false;
+const alone = (s: GameState, until: number) => {
+  while (s.status === 'active' && s.tick < until) {
+    if (s.chapter.stage === 'warned' && s.chapter.choice === null) s = processAction(s, { type: 'CHOOSE', choice: 'shut' });
+    s = processAction(s, { type: 'ADVANCE', ticks: 600 });
+  }
+  return s;
+};
+
+const begin = (seed: string, setup: unknown) => createInitialState('advice', 'Dale', { seed, setup, createdAt: 0 });
+
+// ---------------------------------------------------------------------------------------------
+// The checks.
+
+type Check = (ok: unknown, what: string) => void;
+function freeze<T>(o: T): T {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(freeze); }
+  return o;
+}
+/** Everything a piece of advice promises, asked of the rules and not of the advice. Hands come and go by the minute: they are asked for when it is first given. */
+function sound(check: Check, s: GameState, x: Advice, at: string, first = true): void {
+  const act = x.action;
+  const where = `${at}: ${x.id}`;
+  if (act.do === 'order') check(refusal(s, act.order) === null, `${where} would be refused: ${refusal(s, act.order)}`);
+  if (act.do === 'build') {
+    check(refusal(s, { type: 'PLACE', kind: act.kind, node: act.node }) === null, `${where} cannot stand there`);
+    check(GOODS.every(g => (RULES[act.kind].cost[g] ?? 0) <= inStore(s, g)) && toolsFor(s, act.kind) <= s.silver, `${where} cannot be paid for`);
+    if (first) check(!RULES[act.kind].staff || busyHands(s) < totalHands(s) || !bottlenecks(s).some(b => b.kind === 'building' && /every hand in the dale is busy/.test(b.text)), `${where} is more work for a dale with no hands`);
+  }
+  if (act.do === 'order' && act.order.type === 'RAISE') { const b = s.buildings.find(q => q.id === (act.order as { id: number }).id)!; const c = raiseCost(b, b.level + 1); check(GOODS.every(g => (c[g] ?? 0) <= inStore(s, g)), `${where} cannot be paid for`); }
+  if (act.do === 'lead') check(s.flags.some(f => f.id === act.flag), `${where} leads from no flag`);
+  for (const q of [act.do === 'look' ? act.at : null, x.more]) if (q) check((q.type === 'building' ? s.buildings : s.roads).some(b => b.id === q.id), `${where} points at nothing`);
+  const said = [x.title, x.why, x.cost, x.brings, act.label];
+  check(said.every(t => t.length > 3 && !/undefined|NaN|null|Infinity|—|  |\.\.|\b1 (loads|hands|households|jobs)\b|\d\.\d/.test(t)), `${where} is badly put: ${said.join(' / ')}`);
+  check((x.why.match(/[.](?= |$)/g) ?? []).length <= 3 && /[.]$/.test(x.why) && /[.]$/.test(x.cost) && /[.]$/.test(x.brings), `${where} says too much, or stops short: ${x.why}`);
+  check(Number.isInteger(x.worth) && x.worth > 0 && possible(s, x), `${where} is worth something, and can be done`);
+}
+
+export function adviceSections(section: (name: string, fn: () => void) => void, check: Check): void {
+  const story = { mode: 'story', difficulty: 'gentle' };
+  section('advice: always lawful, the same each time, no loops', () => {
+    let given = 0;
+    const kinds = new Set<string>();
+    for (const [name, seed, setup, until] of [['story', 'adv1', story, CHAPTER_END + 100], ['hard', 'adv2', { mode: 'story', difficulty: 'hard' }, CHAPTER_END + 100], ['long', 'adv3', PRESETS.long.setup, 9 * YEAR], ['plain', 'adv4', PRESETS.plain.setup, 3 * YEAR]] as const) {
+      let n = 0;
+      let had = '';
+      let last: { id: string; tick: number } | null = null;
+      const r = playAdvice(begin(seed, setup), until, (s, k) => {
+        n++;
+        if (!k.now) return;
+        given++;
+        kinds.add(k.now.id.split(':')[0]);
+        sound(check, s, k.now, name, k.now.id !== had);
+        had = k.now.id;
+        if (last && s.tick - last.tick < 200) check(k.now.id !== last.id || k.now.action.do === 'build', `${name}: ${last.id} is asked for again as soon as it is done`);
+        if (n % 12) return;
+        const plain = advise(freeze(JSON.parse(JSON.stringify(s)) as GameState));
+        check(isDeepStrictEqual(plain, advise(s)), `${name}: the same dale gets the same advice, and is not touched`);
+        if (plain) sound(check, s, plain, name);
+        const later = notNow(s, k);
+        check(later.now?.id !== k.now.id && later.later[k.now.id] === s.tick + SEASON && (!later.now || !(k.later[later.now.id] > s.tick)), `${name}: put off, ${k.now.id} gives way to the next`);
+      });
+      // Told to stop and start one place over and over, a player would stop listening.
+      const times = new Map<string, number[]>();
+      for (const d of r.done) { const l = times.get(d.id) ?? []; l.push(d.tick); times.set(d.id, l); last = { id: d.id, tick: d.tick }; }
+      for (const [id, l] of times) if (!/^(build|home)/.test(id)) check(l.every((t, i) => i < 3 || t - l[i - 3] > YEAR), `${name}: ${id} is asked for four times in a year (${l.join()})`);
+      for (const [id, l] of times) if (id.startsWith('stop:')) { const on = times.get(id.replace('stop', 'start')) ?? []; check(l.filter(t => on.some(u => u > t && u - t < 100)).length === 0, `${name}: ${id} is stopped and begun again at once`); }
+      check(r.s.status === 'active' ? households(r.s) > 6 : r.s.result !== 'lost', `${name}: the dale that takes advice lives (${households(r.s)})`);
+    }
+    check(kinds.size >= 12, `advice of many kinds (${[...kinds].join()})`);
+    console.log(`     ${given} pieces of advice, of ${kinds.size} kinds`);
+  });
+  section('advice: stays put, and says nothing when it should not', () => {
+    for (const file of readdirSync(LOOK).filter(f => f.endsWith('.gz'))) {
+      let s = migrateState(JSON.parse(gunzipSync(readFileSync(path.join(LOOK, file))).toString()));
+      let k = nothingKept();
+      const seen: { id: string; tick: number }[] = [];
+      for (let i = 0; i < 50 && s.status === 'active'; i++) {
+        const was = k.now;
+        k = keepTo(s, k);
+        if (k.now) sound(check, s, k.now, file, k.now.id !== was?.id);
+        if (s.guard?.shut) check(k.now === null && advise(s) === null, `${file}: the alarm speaks when the gates are shut, and nobody else`);
+        if (k.now?.id !== was?.id && k.now) {
+          check(!seen.some(x => x.id === k.now!.id && s.tick - x.tick < 100), `${file}: ${k.now.id} comes and goes`);
+          if (was) seen.push({ id: was.id, tick: s.tick });
+        }
+        s = processAction(s, { type: 'ADVANCE', ticks: i % 3 ? 8 : 1 });
+      }
+      check(seen.length <= 5, `${file}: five changes at most in three hundred ticks (${seen.map(x => x.id).join()})`);
+    }
+    const s = begin('adv1', story);
+    const x = advise(s)!;
+    check(x.id === 'build:mill' && x.action.do === 'build', `a new dale is told of the mill (${x.id})`);
+    const t = follow(s, x);
+    check(done(s, t, x) === 'The corn mill is begun.' && done(s, s, x) === null, 'and is told when it is begun');
+    check(advise({ ...s, status: 'ended', result: 'lost' }) === null && advise({ ...s, chapter: { ...s.chapter, stage: 'warned' } }) === null, 'nothing is advised when nothing can be ordered');
+    check(/next aim/.test(wayOn(s)) && !/undefined/.test(wayOn(t)), 'and there is always an aim to name');
+  });
+  section('advice: following it is better than not', () => {
+    let advised = 0; let idle = 0; let lived = 0; let bot = 0;
+    for (let i = 0; i < 3; i++) {
+      const s = playAdvice(begin(`better-${i}`, story), CHAPTER_END + 100).s;
+      advised += households(s); lived += Number(households(s) > 0);
+      idle += households(alone(begin(`better-${i}`, story), CHAPTER_END + 100));
+      bot += households(playBot(begin(`better-${i}`, story), CHAPTER_END + 100));
+    }
+    console.log(`     households at the chapter's end: advised ${(advised / 3).toFixed(1)}, the steady plan ${(bot / 3).toFixed(1)}, left alone ${(idle / 3).toFixed(1)}`);
+    check(lived >= 2 && advised > idle + 9 && advised >= bot - 4, `advice is worth taking (${advised} against ${idle} left alone and ${bot} by the plan)`);
+  });
+}
+if (process.argv[1]?.endsWith('drive-advice.ts')) {
+  const args = process.argv.slice(2);
+  const show = args[0] === 'show';
+  if (show) args.shift();
+  const long = args[1] === 'long';
+  const setup = show ? (long ? PRESETS.long.setup : { mode: 'story', difficulty: 'gentle' }) : long ? { ...PRESETS.long.setup, difficulty: args[2] ?? 'gentle' } : { mode: 'story', difficulty: args[2] ?? 'gentle' };
+  const years = Number(args[show ? 2 : 3] ?? (long ? 10 : 6));
+  const until = long || show ? years * YEAR : CHAPTER_END + 100;
+  if (show) {
+    log = true;
+    const r = playAdvice(begin(args[0], setup), until);
+    console.log(`${r.s.result ?? r.s.status} homes ${households(r.s)} hands ${busyHands(r.s)}/${totalHands(r.s)} tier ${r.s.tier} silver ${r.s.silver} orders ${r.done.length} | ${GOODS.filter(g => r.s.book[g].made).map(g => `${g} ${inStore(r.s, g)}/${r.s.book[g].made}`).join(' ')}`);
+    console.log(r.s.news.slice(-12).map(n => n.text).join('\n'));
+  } else {
+    const n = Number(args[0] ?? 60);
+    const plays: [string, (s: GameState) => GameState][] = [['left alone', s => alone(s, until)], ['advised', s => playAdvice(s, until).s], ['steady plan', s => playBot(s, until)], ['planner', s => (long ? playGrow(s, until) : s)]];
+    for (const [name, play] of plays) {
+      if (name === 'planner' && !long) continue;
+      let homes = 0; let peak = 0; let lived = 0; let tier = 0; let aims = 0;
+      const tally: Record<string, number> = {};
+      const all: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const s = play(begin(`advice-${i}`, setup));
+        const h = households(s);
+        homes += h; all.push(h); peak += s.chapter.peak; lived += Number(h > 0); tier += s.tier; aims += s.chapter.met.length;
+        const r = s.result ?? 'going'; tally[r] = (tally[r] ?? 0) + 1;
+      }
+      all.sort((p, q) => p - q);
+      console.log(`${name.padEnd(12)} homes ${(homes / n).toFixed(1)} (worst ${all[0]}, tenth ${all[Math.floor(n / 10)]}, middle ${all[n >> 1]}) peak ${(peak / n).toFixed(1)} survived ${lived} of ${n} tier ${(tier / n).toFixed(2)} aims ${(aims / n).toFixed(1)} ${JSON.stringify(tally)}`);
+    }
+  }
+}

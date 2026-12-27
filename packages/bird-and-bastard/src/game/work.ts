@@ -1,0 +1,112 @@
+/** The things a worker can be given to do (hands.ts), done the same way by the page itself where there are no workers. */
+import { buildMap } from '../sim/maps';
+import type { MapSize } from '../sim/types';
+import { Ground } from './ground';
+import type { Season } from './kit';
+import { LayPainter, SIDE, type Patch } from './layer';
+import { CHUNK, paintChunk, type Res } from './paint';
+import { pad, paintPicture, type Pad, type Painted, type Picture, type Lend, type PictureAsk, type Recipe } from './picture';
+import { paintLand, paintLife, type LandAsk, type LifeAsk } from './small';
+
+interface Dale { seed: string; size: MapSize }
+/** A square of ground. `half` is the same painted at full size and brought down to half, for the view from far off; `draft` one point in four, for the moment before the rest is there. */
+export type GroundAsk = Dale & { t: 'ground'; season: number; cx: number; cy: number; res: Res; half?: boolean; draft?: boolean };
+export type Job =
+  | GroundAsk
+  /** `bare` is only the paths, which come before anything finer anywhere. */
+  | (Dale & { t: 'lay'; patch: Patch; bare: boolean })
+  | { t: 'picture'; ask: PictureAsk & { of: Recipe } }
+  | (Dale & { t: 'land'; land: LandAsk; life: LifeAsk });
+export type Done =
+  | { t: 'square'; c: Painted }
+  /** The worn earth and all that lies on it, and the shadow of the scrub: none if it is only the bare paths. */
+  | { t: 'laid'; body: Painted; shade: Painted | null }
+  | { t: 'picture'; p: Picture };
+
+let mine: { key: string; g: Ground; lay: LayPainter } | null = null;
+/** A ground already built, so as not to build it again: the page's own, or a copy of it that came to a worker without its methods. */
+export function lend(seed: string, size: MapSize, g: Ground): void {
+  if (!(g instanceof Ground)) Object.setPrototypeOf(g, Ground.prototype);
+  mine = { key: `${seed}/${size}`, g, lay: new LayPainter(g, lent) };
+}
+function dale({ seed, size }: Dale): NonNullable<typeof mine> {
+  if (mine?.key !== `${seed}/${size}`) lend(seed, size, new Ground(buildMap(seed, size)));
+  return mine!;
+}
+let bare: { key: string; c: Pad } | null = null;
+
+/** What this browser lets a worker do: an old one has no canvas off the page, and can only reckon out the colours of the ground. */
+export function can(): 'all' | 'ground' | 'none' {
+  try { const c = pad(2, 2); const g = c.getContext('2d'); if (g && 'reset' in g && typeof createImageBitmap === 'function') return 'all'; } catch { /* no canvas */ }
+  return typeof createImageBitmap === 'function' ? 'ground' : 'none';
+}
+const inWorker = typeof document === 'undefined';
+/**
+ * A worker paints on the same two canvases over and over, and hands over a copy of the part it used. To make a canvas
+ * in a worker the browser may have to wait for the page to finish its frame, and hundreds are painted as a dale opens.
+ */
+const scratch: Partial<Record<'body' | 'shade', { c: Pad; w: number; h: number }>> = {};
+const lent: Lend = (w, h, use) => {
+  if (!inWorker) return pad(w, h);
+  let s = scratch[use];
+  if (!s || s.c.width < w || s.c.height < h) scratch[use] = s = { c: pad(Math.max(SIDE, w, s?.c.width ?? 0), Math.max(SIDE, h, s?.c.height ?? 0)), w, h };
+  else (s.c.getContext('2d') as CanvasRenderingContext2D).reset();
+  s.w = w;
+  s.h = h;
+  return s.c;
+};
+const handed = (c: Pad, use: 'body' | 'shade'): Promise<Painted> | Painted => {
+  const s = scratch[use];
+  return inWorker && s?.c === c ? createImageBitmap(c, 0, 0, s.w, s.h) : c;
+};
+
+/** Four points into one. */
+function halved(d: Uint8ClampedArray, n: number): Uint8ClampedArray {
+  const m = n >> 1;
+  const o = new Uint8ClampedArray(m * m * 4);
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+    const a = (j * 2 * n + i * 2) * 4;
+    const b = a + n * 4;
+    const k = (j * m + i) * 4;
+    for (let q = 0; q < 3; q++) o[k + q] = (d[a + q] + d[a + 4 + q] + d[b + q] + d[b + 4 + q] + 2) >> 2;
+    o[k + 3] = 255;
+  }
+  return o;
+}
+async function square(d: Uint8ClampedArray, n: number): Promise<Painted> {
+  const px = new ImageData(d as Uint8ClampedArray<ArrayBuffer>, n, n);
+  if (typeof createImageBitmap === 'function') try { return await createImageBitmap(px); } catch { /* laid on a canvas instead */ }
+  const c = pad(n, n);
+  (c.getContext('2d') as CanvasRenderingContext2D).putImageData(px, 0, 0);
+  return c;
+}
+
+export async function doJob(job: Job, done: (d: Done) => void): Promise<void> {
+  if (job.t === 'picture') {
+    const p = paintPicture(job.ask, lent);
+    // Both are taken now, before anything else is painted over them.
+    const [body, shade] = await Promise.all([handed(p.body as Pad, 'body'), handed(p.shade as Pad, 'shade')]);
+    done({ t: 'picture', p: { ...p, body, shade } });
+    return;
+  }
+  const { g, lay } = dale(job);
+  if (job.t === 'ground') {
+    const every = job.draft ? 4 : 1;
+    const d = paintChunk(g, job.season as Season, job.cx, job.cy, job.res, every);
+    done({ t: 'square', c: job.half ? await square(halved(d, CHUNK), CHUNK >> 1) : await square(d, CHUNK / every) });
+  } else if (job.t === 'lay') {
+    const q = lay.paint(job.patch, job.bare);
+    const [body, shade] = await Promise.all([handed(q.body, 'body'), q.shade && handed(q.shade, 'shade')]);
+    done({ t: 'laid', body, shade });
+  } else {
+    const key = `${job.seed}/${job.size}/${job.land.season}/${job.land.w}`;
+    if (bare?.key !== key) bare = { key, c: paintLand(g, job.land) };
+    const c = paintLife(g, bare.c, job.life);
+    done({ t: 'square', c: inWorker ? await createImageBitmap(c) : c });
+  }
+}
+/** What goes with a thing done, rather than being copied. */
+export function gifts(d: Done): Transferable[] {
+  const all = d.t === 'square' ? [d.c] : d.t === 'laid' ? [d.body, d.shade] : [d.p.body, d.p.shade];
+  return all.filter((c): c is ImageBitmap => typeof ImageBitmap !== 'undefined' && c instanceof ImageBitmap);
+}

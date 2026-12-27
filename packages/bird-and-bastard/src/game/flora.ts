@@ -461,27 +461,30 @@ export function drawSwaying(g: CanvasRenderingContext2D, sprite: CanvasImageSour
   const mid = Math.min(w, 36);
   const sx = ((w - mid) / (w * 2)) * sprite.width;
   const sw = (mid / w) * sprite.width;
+  const low = Math.min(h - up, 9);
+  const over = 0.6;
+  // From the ground up, so each band's edge is hidden by the next. At height s above the foot of a band the picture has
+  // moved by what the bands below have come to, and by lean * (s - from). There are hundreds of trees, so the leaning is
+  // put on and taken off again by hand, and not by keeping the whole state of the canvas three times for each.
   let shift = 0;
-  let z = 0;
-  // From the ground up, so each band's edge is hidden by the next.
-  for (const [to, k] of [[up * 0.22, 0.25], [up * 0.55, 0.85], [up, 1.35]]) {
-    const from = z || -Math.min(h - up, 9);
-    const m = lean * k;
-    const over = 0.6;
-    g.save();
-    g.translate(x, y);
-    g.scale(scale, scale);
-    // At height s above the foot of the band the picture has moved by shift + m * (s - base).
-    const base = Math.max(0, from);
-    g.transform(1, 0, -m, 1, shift + m * -base, 0);
-    const top = -to;
-    const tall = to - from + (from > 0 ? over : 0);
-    g.drawImage(sprite, sx, (up - to) * q, sw, tall * q, -mid, top, mid * 2, tall);
-    g.restore();
-    shift += m * (to - base);
-    z = to;
+  let from = 0;
+  for (let i = 0; i < 3; i++) {
+    const to = up * BANDS[i][0];
+    const m = lean * BANDS[i][1];
+    const foot = i ? from : -low;
+    const top = -to * scale;
+    const tall = to - foot + (i ? over : 0);
+    // x' = x + shift + -m * (y + from), about the tree's own foot.
+    const dx = x + (shift - m * from) * scale;
+    g.transform(1, 0, -m, 1, dx + m * y - x, 0);
+    g.drawImage(sprite, sx, (up - to) * q, sw, tall * q, x - mid * scale, y + top, mid * 2 * scale, tall * scale);
+    g.transform(1, 0, m, 1, -(dx + m * y - x), 0);
+    shift += m * (to - from);
+    from = to;
   }
 }
+/** How far up each band goes, and how much it leans. */
+const BANDS = [[0.22, 0.25], [0.55, 0.85], [1, 1.35]];
 
 /**
  * A tree coming down, `fall` from 0 to 1. It shivers under the axe, hangs, then goes over faster and faster, strikes,

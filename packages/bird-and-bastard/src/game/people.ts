@@ -966,7 +966,7 @@ const sheets: (HTMLCanvasElement | OffscreenCanvas)[] = [];
 const cells = new Map<string, number>();
 const held: string[] = [];
 let next = 0;
-/** Frames asked for and not yet made. They are made two dozen at a time, since each change to a sheet costs a copy of it. */
+/** Frames asked for and not yet made. They are made a few at a time: each change to a sheet costs a copy of it, and more than a few at once hold up the frame they fall in. */
 const wanted = new Map<string, () => void>();
 function kept(g: Ctx, o: Person): void {
   const l = lookOf(o.id, o.role, o.season, null, o.as, o.arms);
@@ -984,7 +984,7 @@ function kept(g: Ctx, o: Person): void {
     const a = (face / 16) * TAU;
     const like: Person = { ...o, dx: Math.cos(a), dy: Math.sin(a), pace: walks ? 1 : 0, walk: ((beat + 0.5) / 12 - l.off) * stride * l.step, stretch: 1 + pull * 0.35, rush: rush * 0.7, t: beat * 3.7, act: null, slope: 0, heed: 0, wait: false, near: undefined };
     wanted.set(key, () => keep(key, { ...like, x: 0, y: 0, k: 1 / l.size }));
-    if (wanted.size >= 24) { wanted.forEach(make => make()); wanted.clear(); }
+    if (wanted.size >= 8) { wanted.forEach(make => make()); wanted.clear(); }
     draw(g, { ...like, walk: like.walk * size });
     return;
   }

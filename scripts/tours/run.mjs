@@ -8,6 +8,7 @@
  *   node scripts/tours/run.mjs --list  # their names as JSON (the nightly workflow's matrix)
  *   npm run tours -- fireline-grand    # Grand War's guided first battle (Frontier)
  *   npm run tours -- house-of-niccolo  # The House of Niccolò's guided first session
+ *   npm run tours -- bird-levy         # The Bird and The Bastard's guided first levy
  *
  * War for the Planet's guided first turn (fireline-planet.cjs) was retired with new wars on
  * 2026-11-28: Grand War replaced the mode, so no war can be begun to play it (fireline-grand-war-design.md).
@@ -44,6 +45,7 @@ const GAMES = {
   'fireline-grand': { dir: 'packages/fireline',             port: 5308 },
   'house-of-niccolo': { dir: 'packages/house-of-niccolo',   port: 5309 },
   'bird-and-bastard': { dir: 'packages/bird-and-bastard',   port: 5311 },
+  'bird-levy':      { dir: 'packages/bird-and-bastard',     port: 5312 },
   'mahjong':        { dir: 'packages/mahjong',              port: 5310 },
 };
 
