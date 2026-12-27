@@ -947,3 +947,17 @@ Still weak: a neighbour at peace is planned for without `inWant` and may starve 
 
 Pause is a switch of its own beside the three paces (P, or Space), and keeps the pace chosen. A banner says so, with Resume, the reeve's account and Save and leave, and the map stays live under it: building, paths and orders all work while time stands still.
 Pausing keeps the dale, and leaving the tab pauses it. The banner stands aside for placing, for the guided start and, on a phone, for any open panel.
+
+### 2026-12-27: one decision, the first levy, sound, the year's review, and smoothness
+
+- **One decision** (`src/sim/advice.ts`, `components/Advice.tsx`). "What is held up" is one card at the head of the console: the single thing most worth doing, why, and a button that does it or takes the place up with the best plot ringed. It is pure and only
+  offers what the rules would take: no refusal in about 4,700 trials. Households over 60 seeds, for somebody who only follows it, beside the older scripted player: Gentle 10.7 and 8.6, Fair 10.1 and 7.7, Hard 7.7 and 4.8, Long Dale 18.5 and 10.8. Left alone, every one of those dales comes to nothing.
+- **The first levy** (`components/WarTour.tsx`), a guided run on the live dale that holds the clock while it teaches, offered once, in quiet, before anybody comes, and again from the Guard panel. Driven by `scripts/tours/bird-levy.cjs`.
+- **Sound** (`src/game/sound.ts`, `voices.ts`, `hearing.ts`), all made by the browser and no files: work heard from where it is done, weather, the bell, the horn. Off until asked for, kept under `bird_sound`, and a fault in it can never stop the game. `scripts/look/sound.html` plays each one.
+- **The year's review** at Michaelmas (`src/sim/review.ts`, `components/YearReview.tsx`): what changed, what it cost, what to look to next year. Ten years' accounts are kept.
+- **Smoothness.** Ground, people and buildings are painted by workers (`src/game/hands.ts`, `picture.ts`), with a painter that dies replaced; sharpness follows the measured time of a frame (`ease.ts`) and comes back when the view is still.
+  The biggest dale at twice the pixels with no graphics card: 178 to 117 ms a frame panning, 203 to 104 as the season turns, open and nearly complete in 6.4 s where it took 10.2. `scripts/look/perf.cjs` measures it.
+- Two hostile reviews found and mended, among others, a picture that stayed blurred when still, a second peat cutting advised while the first stood empty, and a first summer with nothing to do for a season and a half (now 20 ticks at most).
+
+Still weak: the biggest dale on a sharp screen without a graphics card draws about seven frames a second. It has never been tried on a real phone or in Safari, and nobody has yet judged the sound by ear. The first advice of a session takes about 90 ms. Following the advice alone at Hard
+still loses about 2 dales in 150. Seed `si-3` begins with a cottage no path can reach.

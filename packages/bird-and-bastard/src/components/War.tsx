@@ -104,7 +104,7 @@ function unsaid(s: GameState): string {
   const tower = s.buildings.some(isTower);
   const p = s.guard!.posture;
   if (p === 'stand') return `men are called up to meet them, if enough can be found and armed. If not, ${tower ? 'the gates are shut when they are near' : 'they go from door to door'}`;
-  return p === 'hide' && tower ? 'as many as there is room for go into the tower when they are near' : 'they go from door to door and take what they like';
+  return p === 'hide' && tower ? 'the beasts and goods are brought in, and as many as there is room for go into the tower when they are near' : 'they go from door to door and take what they like';
 }
 /** Where the men at home are, in a sentence. */
 function standing(s: GameState): string {
@@ -243,7 +243,7 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
       <section className="bb-war bb-oak" data-first={first ? '' : undefined} aria-label="Trouble" data-testid="war-strip">
         {first && (
           <div className="bb-first" data-testid="alarm-first">
-            <p>Raiders want stock and stores, not land, and they go home once they are laden. Shut up in a tower and they can take nothing within its reach, but nobody works meanwhile; stand, and you may turn them back or lose men. The clock waits while you read this.</p>
+            <p>Raiders want stock and stores, not land, and they go home once they are laden. Shut up in a tower in good time and there is little for them to take, but nobody works meanwhile; stand, and you may turn them back or lose men. The clock waits while you read this.</p>
             <Button tone="primary" onClick={learnt} data-testid="alarm-told">I see</Button>
           </div>
         )}
@@ -322,8 +322,8 @@ function Reports({ list, look }: { list: readonly { tick: number; node: number; 
 
 
 const POSTURES: { id: Posture; label: string; says: string }[] = [
-  { id: 'hide', label: 'Shut up', says: 'Everybody there is room for goes into the tower when they are near, the rest take to the woods, and nobody works until they turn for home.' },
-  { id: 'stand', label: 'Stand', says: 'Men are called up, if enough can be found and armed to beat them, and stand where the raiders are heading. If not, the gates are shut when they are near, where there is a tower. Men you have called already stay where you put them.' },
+  { id: 'hide', label: 'Shut up', says: 'When raiders are near, the beasts are driven into the yard, whatever can be carried goes into the tower, and everybody there is room for follows. The rest take to the woods. In good time, there is little left to take, but nobody works until they turn for home, and what stands out of the tower\'s reach may be burnt. Best where there are few arms.' },
+  { id: 'stand', label: 'Stand', says: 'Men are called up, if enough can be found and armed to beat them, and stand where the raiders are heading. If not, the gates are shut when they are near, where there is a tower, with only the people inside. Best where there are arms and bows enough. Men you have called already stay where you put them.' },
   { id: 'none', label: 'Do nothing', says: 'Work goes on. They go from door to door and take what they like, and nobody will come to settle here for a year after. Men you have called already still stand where you put them.' },
 ];
 
@@ -393,7 +393,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post, teach }: 
       </div>
       <p className="bb-soft">{POSTURES.find(p => p.id === g.posture)!.says}{towers.length > 0 && ' Gates you shut yourself open again a little after there is nobody left to keep out.'}</p>
       <h3>Watch</h3>
-      <p>{beacons.length === 0 ? `No beacon. Raiders are seen only when they are on your land${towers.length ? ' or under your tower' : ''}.` : !beacons.some(b => b.staff > 0) && !g.shut ? `Nobody is on watch at your ${beacons.length === 1 ? 'beacon' : 'beacons'}, so raiders are seen only when they are on your land.` : `${beacons.length === 1 ? 'Your beacon looks' : `Your ${beacons.length} beacons look`} out over ${sees.length ? said(sees.length > 5 ? [...sees.slice(0, 5), `${sees.length - 5} more manors`] : sees) : 'your own land and little more'}.`}</p>
+      <p>{beacons.length === 0 ? `No beacon. Raiders are seen only when they are on your land${towers.length ? ' or under your tower' : ''}.` : !beacons.some(b => b.staff > 0) && !g.shut ? `Nobody is on watch at your ${beacons.length === 1 ? 'beacon' : 'beacons'}, so raiders are seen only when they are on your land.` : `${beacons.length === 1 ? 'Your beacon looks' : `Your ${beacons.length} beacons look`} out over ${sees.length ? said(sees.length > 5 ? [...sees.slice(0, 5), `${sees.length - 5} more manors`] : sees) : 'your own land and little more'}. Raiders who see it burning over a house that could beat them often go home.`}</p>
       <h3>Archery</h3>
       <Bar share={g.practice / 100} label={`Practice ${g.practice} of 100`} />
       <p>Practice {g.practice} of 100. {butts ? `It grows by ${PRACTICE_UP * 4} a year at the butts, and cannot be hurried.` : g.practice ? 'With no butts to shoot at it fades.' : 'Nobody here shoots. Archery butts would begin it, and it takes years.'}</p>
