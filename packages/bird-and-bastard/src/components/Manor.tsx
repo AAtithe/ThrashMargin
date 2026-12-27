@@ -1,6 +1,7 @@
 /** The manor's own screens: terms and the packmen's orders on the console, and the reeve's account, the one page of paper. */
 import { YearReview } from './YearReview';
 import { useState } from 'react';
+import { useDialog } from './dialog';
 import { Button } from '../lib/Kit';
 import { GoodIcon } from './icons';
 import { goodsSeen } from './Panels';
@@ -101,6 +102,7 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
   const a: Account | undefined = s.accounts[at];
   // The full tables stand open where there is room for them.
   const [wide] = useState(() => window.matchMedia('(min-width: 700px)').matches);
+  const box = useDialog<HTMLElement>();
   if (!a) return null;
   const manor = s.setup.manor;
   const charge = IN.reduce((n, k) => n + a.purse[k], a.opened);
@@ -111,7 +113,7 @@ export function AccountSheet({ state: s, close, show }: { state: GameState; clos
   const raided = stock.some(l => l.taken);
   return (
     <div className="bb-over">
-      <section className="bb-paper" role="dialog" aria-modal="true" aria-labelledby="account-title" data-testid="account">
+      <section ref={box} className="bb-paper" role="dialog" aria-modal="true" aria-labelledby="account-title" data-testid="account">
         <h2 id="account-title">Michaelmas account, {a.year}</h2>
         {!(a.whole && at > 0) && <p>{a.whole ? 'For the year since last Michaelmas.' : a.year === 1345 ? 'For the half year since Lady Day.' : 'For the time since the books were opened.'}</p>}
         <YearReview key={a.tick} state={s} account={a} before={s.accounts[at - 1]} onPath={road ? () => show(road) : undefined} />

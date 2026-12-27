@@ -37,15 +37,15 @@ const joined = (s: GameState) => { const d = network(s).to(s.buildings[0].flag);
 
 export const STEPS: Step[] = [
   { id: 'welcome', title: 'Austhwaite, Lady Day 1345', body: 'You have married its heiress. The dale is a hall, a farm and six households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.', target: null, manual: true },
-  { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked and a red one is not. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
+  { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked, an amber one waits, and a red one has stopped. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
   { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. The pictures here are the trades. Open Timber.', target: '[data-testid="rail-timber"]', manual: false, done: n => n.building === 'timber' || n.placing !== null },
   { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: ['[data-build="woodcutter"]', '[data-testid="rail-timber"]'], manual: false, done: n => n.placing === 'woodcutter' },
   { id: 'place', title: 'Where he can reach the trees', body: 'White marks show where he may live. This spot stands by a good wood. Tap it.', target: '[data-testid="map-target"]', manual: false, done: (n, a) => cutters(n.s).length > cutters(a.s).length },
   { id: 'path', title: 'Give him a path', body: 'A building without a path gets nothing and sends nothing. You could tap any flag or path to lead one there. This button takes the quickest way.', target: '[data-testid="join"]', manual: false, done: (n, a) => joined(n.s) > joined(a.s) },
   { id: 'watch', title: 'Watch it come', body: 'A carrier brings the timber from the hall, flag to flag. A builder walks out after it. Press Fast if you like.', target: '[data-testid="speed"]', manual: false, done: n => cutters(n.s).some(b => b.up) },
-  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. When a sentence is red, that is where to look first.', target: '[data-testid="side"]', manual: true },
+  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. With nothing chosen, the card at its head says what to put right first, and does it for you.', target: '[data-testid="side"]', manual: true },
   { id: 'load', title: 'Find the bottleneck', body: 'This view paints every path by how hard its carrier works. Wide and red cannot keep up. Turn it on.', target: '[data-testid="view-load"]', manual: false, done: (n, a) => n.view === 'load' && a.view !== 'load' },
-  { id: 'finish', title: 'The dale is yours', body: 'Next: a sawpit, then a mill by the beck and a bakehouse, all before the harvest. Peat too, for the winter. Each new cottage brings more hands, and every hand is needed.', target: null, manual: true },
+  { id: 'finish', title: 'The dale is yours', body: 'You need a sawpit, a mill by the beck and a bakehouse before the harvest, and peat before the winter. Each new cottage brings more hands, and every hand is needed.', target: null, manual: true },
 ];
 
 export function tourDone(id: string): boolean {

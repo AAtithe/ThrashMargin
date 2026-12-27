@@ -226,9 +226,11 @@ interface Rect { top: number; left: number; width: number; height: number }
 const near = (a: Rect | null, b: Rect | null) => a === b || (!!a && !!b && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5);
 const boxOf = (e: Element): Rect => { const r = e.getBoundingClientRect(); return { top: r.top, left: r.left, width: r.width, height: r.height }; };
 
-export function WarTour({ hold, lesson, guard, ...screen }: WarTourScreen & {
+export function WarTour({ hold, lesson, guard, pressing, ...screen }: WarTourScreen & {
   /** The clock waits while this is true. */
   hold: (on: boolean) => void;
+  /** The console has something to say that cannot wait: a lesson can. */
+  pressing: boolean;
   /** Counts up each time it is asked for from the Guard panel. */
   lesson: number;
   /** Put the levy away and show the Guard: what was left at the last step is not to stand in front of what it speaks of. */
@@ -276,7 +278,7 @@ export function WarTour({ hold, lesson, guard, ...screen }: WarTourScreen & {
   useEffect(() => { if (lesson !== heard.current) { heard.current = lesson; begin(); } }, [lesson, begin]);
 
   // Offered when there is a levy to call and nothing is going on, and it has stayed so for a little.
-  const quiet = !never && index === null && !hidden && screen.panel === null && s.status === 'active' && s.tier >= WAR_TIER && !underArms(s) && !s.guard!.shut && !s.guard!.pent && canCall(s) > 0 && !alarms(s).length;
+  const quiet = !never && !pressing && index === null && !hidden && screen.panel === null && s.status === 'active' && s.tier >= WAR_TIER && !underArms(s) && !s.guard!.shut && !s.guard!.pent && canCall(s) > 0 && !alarms(s).length;
   useEffect(() => {
     if (!quiet) { setOffer(false); return; }
     const t = window.setInterval(() => { if (!document.querySelector('.bb-reckoning')) setOffer(true); }, 2500);

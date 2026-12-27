@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
 import { useGameHybrid } from '../hooks/useGameHybrid';
@@ -7,7 +7,8 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
-import { Advice } from '../components/Advice';
+import { Advice, adviceFor } from '../components/Advice';
+import { useDialog } from '../components/dialog';
 import { Sound, SoundToggle } from '../components/Sound';
 import { WarTour } from '../components/WarTour';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
@@ -123,11 +124,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const choice = state.chapter.stage === 'warned' && state.chapter.choice === null;
   const [closed, setClosed] = useState(false);
   const over = state.status === 'ended' && !closed;
-  const held = choice || account || told || taught || state.status !== 'active' || (tour !== null && STEPS[tour].manual);
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
-  running.current.x = held || paused ? 0 : speed;
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
@@ -262,6 +261,14 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
   // The reeve waits with his account until nobody is at the door.
   useEffect(() => { if (!trouble && lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount, trouble]);
+  // The guided start stands aside for an alarm, and the clock is not held by a card nobody can see.
+  const guiding = tour !== null && !trouble && !told;
+  const held = choice || account || told || taught || state.status !== 'active' || (guiding && STEPS[tour!].manual);
+  running.current.x = held || paused ? 0 : speed;
+  /** Advice is one voice among several, and gives way to a lesson, a first alarm and anybody at the door. */
+  const advised = !trouble && !told && !taught && !choice && (!guiding || STEPS[tour!].id === 'ask');
+  /** The console says that people will go hungry or cold. */
+  const pressing = advised && !state.guard?.shut && state.status === 'active' && adviceFor(state).kept.now?.grade === 'danger';
   /** What of the map lies under a panel, and under what stands along its foot. */
   const covered = useCallback(() => {
     const el = screen.current;
@@ -308,7 +315,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setBest(node ?? null);
     if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
     setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k); say('');
-    dale.current?.show(at);
+    // The keyboard goes to the map with it, and its mark to the plot. On a phone the sheet is gone by the next frame, and the words at the head of the map must not lie over the plot.
+    const keyed = document.activeElement?.matches(':focus-visible');
+    dale.current?.focus();
+    window.requestAnimationFrame(() => (narrow || keyed ? dale.current?.look(at) : dale.current?.show(at)));
   };
 
   const choose = (p: Picked, go = false) => {
@@ -340,16 +350,18 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, select, textarea')) return;
-      if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
-      if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setPaused(p => !p); }
-      if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) setPaused(p => !p);
+      if ((e.target as HTMLElement).closest('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Under a sheet that has the whole screen, nothing is to be ordered or opened.
+      if (choice || over || account) { if (e.key === 'Escape' && account && !choice && !over) setAccount(false); return; }
+      if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
+      if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a, summary')) { e.preventDefault(); setPaused(p => !p); }
+      if (e.key.toLowerCase() === 'p') setPaused(p => !p);
       if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
       if (e.key.toLowerCase() === 'g' && latest.current.guard) toggle('guard');
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, posting, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placing, from, posting, panel, group, charted, account, choice, over, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The dale is kept when the clock is stopped, and the clock is stopped when nobody is looking.
   const keeping = useRef(save);
@@ -427,7 +439,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           open={toggle}
           before={narrow && (
             <>
-              <RailButton name="Dale" art="hall" on={sheet} bad={!!saveError} testid="sheet-open" onClick={() => { stopAiming(); setPanel(null); setCharted(false); setPicked(null); setSheet(x => !x); }} />
+              <RailButton name="Dale" art="hall" on={sheet} bad={!!saveError || pressing} testid="sheet-open" onClick={() => { stopAiming(); setPanel(null); setCharted(false); setPicked(null); setSheet(x => !x); }} />
               <RailButton name="Map" on={charted} testid="radar-open" onClick={() => { setPanel(null); setSheet(false); setCharted(x => !x); }}>
                 <svg viewBox="0 0 52 37" width="52" height="37" aria-hidden="true"><path d="M8 9.5 20 6l12 3.5L44 6v22l-12 3.5L20 28 8 31.5z" className="bb-map-sheet" /><path d="M20 6v22M32 9.5v22" fill="none" className="bb-map-fold" /><path d="M9 23c7-5 9 2 16-3s9-1 18-7" fill="none" className="bb-map-beck" /></svg>
               </RailButton>
@@ -512,7 +524,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
-            {!picked && <Advice state={state} act={act} choose={choose} lead={lead} begin={begin} />}
+            {!picked && advised && <Advice aside={aiming} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">
               <h2 className="bb-rule">Building</h2>
@@ -521,7 +533,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             </section>
             <section className="bb-chosen" key={picked ? `${picked.type}${picked.house ?? ''}/${picked.id}` : 'dale'}>
               {picked && !narrow && <p className="bb-rule bb-h2">Chosen</p>}
-              <SidePanel state={state} picked={picked} act={act} choose={choose} lead={lead} begin={begin} />
+              <SidePanel advised={advised} state={state} picked={picked} act={act} choose={choose} lead={lead} begin={begin} />
               <div className="bb-acts">{foot}</div>
             </section>
           </aside>
@@ -530,7 +542,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
       {choice && (
         <div className="bb-over">
-          <section className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="choice-title" data-testid="choice">
+          <Card labelledby="choice-title" testid="choice">
             <h2 id="choice-title">A great pestilence is coming</h2>
             <p>Packmen from the south tell of towns with nobody left to bury the dead. It will be here by spring. You can shut the road over the fell, or keep it open while there is trade to be had.</p>
             <div className="bb-two">
@@ -546,7 +558,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               </div>
             </div>
             <p className="bb-soft">Either way, households that are fed and warm fare better.</p>
-          </section>
+          </Card>
         </div>
       )}
 
@@ -554,7 +566,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
       {over && (
         <div className="bb-over">
-          <section className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="end-title" data-testid="ending">
+          <Card labelledby="end-title" testid="ending">
             <h2 id="end-title">{state.result === 'lost' ? 'The dale is empty' : state.result === 'thriving' ? 'The dale has come through' : state.result === 'held' ? 'The dale has held' : 'The dale endures, barely'}</h2>
             <p>
               {state.result === 'lost'
@@ -570,14 +582,20 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <Button tone={state.result === 'lost' ? 'primary' : 'default'} onClick={leave}>Your dales</Button>
               {state.result === 'lost' && <Button onClick={() => setClosed(true)}>Look at the dale</Button>}
             </div>
-          </section>
+          </Card>
         </div>
       )}
-      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
+      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} pressing={pressing} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
       <Sound state={state} dale={dale} still={held || paused} pace={speed} />
-      <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
+      <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={i => { setTour(i); /* On a phone what to do next is behind a button, so it is opened when the last card is put away. */ if (narrow && i === null && tour === STEPS.length - 1) setSheet(true); }} hidden={choice || over || account || !guiding} />
     </div>
   );
+}
+
+/** A card that has the whole screen until it is answered. */
+function Card({ labelledby, testid, children }: { labelledby: string; testid: string; children: ReactNode }) {
+  const box = useDialog<HTMLElement>();
+  return <section ref={box} className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby={labelledby} data-testid={testid}>{children}</section>;
 }
 
 /** Where the ring goes: with the band, for as long as it is abroad. */

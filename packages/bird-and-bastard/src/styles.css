@@ -301,6 +301,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-paused h2 { font-family: var(--fell); font-weight: 400; font-size: 1.5rem; line-height: 1.1; margin: 0; color: var(--title); }
 .bb-paused p { margin: 2px 0 0; line-height: 1.3; }
 .bb-paused-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+/* What is said meanwhile stands under it, and not over it. */
+.bb-paused ~ .bb-say { top: 172px; }
 .bb-paused kbd { font: inherit; font-weight: 700; margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; }
 /* Beside an open panel only the word and the way on are kept. */
 .bb-paused[data-beside] { left: 440px; top: 60px; }
@@ -692,7 +694,9 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-reckoning { margin: 0 7px 6px; width: auto; }
   .bb-build:has(.bb-orderbar) { max-height: min(90%, 620px); }
   .bb-towers button, .bb-targets button { min-height: 48px; }
-  .bb-hint { top: 8px; }
+  .bb-hint { top: 8px; flex-wrap: nowrap; }
+  .bb-hint:has(.kit-btn--primary) { flex-wrap: wrap; }
+  .bb-hint .kit-btn { min-height: 40px; }
   .bb-paused { top: 56px; left: 7px; right: 58px; max-width: none; padding: 7px 10px; flex-wrap: nowrap; }
   .bb-paused > div:first-of-type { flex: 1 1 auto; }
   .bb-paused p, .bb-paused kbd, .bb-paused-acts .kit-btn:not(:first-child) { display: none; }
@@ -702,7 +706,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 @media (max-width: 520px) {
   .bb-paper td, .bb-paper th { padding-left: 6px; font-size: 0.94rem; }
   .bb-hint { left: 8px; right: 58px; transform: none; width: auto; max-width: none; animation-name: bb-fade; }
-  .bb-say { top: 122px; }
+  .bb-say, .bb-paused ~ .bb-say { top: 122px; }
 }
 
 /* ---------- The guided levy (WarTour.tsx) ---------- */
@@ -751,10 +755,13 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-paper .bb-yr-figures { margin: 10px 0 6px; border-top: 2px solid var(--paper-ink); }
 .bb-paper .bb-yr-figures th[scope="row"] { color: var(--paper-ink); text-align: left; padding-left: 0; white-space: normal; font-size: 1.05rem; }
 .bb-paper .bb-yr-figures th, .bb-paper .bb-yr-figures td { padding-top: 5px; padding-bottom: 5px; vertical-align: top; line-height: 1.25; }
+/* The figure, and beside it what it is made of. */
+.bb-yr-n { display: inline-flex; flex-direction: row-reverse; align-items: baseline; gap: 2px 9px; }
+.bb-yr-n b { font-weight: inherit; white-space: nowrap; }
+.bb-yr-on { display: none; }
 .bb-yr-figures .now { font-weight: 700; font-size: 1.2rem; }
 .bb-yr-figures .then { color: var(--paper-soft); font-size: 1.05rem; }
 .bb-paper .bb-yr-figures .change small { display: inline; font-size: 1rem; }
-.bb-yr-figures .change i { font-style: normal; font-size: 0.8em; }
 .bb-yr-figures .change[data-tone="good"], .bb-paper .bb-yr-figures .change[data-tone="good"] small { color: var(--yr-good); }
 .bb-yr-figures .change[data-tone="bad"], .bb-paper .bb-yr-figures .change[data-tone="bad"] small { color: var(--yr-bad); }
 .bb-yr-years { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 34px; margin: 14px 0 4px; }
@@ -768,6 +775,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-yr-line .hit { fill: transparent; }
 .bb-yr-line .hit:hover { fill: var(--kit-press); }
 .bb-yr-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0 34px; }
+.bb-paper .bb-yr-two h3 { margin-top: 10px; }
 .bb-paper .bb-yr-top { font-size: 1.15rem; font-weight: 500; }
 .bb-paper .bb-yr summary, .bb-yr-books > summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; }
 .bb-paper summary > span { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--paper-soft); }
@@ -786,14 +794,28 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-yr-books > summary { font-family: var(--fell); font-size: 1.3rem; }
 .bb-yr-foot { position: sticky; bottom: -14px; margin: 0 calc(-1 * var(--yr-pad)); padding: 10px var(--yr-pad) 12px; background: var(--paper); border-top: 1px solid var(--paper-rule); }
 @media (max-width: 520px) {
-  .bb-paper .bb-yr-figures th[scope="row"] { font-size: 1rem; max-width: 92px; }
-  .bb-paper .bb-yr-figures th, .bb-paper .bb-yr-figures td { padding-left: 7px; }
+  /* This year and the change: last year's figure is the one taken from the other. */
+  .bb-yr-figures .then { display: none; }
+  .bb-yr-off { display: none; }
+  .bb-yr-on { display: inline; }
+  .bb-yr-n { flex-direction: column; align-items: flex-end; }
+  .bb-paper:has(.bb-yr) { padding-top: 14px; }
+  .bb-yr-lede { margin: 6px 0 2px; font-size: 1.2rem; line-height: 1.2; }
+  .bb-paper .bb-yr-figures { margin: 6px 0; }
+  .bb-paper .bb-yr-n small { white-space: nowrap; }
+  .bb-paper .bb-yr-ask { margin-top: 10px; padding-top: 10px; padding-bottom: 12px; }
+  .bb-paper .bb-yr-ask p { font-size: 1.28rem; }
+  .bb-paper .bb-yr-top { font-size: 1.06rem; }
+  .bb-paper .bb-yr-figures th[scope="row"] { font-size: 1rem; }
+  .bb-paper .bb-yr-figures th, .bb-paper .bb-yr-figures td { padding: 3px 0 3px 8px; }
   .bb-paper .bb-yr-figures td.now, .bb-paper .bb-yr-figures td.then, .bb-paper .bb-yr-figures td.change { white-space: normal; font-size: 1rem; }
   .bb-paper:has(.bb-yr) h2 { font-size: 1.75rem; }
-  .bb-yr-figures .change b { white-space: nowrap; }
-  .bb-paper .bb-yr-figures[data-first] th[scope="row"] { max-width: none; }
+  .bb-paper .bb-yr-figures td.change { white-space: nowrap; }
+  .bb-over:has(.bb-yr) { padding: 8px; }
+  .bb-paper .bb-yr-two h3 { margin-top: 6px; font-size: 1.2rem; }
+  .bb-paper .bb-yr-two p { margin: 3px 0; line-height: 1.33; }
   .bb-paper .bb-yr small { font-size: 0.85rem; }
-  .bb-paper .bb-yr-figures .change small { display: block; font-size: 0.95rem; }
+  .bb-paper .bb-yr-figures .change small { font-size: 0.95rem; white-space: nowrap; }
 }
 
 /* ---------- Advice: the one thing to put right first, and the rest folded under it ---------- */
@@ -811,6 +833,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-advice dl > div { display: grid; grid-template-columns: 50px 1fr; gap: 8px; line-height: 1.3; }
 .bb-advice dt { color: var(--ink-soft); }
 .bb-advice dd { margin: 0; }
+.bb-advice[inert] { opacity: 0.5; }
 .bb-advice-acts { display: flex; gap: 6px; align-items: stretch; }
 .bb-advice-acts .kit-btn { min-height: 42px; }
 .bb-advice-acts .kit-btn:first-child { flex: 1; min-width: 0; }
@@ -863,7 +886,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-paused { top: 7px; right: auto; padding: 5px 10px; }
   .bb-paused h2 { font-size: 1.3rem; }
   .bb-hint { top: 7px; left: 8px; right: auto; transform: none; max-width: calc(100% - 70px); padding: 5px 10px; animation-name: bb-fade; }
-  .bb-say { top: 60px; }
+  .bb-say, .bb-paused ~ .bb-say { top: 60px; }
   /* What the dale lives by, on one line. */
   .bb-supply { padding-top: 3px; }
   .bb-supply li { padding-bottom: 3px; }

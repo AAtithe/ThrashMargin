@@ -13,7 +13,7 @@ export function RailButton({ name, art, on, onClick, children, testid, bad }: { 
     <button type="button" className="bb-trade-btn" aria-expanded={on} data-on={on ? '' : undefined} data-testid={testid} onClick={onClick}>
       <span className="bb-thumb">{art ? <BuildingIcon kind={art} width={52} /> : children}</span>
       <span>{name}</span>
-      {bad && <i className="bb-lamp" data-tone="bad" aria-hidden="true" />}
+      {bad && <><i className="bb-lamp" data-tone="bad" aria-hidden="true" /><span className="kit-sr-only">, wants looking at</span></>}
     </button>
   );
 }

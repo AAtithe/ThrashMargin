@@ -1,14 +1,13 @@
 /**
- * The head of the Michaelmas account: this year against last, the years so far, the decision that made the most
- * difference, what held the dale back, and one question. Everything it says is made up in src/sim/review.ts from the
+ * The head of the Michaelmas account, in the order a chief reads: the year in a line, six figures against last year's, the
+ * decision that made the most difference, what held the dale back, and one question. The years so far come after. Everything it says is made up in src/sim/review.ts from the
  * books printed below it.
  */
 import { Button } from '../lib/Kit';
 import { money } from '../sim/money';
-import { figuresOf, verdict } from '../sim/review';
+import { figuresOf, verdict, type Figure } from '../sim/review';
 import type { Account, GameState } from '../sim/types';
 
-const MARK = { good: '▲', bad: '▼', same: '' } as const;
 const SAYS = { good: 'better', bad: 'worse', same: 'no change' } as const;
 
 /** One measure over the years, from nought, with its first and last figures written. */
@@ -32,6 +31,9 @@ function Years({ name, at, show }: { name: string; at: [number, number][]; show:
   );
 }
 
+/** The whole year in one line. */
+const lede = (f: readonly Figure[]) => (f.every(x => x.tone === 'good') ? 'Better than last year on every count.' : f.every(x => x.tone === 'bad') ? 'Worse than last year on every count.' : verdict(f));
+
 export function YearReview({ state: s, account: a, before, onPath }: { state: GameState; account: Account; /** The account before it, or none for the first. */ before: Account | undefined; /** Shows the path that held the dale back, while it is still there. */ onPath?: () => void }) {
   const figures = figuresOf(s, a, before);
   const years = s.accounts.slice(0, s.accounts.indexOf(a) + 1).slice(-10);
@@ -39,28 +41,21 @@ export function YearReview({ state: s, account: a, before, onPath }: { state: Ga
   const top = did[0];
   return (
     <div className="bb-yr" data-testid="review">
-      {before && <p className="bb-yr-lede">{verdict(figures)}</p>}
+      {before && <p className="bb-yr-lede">{lede(figures)}</p>}
       <table className="bb-yr-figures" data-first={before ? undefined : true}>
-        {before && <thead><tr><td /><th scope="col">{a.year}</th><th scope="col">{before.year}</th><th scope="col">Change</th></tr></thead>}
+        {before && <thead><tr><td /><th scope="col">{a.year}</th><th scope="col" className="then">{before.year}</th><th scope="col"><span className="bb-yr-off">Change</span><span className="bb-yr-on">On {before.year}</span></th></tr></thead>}
         <tbody>
           {figures.map(f => (
             <tr key={f.id} data-id={f.id}>
               <th scope="row">{f.label}</th>
-              <td className="now">{f.now}{f.under && <small>{f.under}</small>}</td>
-              {before && <td className="then">{f.then}{f.thenUnder && <small>{f.thenUnder}</small>}</td>}
-              {before && <td className="change" data-tone={f.tone}>{f.tone ? <>{MARK[f.tone] && <i aria-hidden="true">{MARK[f.tone]} </i>}{f.change && <b>{f.change}</b>} <small>{SAYS[f.tone]}</small></> : <small>{f.change || 'not known'}</small>}</td>}
+              <td className="now"><span className="bb-yr-n"><b>{f.now}</b>{f.under && <small>{f.under}</small>}</span></td>
+              {before && <td className="then"><span className="bb-yr-n"><b>{f.then}</b>{f.thenUnder && <small>{f.thenUnder}</small>}</span></td>}
+              {before && <td className="change" data-tone={f.tone}>{f.tone ? <>{f.change && <b>{f.change}</b>} <small>{SAYS[f.tone]}</small></> : <small>{f.change || 'not known'}</small>}</td>}
             </tr>
           ))}
         </tbody>
       </table>
       {!before && <p className="bb-soft">{a.year === 1345 ? 'This is the first account, so there is no last year to set it against. Next Michaelmas there will be.' : 'There is no earlier account to set this one against.'}</p>}
-      {a.raids && <p data-testid="raids">{a.raids}</p>}
-      {years.length > 2 && (
-        <div className="bb-yr-years">
-          <Years name="Households" at={years.map(x => [x.year, x.households])} show={String} />
-          {s.setup.manor && <Years name="Silver at Michaelmas" at={years.map(x => [x.year, x.closed])} show={money} />}
-        </div>
-      )}
       <div className="bb-yr-two">
         {a.review && (
           <section>
@@ -76,6 +71,13 @@ export function YearReview({ state: s, account: a, before, onPath }: { state: Ga
         </section>
       </div>
       <div className="bb-ask bb-yr-ask"><h3>The reeve asks</h3><p data-testid="ask">{a.ask}</p></div>
+      {a.raids && <p data-testid="raids">{a.raids}</p>}
+      {years.length > 2 && (
+        <div className="bb-yr-years">
+          <Years name="Households" at={years.map(x => [x.year, x.households])} show={String} />
+          {s.setup.manor && <Years name="Silver at the close" at={years.map(x => [x.year, x.closed])} show={money} />}
+        </div>
+      )}
       {did.length > 0 && (
         <details>
           <summary><span>How I weighed it</span></summary>

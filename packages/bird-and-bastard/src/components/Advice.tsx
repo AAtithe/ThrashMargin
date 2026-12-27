@@ -19,6 +19,8 @@ export interface AdviceProps {
   lead: (flag: number) => void;
   /** Take up a building to place, with the plot it is best put on where there is one. */
   begin: (k: Kind, node?: number) => void;
+  /** A plot or a path is being chosen: it waits, and answers to nothing till that is done. */
+  aside?: boolean;
 }
 
 /** What each dale's player has been told: the look it was worked out at, and the dale as it stood when the word was first given. */
@@ -46,7 +48,7 @@ function settled(old: Told | undefined, kept: Kept, s: GameState): Told {
 
 const HEAD: Record<Said['grade'], string> = { danger: 'Before anything else', held: 'Put this right first', aim: 'Nothing is badly held up. Next' };
 
-export function Advice({ state: s, act, choose, lead, begin }: AdviceProps) {
+export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProps) {
   const [, again] = useState(0);
   const now = adviceFor(s);
   const word = now.done;
@@ -64,7 +66,7 @@ export function Advice({ state: s, act, choose, lead, begin }: AdviceProps) {
   if (!x) return (
     <section className="bb-advice" data-grade="calm" data-testid="advice" aria-label="Advice">
       {said}
-      <h3>Nothing needs you now</h3>
+      <h3>No order to give just now</h3>
       <p>{wayOn(s)}</p>
     </section>
   );
@@ -81,7 +83,7 @@ export function Advice({ state: s, act, choose, lead, begin }: AdviceProps) {
     again(n => n + 1);
   };
   return (
-    <section className="bb-advice" data-grade={x.grade} data-testid="advice" data-advice={x.id} aria-label="Advice">
+    <section className="bb-advice" data-grade={x.grade} data-testid="advice" data-advice={x.id} aria-label="Advice" {...(aside ? { inert: '' } : {})}>
       {said}
       <p className="bb-advice-head">{HEAD[x.grade]}</p>
       <div className="bb-advice-what">

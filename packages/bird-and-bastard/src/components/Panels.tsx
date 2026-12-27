@@ -95,6 +95,8 @@ interface Props {
   lead: (flag: number) => void;
   /** Take up a building to place it. */
   begin: (k: Kind) => void;
+  /** Whether the advice is on the screen above, and what it says is not to be said again. */
+  advised?: boolean;
 }
 
 /** Where the trouble really is, when a building waits for something nobody has in store: at whoever makes it, or in there being nobody. */
@@ -228,7 +230,7 @@ export function SidePanel(props: Props) {
     }
   }
   // What the card above is about is not said again below it.
-  const told = adviceFor(s).kept.now;
+  const told = props.advised ? adviceFor(s).kept.now : null;
   // Six hungry cottages are one line with a count, not six lines.
   const stuck = [...held.filter(x => !told?.more || x.id !== told.more.id || x.kind !== told.more.type).reduce((m, x) => { const had = m.get(x.text); if (had) had.n++; else m.set(x.text, { ...x, n: 1 }); return m; }, new Map<string, Bottleneck & { n: number }>()).values()];
   const story = s.setup.mode === 'story';
