@@ -143,7 +143,7 @@ export function askOf(s: GameState, a: Account, top: IdleLine | null): string {
   const homes = a.households;
   const food = foodOf(a);
   // Another year like this one would empty the stores. The first account has no harvest in it, and proves nothing.
-  if (a.whole && food.eaten > food.made && food.left < food.eaten - food.made) return `We ate ${few(food.eaten)} loads of food and made ${food.made ? few(food.made) : 'none'}, and ${food.left ? few(food.left) : 'none'} ${food.left === 1 ? 'is' : 'are'} left. Where is next year’s bread to come from?`;
+  if (a.whole && food.eaten > food.made && food.left < food.eaten - food.made) return `We ate ${few(food.eaten)} ${food.eaten === 1 ? 'load' : 'loads'} of food and made ${food.made ? few(food.made) : 'none'}, and ${food.left ? few(food.left) : 'none'} ${food.left === 1 ? 'is' : 'are'} left. Where is next year’s bread to come from?`;
   if (s.setup.manor) {
     if (a.owed > 0) return `The king is owed ${money(a.owed)} and the strongbox holds ${money(a.closed)}. How is he to be paid?`;
     const wages = wageBill(s);

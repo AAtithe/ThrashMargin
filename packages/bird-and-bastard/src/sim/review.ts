@@ -253,7 +253,9 @@ function weigh(s: GameState, y: YearBook, a: Account): Weighed[] {
   for (const n of y.notes) {
     if (n.k === 'wage' && n.more) {
       const by = WAGES[s.terms.wage].heart - WAGES[n.was].heart;
-      say(`You ${n.more > 0 ? `raised wages, which cost ${money(n.more)} more than the old rate` : `cut wages, which kept back ${money(-n.more)}`}. It weighs ${Math.abs(by)} ${by > 0 ? 'for' : 'against'} you in every household’s mind.`, -n.more);
+      // What was changed and changed back, or changed twice, cost what it cost, but weighs only as it stands now.
+      const did = n.more > 0 ? `raised wages${by > 0 ? '' : ' for a time'}, which cost ${money(n.more)} more than the old rate` : `cut wages${by < 0 ? '' : ' for a time'}, which kept back ${money(-n.more)}`;
+      say(`You ${did}. ${by ? `As they stand they weigh ${Math.abs(by)} ${by > 0 ? 'for' : 'against'} you in every household’s mind.` : 'They stand as they did before.'}`, -n.more);
     } else if (n.k === 'rent') {
       const was = RENTS[n.was].share;
       const homes = Math.floor(a.purse.rents / Math.max(1, rentOf(s)));
