@@ -6,7 +6,7 @@ import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, penned, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { ALL_QUIET, MEN_A_LOAD, count, STAND_AT, TURN_OUT, noMen } from './warrules';
+import { ALL_QUIET, DRIVEN_IN, MEN_A_LOAD, PLENTY, count, STAND_AT, TURN_OUT, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
@@ -37,6 +37,19 @@ export function enough(s: GameState, side: Side, d: GameState, need: number, nod
   return men;
 }
 
+/**
+ * Whom a house calls against raiders: half as strong again as they are. With a beacon's warning there is time to call a few
+ * more, so that they are too many to come at and nobody need die of it; but only where that many are to be had.
+ */
+export function against(s: GameState, side: Side, d: GameState, foe: number, out: number, post: number, warned: boolean): Men {
+  if (warned) {
+    const need = Math.ceil((foe * PLENTY) / 100) - out;
+    const men = enough(s, side, d, need, post);
+    if (strengthOf(s, side, men, post) >= need) return men;
+  }
+  return enough(s, side, d, Math.floor((foe * 15) / 10) - out, post);
+}
+
 /** Ticks until a band is where it is going. */
 export const ticksLeft = (s: GameState, b: Band): number =>
   b.stage === 'gather' ? b.t1 - s.tick : b.i >= b.path.length - 1 ? 0 : Math.max(0, b.t1 - s.tick) + ticksOf(s, b.path, b.i + 1, paceOf(b));
@@ -44,6 +57,8 @@ export const ticksLeft = (s: GameState, b: Band): number =>
 export function mind(t: Turn): void {
   const { s, w } = t;
   for (const i of [0, 1, 2, 3]) {
+    // Shutting up is for you to say: a neighbour stands when he can. (Until 2026-12-28 a first tower set it for him too.)
+    if (i > 0 && t.peek(i).guard?.posture === 'hide') t.dale(i).guard!.posture = 'stand';
     // A tower pulled down, or gone with its manor, is nowhere to go to.
     if (t.peek(i).guard && !towers(t.peek(i)).length && (t.peek(i).guard!.shut || t.peek(i).guard!.posture === 'hide')) {
       const g = t.dale(i).guard!;
@@ -113,7 +128,7 @@ function answer(t: Turn, i: Side, b: Band): void {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
     shutUp(t.dale(i), true);
-    if (i === 0) tell(s, `${sheltered(t.peek(0)).says}${penned(t.peek(0)) && d.buildings.some(y => y.up && (y.kind === 'vaccary' || y.kind === 'sheepfold')) ? ' The beasts are in the yard.' : ''}`);
+    if (i === 0) tell(s, `${sheltered(t.peek(0)).says}${penned(t.peek(0)) ? ' The beasts are in the yard, and whatever could be carried is under the roof.' : ''}`);
   };
   if (i === 0 && g.posture === 'hide' && towers(d).length) return shut();
   // Men of yours already under arms stand where you put them, the hall if you have not said.
@@ -122,7 +137,7 @@ function answer(t: Turn, i: Side, b: Band): void {
   // Those out after them already are counted: nobody is called to do again what is being done.
   const out = s.war!.bands.filter(x => x.side === i && x.aim === 'chase' && x.target === b.id && x.stage !== 'home').reduce((n, x) => n + strengthOf(s, i, x.men, post), 0);
   if (out >= foe) return;
-  const men = enough(s, i, d, Math.floor((foe * 15) / 10) - out, post);
+  const men = against(s, i, d, foe, out, post, s.tick - b.seen + ticksLeft(s, b) >= DRIVEN_IN);
   const have = strengthOf(s, i, men, post) + out;
   const late = b.stage === 'work' || ticksLeft(s, b) < LATE;
   // Men are not called from their work to stand about: when they are wanted, and a little over, and not the moment a beacon is lit.

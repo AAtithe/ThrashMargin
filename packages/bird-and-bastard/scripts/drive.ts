@@ -638,7 +638,8 @@ section('land: every way of gaining it, and of losing it', () => {
     h.favour = 5;
     h.dale.silver += 5000;
     h.dale.purse.sales += 5000;
-    for (let q = 0; q < 24 && !went; q++) { u = processAction(u, { type: 'ADVANCE', ticks: 100 }); went = u.realm!.suits.some(x => x.by === i && x.against === 0); }
+    // It asks itself once a year, and in the first may be walling waste.
+    for (let q = 0; q < 48 && !went; q++) { u = processAction(u, { type: 'ADVANCE', ticks: 100 }); went = u.realm!.suits.some(x => x.by === i && x.against === 0); }
     invariants(u, 'an ill-wisher');
   }
   check(went, 'an ill-wisher with silver goes to law');
@@ -1141,11 +1142,14 @@ section('war: every answer has its reason', () => {
   Object.assign(byre, { up: true, done: 0, due: -1 });
   const had = (posture: 'hide' | 'stand', shut: boolean) => takings({ ...s, guard: { ...s.guard!, posture, shut } }, { ...byre, fire: 0 }, 12).beasts;
   check(had('hide', true) === 0, 'those told to shut up have their beasts in before they bar the gate');
+  const full = s.buildings[0];
+  check(takings({ ...s, guard: { ...s.guard!, posture: 'hide', shut: true } }, full, 12).loot.length === 0 && takings(s, full, 12).loot.length > 0, 'and whatever can be carried');
   check(had('stand', true) > 0 && had('hide', false) > 0, 'those who meant to stand, and those whose gates are open, have not');
   const t = processAction(p, { type: 'POSTURE', posture: 'hide' });
   const came = until(ridersAt(t, 8, 'lift', byre), y => y.guard!.shut || !y.war!.bands.length, 2500, 'they come to a shut gate');
-  check(came.guard!.shut && /The beasts are in the yard/.test(came.news.map(n => n.text).join()), 'and it says so');
+  check(came.guard!.shut && /whatever could be carried is under the roof/.test(came.news.map(n => n.text).join()), 'and it says so');
   const over = until(came, y => !y.war!.bands.length, 3000, 'and go', 50);
+  check(GOODS.every(g => loadsOf(over.guard!.raid, 'taken', g) === loadsOf(p.guard!.raid, 'taken', g)) && over.war!.reports.some(q => /found nothing within reach/.test(q.text)), 'they find nothing, and do not stay');
   check(over.guard!.dead === s.guard!.dead && count(over.guard!.men) === 0, 'nobody is called, and nobody dies');
 });
 

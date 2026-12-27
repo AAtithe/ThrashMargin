@@ -257,12 +257,16 @@ export function prizes(d: GameState, aim: BandAim, men: number, been: readonly n
   }
   return out.sort((p, q) => q.worth - p.worth || p.b.id - q.b.id);
 }
-/** Told to shut up when raiders are seen, people have their beasts in the barmkin before they bar the gate. Those who meant to stand, and thought better of it at the last, have only themselves in. */
+/**
+ * Told to shut up when raiders are seen, people have their beasts in the barmkin and whatever can be carried in the tower
+ * before they bar the gate: whoever comes to rob finds nothing, and does not stay. What stands outside may still be burnt.
+ * Those who meant to stand, and thought better of it at the last, have only themselves in.
+ */
 export const penned = (d: GameState): boolean => !!d.guard?.shut && d.guard.posture === 'hide';
 /** What so many men could carry and drive off from a building: beasts first, then the dearest goods, and never more than half of any. */
 export function takings(d: GameState, b: Building, men: number, driven = false, room = Infinity): { loot: [Good, number][]; beasts: number } {
-  let most = Math.max(0, Math.min(carries(men), room));
-  const beasts = !driven && !penned(d) && (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
+  let most = penned(d) ? 0 : Math.max(0, Math.min(carries(men), room));
+  const beasts = !driven && (b.kind === 'vaccary' || b.kind === 'sheepfold') && b.fire <= d.tick ? Math.min(most, 2 + b.level * 2) : 0;
   most -= beasts;
   const loot: [Good, number][] = [];
   for (const g of BY_PRICE()) { const n = Math.min(most, Math.ceil(b.stock[g] / 2)); if (n > 0) { loot.push([g, n]); most -= n; } }
@@ -284,7 +288,7 @@ function arrive(t: Turn, b: Band): void {
   const d = t.dale(b.against);
   const x = d.buildings.find(k => k.id === b.target);
   if (b.aim === 'siege') { if (x && isTower(x) && !w.sieges.some(k => k.building === x.id && k.against === b.against)) return sitDown(t, b, d, x); return goHome(t, b); }
-  if (!x || !x.up || covered(d, x.node)) return elsewhere(t, b);
+  if (!x || !x.up || covered(d, x.node) || (b.aim === 'lift' && penned(d))) return elsewhere(t, b);
   b.stage = 'work';
   b.t0 = s.tick;
   b.t1 = s.tick + (b.aim === 'burn' ? BURN_TICKS : LIFT_TICKS);

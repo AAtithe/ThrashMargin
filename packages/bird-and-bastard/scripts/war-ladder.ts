@@ -1,6 +1,6 @@
 /**
  * The acceptance runs of raids and feuds (dalegarth-design.md §10). Not in check: minutes to an hour each.
- *   npx tsx scripts/war-ladder.ts harvest|raids|valleys|ways [--n N] [--part k/n]
+ *   npx tsx scripts/war-ladder.ts harvest|raids|valleys|ways|answers [--n N] [--part k/n]
  * harvest  what a levy costs the harvest, against what was forecast, on dales of every house at odd times.
  * raids    raids of your own played out from the order to the last man home: does anybody stand with nowhere to go, and
  *          does a chance of 70 in 100 come off 70 times in 100? It has come off when they are home with something, or have
@@ -8,6 +8,7 @@
  *          dale as it was, for `--odds file ...` to tell the odds of again: how a change to the forecast is tried in a minute.
  * valleys  valleys of twelve years with nobody helped, with war and without it.
  * ways     your dale played careless, ready and as a raider, at each difficulty (`--ways peace,careless` and so on).
+ * answers  the same riders against the same towered dale under each posture, with its beacon and without; `--bare` with nothing in the armoury.
  * The parts print one line of JSON each; `--sum file ...` adds up what several parts wrote.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -19,8 +20,11 @@ import { createInitialState } from '../src/sim/state';
 import { draft, run } from '../src/sim/tick';
 import { meanHeart } from '../src/sim/manor';
 import { GOODS, PRESETS, PRICE, SEASON, YEAR, seasonOf } from '../src/sim/rules';
-import { RIDERS, alarms, count, levyForecast, noMen, raidForecast, raidTargets } from '../src/sim/war';
+import { RIDERS, alarms, count, loadsOf, levyForecast, noMen, raidForecast, raidTargets } from '../src/sim/war';
 import { callUp, canCall } from '../src/sim/warmen';
+import { prizes, sendRiders, turnOf } from '../src/sim/warfare';
+import { raidSize } from '../src/sim/warpeace';
+import { NEVER_BURNT, STRONG } from '../src/sim/warrules';
 import type { Difficulty, GameAction, GameState, Memo } from '../src/sim/types';
 import { muster, playWar, type Way } from './warplay';
 import { playRealm } from './realm';
@@ -137,6 +141,41 @@ function valleys(n: number): void {
   }
 }
 
+/**
+ * The same riders sent against the same dale, told each time to answer in another way, with its beacon and without: what
+ * each answer costs, against the dale with nobody come. Dales of a ready house that has a tower.
+ */
+function answers(n: number): void {
+  const d = opt('--difficulty', 'fair') as Difficulty;
+  for (const i of mine(n)) playWar(fresh(`answers${i}`, d), 18 * YEAR, 'ready', {}, t => {
+    if (t.tick < 8 * YEAR || (t.tick / 100 + i) % 12 || t.war!.bands.length || t.guard!.shut || count(t.guard!.men) || !t.buildings.some(b => b.kind === 'pele' && b.up) || !t.buildings.some(b => b.kind === 'watch' && b.up)) return;
+    const men = raidSize(t, STRONG[d]);
+    const best = prizes(t, 'lift', men).slice(0, 3);
+    const x = best[(t.tick / 100) % Math.max(1, best.length)];
+    if (!x) return;
+    const after = (s: GameState) => { for (let k = 0; k < 15; k++) s = processAction(s, { type: 'ADVANCE', ticks: 100 }); return s; };
+    const quiet = after(t);
+    for (const lit of [true, false]) for (const posture of ['stand', 'hide', 'none'] as const) {
+      const s = structuredClone(t);
+      s.guard!.posture = posture;
+      // An empty armoury and no bowmen, for `--bare`: there is nobody to stand.
+      if (args.includes('--bare')) { for (const b of s.buildings) b.stock.arms = 0; s.guard!.practice = 0; s.trade.arms.buy = 0; }
+      if (!lit) for (const b of s.buildings) if (b.kind === 'watch') b.on = false;
+      const turn = turnOf(s);
+      if (!sendRiders(turn, 0, turn.s.buildings.find(b => b.id === x.b.id)!, men, t.tick % 500 < 200 && !NEVER_BURNT.includes(x.b.kind) ? 'burn' : 'lift')) continue;
+      const u = after(s);
+      const k = `${lit ? 'beacon' : 'no beacon'} ${posture}`;
+      add(`${k}: raids`); add(`${k}: dead`, u.guard!.dead - t.guard!.dead); add(`${k}: burnt`, u.guard!.burnt - t.guard!.burnt);
+      for (const g of GOODS) add(`${k}: taken`, loadsOf(u.guard!.raid, 'taken', g) - loadsOf(t.guard!.raid, 'taken', g));
+      for (const b of u.buildings) if (b.kind === 'vaccary' || b.kind === 'sheepfold') add(`${k}: beasts, in ticks`, Math.max(0, b.fire - (quiet.buildings.find(q => q.id === b.id)?.fire ?? 0)) > 0 ? 1 : 0);
+      add(`${k}: poorer by`, wealth(quiet) - wealth(u)); add(`${k}: paid`, t.purse.war - u.purse.war); add(`${k}: households fewer`, homesIn(quiet) - homesIn(u));
+      if (u.war!.reports.some(q => q.tick > t.tick && /come up against your men/.test(q.text))) add(`${k}: fights`);
+      if (u.war!.reports.some(q => q.tick > t.tick && /thought better|turned back/.test(q.text))) add(`${k}: went away`);
+      if (u.war!.reports.some(q => q.tick > t.tick && /found nothing within/.test(q.text))) add(`${k}: found nothing`);
+    }
+  });
+}
+
 /** Silver, and everything in the stores at what the packmen give for it. */
 const wealth = (s: GameState) => s.silver + GOODS.reduce((n, g) => n + PRICE[g] * inStore(s, g), 0);
 function ways(n: number): void {
@@ -145,6 +184,7 @@ function ways(n: number): void {
   const list = opt('--ways', 'careless,ready,raider').split(',') as (Way | 'peace')[];
   for (const i of mine(n)) for (const d of (['gentle', 'fair', 'hard'] as const).filter(x => !only || x === only)) for (const way of list) {
     const k = `${d} ${way}`;
+    let late: number[] | null = null; let called = 0;
     let raidsOn = 0; let last = 0; let warn = 0; let had = 0; let lifted = 0; let told = 0; let town = 0; const loads = new Map<number, number>();
     const s = playWar(fresh(`ways${i}`, d, way !== 'peace'), years * YEAR, way === 'peace' ? 'careless' : way, {}, t => {
       if (t.tick > 6 * YEAR && t.tier > 0) town += 100;
@@ -162,7 +202,10 @@ function ways(n: number): void {
         if (/(have burnt|have taken|have found)/.test(r.text)) add(`${k}: had their way`);
       }
       told = t.tick;
+      if (t.tick === 10 * YEAR) late = [raidsOn, t.guard!.dead, t.guard!.burnt, last];
+      if (late) called += count(t.guard!.men);
     });
+    if (late) { add(`${k}: raids after ten years`, raidsOn - late[0]); add(`${k}: dead after ten years`, s.guard!.dead - late[1]); add(`${k}: burnt after ten years`, s.guard!.burnt - late[2]); for (const [id, n] of loads) if (id > late[3]) add(`${k}: lifted after ten years`, n); }
     add(`${k}: played`);
     if (s.status !== 'active') add(`${k}: lost`);
     add(`${k}: households`, homesIn(s));
@@ -174,7 +217,7 @@ function ways(n: number): void {
       add(`${k}: dead`, s.guard.dead); add(`${k}: burnt`, s.guard.burnt);
       for (const n of loads.values()) lifted += n;
       add(`${k}: lifted`, lifted); add(`${k}: warning`, warn); add(`${k}: warned`, had); add(`${k}: practice`, s.guard.practice);
-      add(`${k}: paid for war`, s.purse.war); add(`${k}: hearts`, meanHeart(s));
+      add(`${k}: man-looks after ten years`, called); add(`${k}: paid for war`, s.purse.war); add(`${k}: hearts`, meanHeart(s));
     }
     add(`${k}: standing`, s.realm!.standing);
     if (s.buildings.some(b => b.kind === 'pele' && b.up)) add(`${k}: towers`);
@@ -191,6 +234,7 @@ else if (args[0] === '--sum' || args.includes('--sum')) {
   else if (mode === 'raids') raids(n);
   else if (mode === 'valleys') valleys(n);
   else if (mode === 'ways') ways(n);
-  else { console.log('harvest, raids, valleys or ways?'); process.exit(1); }
+  else if (mode === 'answers') answers(n);
+  else { console.log('harvest, raids, valleys, ways or answers?'); process.exit(1); }
   console.log(JSON.stringify(sums));
 }

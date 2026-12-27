@@ -94,9 +94,11 @@ export const DRIVEN_IN = 450;
 export const BEAST_TICKS = 170;
 /** A beacon alight so many ticks tells raiders they are looked for. Where the dale could put enough men in their way to turn them back, so many in a hundred do not wait to see it done. */
 export const LOOKED_FOR = 240;
-export const THINK_AGAIN = 60;
+export const THINK_AGAIN = 70;
 /** Raiders come for stock and not for a battle: they go home from anything stronger than this many hundredths of themselves. */
 export const NERVE = 175;
+/** What is called against them where there is time to call it: enough to be let alone. */
+export const PLENTY = 180;
 /** With a tower to go to, men stand only when they are so many hundredths of what is coming. Without one, when they are its match. */
 export const STAND_AT = 120;
 /** A neighbour with no tower turns out for his own byre against rather more than himself. Yours do not, unasked: that is for you to say. */
