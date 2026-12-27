@@ -165,9 +165,9 @@ export class Hands {
 }
 
 let one: Hands | null = null;
-/** The page's own. A small screen is a phone, with less memory to give to each of them. */
+/** The page's own, one fewer than would leave the page alone on its processor: the browser wants one too, to put the picture on the screen, and where it has none every frame waits. A small screen is a phone, with less memory to give to each of them. */
 export function hands(): Hands {
-  return (one ??= new Hands(Math.max(1, Math.min(small() ? 2 : 3, (navigator.hardwareConcurrency || 2) - 1))));
+  return (one ??= new Hands(Math.max(1, Math.min(small() ? 2 : 3, (navigator.hardwareConcurrency || 2) - 2))));
 }
 export function dismiss(): void { one?.close(); one = null; }
 export const small = (): boolean => Math.min(window.innerWidth, window.innerHeight) < 600;
