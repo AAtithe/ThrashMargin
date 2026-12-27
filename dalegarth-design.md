@@ -908,3 +908,8 @@ The rules are in `src/sim/war*.ts` behind `war.ts`; the screens in `War.tsx`, `F
 
 Known weaknesses: for a house already strong a beacon hardly shows. A raid's odds are a little generous in the middle (24 told came to 17). "Shut up" is weaker than "stand" once there is a tower, and is still what the first tower sets. The prepared
 house lost 13 dales of 150 on Gentle against the careless one's 9, and nobody has found out why. A melee with many horse still overlaps. The dead are kept by the picture only, and are gone after a reload.
+
+### 2026-12-27: pause as Fireline has it
+
+Pause is a switch of its own beside the three paces (P, or Space), and keeps the pace chosen. A banner says so, with Resume, the reeve's account and Save and leave, and the map stays live under it: building, paths and orders all work while time stands still.
+Pausing keeps the dale, and leaving the tab pauses it. The banner stands aside for placing, for the guided start and, on a phone, for any open panel.

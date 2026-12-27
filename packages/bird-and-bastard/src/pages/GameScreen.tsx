@@ -44,7 +44,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-const SPEEDS = [{ label: 'Pause', x: 0 }, { label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
+const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
 
 export default function GameScreen() {
   const { id } = useParams<{ id: string }>();
@@ -76,7 +76,9 @@ export default function GameScreen() {
 }
 
 function Game({ state, dispatch, saveError, save, leave }: { state: GameState; dispatch: (a: GameAction) => void; saveError: string | null; save: () => void; leave: () => void }) {
-  const [speed, setSpeed] = useState(state.tick === 0 ? 1 : 0);
+  // Pausing keeps the pace chosen, as Fireline's does: resume, and the clock goes on as fast as it was. A dale opened again waits for you.
+  const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(state.tick > 0);
   const [picked, setPicked] = useState<Picked>(null);
   const [view, setView] = useState<View>('dale');
   // One panel at a time beside the rail: a group of the build list by name, the manor or the valley.
@@ -118,7 +120,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
-  running.current.x = held ? 0 : speed;
+  running.current.x = held || paused ? 0 : speed;
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
@@ -332,13 +334,29 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, select, textarea')) return;
       if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (account) setAccount(false); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
-      if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setSpeed(x => (x ? 0 : 1)); }
+      if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) { e.preventDefault(); setPaused(p => !p); }
+      if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) setPaused(p => !p);
       if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
       if (e.key.toLowerCase() === 'g' && latest.current.guard) toggle('guard');
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [placing, from, posting, panel, group, charted, account, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The dale is kept when the clock is stopped, and the clock is stopped when nobody is looking.
+  const keeping = useRef(save);
+  keeping.current = save;
+  useEffect(() => {
+    if (!paused) return;
+    // A moment after, so that the last ticks handed to the rules are in what is kept.
+    const t = window.setTimeout(() => keeping.current(), 120);
+    return () => window.clearTimeout(t);
+  }, [paused]);
+  useEffect(() => {
+    const hide = () => { if (document.visibilityState === 'hidden') setPaused(true); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
 
   const overlay: Overlay = { view, picked, placing, from, way, hover, posting };
   const all = totalHands(state);
@@ -347,7 +365,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const silver = useCountUp(state.silver, 500);
   const shown = !narrow || sheet || (tour !== null && STEPS[tour].id === 'ask');
   const openGroup = groupsOpen(state).find(g => g.id === group) ?? groupsOpen(state)[0];
-  const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setTour(0); };
+  /** The paused card stands aside for whatever else has the top of the map, and for a panel or sheet on a phone. */
+  const resting = paused && !held && !over && tour === null && !placing && from === null && !posting && !(narrow && (panel || sheet || charted));
+  const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setPaused(false); setTour(0); };
   const keep = () => { save(); say(saveError ?? 'Saving the dale as it stands.'); };
   const radar = <Radar state={state} dale={dale as RefObject<RadarView | null>} />;
   const foot = (
@@ -379,9 +399,13 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         <div className="bb-speed" role="group" aria-label="Speed" data-testid="speed">
           {SPEEDS.map(v => (
             <Button key={v.label} size="small" aria-label={v.label} aria-pressed={speed === v.x} onClick={() => setSpeed(v.x)}>
-              {narrow ? <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{v.x === 0 ? <path d="M6 1h3.5v12H6zM12.5 1H16v12h-3.5z" /> : v.x === 1 ? <path d="m7 1 9 6-9 6z" /> : v.x === 2 ? <path d="m3 1 8 6-8 6zM11 1l8 6-8 6z" /> : <path d="m0 2 7 5-7 5zM7.5 2l7 5-7 5zM15 2l7 5-7 5z" />}</svg> : v.label}
+              {narrow ? <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{v.x === 1 ? <path d="m7 1 9 6-9 6z" /> : v.x === 2 ? <path d="m3 1 8 6-8 6zM11 1l8 6-8 6z" /> : <path d="m0 2 7 5-7 5zM7.5 2l7 5-7 5zM15 2l7 5-7 5z" />}</svg> : v.label}
             </Button>
           ))}
+          <Button size="small" className="bb-pause" data-on={paused ? '' : undefined} aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume (P)' : 'Pause (P)'} data-testid="pause" onClick={() => setPaused(p => !p)}>
+            <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{paused && !narrow ? <path d="m7 1 9 6-9 6z" /> : <path d="M6 1h3.5v12H6zM12.5 1H16v12h-3.5z" />}</svg>
+            {!narrow && <span>{paused ? 'Resume' : 'Pause'}</span>}
+          </Button>
         </div>
       </header>
       {narrow && saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
@@ -445,6 +469,21 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {from !== null && home && <Button tone="primary" size="small" data-testid="join" onClick={() => layTo(home)}>Join it to the nearest path</Button>}
               <Button tone="quiet" size="small" onClick={stopAiming}>{placing ? 'Cancel' : 'Leave it'}</Button>
             </div>
+          )}
+          {/* A banner and not a scrim: the map stays live, so orders can be given while time stands still. */}
+          {resting && (
+            <section className="bb-paused bb-panel" data-beside={panel ? '' : undefined} aria-label="Paused" data-testid="paused">
+              <svg viewBox="0 0 22 26" width="22" height="26" aria-hidden="true" fill="currentColor"><path d="M2 0h6v26H2zM14 0h6v26h-6z" /></svg>
+              <div role="status">
+                <h2>Paused</h2>
+                <p>{saveError ? 'Time is holding, but the dale could not be saved.' : 'Time is holding and the dale is kept as it stands.'}<span> Build, lead paths and give orders, then resume.</span></p>
+              </div>
+              <div className="bb-paused-acts">
+                <Button tone="primary" size="small" onClick={() => setPaused(false)} data-testid="resume">Resume <kbd>P</kbd></Button>
+                {state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)}>The reeve’s account</Button>}
+                <Button size="small" onClick={leave}>Save and leave</Button>
+              </div>
+            </section>
           )}
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
@@ -516,7 +555,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <tbody>{goodsSeen(state).map(g => { const b = state.book[g]; return <tr key={g}><td>{GOOD_NAME[g]}</td><td>{b.open}</td><td>{b.made}</td>{state.setup.manor && <td>{b.in}</td>}<td>{b.used}</td>{state.setup.manor && <td>{b.sold}</td>}<td>{b.open + b.made + b.in - b.used - b.sold}</td></tr>; })}</tbody>
             </table>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {state.result !== 'lost' && <Button tone="primary" onClick={() => { setClosed(true); dispatch({ type: 'CONTINUE' }); setSpeed(0); }}>Carry on in this dale</Button>}
+              {state.result !== 'lost' && <Button tone="primary" onClick={() => { setClosed(true); dispatch({ type: 'CONTINUE' }); setPaused(true); }}>Carry on in this dale</Button>}
               <Button tone={state.result === 'lost' ? 'primary' : 'default'} onClick={leave}>Your dales</Button>
               {state.result === 'lost' && <Button onClick={() => setClosed(true)}>Look at the dale</Button>}
             </div>
