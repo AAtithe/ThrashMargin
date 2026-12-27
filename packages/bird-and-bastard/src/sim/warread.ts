@@ -218,12 +218,12 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
     const theirs = Math.floor((strengthOf(s, house, g, door) * (warned ? 100 + CHOSEN : 100)) / 100);
     if (!count(g)) return tower && aim !== 'siege' && covered(shut, b.node) ? (prizes(shut, aim, men).length ? 45 : 10) : 92;
     if (theirs * 100 > at * NERVE) return 0;
-    return Math.floor(chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) }) * 7 / 8);
+    return Math.floor(chance({ men, at, bows: strengthOf(s, 0, { ...noMen(), bow: men.bow }, door) }, { men: g, at: theirs, bows: strengthOf(s, house, { ...noMen(), bow: g.bow }, door) }) * 9 / 10);
   };
   // They cannot stand in the way of what they have not seen, and men take time to come in from their work. Near the edge of
   // their land a band is at the door before anybody is called; a little farther in, some of the goods are gone by then.
   const late = left < LATE && !count(d.guard.men);
-  const before = left < 30 + muster(s, d, door) ? 15 : 4;
+  const before = left < 30 + muster(s, d, door) ? 16 : 6;
   const guard = late ? noMen() : would(d);
   const more = would({ ...d, buildings: d.buildings.map((x, i) => (i ? x : { ...x, stock: { ...x.stock, timber: x.stock.timber + 5, arms: x.stock.arms + 1 } })) });
   let odds = Math.floor((odd(guard) * 65 + odd(late ? guard : more) * 35) / 100);
