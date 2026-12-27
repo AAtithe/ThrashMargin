@@ -96,6 +96,8 @@ export const BEAST_TICKS = 170;
 export const NERVE = 175;
 /** With a tower to go to, men stand only when they are so many hundredths of what is coming. Without one, when they are its match. */
 export const STAND_AT = 120;
+/** A neighbour with no tower turns out for his own byre against rather more than himself. Yours do not, unasked: that is for you to say. */
+export const TURN_OUT = 80;
 /** Riders who burn when they have taken what they came for, in a hundred. */
 export const TORCHES = 40;
 /** Men at a post step out to meet whoever comes within so many steps. */

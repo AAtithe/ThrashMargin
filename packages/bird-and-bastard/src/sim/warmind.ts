@@ -6,7 +6,7 @@ import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { ALL_QUIET, MEN_A_LOAD, count, STAND_AT, noMen } from './warrules';
+import { ALL_QUIET, MEN_A_LOAD, count, STAND_AT, TURN_OUT, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
@@ -125,7 +125,7 @@ function answer(t: Turn, i: Side, b: Band): void {
   // Men are not called from their work to stand about: when they are wanted, and a little over, and not the moment a beacon is lit.
   const wanted = 30 + muster(s, d, post) + IN_HAND;
   if (b.stage === 'out' && ticksLeft(s, b) > wanted) return;
-  const stand = have * 100 >= foe * (towers(d).length ? STAND_AT : 100) && count(men) >= 2 && !late;
+  const stand = have * 100 >= foe * (towers(d).length ? STAND_AT : i > 0 ? TURN_OUT : 100) && count(men) >= 2 && !late;
   if (!stand) { if (i > 0 || towers(d).length) shut(); return; }
   const y = t.dale(i);
   callUp(y, men, null);

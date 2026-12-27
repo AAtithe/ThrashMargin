@@ -15,7 +15,7 @@ import { afield, bandName, breaks, fallen, heads, HEART_LOST, kindName, nodeOf, 
 import { enough, ticksLeft } from './warmind';
 import { owedTo } from './warpeace';
 import { doorAt, sees, sightOf, ticksOf, wayFor } from './warroad';
-import { FAVOUR, GATHER_TICKS, HEAT, NERVE, PAY, STAND_AT, STANDING, count, isTower, noMen } from './warrules';
+import { FAVOUR, GATHER_TICKS, HEAT, NERVE, PAY, STAND_AT, TURN_OUT, STANDING, count, isTower, noMen } from './warrules';
 import type { Band, BandAim, GameState, Good, Kind, Men } from './types';
 
 const whole = (m: Men): boolean => !!m && typeof m === 'object' && [m.bill, m.bow, m.horse].every(n => Number.isInteger(n) && n >= 0 && n <= 999);
@@ -208,7 +208,7 @@ export function raidForecast(s: GameState, house: number, target: number, men: M
   const would = (x: GameState): Men => {
     if (count(x.guard!.men)) return x.guard!.men;
     const all = enough(s, house, x, Math.floor((at * 15) / 10), door);
-    return strengthOf(s, house, all, door) * 100 >= at * (tower ? STAND_AT : 100) && count(all) >= 2 ? all : noMen();
+    return strengthOf(s, house, all, door) * 100 >= at * (tower ? STAND_AT : TURN_OUT) && count(all) >= 2 ? all : noMen();
   };
   const against = (g: Men): number => {
     const theirs = strengthOf(s, house, g, door);
