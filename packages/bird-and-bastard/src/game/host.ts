@@ -6,7 +6,7 @@
  * next place and does not jump there, and who has fallen, so that he lies where he fell. With motion off, everybody is
  * simply where he should be.
  */
-import { MUSTER, count, isTower, roomIn } from '../sim/warrules';
+import { MUSTER, NEVER_BURNT, count, isTower, roomIn } from '../sim/warrules';
 import { network, walkByRoad } from '../sim/route';
 import { GOODS, RULES } from '../sim/rules';
 import type { Arm, Band, Building, Fight, GameState, Good, Men, Siege } from '../sim/types';
@@ -114,7 +114,7 @@ export class Hosts {
   /** How far a building has burnt, 0 to 1, and whether anybody is still at it. */
   alight(s: GameState, house: number, b: Building, clock: number): number {
     if (b.up) {
-      const band = s.war?.bands.find(q => q.stage === 'work' && q.aim === 'burn' && q.against === house && q.target === b.id);
+      const band = s.war?.bands.find(q => q.stage === 'work' && fires(q, b) && q.against === house && q.target === b.id);
       return band ? clamp(((clock - band.t0) / Math.max(1, band.t1 - band.t0) - 0.14) / 0.6) : 0;
     }
     return !b.mason && b.masonAt > 0 ? clamp(1 - (clock - b.masonAt - 20) / BURNS) : 0;
@@ -262,8 +262,8 @@ export class Hosts {
   private column(c: Muster, b: Band, h: Host, house: number, line: Line, far: number, going: boolean): void {
     const { t } = c;
     const long = line.far[line.far.length - 1] ?? 0;
-    const herd = b.stage === 'home' ? Math.min(14, b.beasts) : 0;
-    const loads = b.stage === 'home' ? b.loot.flatMap(([g, n]) => Array<Good>(Math.min(12, n)).fill(g)) : [];
+    const herd = Math.min(14, b.beasts);
+    const loads = b.loot.flatMap(([g, n]) => Array<Good>(Math.min(12, n)).fill(g));
     const riders = h.men.filter(m => m.arm === 'horse' && !m.to).length;
     const foot = h.men.filter(m => !m.to).length - riders;
     const wide = foot > 12 ? 3 : 2;
@@ -443,7 +443,7 @@ export class Hosts {
     // How far before its middle the ground is clear of it.
     const fore = hall ? 66 : 25;
     const k = clamp((clock - b.t0) / Math.max(1, b.t1 - b.t0));
-    const burn = b.aim === 'burn';
+    const burn = fires(b, x);
     const goods = GOODS.filter(g => x.stock[g] > 0 && g !== 'peat' && g !== 'stone' && g !== 'timber');
     const herd = !burn && (x.kind === 'vaccary' || x.kind === 'sheepfold') ? Math.min(10, 2 + x.level * 2) : 0;
     const heap: P2 = [bx - (hall ? 46 : w + 20), by + fore + (hall ? 34 : 9)];
@@ -484,6 +484,13 @@ export class Hosts {
     for (let i = 0; i < Math.min(6, down); i++) { const [x0, y0] = [bx + w + 26 + (i % 3) * 19, by + 6 + Math.floor(i / 3) * 21]; const y = this.high(x0, y0); if (c.seen(x0, y)) c.beasts.push({ kind: 'pony', x: x0, y, d: y0 + 3, id: b.id * 7 + i, roam: 0.15, t: t + i * 3 }); }
     const out = goods.length ? Math.floor(Math.max(0, k - 0.2) * 9) : 0;
     if (out > 0) { const p = c.heap(Array.from({ length: out }, (_, i) => goods[i % goods.length])); const y = this.high(...heap); if (p && c.seen(heap[0], y)) { layShade(c.h, p, heap[0], y); c.add(heap[1] + 4, () => lay(c.g, p, heap[0], y)); } }
+    // What they have driven off already waits on the grass while they are at another door.
+    for (let i = 0; i < Math.min(12, b.beasts); i++) {
+      const id = b.id * 37 + 20 + i;
+      const [ex, ey] = [heap[0] - 44 - (i % 4) * 18 + hash(id, 6) * 8, heap[1] + 20 + Math.floor(i / 4) * 15 + hash(id, 7) * 5];
+      const y = this.high(ex, ey);
+      if (c.seen(ex, y)) c.beasts.push({ kind: h.prey, x: ex, y, d: ey + 2, id, t, roam: 0.3 });
+    }
     for (let i = 0; i < herd; i++) {
       // Turned out of the yard one after another, and held together on the grass.
       const u = clamp((k - 0.12 - i * 0.055) / 0.3);
@@ -676,7 +683,7 @@ export class Hosts {
     c.add(y - 2, () => { g.save(); drawPole(g, x, py, 37); banner(g, { t: 'banner', x: x + 0.6, y: py - 36, s: 0.66 }, { on: true, t, season: c.season, wind: wind(t, x, py), house }); g.restore(); });
   }
 
-  /** As many as there is room for make for the tower by the paths, the nearest first, driving what they can before them. The rest bar their own doors. */
+  /** As many as there is room for make for the tower by the paths, the nearest first, driving what they can before them. The rest make off for the woods. */
   private refuge(c: Muster, d: GameState): void {
     const to = this.gate(d);
     const tower = d.buildings.filter(isTower).sort((p, q) => q.level - p.level || Number(q.kind === 'pele') - Number(p.kind === 'pele'))[0];
@@ -688,7 +695,20 @@ export class Hosts {
       if (this.runners.length > 70 || far(b) > 900) break;
       const lives = b.kind === 'cottage' && b.adults > 0;
       const herd = b.kind === 'vaccary' || b.kind === 'sheepfold';
-      if (lives) { if (room < b.adults) continue; room -= b.adults; } else if (!herd) continue;
+      if (lives && room < b.adults) {
+        // No room: away from the tower and whoever is coming to it, to the first dry ground clear of everybody's yard.
+        const [x0, y0] = this.ground.flat(b.node);
+        const a0 = Math.atan2(y0 - to[1], x0 - to[0]);
+        for (const k of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+          const p: P2 = [x0 + Math.cos(a0 + k) * 170, y0 + Math.sin(a0 + k) * 125];
+          const wet = [0.4, 0.7, 1].some(u => this.ground.isWater(x0 + (p[0] - x0) * u, y0 + (p[1] - y0) * u));
+          if (wet || this.walls.at.some(([wx, wy, w, h]) => Math.hypot((p[0] - wx) / w, (p[1] - wy) / h) < 1.1)) continue;
+          for (const [n, as] of [[0, 'wife'], [1, 'man']] as const) this.runners.push({ x: x0 + 5 + n * 9, y: y0 + 25 + n * 3, to: [p[0] + n * 9, p[1] + n * 5], way: [], at: 0, lift: 0, id: b.id * 9 + n, as, a: a0 + k, walk: 0, pace: 0, v: 0, stretch: 1, rush: 0, wait: c.t + n * 0.4 + hash(b.id, 4) * 1.6 });
+          break;
+        }
+        continue;
+      }
+      if (lives) room -= b.adults; else if (!herd) continue;
       const path = walkByRoad(net, b.flag, tower.flag);
       if (!path || path.length > 60) continue;
       const l = this.ways.line(path);
@@ -868,6 +888,8 @@ export class Hosts {
     }
   }
 }
+/** Whether this door is one they fire: the first two, of a band that came to burn, and never stone (warfare.ts, work). */
+export const fires = (b: Pick<Band, 'aim' | 'been'>, at: Building | undefined): boolean => b.aim === 'burn' && (b.been?.length ?? 0) < 2 && !!at && !NEVER_BURNT.includes(at.kind);
 const ORDER: Record<Arm, number> = { horse: 0, bill: 1, bow: 2 };
 /** Ticks the dead lie on the field, and a building goes on burning once it is down. */
 const LIES = 420;

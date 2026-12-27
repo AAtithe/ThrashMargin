@@ -16,7 +16,7 @@ import { AccountSheet, ManorPanel } from '../components/Manor';
 import { ValleyPanel } from '../components/Valley';
 import { GuardPanel, Reckoning, WarStrip, onPlace, placeAt, useAlarms } from '../components/War';
 import { bandNode, upper } from '../components/warwords';
-import { count, grown, room, underArms, wouldSee } from '../sim/war';
+import { sheltered, underArms, wouldSee } from '../sim/war';
 import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
@@ -526,13 +526,6 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={setTour} hidden={choice || over || account} />
     </div>
   );
-}
-
-/** Grown people of the dale within the gates, and those there was no room for. Men abroad are neither. */
-function sheltered(s: GameState): { within: number; without: number } {
-  const all = grown(s) - count(s.guard!.away);
-  const within = Math.min(all, room(s));
-  return { within, without: all - within };
 }
 
 /** Where the ring goes: with the band, for as long as it is abroad. */

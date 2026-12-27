@@ -41,7 +41,7 @@ export function Feed({ state: s, most, fresh = SEASON }: { state: GameState; mos
 }
 
 /** The dale's hands as a row of cells: one each while they fit, then each stands for its share. */
-export function Hands({ busy, all, arms = 0, shut = null }: { busy: number; all: number; /** The gates are shut: how many grown people are within, and how many there was no room for. */ shut?: { within: number; without: number } | null; /** Men under arms, who are not among the hands. */ arms?: number }) {
+export function Hands({ busy, all, arms = 0, shut = null }: { busy: number; all: number; /** The gates are shut: how many grown people are within, and how many found no room and took to the woods. */ shut?: { within: number; without: number } | null; /** Men under arms, who are not among the hands. */ arms?: number }) {
   const cells = Math.min(all, 24);
   const lit = all ? Math.round((busy / all) * cells) : 0;
   return (
@@ -49,7 +49,7 @@ export function Hands({ busy, all, arms = 0, shut = null }: { busy: number; all:
       <h3>Hands</h3>
       <div className="bb-cells" aria-hidden="true">{Array.from({ length: cells }, (_, i) => <i key={i} data-on={i < lit ? '' : undefined} />)}</div>
       <p data-testid="hands">{shut ? 'Nobody at work' : `${busy} of ${all} at work`}</p>
-      {shut && <p data-testid="within">{shut.without ? `${shut.within} in the tower, ${shut.without} with no room` : 'All in the tower'}</p>}
+      {shut && <p data-testid="within">{shut.without ? `${shut.within} in the tower, ${shut.without} in the woods` : 'All in the tower'}</p>}
       {arms > 0 && <p data-testid="under-arms">{arms} under arms</p>}
     </div>
   );
