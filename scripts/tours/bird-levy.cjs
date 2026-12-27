@@ -188,6 +188,9 @@ async function runOne(browser, run) {
         if (await offer.count()) await fail('offered over a tale nobody had read');
         await tale.click();
       }
+      // Beside a word that people will go hungry or cold it waits: that is put off first, as a player would.
+      const grave = page.locator('[data-testid="advice"][data-grade="danger"] [data-testid="advice-later"]');
+      for (let i = 0; i < 4 && !(await offer.waitFor({ timeout: i ? 5000 : 3500 }).then(() => true, () => false)); i++) if (await grave.count()) await grave.click();
       await offer.waitFor({ timeout: 9000 });
       if (await page.locator(CARD).count()) await fail('a card stood beside the offer');
       if (SHOTS) await page.screenshot({ path: path.join(OUT, `${run.name}-0-offer.png`) });

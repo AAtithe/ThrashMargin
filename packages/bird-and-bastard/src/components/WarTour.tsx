@@ -230,7 +230,7 @@ const boxOf = (e: Element): Rect => { const r = e.getBoundingClientRect(); retur
 export function WarTour({ hold, lesson, guard, pressing, ...screen }: WarTourScreen & {
   /** The clock waits while this is true. */
   hold: (on: boolean) => void;
-  /** The console has something to say that cannot wait: a lesson can. */
+  /** The console beside the map says that people will go hungry or cold: a lesson can wait. */
   pressing: boolean;
   /** Counts up each time it is asked for from the Guard panel. */
   lesson: number;

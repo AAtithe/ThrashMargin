@@ -591,7 +591,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </Card>
         </div>
       )}
-      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} pressing={pressing} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
+      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={choice || account || told || over || paused || tour !== null || !!trouble || !!placing || posting || from !== null} pressing={pressing && !narrow} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
       <Sound state={state} dale={dale} still={held || paused} pace={speed} />
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={onStep} hidden={choice || over || account || !guiding} />
     </div>
