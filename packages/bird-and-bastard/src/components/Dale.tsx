@@ -32,6 +32,8 @@ const BESIDE = 0.5;
 const SLIP = 6;
 /** Milliseconds to travel to a place that has been asked for. */
 const TRAVEL = 300;
+/** Milliseconds without anything moving before the picture is taken to be at rest (ease.ts). */
+const REST = 900;
 interface Cam { x: number; y: number; z: number; set: boolean }
 
 /**
@@ -227,6 +229,8 @@ const Dale = forwardRef<DaleHandle, {
     performance.mark('dale-open');
     let whole: 'none' | 'shown' | 'full' = 'none';
     let faults = 0;
+    let stood = '';
+    let stoodAt = 0;
     let raf = 0;
     let seconds = 7;
     let last = performance.now();
@@ -241,6 +245,10 @@ const Dale = forwardRef<DaleHandle, {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!l.still) seconds += dt;
+      // Where the view was in the frame before, and when it or the time last moved.
+      const here = `${l.clock()}/${cam.current.x}/${cam.current.y}/${cam.current.z}`;
+      if (here !== stood || fingers.current.size) { stood = here; stoodAt = now; }
+      ease.rest = now - stoodAt > REST;
       const { dpr } = ease;
       const w = c.clientWidth;
       const h = c.clientHeight;

@@ -2,11 +2,13 @@
  * How finely the dale is drawn on a sharp screen that cannot keep up. It goes by the time from one frame to the next, as
  * it is seen, over a few seconds at once, and by how much of that the page itself was at work: where the page is what is
  * slow the smallest things are left out, and where it is the laying of so many points, there are fewer of them. It comes
- * down a step soon and goes up again late, and never while a hand is on the map. A machine that keeps up is never touched,
+ * down a step soon and goes up again late, and never while a hand is on the map. It is never fewer than three points to two
+ * pixels, which is as few as cannot be seen, and at rest, with time and the view both standing, there are always as many as
+ * there can be. A machine that keeps up is never touched,
  * nor a screen with one point to each pixel: everything would only be blurred.
  */
 /** Points of the picture to each pixel of the page. */
-const POINTS = [2, 1.5, 1.25, 1];
+const POINTS = [2, 1.5];
 /** Frames slower than this (in milliseconds, the middle one of a second and a half) are too slow, and quicker than this leaves room for more. */
 const SLOW = 36;
 const QUICK = 21;
@@ -35,15 +37,18 @@ export class Ease {
   private painting = -1;
   private readonly sharp = window.devicePixelRatio || 1;
 
-  get dpr(): number { return Math.min(this.sharp, Math.max(1, POINTS[this.fewer])); }
+  /** Nothing has moved for a while, so that it does not matter how long a frame takes. */
+  rest = false;
+
+  get dpr(): number { return Math.min(this.sharp, POINTS[this.rest ? 0 : this.fewer]); }
   /** Whether the smallest things are left out: a face, a blade of corn. */
-  get plain(): boolean { return this.spare; }
+  get plain(): boolean { return this.spare && !this.rest; }
 
   /** After each frame: how long since the last, how much of it the page was at work, whether this is a good moment to change anything, and whether pictures are still being painted for the view. */
   took(now: number, gap: number, work: number, free: boolean, painting: boolean): void {
     if (!painting) this.painting = -1; else if (this.painting < 0) this.painting = now;
     // A tab that was away, or the first frames of all.
-    if (gap > 1500 || this.sharp <= 1 || (painting && now - this.painting < PAINTING)) { this.gaps = []; this.works = []; this.since = now; return; }
+    if (gap > 1500 || this.sharp <= 1 || this.rest || (painting && now - this.painting < PAINTING)) { this.gaps = []; this.works = []; this.since = now; return; }
     this.gaps.push(gap);
     this.works.push(work);
     if (this.gaps.length > 240) { this.gaps.shift(); this.works.shift(); }
