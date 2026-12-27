@@ -1140,11 +1140,13 @@ section('war: every answer has its reason', () => {
   const byre = p.buildings[p.buildings.length - 1];
   if (byre.kind !== 'vaccary') { check(false, 'there is a vaccary'); return; }
   Object.assign(byre, { up: true, done: 0, due: -1 });
-  const had = (posture: 'hide' | 'stand', shut: boolean) => takings({ ...s, guard: { ...s.guard!, posture, shut } }, { ...byre, fire: 0 }, 12).beasts;
+  const had = (posture: 'hide' | 'stand', shut: boolean) => takings({ ...s, guard: { ...s.guard!, posture, shut, stowed: posture === 'hide' } }, { ...byre, fire: 0 }, 12).beasts;
   check(had('hide', true) === 0, 'those told to shut up have their beasts in before they bar the gate');
   const full = s.buildings[0];
-  check(takings({ ...s, guard: { ...s.guard!, posture: 'hide', shut: true } }, full, 12).loot.length === 0 && takings(s, full, 12).loot.length > 0, 'and whatever can be carried');
+  check(takings({ ...s, guard: { ...s.guard!, shut: true, stowed: true } }, full, 12).loot.length === 0 && takings(s, full, 12).loot.length > 0, 'and whatever can be carried');
   check(had('stand', true) > 0 && had('hide', false) > 0, 'those who meant to stand, and those whose gates are open, have not');
+  const by = processAction(s, { type: 'SHUT', shut: true });
+  check(by.guard!.stowed === true && takings(by, by.buildings[0], 12).loot.length === 0, 'and so have those shut up by your own word');
   const t = processAction(p, { type: 'POSTURE', posture: 'hide' });
   const came = until(ridersAt(t, 8, 'lift', byre), y => y.guard!.shut || !y.war!.bands.length, 2500, 'they come to a shut gate');
   check(came.guard!.shut && /whatever could be carried is under the roof/.test(came.news.map(n => n.text).join()), 'and it says so');

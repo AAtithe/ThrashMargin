@@ -18,7 +18,7 @@ import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './wa
 import { judgedAt, settleUp, shake } from './warpeace';
 import { anyone, termsOf } from './warread';
 import { doorAt, wayFor } from './warroad';
-import { NEVER_BURNT, PERCY_FEE, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
+import { NEVER_BURNT, PERCY_FEE, STOWED, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
 import type { Feud, GameAction, GameState, Men, Siege } from './types';
 
 export { ARMS_KINDS, ARM_NAME, FIGHT_ROUND, RIDERS, WAR_LOOK, count, isTower, noMen, roomIn } from './warrules';
@@ -181,7 +181,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
     }
     case 'POSTURE': g.posture = a.posture; return;
     case 'SHUT':
-      if (a.shut) { shutUp(s, w0(s)); tell(s, `${sheltered(s).says} Nothing is worked until they open.`); } else { g.shut = false; tell(s, 'The gates are opened, and everybody goes back to work.'); }
+      if (a.shut) { const stow = !s.war!.bands.some(b => b.against === 0 && b.stage === 'work'); shutUp(s, w0(s), stow); tell(s, `${sheltered(s).says}${stow ? STOWED : ''} Nothing is worked until they open.`); } else { g.shut = false; tell(s, 'The gates are opened, and everybody goes back to work.'); }
       return;
     case 'RAID': sendBand(t, 0, a.house, a.aim, a.men, a.target); tell(s, `${count(a.men) === 1 ? 'One man gathers' : `${count(a.men)} men gather`} at the hall, to go against ${the(s, a.house)}.`); return;
     case 'CHASE': { const b = t.w.bands.find(x => x.id === a.band)!; sendBand(t, 0, b.side, 'chase', a.men, b.id); tell(s, `${count(a.men) === 1 ? 'One man goes' : `${count(a.men)} men go`} after them.`); return; }

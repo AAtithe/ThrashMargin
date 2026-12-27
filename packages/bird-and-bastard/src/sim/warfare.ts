@@ -258,11 +258,11 @@ export function prizes(d: GameState, aim: BandAim, men: number, been: readonly n
   return out.sort((p, q) => q.worth - p.worth || p.b.id - q.b.id);
 }
 /**
- * Told to shut up when raiders are seen, people have their beasts in the barmkin and whatever can be carried in the tower
+ * Told to shut up when raiders are seen, or shut up by your word before anybody is at the door, people have their beasts in the barmkin and whatever can be carried in the tower
  * before they bar the gate: whoever comes to rob finds nothing, and does not stay. What stands outside may still be burnt.
  * Those who meant to stand, and thought better of it at the last, have only themselves in.
  */
-export const penned = (d: GameState): boolean => !!d.guard?.shut && d.guard.posture === 'hide';
+export const penned = (d: GameState): boolean => !!d.guard?.shut && !!d.guard.stowed;
 /** What so many men could carry and drive off from a building: beasts first, then the dearest goods, and never more than half of any. */
 export function takings(d: GameState, b: Building, men: number, driven = false, room = Infinity): { loot: [Good, number][]; beasts: number } {
   let most = penned(d) ? 0 : Math.max(0, Math.min(carries(men), room));

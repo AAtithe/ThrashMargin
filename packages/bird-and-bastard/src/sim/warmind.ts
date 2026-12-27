@@ -6,7 +6,7 @@ import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
 import { nodeOf, paceOf, penned, postOf, sendBand, strengthOf, type Turn } from './warfare';
 import { doorAt, ticksOf } from './warroad';
-import { ALL_QUIET, DRIVEN_IN, MEN_A_LOAD, PLENTY, count, STAND_AT, TURN_OUT, noMen } from './warrules';
+import { ALL_QUIET, DRIVEN_IN, MEN_A_LOAD, PLENTY, count, STAND_AT, STOWED, TURN_OUT, noMen } from './warrules';
 import type { Band, GameState, Men, Side } from './types';
 
 /** People come in when raiders are this near, and no sooner: every tick within is work not done. */
@@ -57,8 +57,6 @@ export const ticksLeft = (s: GameState, b: Band): number =>
 export function mind(t: Turn): void {
   const { s, w } = t;
   for (const i of [0, 1, 2, 3]) {
-    // Shutting up is for you to say: a neighbour stands when he can. (Until 2026-12-28 a first tower set it for him too.)
-    if (i > 0 && t.peek(i).guard?.posture === 'hide') t.dale(i).guard!.posture = 'stand';
     // A tower pulled down, or gone with its manor, is nowhere to go to.
     if (t.peek(i).guard && !towers(t.peek(i)).length && (t.peek(i).guard!.shut || t.peek(i).guard!.posture === 'hide')) {
       const g = t.dale(i).guard!;
@@ -127,8 +125,8 @@ function answer(t: Turn, i: Side, b: Band): void {
   const shut = () => {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
-    shutUp(t.dale(i), true);
-    if (i === 0) tell(s, `${sheltered(t.peek(0)).says}${penned(t.peek(0)) ? ' The beasts are in the yard, and whatever could be carried is under the roof.' : ''}`);
+    shutUp(t.dale(i), true, i === 0 && g.posture === 'hide' && b.stage !== 'work');
+    if (i === 0) tell(s, `${sheltered(t.peek(0)).says}${penned(t.peek(0)) ? STOWED : ''}`);
   };
   if (i === 0 && g.posture === 'hide' && towers(d).length) return shut();
   // Men of yours already under arms stand where you put them, the hall if you have not said.

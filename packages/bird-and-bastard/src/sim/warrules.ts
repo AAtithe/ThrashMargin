@@ -64,6 +64,8 @@ export const reachOf = (b: Building): number => 12 + b.level * 3;
 /** Ticks the gates stay shut after the last raider was seen coming, and how long when nobody was in sight at all. */
 export const ALL_QUIET = 100;
 export const FALSE_ALARM = 400;
+/** Said when they are shut in good time. */
+export const STOWED = ' The beasts are in the yard, and whatever could be carried is under the roof.';
 /** Loads of food carried in when a siege begins, for each level. */
 export const LARDER = 10;
 /** No tower yields sooner than this, however bare it is. */

@@ -429,6 +429,8 @@ export interface Guard {
   posture: Posture;
   /** People and stock are in the tower: nothing is worked while they are. */
   shut: boolean;
+  /** They were shut in good time, with the beasts and whatever could be carried inside. Told of the last time they were shut, and no matter while they are open. */
+  stowed?: boolean;
   /** How well the dale shoots, 0 to 100. It grows by the year at the butts, and never in a hurry. */
   practice: number;
   /** The dead in all, and buildings lost to fire. */
