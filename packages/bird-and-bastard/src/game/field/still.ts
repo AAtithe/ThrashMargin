@@ -1,7 +1,7 @@
 /**
  * All of a field that does not stir: the painted ground, the scrub on it, the grass as it is trodden to earth, the arrows
- * that have come down, and the fallen, who lie where they fell. It is fitted to the screen in tiles (plates.ts), and a tile
- * is laid again only when something has changed in it, and then not oftener than every second or two.
+ * that have come down, and the fallen, who lie where they fell. It is fitted to the screen in tiles (plates.ts); prints,
+ * arrows and the fallen are laid on top of the tiles as they come, and a tile is painted afresh only when a tree in it is.
  */
 import type { Hands } from '../hands';
 import { SHADE_ALPHA, stream } from '../kit';
@@ -19,26 +19,41 @@ import type { Down } from './ranks';
 
 /** The world is a quarter of its size on the sheet that keeps where feet have been. */
 const TREAD = 4;
-/** Pixels of the ground to a square that is looked at by itself for whether anything has changed. */
+/** Pixels of the ground to a square that is looked at by itself for whether what grows in it has changed. */
 const CELL = 192;
-/** Seconds between one laying of a square and the next. */
-const AGAIN = 2.2;
+/** Seconds between one laying of what has come down and the next. */
+const AGAIN = 1.4;
+/** Pixels to a small square of worn ground, how often it can be trodden, and how much of the bare earth shows. */
+const BARE = 14;
+const MOST = 9;
+const SEEN = 0.55;
 const SETTLED = 1.15;
 
+interface Shaft { x: number; y: number; dx: number }
 interface Lay { body: Painted; shade: Painted | null; res: number; used: number }
 export class Still {
   readonly store: GroundStore;
-  private readonly plates = new Plates();
+  private readonly plates = new Plates(true);
   private rest = false;
   private readonly lays = new Map<string, Lay>();
   private readonly tread: CanvasRenderingContext2D;
   private readonly brush: HTMLCanvasElement[] = [];
-  private readonly cells = new Map<number, { n: number; dirty: boolean; at: number }>();
-  private litter: { x: number; y: number; dx: number; laid: boolean; cell: number }[] = [];
+  /** How often what grows in each square has changed. */
+  private readonly cells = new Map<number, number>();
+  private litter: Shaft[] = [];
+  /** Prints and arrows not yet laid. They go down together, a second or two's worth at once, on top of the tiles as they are. */
+  private prints: { x: number; y: number; k: number; hard: boolean }[] = [];
+  private fresh: Shaft[] = [];
+  private at = 0;
+  /** How much each small square of the picture has been trodden: past a point it is as bare as it will be. */
+  private readonly worn: Uint8Array;
+  private readonly across: number;
   private frame = 0;
   private readonly seed: string;
   lacking = 0;
   rough = 0;
+  /** The machine is slow: worn ground is laid again less often. */
+  slow = false;
   /** The trees and hedges that nobody is near, which may be laid down with the ground: whoever has them draws them here. */
   growth: { ready: number; draw: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void } | null = null;
 
@@ -51,6 +66,8 @@ export class Still {
     c.width = Math.ceil(land.ground.w / TREAD);
     c.height = Math.ceil(land.ground.h / TREAD);
     this.tread = c.getContext('2d')!;
+    this.across = Math.ceil(land.ground.w / BARE) + 1;
+    this.worn = new Uint8Array(this.across * (Math.ceil(land.ground.h / BARE) + 1));
     const r = stream(91);
     for (let k = 0; k < 6; k++) {
       // The prints of a few men: specks, no two alike, and not a smear.
@@ -64,33 +81,46 @@ export class Still {
   /** The browser has lost what was painted. Where feet have been is lost with it. */
   afresh(): void { this.store.clear(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); this.rest = false; }
   /** Another battle, or the same one again. */
-  clean(): void { this.tread.clearRect(0, 0, this.tread.canvas.width, this.tread.canvas.height); this.litter = []; this.cells.clear(); this.rest = false; }
+  clean(): void { this.tread.clearRect(0, 0, this.tread.canvas.width, this.tread.canvas.height); this.litter = []; this.fresh = []; this.prints = []; this.worn.fill(0); this.cells.clear(); this.plates.clear(); this.rest = false; }
 
-  private static at(x: number, y: number): number { return Math.floor(y / CELL) * 512 + Math.floor(x / CELL); }
-  private touch(x: number, y: number): number {
-    const k = Still.at(x, y);
-    const c = this.cells.get(k);
-    if (c) c.dirty = true; else this.cells.set(k, { n: 0, dirty: true, at: -9 });
-    return k;
-  }
   /** Feet have been here: a point of the picture. */
   trod(x: number, y: number, id: number, hard: boolean): void {
-    const g = this.tread;
-    g.globalAlpha = hard ? 0.42 : 0.24;
-    g.drawImage(this.brush[id % 6], x / TREAD - 4.5 + ((id >> 3) % 3) - 1, y / TREAD - 3.5);
-    this.touch(x, y);
+    const k = Math.floor(y / BARE) * this.across + Math.floor(x / BARE);
+    if (this.worn[k] >= MOST) return;
+    this.worn[k] += hard ? 2 : 1;
+    this.prints.push({ x: Math.round(x / TREAD - 4.5 + ((id >> 3) % 3) - 1), y: Math.round(y / TREAD - 3.5), k: id % 6, hard });
   }
   /** Something as large as a tree is to be laid here, or taken up. */
   change(x: number, y: number): void {
     const [w, up, low] = TREE_ROOM;
-    for (let j = Math.floor((y - up) / CELL); j * CELL < y + low; j++) for (let i = Math.floor((x - w) / CELL); i * CELL < x + w; i++) { const k = j * 512 + i; const c = this.cells.get(k); if (c) c.n++; else this.cells.set(k, { n: 1, dirty: false, at: -9 }); }
+    for (let j = Math.floor((y - up) / CELL); j * CELL < y + low; j++) for (let i = Math.floor((x - w) / CELL); i * CELL < x + w; i++) { const k = j * 512 + i; this.cells.set(k, (this.cells.get(k) ?? 0) + 1); }
   }
   /** An arrow has come down here, and stays. */
-  stuck(x: number, y: number, dx: number): void {
-    if (this.litter.length > 900) return;
-    this.litter.push({ x, y, dx, laid: false, cell: this.touch(x, y) });
+  stuck(x: number, y: number, dx: number): void { if (this.litter.length + this.fresh.length < 900) this.fresh.push({ x, y, dx }); }
+
+  /** Lay down whatever has come since the last time. */
+  private settle(downs: readonly Down[], t: number, res: number, big: number, scale: number): void {
+    const due = this.prints.length > 1500 || t < this.at || t - this.at > (this.slow ? 3 : AGAIN);
+    // One who has fallen lies with the ground as soon as there is a picture of him that fits.
+    const lain = downs.filter(d => !d.laid && t - d.at > SETTLED && (!res || this.figures.get(d.kit, 'lie', lies(d.face), res)?.res === res));
+    if (!due && !lain.length) return;
+    for (const d of lain) d.laid = true;
+    const prints = due ? this.prints : [];
+    const fresh = due ? this.fresh : [];
+    if (due) { this.at = t; this.prints = []; this.fresh = []; this.litter.push(...fresh); }
+    const { tread } = this;
+    for (const p of prints) { tread.globalAlpha = p.hard ? 0.42 : 0.24; tread.drawImage(this.brush[p.k], p.x, p.y); }
+    if (!res) return;
+    this.plates.more((h, x0, y0, x1, y1) => {
+      for (const p of prints) { const [x, y] = [p.x * TREAD, p.y * TREAD]; if (x > x0 - 40 && x < x1 && y > y0 - 30 && y < y1) { h.globalAlpha = (p.hard ? 0.42 : 0.24) * SEEN; h.drawImage(this.brush[p.k], x, y, 9 * TREAD, 7 * TREAD); } }
+      h.globalAlpha = 1;
+      this.arrows(h, x0, y0, x1, y1, scale, fresh);
+      if (lain.length) this.dead(h, x0, y0, x1, y1, res, big, lain);
+    });
   }
 
+  /** The same, while nothing is being drawn. */
+  lie(downs: readonly Down[], t: number): void { if (this.prints.length > 1500) { this.settle(downs, t, 0, 1, 1); this.plates.clear(); } }
   private lay(cx: number, cy: number, res: number): Lay | null {
     const key = `${res}/${cx}/${cy}`;
     const l = this.lays.get(key);
@@ -118,20 +148,17 @@ export class Still {
       for (let j = Math.max(0, Math.floor(y0 / span)); j * span < y1; j++) for (let i = Math.max(0, Math.floor(x0 / span)); i * span < x1; i++) { const l = this.lay(i, j, lr); s += l ? '1' : '0'; if (l) each(l, i * span, j * span); }
       return s;
     };
-    // What has changed is laid again a square at a time.
-    let given = 0;
-    for (const c of this.cells.values()) if (c.dirty && (t - c.at > AGAIN || t < c.at) && given < 1) { given++; c.dirty = false; c.at = t; c.n++; }
-    for (const d of downs) if (!d.laid && t - d.at > SETTLED) { d.laid = true; const py = this.land.high(d.x, d.y); const c = this.cells.get(this.touch(d.x, py))!; c.n++; }
+    this.settle(downs, t, res, big, scale);
     // The fallen are wanted at just this size before the ground is laid with them.
-    let ready = 0;
-    for (const d of downs) if (d.laid) { const p = this.figures.get(d.kit, 'lie', lies(d.face), res); if (p && p.res === res) ready++; }
+    const wanting = new Set<string>();
+    for (const d of downs) if (d.laid && d.x > L - 40 && d.x < R + 40) { const p = this.figures.get(d.kit, 'lie', lies(d.face), res); if (p?.res !== res) wanting.add(`${d.key}${lies(d.face)}`); }
     const winter = this.land.season === 3;
     const over = (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => {
       h.lineCap = 'round';
       const wide = Math.max(1, 0.8 / scale);
       for (const [c, dy, k] of winter ? [['rgba(74,92,116,.2)', 0, 2.4], ['rgba(255,255,255,.3)', -2, 1.4]] as const : [['rgba(26,34,12,.26)', 0, 2.8], ['rgba(244,234,170,.24)', -2, 1.4]] as const) {
         h.save(); h.translate(0, dy * wide); h.strokeStyle = c; h.lineWidth = k * wide;
-        for (const p of this.land.steps()) h.stroke(p);
+        for (const p of this.land.steps(x0, y0, x1, y1)) h.stroke(p);
         h.restore();
       }
       land(x0, y0, x1, y1, (l, x, y) => { if (l.shade) { h.globalAlpha = SHADE_ALPHA; h.drawImage(l.shade, x, y, span, span); h.globalAlpha = 1; } h.drawImage(l.body, x, y, span, span); });
@@ -139,15 +166,15 @@ export class Still {
       const [a, b] = [Math.max(0, Math.floor(x0 / TREAD) - 1), Math.max(0, Math.floor(y0 / TREAD) - 1)];
       const [w, k] = [Math.min(c.width - a, Math.ceil((x1 - x0) / TREAD) + 3), Math.min(c.height - b, Math.ceil((y1 - y0) / TREAD) + 3)];
       // However many have gone over it, the ground still shows through.
-      if (this.cells.size && w > 0 && k > 0) { h.globalAlpha = 0.5; h.drawImage(c, a, b, w, k, a * TREAD, b * TREAD, w * TREAD, k * TREAD); h.globalAlpha = 1; }
-      this.arrows(h, x0, y0, x1, y1, scale);
+      if (w > 0 && k > 0) { h.globalAlpha = SEEN; h.drawImage(c, a, b, w, k, a * TREAD, b * TREAD, w * TREAD, k * TREAD); h.globalAlpha = 1; }
+      this.arrows(h, x0, y0, x1, y1, scale, this.litter);
       this.dead(h, x0, y0, x1, y1, res, big, downs);
       this.growth?.draw(h, x0, y0, x1, y1);
     };
     const sign = (x0: number, y0: number, x1: number, y1: number) => {
       let s = `${this.store.sign(x0, y0, x1, y1)}${land(x0, y0, x1, y1, () => undefined)}`;
-      for (let j = Math.floor((y0 - 34) / CELL); j * CELL < y1 + 34; j++) for (let i = Math.floor((x0 - 34) / CELL); i * CELL < x1 + 34; i++) { const c = this.cells.get(j * 512 + i); if (c?.n) s += `/${c.n}`; }
-      return `${s}!${ready}!${this.growth?.ready ?? 0}`;
+      for (let j = Math.floor((y0 - 34) / CELL); j * CELL < y1 + 34; j++) for (let i = Math.floor((x0 - 34) / CELL); i * CELL < x1 + 34; i++) { const n = this.cells.get(j * 512 + i); if (n) s += `/${n}`; }
+      return `${s}!${wanting.size}!${this.growth?.ready ?? 0}`;
     };
     const fitted = !moving && g.canvas.width * g.canvas.height < 7e6;
     if (fitted && this.rest && (this.rest = this.store.draw(null, scale, this.land.season, L, T, R, B, moving, small))) {
@@ -160,12 +187,12 @@ export class Still {
     this.lacking += this.store.lacking;
     this.rough = this.store.rough;
   }
-  private arrows(h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, scale: number): void {
-    if (!this.litter.length || scale < 0.3) return;
+  private arrows(h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, scale: number, of: readonly Shaft[]): void {
+    if (!of.length || scale < 0.3) return;
     h.lineCap = 'butt';
     for (const [c, w, n] of [['#4b3a24', 0.95, 7], ['#e9e2cf', 1.25, 2.6]] as const) {
       h.strokeStyle = c; h.lineWidth = w; h.beginPath();
-      for (const a of this.litter) if (a.x > x0 - 10 && a.x < x1 + 10 && a.y > y0 - 4 && a.y < y1 + 12) { const u = 0.5 + hash(Math.round(a.x), 3) * 0.3; h.moveTo(a.x - a.dx * u * 7, a.y - 7 * 0.72); h.lineTo(a.x - a.dx * u * (7 - n), a.y - (7 - n) * 0.72); }
+      for (const a of of) if (a.x > x0 - 10 && a.x < x1 + 10 && a.y > y0 - 4 && a.y < y1 + 12) { const u = 0.5 + hash(Math.round(a.x), 3) * 0.3; h.moveTo(a.x - a.dx * u * 7, a.y - 7 * 0.72); h.lineTo(a.x - a.dx * u * (7 - n), a.y - (7 - n) * 0.72); }
       h.stroke();
     }
   }

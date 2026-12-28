@@ -8,10 +8,12 @@
 <body style="margin:0;overflow:hidden;background:#222"><canvas id="c" style="display:block;width:100vw;height:100vh"></canvas><p id="n" style="position:fixed;right:6px;bottom:0;margin:0;font:13px sans-serif;color:#fff;text-shadow:0 0 3px #000"></p>
 <script type="module">
 import '@fontsource/alegreya-sans/latin-700.css';
+import { Ease } from '/src/game/ease.ts';
 import { FieldPicture } from '/src/game/field/picture.ts';
 import { newField, copyField, fight, giveOrder, orderRefusal } from '/src/sim/battle.ts';
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
-const id = get('field', 'bosworth'), c = document.getElementById('c'), g = c.getContext('2d'), dpr = Math.min(2, devicePixelRatio);
+const id = get('field', 'bosworth'), c = document.getElementById('c'), g = c.getContext('2d', { alpha: false }), sharp = Math.min(2, devicePixelRatio);
+let dpr = sharp;
 await Promise.all([document.fonts.load('700 13px "Alegreya Sans"')]).catch(() => 0);
 const own = get('own', 'bill:36,bow:30,bill:28,horse:20,arms:18').split(',').map((s, i) => { const [arm, n] = s.split(':'); return { id: i + 1, name: ['Boot', 'Ulpha', 'Eskdale Green', 'Wasdale Head', 'Dalegarth', 'Birker', 'Santon', 'Drigg'][i % 8], manor: i, arm, men: +n, went: +n, from: [], fed: 0, forge: 0, gate: 0 }; });
 let f = q.get('file') ? await (await fetch(q.get('file'))).json() : newField(id, { own, seed: +get('seed', 7), difficulty: get('hard', 'fair'), practice: 50, open: false, trust: 60, wind: 90, heart: 70, late: false });
@@ -32,15 +34,19 @@ const ids = k => (q.get(k) ? q.get(k).split(',').map(Number) : []);
 const lead = q.get('lead') ? ids('chosen').map(i => ({ id: i, x: +q.get('lead').split(',')[0], y: +q.get('lead').split(',')[1], hot: !!q.get('hot') })) : [];
 const shown = { chosen: ids('chosen'), over: q.get('over') ? +q.get('over') : null, aiming: !!q.get('aim'), reach: ids('reach'), lead };
 const still = !!q.get('still'), speed = +get('speed', 1), play = !!q.get('play');
+const ease = new Ease(); let work = 0;
 let sec = 100, ahead = 0, last = performance.now(), full = 0, ms = [], quietAt = 0;
 if (get('sound')) { const { FieldNoise } = await import('/src/game/field/noise.ts'); window.__noise = new FieldNoise(p); }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const gone = now - last, dt = Math.min(0.1, gone / 1000); last = now;
+  // As the game does (FieldMap.tsx): fewer points while it cannot keep up. &points=2 holds them.
+  if (play && full && !q.get('points')) { ease.took(now, gone, work, true, !p.whole); if (ease.dpr !== dpr && sharp > 1) { dpr = Math.min(sharp, ease.dpr); c.width = innerWidth * dpr; c.height = innerHeight * dpr; } }
   if (!still) sec += dt;
   if (play && f.won === null && full) { ahead += dt * 10 * speed; if (ahead >= 1) { const n = Math.floor(ahead); ahead -= n; f = copyField(f); fight(f, n); } }
   const a = performance.now();
   p.draw(g, f, cam, W, H, dpr, f.tick + ahead, sec, shown);
+  work = performance.now() - a;
   if (q.get('fps')) { g.getImageData(0, 0, 1, 1); if (full && now - full > 1500) ms.push(performance.now() - a); if (ms.length && ms.length % 60 === 0) { const m = [...ms].sort((x, y) => x - y); document.getElementById('n').textContent = `${ms.length} frames, p50 ${m[m.length >> 1].toFixed(1)}, p95 ${m[Math.floor(m.length * 0.95)].toFixed(1)} ms`; } }
   if (p.full) quietAt ||= now; else quietAt = 0;
   if (quietAt && now - quietAt > 500 && !full) { full = now; if (!q.get('fps')) document.title = 'ok'; }
