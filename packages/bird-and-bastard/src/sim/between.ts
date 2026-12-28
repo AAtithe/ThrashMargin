@@ -51,14 +51,14 @@ export const RATES = {
   /** Households a sound dale has as each chapter opens and as it closes. Between the two dates it is in proportion. */
   fit: [[6, 9], [11, 18], [27, 34], [48, 58], [74, 92], [97, 110], [136, 150]] as readonly (readonly [number, number])[],
   close: 40,
-  /** Increase in a thousand households a year, wherever there is food. */
+  /** Increase in a thousand households a year, wherever there is food. A dale already a quarter over `fit` has the increase of one that size, and no more. */
   natural: 6,
   /** What a policy puts on that over the whole gap, in a thousand, and takes off the chest, in a hundred; of a gap shorter than `whole` years, its part. */
   whole: 10,
   grow: { plant: 160, save: 0, arm: -30 } as Record<Policy, number>,
   spend: { plant: 15, save: 0, arm: 11 } as Record<Policy, number>,
   /** One building in so many goes down a level, or falls, each year. */
-  decay: { plant: 110, save: 28, arm: 110 } as Record<Policy, number>,
+  decay: { plant: 160, save: 70, arm: 160 } as Record<Policy, number>,
   /** Pence a year for every four buildings, for keeping up what is kept up. */
   repair: { plant: 1, save: 0, arm: 1 } as Record<Policy, number>,
   /** The family keeps what was in the chest, and lives on so much in a hundred of whatever a year brings over it. */
@@ -342,7 +342,8 @@ function purseYear(d: GameState, w: Years, i: number, years: number, hungry: num
   michaelmasDues(d);
   for (let q = 0; q < 4; q++) payWages(d);
   if (RATES.repair[policy]) pay(d, 'tools', Math.min(d.silver, (d.buildings.length >> 2) * RATES.repair[policy]));
-  const over = d.silver - w.keep;
+  // Rent for leased land is set aside before anything is lived on.
+  const over = d.silver - w.keep - (d.realm?.leases.reduce((n, x) => n + x.rent, 0) ?? 0);
   if (over > 0) { const lives = Math.floor((over * RATES.living) / 100); pay(d, 'gifts', lives); w.keep += over - lives; }
   // A policy costs a share of the chest, a little every year.
   const part = Math.floor((d.silver * RATES.spend[policy]) / (100 * Math.max(years, RATES.whole)));
@@ -380,7 +381,7 @@ function grow(d: GameState, y: Years, year: number, years: number, hungry: numbe
   for (const b of d.buildings) if (b.homes > 0 && b.adults < b.homes * 2 && dice(d, 3) === 0) b.adults++;
   const h = homesIn(d);
   const fewest = Math.max(0, RATES.fewest - h);
-  if (!hungry && (!d.setup.manor || meanHeart(d) >= 40 || h < 8)) y.due += Math.max(0, h * (RATES.natural + Math.trunc(RATES.grow[y.policy] / Math.max(years, RATES.whole))) + Math.max(0, fitOf(year) - h) * RATES.close);
+  if (!hungry && (!d.setup.manor || meanHeart(d) >= 40 || h < 8)) y.due += Math.max(0, Math.min(h, Math.floor((fitOf(year) * 5) / 4)) * (RATES.natural + Math.trunc(RATES.grow[y.policy] / Math.max(years, RATES.whole))) + Math.max(0, fitOf(year) - h) * RATES.close);
   let come = Math.max(fewest, Math.floor(y.due / 1000));
   y.due = Math.max(0, y.due - come * 1000);
   for (; come > 0; come--) {
@@ -557,7 +558,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
         const need = d.buildings.find(b => b.kind === 'chapel' && b.up && b.level < 2 && d.tier > 0);
         const b = need ?? d.buildings.filter(x => x.up && !NOT_RAISED.includes(x.kind) && x.level < levelCap(d.tier)).sort((p, q) => p.level - q.level || p.id - q.id)[0];
         if (b) raiseUp(d, b);
-        while (reachedNext(d)) { d.tier++; tell(s, `${The(s, i)} has made a ${tierName(d.tier).toLowerCase()} of ${d.name}.`); }
+        while (reachedNext(d)) { d.tier++; tell(s, `${The(s, i)} has made ${/^H/.test(tierName(d.tier)) && d.tier > 0 ? 'an' : 'a'} ${tierName(d.tier).toLowerCase()} of ${d.name}.`); }
       });
       w.built += d.buildings.length - stood;
       const g = d.guard;

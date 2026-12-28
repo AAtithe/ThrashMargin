@@ -171,6 +171,22 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
     check(refusal(old, { type: 'MARRY', house: 1 }) === null && processAction(old, { type: 'MARRY', house: 1 }).news.some(q => q.text.startsWith('You are joined with ')), 'without a family it is the house that is married, as it was');
   });
 
+  section('the family: a death and a ward, in any steps', () => {
+    // A head dies on Lady Day and a child follows him: the fee goes to Millom, and at Michaelmas his share of the rents.
+    const base = structuredClone(playRealm(fresh('fam', FOUR), 3 * YEAR - 100, {}));
+    const f = base.family!;
+    f.health = 1;
+    headOf(base)!.born = 1272;
+    f.people.push({ id: f.next++, name: 'Hugh', sex: 'm', born: 1340, died: 0, of: 1, wed: null, traits: ['proud', 'hardy'], school: null });
+    base.silver += 2000; base.purse.sales += 2000;
+    for (const b of base.buildings) if (b.adults) { b.tenure = 'customary'; b.since = -YEAR; }
+    const on = (n: number, to: number) => { let s = base; while (s.tick < to) s = processAction(s, { type: 'ADVANCE', ticks: Math.min(n, to - s.tick) }); return s; };
+    const a = on(37, 3 * YEAR + 2 * SEASON + 60);
+    invariants(a, 'a ward');
+    check(a.family!.ward?.until === 1361 && a.family!.ward.paid > 0 && headOf(a)!.name === 'Hugh' && a.realm!.houses[1].dale.purse.received - base.realm!.houses[1].dale.purse.received > a.family!.ward.paid, `Hugh is a ward of Millom, who has had his fee and his share (${JSON.stringify(a.family!.ward)}, ${headOf(a)!.name}, ${a.realm!.houses[1].dale.purse.received - base.realm!.houses[1].dale.purse.received})`);
+    check(isDeepStrictEqual(a, on(1, a.tick)) && isDeepStrictEqual(json(a), json(on(600, a.tick))), 'and it is the same in any steps');
+  });
+
   section('the family: the story, by its dates', () => {
     check(STORY.every((k, i) => k.of <= i && k.died > k.born && k.traits.every(t => traitOf(t)) && k.traits[0] !== k.traits[1] && (!k.of || k.born > STORY[k.of - 1].born + 15)), 'the table is whole');
     for (const made of [false, true]) {
