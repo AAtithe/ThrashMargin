@@ -17,6 +17,8 @@ import { WET, type Line } from '../ways';
 export const PX = TX / CELL;
 /** Squares of ground beyond the edge of the field, so that the picture never ends where the field does. */
 const PAD = 7;
+/** More of it above and below, for a phone held upright sees a wide field in a narrow band. */
+const DEEP = 26;
 /** Units of the dale's height for one of the field's. A rise the rules call 9 stands as tall as a house and a half. */
 const RISE = 2.7;
 /** Pixels to a place where the light on the ground is kept (ground.ts). */
@@ -53,7 +55,7 @@ export class Land {
   constructor(readonly plan: FieldPlan) {
     this.season = SEASON[plan.id] ?? 1;
     const w = plan.w + PAD * 2;
-    const h = Math.ceil(((plan.h + PAD * 2) * TX) / TY) + 3;
+    const h = Math.ceil(((plan.h + DEEP * 2) * TX) / TY) + 3;
     const letters: Letter[] = [];
     const height: number[] = [];
     const ford: boolean[] = [];
@@ -61,8 +63,9 @@ export class Land {
     const TO: Record<Under, Letter> = { open: 'g', marsh: 's', wood: 'g', hedge: 'g', water: 'w', ford: 'w' };
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const [x, y] = this.paces((i + (j & 1) / 2 + 0.5) * TX, (j + 0.5) * TY);
-      const u = groundAt(plan, x * 10, y * 10);
-      const z = heightAt(plan, x * 10, y * 10);
+      const u = this.beyond(x, y);
+      // A hill that comes to the edge goes down again beyond it.
+      const z = heightAt(plan, x * 10, y * 10) * Math.max(0, 1 - Math.max(0, -x, -y, x - plan.w * CELL, y - plan.h * CELL) / 90);
       letters.push(z >= 5 && u === 'open' ? 'i' : TO[u]);
       height.push(z * RISE);
       ford.push(u === 'ford');
@@ -106,11 +109,21 @@ export class Land {
     return { n: q.length >> 3, x: Float32Array.from(q, v => v[0]), y: Float32Array.from(y), d: Float32Array.from(q, v => v[1]), far: Float32Array.from(far), over: Uint8Array.from(q, v => (this.ground.shore(v[0], v[1]) > 0 ? WET : 0)), box: [Math.min(...q.map(v => v[0])), Math.min(...y), Math.max(...q.map(v => v[0])), Math.max(...y)], seen: 0 };
   }
 
+  /** What is underfoot at a place in paces, off the edge as well: water runs on, a wood thins out, and all else is grass. */
+  private beyond(x: number, y: number): Under {
+    const { plan: p } = this;
+    const u = groundAt(p, x * 10, y * 10);
+    const off = Math.max(-x, -y, x - p.w * CELL, y - p.h * CELL) / CELL;
+    if (off <= 0) return u;
+    if (u === 'water' || u === 'ford') return 'water';
+    return (u === 'wood' || u === 'marsh') && off < 4 && noise(x * 0.31, y * 0.31) > 0.25 + off * 0.17 ? u : 'open';
+  }
+
   /** Woods where the plan has them, and a line of thorn and hazel along each hedge. */
   private plant(p: FieldPlan): void {
     const kinds: TreeKind[] = p.id === 'solway' ? ['birch', 'thorn', 'ash', 'thorn'] : p.id === 'millom' ? ['thorn', 'birch', 'ash', 'holly'] : ['oak', 'ash', 'oak', 'thorn'];
-    for (let j = -PAD; j < p.h + PAD + 3; j++) for (let i = -PAD; i < p.w + PAD; i++) {
-      const u = groundAt(p, (i + 0.5) * CELL * 10, (j + 0.5) * CELL * 10);
+    for (let j = -DEEP; j < p.h + DEEP + 3; j++) for (let i = -PAD; i < p.w + PAD; i++) {
+      const u = this.beyond((i + 0.5) * CELL, (j + 0.5) * CELL);
       if (u !== 'wood' && u !== 'hedge') continue;
       const r = stream((j + 40) * 977 + (i + 40) * 31 + 5);
       if (u === 'wood') {
@@ -173,8 +186,8 @@ export class Land {
   }
 
   /** From paces to the flat of the picture, and back. */
-  flat(px: number, py: number): [number, number] { return [(px + PAD * CELL) * PX, (py + PAD * CELL) * PX]; }
-  paces(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, y / PX - PAD * CELL]; }
+  flat(px: number, py: number): [number, number] { return [(px + PAD * CELL) * PX, (py + DEEP * CELL) * PX]; }
+  paces(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, y / PX - DEEP * CELL]; }
   /** Where a point of the flat shows, up the picture. */
   high(x: number, y: number): number { return TOP + y - this.ground.heightAt(x, y); }
 
@@ -196,8 +209,8 @@ export class Land {
   }
   inWater(x: number, y: number): boolean { return this.wet && this.ground.shore(x, y) > 1; }
   /** A place of the picture in paces from the top left corner of the field, as the screen measures it (it knows nothing of hills), from pixels; and back. */
-  shown(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, (y - TOP) / PX - PAD * CELL]; }
-  pixel(a: number, b: number): [number, number] { return [(a + PAD * CELL) * PX, TOP + (b + PAD * CELL) * PX]; }
+  shown(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, (y - TOP) / PX - DEEP * CELL]; }
+  pixel(a: number, b: number): [number, number] { return [(a + PAD * CELL) * PX, TOP + (b + DEEP * CELL) * PX]; }
   /** The picture's whole extent that the camera may look at: left, top, right and foot. */
   get box(): [number, number, number, number] {
     const [l, t] = this.flat(-2 * CELL, -2 * CELL);
