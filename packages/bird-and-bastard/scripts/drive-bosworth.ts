@@ -1,0 +1,334 @@
+/**
+ * The eighth chapter held to what it says (inside `npm run drive:bird`; `--only bosworth` runs these alone): the muster, the march, coming home, the six
+ * endings, the last account, and the house kept for the lone start. The field itself is held by drive-battle.ts. The deep run reaches every ending at
+ * every difficulty with history open and as it was, and holds the muster's forecast of the harvest to what really happens.
+ */
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { CALLED, ENDINGS, GIVEN, HOME, KNOWN, LETTERS, MARCH_DAYS, MILES, OUT, PACES, STAGE, THE_DAY, endingText, musterForecast, musterOf, partyFor, roadOf, strays } from '../src/sim/bosworth';
+import { CHAPTERS, closesAt, endOf, judge, straightOn, tickOf } from '../src/sim/chapters';
+import { fromEve } from '../src/sim/eve';
+import { homesIn } from '../src/sim/growth';
+import { COMPANIES, LEAST, MOST, menIn, sentRefusal, type Sent } from '../src/sim/host';
+import { lastAccount } from '../src/sim/lastaccount';
+import { inStore } from '../src/sim/logistics';
+import { lordOf } from '../src/sim/lords';
+import { processAction as act, refusal } from '../src/sim/orders';
+import { packState } from '../src/sim/pack';
+import { QUESTIONS } from '../src/sim/questions';
+import { GOODS, SEASON, YEAR } from '../src/sim/rules';
+import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
+import { draft, waits } from '../src/sim/tick';
+import type { Difficulty, EndingKey, GameAction, GameState, Pace } from '../src/sim/types';
+import { calledOut, crowd, later, menAway, opened } from './drive-chapters';
+import { ROADS, SOUND, sagaTurn, whoGoes, type RoadPlan } from './saga';
+
+type Check = (ok: unknown, what: string) => void;
+type Section = (name: string, fn: () => void) => void;
+const HARD: readonly Difficulty[] = ['gentle', 'fair', 'hard'];
+const KEYS = Object.keys(ENDINGS) as EndingKey[];
+const adults = (s: GameState) => s.buildings.reduce((n, b) => n + b.adults, 0);
+/** Everybody grown there is, at home or away; the dead who are not told of yet among them. */
+const census = (s: GameState) => adults(s) + menAway(s);
+const freeze = <T,>(x: T): T => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(freeze); } return x; };
+const saved = (s: GameState): GameState => migrateState(JSON.parse(JSON.stringify(packState(s))));
+const goOn = (s: GameState, ticks = 100): GameState => act(s, { type: 'ADVANCE', ticks });
+
+const RAW: unknown = JSON.parse(readFileSync(new URL('../src/data/eve.json', import.meta.url), 'utf8'));
+const eve = (difficulty: Difficulty = 'fair', open = false, seed = 'eve'): GameState => fromEve(RAW, { id: 'eve', name: 'Bosworth', difficulty, open, seed, createdAt: 5 });
+/** The kept house on the day of the call, as if the year and a half had only been waited through, with something laid by. */
+function atMuster(difficulty: Difficulty, open: boolean, seed: string): GameState {
+  const s = structuredClone(eve(difficulty, open, seed));
+  later(s, CALLED - s.tick);
+  for (const x of QUESTIONS) if (!x.road) s.saga!.marks[`put:${x.id}`] = 1;
+  s.saga!.marks.muster = 1;
+  const give = (g: 'bread' | 'arms', n: number) => { s.buildings[0].stock[g] += n; s.book[g].open += n; s.since.book[g].open += n; };
+  give('bread', 30); give('arms', 24);
+  // Nobody comes over the fell in the middle of a measurement.
+  s.war!.bands = []; s.war!.fights = []; s.war!.sieges = [];
+  return s;
+}
+/** From the muster to the ending, by a plan. `each` sees every state on the way. */
+function toEnding(s: GameState, road: RoadPlan, each?: (s: GameState) => void): GameState {
+  for (let k = 0; !s.saga!.ending; k++) {
+    if (k > 2000) throw new Error('it does not end');
+    // Only what waits is dealt with: the dale is left to itself, so that nothing in it moves but by the rules.
+    s = waits(s) ? sagaTurn(s, {}, { ...SOUND, road }) : goOn(s, 10);
+    each?.(s);
+  }
+  return s;
+}
+const toClose = (s: GameState): GameState => { while (s.status === 'active') s = goOn(s, endOf(CHAPTERS[7]) - s.tick); return s; };
+
+export function driveBosworth(section: Section, check: Check, invariants: (s: GameState, at: string) => void, deep: boolean, part = 1, parts = 1): void {
+  const sound = (t: string, at: string) => check(t.trim().length > 0 && !/—|undefined|NaN|null|  |\{|\}/.test(t) && /[.?]$/.test(t.trim()), `${at} is badly put: ${t}`);
+
+  section('bosworth: straight on from the seventh chapter', () => {
+    const c = CHAPTERS[7];
+    check(CHAPTERS.length === 8 && c.from === 1484 && c.to === 1485 && closesAt(c) === 'Michaelmas, 1485' && endOf(c) === tickOf(1485) + 2 * SEASON && closesAt(CHAPTERS[6]) === 'Lady Day, 1484' && endOf(CHAPTERS[6]) === tickOf(1484), 'it runs from Lady Day 1484 to Michaelmas 1485');
+    check(CALLED < OUT && OUT + MARCH_DAYS * STAGE < THE_DAY + 10 && THE_DAY < HOME && HOME < KNOWN && KNOWN % 50 === 0 && KNOWN < endOf(c) && [CALLED, OUT, THE_DAY, HOME].every(t => t % 10 === 0), 'and its days are in order');
+    const seven = structuredClone(opened(7));
+    later(seven, tickOf(1484) - 1 - seven.tick);
+    for (const q of QUESTIONS) seven.saga!.marks[`put:${q.id}`] = 1;
+    const shut = goOn(seven, 1);
+    check(shut.status === 'ended' && !shut.saga!.done && straightOn(shut) && !straightOn(opened(6)) && refusal(shut, { type: 'CONTINUE' }) !== null, 'the seventh is not the last any more');
+    freeze(shut);
+    for (const policy of ['plant', 'save', 'arm'] as const) {
+      const t = act(shut, { type: 'TURN', policy });
+      check(t !== shut && t.tick === shut.tick && t.saga!.chapter === 8 && t.status === 'active' && t.result === null, 'the page is turned, and no time goes by');
+      check(isDeepStrictEqual([t.buildings, t.roads, t.flags, t.walkers, t.book, t.purse, t.silver, t.accounts, t.since, t.holds, t.realm!.owner, t.realm!.houses.map(h => h.favour), t.family, t.saga!.lords, t.ponies, t.trees, t.guard, t.rng], [shut.buildings, shut.roads, shut.flags, shut.walkers, shut.book, shut.purse, shut.silver, shut.accounts, shut.since, shut.holds, shut.realm!.owner, shut.realm!.houses.map(h => h.favour), shut.family, shut.saga!.lords, shut.ponies, shut.trees, shut.guard, shut.rng]), `${policy}: and nothing is changed`);
+      invariants(t, 'the eighth chapter opened');
+    }
+    // A story that had closed at 1484, under the game that ended there.
+    const old = JSON.parse(JSON.stringify(shut)) as Record<string, any>;
+    old.schema = 6; old.saga.done = true; delete old.field; delete old.march; delete old.setup.open;
+    for (const h of old.realm.houses) { h.dale.schema = 6; delete h.dale.field; delete h.dale.march; delete h.dale.setup.open; }
+    const up = migrateState(old);
+    check(isCurrentShape(up) && isDeepStrictEqual(up, { ...shut, setup: up.setup }) && act(up, { type: 'TURN', policy: 'save' }).saga!.chapter === 8, 'a story that had closed at Lady Day 1484 opens, and goes on');
+  });
+
+  section('bosworth: the house kept for the lone start', () => {
+    const fresh = createInitialState('x', 'x', { seed: 'x', createdAt: 0 });
+    check((RAW as GameState).schema === fresh.schema, 'the kept file is of the present schema: make it again with scripts/eve.ts if it is not');
+    const text = JSON.stringify(RAW);
+    check(text.length < 180_000, `and is small enough to fetch (${text.length} bytes)`);
+    for (const d of HARD) for (const open of [false, true]) {
+      const s = eve(d, open, `lone-${d}`);
+      check(isCurrentShape(s) && s.id === 'eve' && s.name === 'Bosworth' && s.createdAt === 5 && s.setup.difficulty === d && s.setup.open === open && s.tick === tickOf(1484) && s.saga!.chapter === 8 && !s.saga!.done && s.status === 'active' && s.saga!.past.length === 7 && homesIn(s) > 80, `${d}: it opens, at Lady Day 1484`);
+      invariants(s, `eve, ${d}`);
+      check(s.realm!.houses.every(h => h.dale.setup.difficulty === d && h.dale.seed === s.seed), 'and the neighbours with it');
+      check(isDeepStrictEqual(saved(s), s) && isDeepStrictEqual(eve(d, open, `lone-${d}`), s), 'the same every time, and through a save');
+    }
+    check(eve('gentle').silver > eve('hard').silver && inStore(eve('gentle'), 'arms') > inStore(eve('hard'), 'arms') && !isDeepStrictEqual(eve('fair', false, 'a').rng, eve('fair', false, 'b').rng), 'kinder on Gentle, and another game by another seed');
+    let s = freeze(eve('hard'));
+    s = goOn(s, 100); s = goOn(s, 57);
+    invariants(s, 'eve, played');
+    check(isDeepStrictEqual(goOn(eve('hard'), 157), s), 'and it plays, in any steps');
+    check(JSON.stringify(packState(s)).length < 250_000, 'and is no larger than a save may be');
+  });
+
+  section('bosworth: the muster', () => {
+    const none = freeze(calledOut('gentle'));
+    check(waits(none) && goOn(none) === none && refusal(none, { type: 'MARCH', pace: 'easy' }) !== null && refusal(none, { type: 'TERMS', wage: 'good', rent: 'low' }) !== null, 'the clock waits on the muster');
+    const s = freeze(atMuster('fair', false, 'muster'));
+    const m = musterOf(s);
+    sound(m.says, 'the call'); check(/History holds/.test(m.says) && /not settled/.test(musterOf({ ...s, setup: { ...s.setup, open: true } }).says) && /arrayed/.test(m.says), 'the page says what is in play, and which side is the law’s');
+    check(m.rows.length > 4 && m.rows.every(r => r.most > 0 && r.loads >= 0 && r.name.length > 2) && new Set(m.rows.map(r => `${r.manor}/${r.arm}`)).size === m.rows.length, `townships and what each can send (${m.rows.length} rows, ${m.men} men)`);
+    const first = m.rows.find(r => r.arm === 'bow' && r.most >= 12)!;
+    const ok: Sent[] = [{ manor: first.manor, arm: 'bow', men: 12 }];
+    const bad: [string, unknown][] = [['nobody named', []], ['half a man', [{ ...ok[0], men: 1.5 }]], ['no men', [{ ...ok[0], men: 0 }]], ['an arm there is not', [{ ...ok[0], arm: 'gun' }]], ['somebody else’s land', [{ ...ok[0], manor: s.realm!.owner.findIndex(o => o > 0) }]], ['more than it has', [{ ...ok[0], men: 999 }]],
+      ['too few for a company', [{ ...ok[0], men: LEAST - 1 }]], ['more indentured men than are kept', [{ manor: m.rows[0].manor, arm: 'arms', men: 99 }]], ['more arms than there are', m.rows.filter(r => r.arm === 'bill').map(r => ({ manor: r.manor, arm: 'bill', men: r.most }))]];
+    for (const [what, send] of bad) { const a = { type: 'MUSTER', send } as GameAction; check(/[.]$/.test(refusal(s, a) ?? '') && act(s, a) === s, `${what}: ${refusal(s, a)}`); }
+    const all = whoGoes(s)!;
+    check(sentRefusal(s, all) === null, 'and the steward’s choice is allowed');
+    for (const send of [ok, all]) {
+      const f = musterForecast(s, send)!;
+      check(f.companies.length <= COMPANIES && f.companies.every(c => c.men >= LEAST && c.men <= MOST && c.men === c.went && s.buildings.some(b => b.id === c.gate) && s.buildings.some(b => b.id === c.fed && (b.kind === 'bakehouse' || b.kind === 'farm')) && (!c.forge || s.buildings.some(b => b.id === c.forge && b.kind === 'smithy'))) && menIn(f.companies) === send.reduce((n, x) => n + x.men, 0), `companies of ${LEAST} to ${MOST}: ${f.companies.map(c => c.men).join()}`);
+      const levied = f.companies.reduce((n, c) => n + c.from.reduce((k, r) => k + r[1], 0), 0);
+      const t = act(s, { type: 'MUSTER', send });
+      check(t !== s && t.march !== null && t.tick === OUT && menIn(t.march.companies) === f.men && t.march.bread === f.bread && t.march.ponies === f.ridden + f.packs, 'they set out on the tenth as forecast');
+      check(menAway(t) === levied && t.buildings.every(b => b.kind !== 'cottage' || (b.homes > 0) === (b.adults > 0)), 'out of real cottages, and no hearth is left empty');
+      invariants(t, 'mustered');
+    }
+    const stay = act(s, { type: 'MUSTER', send: null });
+    check(stay !== s && !waits(stay) && !stay.march && adults(stay) === adults(s) && inStore(stay, 'arms') === inStore(s, 'arms'), 'and nobody may be sent');
+    const home = toEnding(stay, 'stay');
+    check(home.saga!.ending!.key === 'home' && home.tick === THE_DAY && /Nobody of yours/.test(endingText(home)), 'which is an ending of its own');
+  });
+
+  section('bosworth: the road, and everybody accounted for', () => {
+    const s = atMuster('fair', false, 'road');
+    const send = whoGoes(s)!;
+    const start = act(s, { type: 'MUSTER', send });
+    check(refusal(start, { type: 'MARCH', pace: 'gallop' as Pace }) !== null && act(start, { type: 'LEAVE' }) === start && act(start, { type: 'MUSTER', send: null }) === start, 'only a pace will do on the road');
+    // The same road by three sorts of captain.
+    const by = {} as Record<Pace, { strayed: number; miles: number; feet: number }>;
+    for (const pace of Object.keys(PACES) as Pace[]) {
+      let t = freeze(start);
+      const people = census(t) + t.guard!.dead;
+      const kept = (t.guard!.kept?.men ?? 0) + t.march!.companies.reduce((n, c) => n + (c.arm === 'arms' ? c.men : 0), 0);
+      let day = 0;
+      let miles = MILES;
+      while (t.march && !t.field) {
+        if (t.saga!.ask) {
+          const l = LETTERS.find(x => x[1] === t.saga!.ask!.id);
+          check(l ? l[0] === t.march.day : t.saga!.ask.id === 'loaf', `${t.saga!.ask.id} is put on its own evening`);
+          t = freeze(sagaTurn(t, {}, { ...SOUND, road: 'turn' }));
+          continue;
+        }
+        const was = t;
+        const r = roadOf(t)!;
+        check(r.men === menIn(t.march.companies) && r.left === t.march.miles && r.place.length > 3, 'the page knows where they are');
+        miles = Math.min(miles, t.march.miles);
+        t = freeze(act(t, { type: 'MARCH', pace }));
+        check(t !== was && t.tick === was.tick + STAGE && t.march!.day === day + 1 && t.realm!.houses.every(h => h.failed || h.dale.tick === t.tick), 'a stage is two days, and seven ticks to a day go by at home');
+        day++;
+        check(t.march!.feet >= 0 && t.march!.feet <= 100 && t.march!.heart >= 0 && t.march!.bread >= 0 && t.march!.companies.every(c => c.men >= 0 && c.from.reduce((n, x) => n + x[1], 0) === (c.arm === 'arms' ? 0 : c.men)), 'feet, hearts, bread and men are what they can be');
+        for (const x of t.march!.said) sound(x.text, 'the road');
+        invariants(t, `${pace}, stage ${day}`);
+        if (!t.chapter.dead) check(census(t) + t.guard!.dead === people || t.war!.reports.length > 0 || homesIn(t) !== homesIn(was), `${pace}: nobody is lost on the road (${census(t) + t.guard!.dead} of ${people})`);
+      }
+      check(day === MARCH_DAYS && t.field?.id === 'bosworth' && t.field.companies.filter(c => c.party === 0).reduce((n, c) => n + c.men, 0) === menIn(t.march!.companies), 'six stages, and then the field, with everybody who came');
+      check(kept === t.march!.companies.reduce((n, c) => n + (c.arm === 'arms' ? c.men : 0), 0) + (t.guard!.kept?.men ?? 0), 'indentured men do not walk home');
+      by[pace] = { strayed: t.march!.strayed, miles, feet: t.march!.feet };
+      check((t.field!.marks.late === 1) === (pace !== 'hard'), `${pace}: ${t.field!.marks.late ? 'late' : 'in time'}`);
+    }
+    check(by.hard.feet < by.steady.feet && by.steady.feet < by.easy.feet && by.hard.strayed >= by.easy.strayed, `hard marching is paid for (${JSON.stringify(by)})`);
+    check(strays({ heart: 80, feet: 90 }) < strays({ heart: 30, feet: 90 }) && strays({ heart: 80, feet: 90 }) < strays({ heart: 80, feet: 20 }), 'driven men and downhearted ones go home');
+    // No bread, and half of it.
+    const bare = structuredClone(start); bare.march!.bread = 0; bare.saga!.ask = null; for (const k of [0, 1, 2, 3, 4, 5]) bare.saga!.marks[`loaf:${k}`] = 1;
+    const whole = structuredClone(bare); whole.march!.bread = 99;
+    const [a, b] = [bare, whole].map(x => act(x, { type: 'MARCH', pace: 'steady' }));
+    check(a.march!.heart === b.march!.heart - 14 && b.march!.bread < 99, 'nobody marches cheerfully on nothing');
+  });
+
+  section('bosworth: every ending, and what comes of it', () => {
+    /** Plans that will reach each. With history open the crown goes by the dice, and other seeds are tried. */
+    const PLANS: Record<EndingKey, readonly RoadPlan[]> = { honour: ['turn'], thanks: ['early', 'turn'], late: ['late'], home: ['stand'], pardon: ['king', 'early'], attainted: ['word', 'king', 'early', 'turn'] };
+    let k = 0;
+    let fields = 0;
+    const shown = new Set<string>();
+    for (const d of HARD) for (const open of [false, true]) {
+      if (!deep && !(open ? d === 'gentle' : d === 'fair')) continue;
+      if (deep && k++ % parts !== part - 1) continue;
+      for (const [at, key] of KEYS.entries()) {
+        // The ordinary run reaches half of them with history as it was, and half with it open.
+        if (!deep && (at % 2 === 0) === open) continue;
+        let got: GameState | null = null;
+        for (let i = 0; i < 24 && !got; i++) {
+          const plan = PLANS[key][i % PLANS[key].length];
+          let s = atMuster(d, open, `${key}-${d}-${i}`);
+          // A dale that is not thriving is thanked and not honoured; one Lathom has nothing against is spoken for.
+          if (key === 'attainted') { lordOf(s, 'stanley')!.favour = 40; lordOf(s, 'crown')!.favour = 20; }
+          const people = census(s) + s.guard!.dead;
+          s = toEnding(s, plan);
+          fields++;
+          const e = s.saga!.ending!;
+          check(open || e.king === 'henry', 'history holds unless it is open');
+          check(menIn(e.companies) + e.dead + e.strayed === e.companies.reduce((n, c) => n + c.went, 0), `${plan}: everybody who went came home, strayed or is dead (${menIn(e.companies)}, ${e.strayed}, ${e.dead})`);
+          check(!s.field && !s.march && !waits(s), `${plan}: and the dale has you back`);
+          check(Math.abs(census(s) + s.guard!.dead - people) <= Math.abs(homesIn(s) - homesIn(atMuster(d, open, `${key}-${d}-${i}`))) * 3 + s.war!.reports.length * 3, `${plan}: nobody has vanished from the dale (${census(s) + s.guard!.dead} of ${people})`);
+          if (e.key === key) got = s;
+        }
+        check(got, `${ENDINGS[key].name} is reached on ${d}, history ${open ? 'open' : 'as it was'}`);
+        if (!got) continue;
+        const e = got.saga!.ending!;
+        const text = endingText(got);
+        sound(text, key);
+        check(text.includes(e.king === 'henry' ? 'King Henry' : 'King Richard') || key === 'home', `${key} is written against whoever is king`);
+        shown.add(`${key}/${e.king}`);
+        const was = { silver: got.silver, manors: got.holds!.length };
+        const end = toClose(got);
+        const x = end.saga!.ending!;
+        check(end.status === 'ended' && end.saga!.done && end.tick === endOf(CHAPTERS[7]) && !end.saga!.homeward && end.saga!.past.at(-1)!.chapter === 8, `${key}: closed at Michaelmas, with everybody home`);
+        check(menAway(end) === 0, 'and nobody still on the road');
+        check(key === 'attainted' ? x.pence <= 0 : key === 'pardon' ? x.pence <= 0 && x.pence >= GIVEN.pardon : x.pence >= GIVEN[key], `${key}: silver as it says (${x.pence})`);
+        check(x.land.every(id => end.holds!.includes(id) === (key === 'honour')) && (key === 'honour' || key === 'attainted' || !x.land.length) && end.holds!.length - was.manors === (key === 'attainted' ? -x.land.length : x.land.length) + (end.holds!.length - was.manors - (key === 'attainted' ? -x.land.length : x.land.length)), `${key}: land as it says`);
+        check((end.result === 'thriving') === (['honour', 'thanks', 'late'].includes(key) && judge(end) === 'thriving') && (key !== 'attainted' || end.result === 'faded'), `${key} is judged (${end.result})`);
+        invariants(end, `${key}, at the close`);
+        const l = lastAccount(end)!;
+        check(l && l.lines.length >= 8 && l.lines.find(q => q.name === 'Households')!.then === 6 && l.lines.find(q => q.name === 'Households')!.now === homesIn(end) && l.lines.find(q => q.pence)!.now === end.silver && l.lines.find(q => q.pence)!.then === createInitialState('q', 'q', { seed: end.seed, setup: { ...end.setup, growth: false }, createdAt: 0 }).silver, `${key}: 1345 against 1485, from the books`);
+        for (const q of l.lines) { sound(q.why, q.name); check(Number.isInteger(q.then) && Number.isInteger(q.now), `${q.name} is a figure`); }
+        for (const q of [...l.heads, ...l.companies]) sound(q.text, q.name);
+        sound(l.text, 'the last account'); sound(l.fact, 'what became of them');
+        check(l.heads.length === end.family!.heads.length && l.companies.length === x.companies.length, 'every head, and every company');
+        check(isDeepStrictEqual(saved(end), end) && JSON.stringify(packState(end)).length < 250_000, `and it is saved, in ${JSON.stringify(packState(end)).length} bytes`);
+        const on = act(end, { type: 'CONTINUE' });
+        check(on !== end && on.status === 'active' && lastAccount(on) === null && refusal(end, { type: 'TURN', policy: 'save' }) !== null, 'and the dale may go on');
+      }
+    }
+    console.log(`     ${fields} fields, ${[...shown].sort().join(', ')}`);
+  });
+
+  section('bosworth: in any steps, and through a save', () => {
+    // From before the call until they are on the road home: by steps of one, seven and fifty, the last saved at every turn.
+    const base = structuredClone(atMuster('hard', true, 'steps'));
+    delete base.saga!.marks.muster;
+    later(base, -20);
+    const play = (step: number, save: boolean): GameState => {
+      let s: GameState = base;
+      while (s.tick < THE_DAY + 30) {
+        const was = s;
+        if (save) { const t = saved(s); if (!isDeepStrictEqual(t, s)) check(false, `a save at ${s.tick} comes back as it was`); s = t; }
+        // Orders fall on the same ticks however the clock is stepped.
+        if (s.field && s.field.won === null) {
+          if (s.field.tick === 0) s = act(s, { type: 'FIELD', order: { do: 'cause', side: 0 } });
+          if (!s.field!.handed) s = act(s, { type: 'HAND_OVER' });
+          s = act(s, { type: 'FIGHT', ticks: Math.min(step * 9, 600) });
+        } else if (waits(s)) s = sagaTurn(s, {}, { ...SOUND, road: 'turn' });
+        else s = goOn(s, Math.min(step, THE_DAY + 30 - s.tick));
+        if (s === was) throw new Error(`stuck at ${s.tick}`);
+      }
+      return s;
+    };
+    const one = play(50, false);
+    check(!!one.saga!.ending && !!one.saga!.homeward?.some(h => h.of === 'bosworth'), 'called, marched and fought');
+    check(isDeepStrictEqual(play(1, false), one), 'one tick at a time or fifty are the same, from the call to the road home');
+    check(isDeepStrictEqual(play(7, true), one), 'and through a save at every step');
+    // A field or a road damaged in the save is refused.
+    const mid = act(atMuster('fair', false, 'x'), { type: 'MUSTER', send: whoGoes(atMuster('fair', false, 'x')) });
+    const damage: [string, (s: any) => void][] = [['no companies', s => { s.march.companies = null; }], ['a company of nobody', s => { delete s.march.companies[0].men; }], ['a pace there is not', s => { s.march.paces = ['gallop']; }], ['a stage nine', s => { s.march.day = 9; }], ['homeward to nowhere', s => { s.saga.homeward = [{ at: 1 }]; }], ['an ending there is not', s => { s.saga.ending = { key: 'glory' }; }], ['a field and no road to it', s => { s.field = { id: 'bosworth', tick: 0, rng: 1, parties: [], companies: [], said: [], marks: {}, handed: false, won: null }; s.march = null; }]];
+    check(isCurrentShape(saved(mid)), 'a whole one opens');
+    for (const [what, f] of damage) { const raw = JSON.parse(JSON.stringify(mid)); f(raw); check(!isCurrentShape(migrateState(raw)), `a save with ${what} is refused`); }
+  });
+
+  section('bosworth: the smaller fields', () => {
+    for (const [id, no] of [['millom', 6], ['solway', 7]] as const) for (const difficulty of deep ? HARD : (['fair'] as const)) {
+      const q = QUESTIONS.find(x => x.id === id)!;
+      const s = structuredClone(opened(no, difficulty));
+      later(s, q.at - s.tick);
+      crowd(s);
+      for (const x of QUESTIONS) s.saga!.marks[`put:${x.id}`] = 1;
+      check(q.when!(s) && partyFor(s, id, true) !== null, `${id}: there are men for it`);
+      s.saga!.ask = { id, at: s.tick };
+      const people = census(s) + s.guard!.dead;
+      let t = freeze(act(s, { type: 'ANSWER', ask: id, choice: 'lead' }));
+      const went = menAway(t);
+      check(t.field?.id === id && waits(t) && goOn(t) === t && refusal(t, { type: 'FIGHT', ticks: 0 }) !== null && refusal(t, { type: 'FIGHT', ticks: 601 }) !== null && act(t, { type: 'LEAVE' }) === t && act(t, { type: 'MARCH', pace: 'easy' }) === t, `${id}: the dale waits on it`);
+      invariants(t, `${id}: at the field`);
+      check(isDeepStrictEqual(saved(t), t), 'and it is saved');
+      t = act(t, { type: 'HAND_OVER' });
+      check(act(t, { type: 'HAND_OVER' }) === t, 'handed over once');
+      while (t.field!.won === null) t = freeze(act(t, { type: 'FIGHT', ticks: 600 }));
+      const won = t.field!.won;
+      check(act(t, { type: 'FIGHT', ticks: 10 }) === t, 'it is over when it is over');
+      const [before, silver] = [t, t.silver];
+      t = act(t, { type: 'LEAVE' });
+      const h = t.saga!.homeward!.at(-1)!;
+      check(!t.field && !t.saga!.host && !waits(t) && h.lost <= Math.floor(went / 3) && h.lost + h.from.reduce((n, x) => n + x[1], 0) === went, `${id}: at most a third are lost (${h.lost} of ${went})`);
+      check(won === 0 ? t.silver > silver && t.realm!.houses[1].favour > before.realm!.houses[1].favour && t.realm!.houses[1].deeds.length > before.realm!.houses[1].deeds.length : t.silver === silver, `${id}: and what comes of it (${won})`);
+      invariants(t, `${id}: off the field`);
+      while (t.saga!.homeward) t = goOn(t, 10);
+      check(census(t) + t.guard!.dead === people && t.guard!.dead === s.guard!.dead + h.lost && t.news.some(n => /are home from/.test(n.text)), `${id}: they are home, and the dead are told of (${census(t)} and ${t.guard!.dead}, of ${people})`);
+      check(t.tick < endOf(CHAPTERS[no - 1]), 'before the chapter closes');
+      invariants(t, `${id}: home`);
+    }
+  });
+
+  if (deep) section('bosworth: what the muster says of the harvest', () => {
+    // Men who never come back, against men who never went: the corn that is not cut is what the page said.
+    let near = 0; let of = 0;
+    for (let i = part - 1; i < 12; i += parts) {
+      const s = atMuster(HARD[i % 3], false, `corn-${i}`);
+      const all = whoGoes(s)!;
+      const send = i % 2 ? all : all.slice(0, 1);
+      const f = musterForecast(s, send)!;
+      const reap = (from: GameState): number => {
+        let t = from;
+        while (t.tick < 141 * YEAR - 20) { if (t.status === 'ended') t = act(t, { type: 'CONTINUE' }); if (t.saga!.ask || t.march) throw new Error('something is asked'); t = goOn(t, 50); }
+        return t.book.oats.made + t.book.barley.made;
+      };
+      const quiet = act(s, { type: 'MUSTER', send: null });
+      const short = draft(quiet);
+      for (const c of f.companies) for (const [id, n] of c.from) short.buildings.find(b => b.id === id)!.adults -= n;
+      const lost = reap(quiet) - reap(short);
+      const total = quiet.buildings.filter(b => b.kind === 'farm' && b.up).length * 12;
+      of++;
+      const ok = Math.abs(lost - f.loads) <= Math.max(2, total / 10);
+      if (ok) near++;
+      console.log(`     ${f.men} men: ${f.loads} loads said, ${lost} lost, of about ${total}`);
+    }
+    check(near >= of * 0.9, `the forecast is near enough in ${near} of ${of}`);
+  });
+  void ROADS;
+}

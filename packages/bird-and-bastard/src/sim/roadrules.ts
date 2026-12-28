@@ -37,7 +37,7 @@ export const PACK = 2;
 /** Miles already behind them when they set out, for men who had been kept ready. */
 export const READY_MILES = 12;
 export const WAYPOINTS: readonly [number, string][] = [
-  [0, 'Eskdale'], [6, 'Ulpha'], [14, 'Broughton'], [23, 'Ulverston'], [40, 'Lancaster'], [65, 'Preston'], [96, 'Warrington'], [132, 'Newcastle under Lyme'], [168, 'Lichfield'],
+  [0, 'Eskdale'], [6, 'Ulpha'], [14, 'Broughton'], [23, 'Ulverston'], [40, 'Lancaster'], [65, 'Preston'], [82, 'Wigan'], [96, 'Warrington'], [108, 'Knutsford'], [116, 'Holmes Chapel'], [132, 'Newcastle under Lyme'], [141, 'Stone'], [160, 'Rugeley'], [168, 'Lichfield'],
 ];
 // ---- The two smaller fields.
 export type SmallField = 'millom' | 'solway';
