@@ -182,7 +182,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
     c.addEventListener('wheel', wheel, { passive: false });
     const restored = () => p.afresh();
     c.addEventListener('contextrestored', restored);
-    if (import.meta.env.DEV) (window as unknown as { __field?: unknown }).__field = { at: (x: number, y: number) => { const q = p.shows(x, y); return [(q.x / 10 - cam.current.x) * cam.current.z, (q.y / 10 - cam.current.y) * cam.current.z]; }, picture: p };
+    if (import.meta.env.DEV) (window as unknown as { __field?: unknown }).__field = { at: (x: number, y: number) => { const q = p.shows(x, y); return [(q.x / 10 - cam.current.x) * cam.current.z, (q.y / 10 - cam.current.y) * cam.current.z]; }, hit: (px: number, py: number) => hitAt(px, py, 20)?.id ?? null, picture: p };
     return () => { cancelAnimationFrame(raf); c.removeEventListener('wheel', wheel); c.removeEventListener('contextrestored', restored); noise.close(); p.close(); picture.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [field.id]);

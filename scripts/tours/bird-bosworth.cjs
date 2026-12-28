@@ -2,7 +2,7 @@
  * Rise of The Bird and The Bastard: the first field with its guided run, the muster, the road, Bosworth and the last account, in a real browser.
  *
  *   npm run tours -- bird-bosworth            # 6 walks: Millom and Bosworth, each on a desktop, a phone upright and a phone on its side
- *   npm run tours -- bird-bosworth --quick    # 2 walks: Bosworth on a desktop, Millom on a phone
+ *   npm run tours -- bird-bosworth --quick    # 2 walks: Bosworth on a phone, Millom on a desktop
  *
  * Millom is opened from a day of the scripted player's story by the game's own rules (openSmall), and Bosworth from the days kept in
  * packages/bird-and-bastard/scripts/look/bosworth_days.json.gz (make-bosworth.ts), put in by the browser-storage path. `tm_user` is set as CLAUDE.md
@@ -32,10 +32,10 @@ const read = name => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(LOOK, 
 
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, phone: { width: 375, height: 812 }, side: { width: 812, height: 375 } };
 const RUNS = [
-  { name: 'bosworth', at: 'bosworth', vp: 'desktop', dark: false, quick: true },
-  { name: 'millom-phone', at: 'millom', vp: 'phone', dark: true, quick: true },
-  { name: 'bosworth-phone', at: 'bosworth', vp: 'phone', dark: false },
-  { name: 'millom', at: 'millom', vp: 'desktop', dark: true },
+  { name: 'bosworth-phone', at: 'bosworth', vp: 'phone', dark: false, quick: true },
+  { name: 'millom', at: 'millom', vp: 'desktop', dark: true, quick: true },
+  { name: 'bosworth', at: 'bosworth', vp: 'desktop', dark: false },
+  { name: 'millom-phone', at: 'millom', vp: 'phone', dark: true },
   { name: 'bosworth-side', at: 'bosworth', vp: 'side', dark: true },
   { name: 'millom-side', at: 'millom', vp: 'side', dark: false },
 ].filter(r => (!QUICK || r.quick) && (!ONLY || ONLY.split(',').includes(r.name)));
@@ -123,7 +123,7 @@ async function runOne(browser, run) {
   const clear = () => page.evaluate(() => {
     const c = document.querySelector('[data-testid="field-map"]');
     const r = c.getBoundingClientRect();
-    for (const [u, v] of [[0.5, 0.42], [0.62, 0.36], [0.4, 0.5], [0.7, 0.5], [0.45, 0.3], [0.55, 0.55]]) { const [x, y] = [r.left + r.width * u, r.top + r.height * v]; if (document.elementFromPoint(x, y) === c) return [x, y]; }
+    for (let v = 0.24; v < 0.8; v += 0.07) for (let u = 0.3; u < 0.8; u += 0.06) { const [x, y] = [r.width * u, r.height * v]; if (document.elementFromPoint(r.left + x, r.top + y) === c && window.__field.hit(x, y) === null) return [r.left + x, r.top + y]; }
     return null;
   });
   const clock = () => page.locator(T('field-clock')).innerText();
