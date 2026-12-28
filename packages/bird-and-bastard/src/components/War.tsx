@@ -17,7 +17,7 @@ import { refusal } from '../sim/orders';
 import { GOOD_NAME, MEAL_EVERY, RULES, SEASON, seasonOf, yearOf } from '../sim/rules';
 import { when } from './Panels';
 import { dales } from '../sim/realm';
-import { ARMS_KINDS, alarms, bandName, canCall, count, grown, isTower, larderOf, levyForecast, menOut, mostMen, noMen, roomIn, sight, strengthOf } from '../sim/war';
+import { ARMS_KINDS, INDENTURE, keepMost, alarms, bandName, canCall, count, grown, isTower, larderOf, levyForecast, menOut, mostMen, noMen, roomIn, sight, strengthOf } from '../sim/war';
 import type { Alarm } from '../sim/war';
 import { HEART_LOST } from '../sim/warfare';
 import { fieldOf } from '../sim/warroad';
@@ -375,6 +375,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post, teach }: 
           <Abroad state={s} act={act} look={look} />
         </>
       )}
+      {(g.kept || (s.saga ? s.saga.chapter >= INDENTURES_FROM : false)) && <Indentures state={s} act={act} />}
       <h3>The tower</h3>
       {towers.length === 0 ? <p>There is nowhere to shut people up. A pele tower would do it, or a hall of stone and slate.</p> : (
         <>
@@ -401,6 +402,33 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post, teach }: 
       {(g.dead > 0 || g.burnt > 0) && <><h3>Lost to war</h3><p>{said([...(g.dead ? [many(g.dead, 'hand')] : []), ...(g.burnt ? [many(g.burnt, 'building')] : [])])}.</p></>}
       {s.war!.reports.length > 0 && <><h3>Lately</h3><Reports list={s.war!.reports.slice(-6).reverse()} look={look} /></>}
     </>
+  );
+}
+
+/** The chapter that opens them. */
+const INDENTURES_FROM = 7;
+/** Men kept by contract. The number is made up first and then sealed, for each costs silver at once. */
+function Indentures({ state: s, act }: Order) {
+  const k = s.guard!.kept;
+  const now = k?.men ?? 0;
+  const [want, setWant] = useState(now);
+  useEffect(() => setWant(now), [now]);
+  const most = Math.max(now, keepMost(s));
+  const no = want === now ? null : refusal(s, { type: 'RETAIN', men: want });
+  return (
+    <section data-testid="indentures">
+      <h3>Men by indenture</h3>
+      <p>{now ? `${many(now, 'billman', 'billmen')} kept, for ${money(now * INDENTURE)} at each Michaelmas.${k!.ready > s.tick ? ' They have been beaten, and will not stand again for a while.' : ''}` : 'You keep nobody.'} <span className="bb-soft">They bring their own bills, take no hand from the dale and do not go home after forty days. They guard your land and never ride out.</span></p>
+      <div className="bb-keep">
+        <span className="bb-step" role="group" aria-label="Men to keep">
+          <Button size="small" aria-label="Fewer" disabled={want <= 0} onClick={() => setWant(want - 1)}>−</Button>
+          <b aria-live="polite">{want}</b>
+          <Button size="small" aria-label="More" disabled={want >= most} onClick={() => setWant(want + 1)}>+</Button>
+        </span>
+        {want !== now && <Button tone="primary" disabled={no !== null} disabledReason={no ?? ''} onClick={() => act({ type: 'RETAIN', men: want })} data-testid="retain">{want > now ? `Seal ${many(want - now, 'indenture')}, ${money((want - now) * INDENTURE)} now` : want ? `Let ${now - want} go` : 'Let them all go'}</Button>}
+      </div>
+      {want >= most && <p className="bb-soft">{refusal(s, { type: 'RETAIN', men: most + 1 })}</p>}
+    </section>
   );
 }
 

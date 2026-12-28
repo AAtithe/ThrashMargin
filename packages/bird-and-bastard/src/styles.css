@@ -926,3 +926,174 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-game:has(.bb-levy) .bb-build[data-testid="guard"] { max-height: none; width: 50%; }
   .bb-levy { max-height: calc(100dvh - 16px - var(--st) - var(--sb)); overflow-y: auto; }
 }
+
+/* ---------- The seven chapters (Saga.tsx): the leaves are paper, as the reeve's account is; a question is asked across a table ---------- */
+.bb-leaf { --leaf-pad: clamp(16px, 2.6vw, 34px); padding: clamp(18px, 2.6vw, 30px) var(--leaf-pad) 0; overflow: clip; --good-ink: #2c5e2d; --bad-ink: #8f2418; --ink-soft: var(--paper-soft); --rule: var(--paper-rule); --brass-ink: var(--paper-ink); }
+.bb-paper:focus { outline: none; }
+.bb-leaf h2 { font-size: clamp(1.9rem, 4.6vw, 2.5rem); text-wrap: balance; }
+.bb-paper .bb-leaf-when { margin: 3px 0 12px; color: var(--paper-soft); }
+.bb-vignette { display: block; width: calc(100% + 2 * var(--leaf-pad)); height: clamp(96px, 17vw, 148px); margin: calc(-1 * clamp(18px, 2.6vw, 30px)) calc(-1 * var(--leaf-pad)) 16px; background: var(--turf); border-bottom: 1px solid var(--paper-soft); }
+.bb-paper .bb-prose p { font-size: 1.12rem; line-height: 1.46; margin: 0 0 9px; max-width: 66ch; }
+.bb-paper .bb-leaf-house { margin: 2px 0 0; padding: 8px 0; border-top: 1px solid var(--paper-rule); border-bottom: 1px solid var(--paper-rule); font-weight: 700; }
+.bb-leaf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0 34px; }
+.bb-leaf .bb-lines li { padding: 5px 0; }
+.bb-paper .bb-last-aim { margin: 0; padding: 7px 0 0; border-top: 2px solid var(--paper-ink); line-height: 1.3; }
+.bb-last-aim b { display: block; }
+.bb-opens { list-style: none; margin: 0; padding: 0; }
+.bb-opens li { padding: 5px 0; line-height: 1.3; border-top: 1px solid var(--paper-rule); }
+.bb-opens li:first-child { border-top: 0; }
+.bb-note { margin-top: 8px; color: var(--paper-soft); }
+.bb-note summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; }
+.bb-note summary::before { content: "+"; width: 1.1em; display: inline-block; }
+.bb-note[open] summary::before { content: "−"; }
+.bb-note p { max-width: 70ch; }
+.bb-leaf-foot { position: sticky; bottom: calc(-1 * var(--over) - var(--sb)); margin: 16px calc(-1 * var(--leaf-pad)) 0; padding: 10px var(--leaf-pad) calc(12px + var(--sb)); background: var(--paper); border-top: 1px solid var(--paper-rule); z-index: 1; }
+.bb-leaf-foot .kit-btn { min-height: 44px; }
+
+/* The years between: what happened on the left, what it came to on the right. */
+.bb-tale-leaf { width: 1040px; }
+/* A year or two with little in them read down one column. */
+.bb-tale-leaf[data-short] { width: 700px; }
+.bb-tale-leaf[data-short] .bb-tale-two { grid-template-columns: minmax(0, 1fr); }
+.bb-tale-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 44px; margin-top: 4px; }
+.bb-paper .bb-tale-two h3 { margin: 12px 0 5px; padding-bottom: 5px; border-bottom: 2px solid var(--paper-ink); }
+.bb-years { list-style: none; margin: 0; padding: 0; }
+.bb-years li { display: grid; grid-template-columns: 3.1em 1fr; padding: 5px 0; line-height: 1.34; }
+.bb-years b { font-family: var(--fell); font-weight: 400; font-size: 1.14rem; line-height: 1.16; }
+.bb-years li[data-tone="bad"] b { color: var(--bad-ink); }
+.bb-years li[data-tone="good"] b { color: var(--good-ink); }
+.bb-paper .bb-was th, .bb-paper .bb-was td { border-bottom: 0; padding-block: 4px 0; }
+.bb-paper .bb-was thead th { color: var(--paper-soft); }
+.bb-paper .bb-was th[scope="row"] { color: var(--paper-ink); font-weight: 700; white-space: normal; }
+.bb-paper .bb-was .now { font-weight: 700; }
+.bb-paper .bb-was .why td { white-space: normal; text-align: left; padding: 0 0 6px; color: var(--paper-soft); line-height: 1.3; border-bottom: 1px solid var(--paper-rule); }
+
+/* The close. */
+.bb-paper .bb-verdict { margin: 0 0 6px; font-size: 1.12rem; line-height: 1.35; }
+.bb-verdict b { font-family: var(--fell); font-weight: 400; font-size: 1.7rem; line-height: 1; margin-right: 6px; }
+.bb-verdict[data-result="thriving"] b { color: var(--good-ink); }
+.bb-verdict[data-result="faded"] b { color: var(--bad-ink); }
+.bb-stood { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 10px 0 0; padding: 9px 0; border-block: 1px solid var(--paper-rule); }
+.bb-stood dt { color: var(--paper-soft); line-height: 1.2; }
+.bb-stood dd { margin: 0; line-height: 1.2; }
+.bb-stood dd b { font-size: 1.3rem; }
+.bb-stood small { display: block; font-size: 0.94rem; color: var(--paper-soft); }
+.bb-met { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 0 34px; }
+.bb-met li { display: flex; gap: 9px; padding: 4px 0; line-height: 1.3; }
+.bb-met svg { flex: none; margin-top: 4px; color: var(--bad-ink); }
+.bb-met [data-met] svg { color: var(--good-ink); }
+.bb-chapters .wide { padding-left: 16px; }
+
+/* Things to choose one of. Each says what it does before it is chosen, and none is chosen to begin with. */
+.bb-answers { display: grid; gap: 8px; margin-top: 12px; }
+.bb-leaf .bb-answers { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.bb-answers button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; min-height: 48px; padding: 10px 14px 11px 42px; position: relative; border: 1px solid var(--kit-rule); border-radius: 6px; background: var(--kit-surface); line-height: 1.32; transition: border-color var(--quick) ease, background-color var(--quick) ease; }
+.bb-answers button::before { content: ""; position: absolute; left: 13px; top: 12px; width: 17px; height: 17px; box-sizing: border-box; border: 2px solid var(--kit-text-soft); border-radius: 50%; }
+.bb-answers button[aria-pressed="true"]::before { border: 5.5px solid var(--kit-accent); }
+.bb-answers button[aria-pressed="true"] { border-color: var(--kit-accent); box-shadow: inset 0 0 0 1px var(--kit-accent); background: var(--kit-field, transparent); }
+.bb-paper .bb-answers button[aria-pressed="true"] { background: var(--paper-ask); }
+.bb-answers button:hover:not(:disabled) { border-color: var(--kit-accent); }
+.bb-answers button:focus-visible { outline: 2px solid var(--kit-accent); outline-offset: 2px; }
+.bb-answers button:disabled { cursor: default; border-style: dashed; }
+.bb-answers b { display: block; font-family: var(--fell); font-weight: 400; font-size: 1.28rem; line-height: 1.15; margin-bottom: 2px; }
+.bb-answers span { display: block; color: var(--kit-text-soft); }
+.bb-answers .bb-answer-no { color: var(--bad-ink); font-weight: 700; margin-top: 3px; }
+.bb-question { width: 620px; padding-bottom: 0; overflow: clip; }
+.bb-question .bb-prose p { font-size: 1.08rem; line-height: 1.45; margin: 9px 0 0; }
+.bb-card-foot { position: sticky; bottom: calc(-1 * var(--over) - var(--sb)); display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 14px calc(-1 * clamp(16px, 3vw, 28px)) 0; padding: 11px clamp(16px, 3vw, 28px) calc(13px + var(--sb)); background: var(--wood-2); border-top: 1px solid var(--rule-strong); }
+.bb-card-foot .kit-btn { min-height: 44px; }
+.bb-waiting h2 { font-size: 1.36rem; }
+
+/* The chapter at the head of the console, and behind the date on a phone. */
+.bb-aimsbox { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; margin-top: 8px; padding: 7px 11px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--wood-2); line-height: 1.28; box-shadow: inset 0 1px 0 var(--glint), 0 2px 3px -1px var(--drop); transition: border-color var(--quick) ease; }
+.bb-aimsbox:hover { border-color: var(--brass); }
+.bb-aimsbox:focus-visible { outline: 2px solid var(--brass-ink); outline-offset: 1px; }
+.bb-aimsbox-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bb-aimsbox-top b { font-family: var(--fell); font-weight: 400; font-size: 1.16rem; color: var(--title); }
+.bb-aimsbox-top span { color: var(--brass-ink); white-space: nowrap; font-weight: 700; }
+
+/* A panel in two halves, the family, and the lords. */
+.bb-tabs { display: flex; margin: -14px -14px 13px; border-bottom: 1px solid var(--rule-strong); background: var(--wood-3); position: sticky; top: -14px; z-index: 2; }
+.bb-tabs button { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; color: var(--ink-soft); border-bottom: 3px solid transparent; }
+.bb-tabs button + button { border-left: 1px solid var(--rule); }
+.bb-tabs button:hover { color: var(--ink); }
+.bb-tabs button[aria-pressed="true"] { color: var(--brass-ink); background: var(--wood); border-bottom-color: var(--brass); }
+.bb-tabs button:focus-visible { outline: 2px solid var(--brass-ink); outline-offset: -3px; }
+.bb-meter[data-low] i { background: var(--warn); }
+.bb-build ul.bb-traits { list-style: none; margin: 9px 0; padding: 0; display: grid; gap: 5px; }
+.bb-traits li { padding: 6px 11px; background: var(--well); border: 1px solid var(--rule); border-radius: 5px; line-height: 1.3; }
+.bb-traits b { display: block; }
+.bb-traits span { color: var(--ink-soft); }
+.bb-callout { margin: 11px 0; padding: 9px 12px 8px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--wood-2); }
+.bb-callout[data-bad] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.bb-build .bb-callout h3 { margin: 0 0 3px; }
+.bb-callout[data-bad] h3 { color: var(--bad-ink); }
+.bb-build .bb-callout p { margin: 0; line-height: 1.35; }
+.bb-kin { list-style: none; margin: 0; padding: 0; }
+.bb-kin > li { padding: 7px 0; border-top: 1px solid var(--rule); }
+.bb-kin > li:first-child { border-top: 0; }
+.bb-build .bb-kin p { margin: 2px 0; line-height: 1.35; }
+.bb-schools { margin: 6px 0 4px; padding: 0 11px; background: var(--well); border: 1px solid var(--rule); border-radius: 5px; }
+.bb-schools summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 700; }
+.bb-schools summary::before { content: "+"; width: 1.1em; color: var(--brass-ink); }
+.bb-schools[open] summary::before { content: "−"; }
+.bb-schools summary:focus-visible { outline: 2px solid var(--brass-ink); outline-offset: 1px; }
+.bb-schools > div { display: flex; align-items: center; gap: 8px 12px; padding: 6px 0; border-top: 1px solid var(--rule); line-height: 1.3; }
+.bb-schools > div > span:first-child { flex: 1; }
+.bb-schools .kit-btn { min-height: 40px; white-space: nowrap; }
+.bb-gives { margin: 8px 0; display: grid; gap: 6px; }
+.bb-gives > div { display: grid; grid-template-columns: 46px 1fr; gap: 8px; line-height: 1.33; }
+.bb-gives dt { color: var(--ink-soft); }
+.bb-gives dd { margin: 0; }
+@media (max-width: 900px), (max-height: 480px) {
+  .bb-when-aims { all: unset; grid-area: when; justify-self: start; box-sizing: border-box; cursor: pointer; min-height: 40px; display: flex; flex-direction: column; justify-content: center; padding: 0 8px; margin-left: -4px; border: 1px solid var(--oak-rule); border-radius: 4px; background: var(--wood-2); line-height: 1; white-space: nowrap; }
+  .bb-when-aims span { font-family: var(--fell); font-size: 1.12rem; }
+  .bb-when-aims small { font-size: 0.86rem; font-weight: 700; color: var(--brass-ink); margin-top: 2px; }
+  .bb-when-aims:focus-visible { outline: 2px solid var(--oak-brass); outline-offset: 1px; }
+  .bb-side > .bb-aimsbox { order: -1; margin: 0 0 10px; min-height: 48px; }
+  .bb-waiting p { display: none; }
+}
+@media (max-width: 520px) {
+  .bb-over:has(.bb-leaf), .bb-over:has(.bb-question) { --over: 8px; }
+  .bb-paper .bb-prose p { font-size: 1.04rem; line-height: 1.4; margin-bottom: 7px; }
+  .bb-paper .bb-leaf-when { margin-bottom: 8px; }
+  .bb-vignette { margin-bottom: 12px; }
+  .bb-leaf h3 { margin-top: 11px; }
+  .bb-chapters .wide { display: none; }
+  .bb-stood { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 16px; }
+  .bb-stood dd b { font-size: 1.16rem; }
+  .bb-leaf-foot .bb-row { flex-wrap: nowrap; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .bb-over:has(.bb-leaf), .bb-over:has(.bb-question) { --over: 8px; }
+  .bb-vignette { height: 74px; margin-bottom: 9px; }
+  .bb-question { width: 760px; padding-top: 10px; }
+  .bb-question h2 { font-size: 1.45rem; }
+  .bb-question .bb-prose p { font-size: 1rem; line-height: 1.32; margin-top: 5px; }
+  .bb-question .bb-answers { margin-top: 8px; }
+  .bb-question .bb-answers button { padding: 7px 10px 8px 36px; line-height: 1.24; }
+  .bb-question .bb-answers button::before { left: 10px; top: 9px; }
+  .bb-question .bb-answers b { font-size: 1.14rem; }
+  .bb-question .bb-answers span { font-size: 0.95rem; }
+  .bb-leaf h2 { font-size: 1.7rem; }
+  .bb-question .bb-answers { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .bb-leaf-foot { padding-top: 6px; padding-bottom: calc(7px + var(--sb)); }
+  .bb-card-foot { padding-top: 6px; padding-bottom: calc(7px + var(--sb)); }
+}
+.bb-keep { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; margin: 7px 0; }
+.bb-keep .kit-btn { min-height: 40px; }
+.bb-keep .bb-step b { font-size: 1.3rem; }
+.bb-card:focus { outline: none; }
+.bb-side > .bb-aimsbox { flex: none; }
+@media (max-width: 520px) {
+  .bb-question { padding-top: 13px; }
+  .bb-question h2 { font-size: 1.55rem; }
+  .bb-question .bb-prose p { font-size: 1.02rem; line-height: 1.36; margin-top: 7px; }
+  .bb-question .bb-answers { gap: 6px; margin-top: 9px; }
+  .bb-question .bb-answers button { padding: 7px 12px 8px 38px; line-height: 1.26; }
+  .bb-question .bb-answers button::before { left: 11px; top: 9px; }
+  .bb-question .bb-answers b { font-size: 1.2rem; }
+  .bb-question .bb-answers span { font-size: 0.97rem; }
+  .bb-card-foot { margin-top: 9px; padding-top: 8px; padding-bottom: calc(9px + var(--sb)); }
+}
+.bb-waiting .kit-btn { white-space: nowrap; }
