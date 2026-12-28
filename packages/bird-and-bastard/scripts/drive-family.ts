@@ -9,12 +9,13 @@ import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { snapshot } from '../src/sim/account';
 import { POLICIES, RATES, goBy, moveClock } from '../src/sim/between';
-import { CHAPTERS, newSaga } from '../src/sim/chapters';
+import { CHAPTERS, landOpen, newSaga } from '../src/sim/chapters';
 import { COUSIN_COSTS, MARRIES, OF_AGE, SCHOOLS, STORY, TRAITS, WARD_TAKES, familyYear, headGives, headOf, heirOf, matchOf, newFamily, schoolRefusal, traitOf } from '../src/sim/family';
 import { homesIn } from '../src/sim/growth';
 import { michaelmasDues, priceOf, reasons, rentOf } from '../src/sim/manor';
 import { processAction, refusal, toolsFor } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
+import { manorsOf } from '../src/sim/land';
 import { dales, dowryOf, draftRealm, michaelmas, oddsOf } from '../src/sim/realm';
 import { PRESETS, SEASON, TOOLS, YEAR } from '../src/sim/rules';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
@@ -227,6 +228,11 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
     check(!s.war || (!s.war.bands.length && !s.war.fights.length && !s.war.sieges.length && s.war.feuds.every(x => !x.judged)), `${at}: no band, fight or siege is left`);
     check(!s.realm || (!s.realm.suits.length && s.realm.walling.every(w => w.until > s.tick) && s.realm.leases.every(l => l.until > s.tick - YEAR)), `${at}: no suit or wall is left hanging`);
   }
+  /** Land not open yet when the chapter closed is nobody's new ground when the next begins, and nothing new stands on it. */
+  const shut = (was: GameState, s: GameState, at: string) => {
+    const l = manorsOf(s);
+    if (was.realm) for (const x of l.manors) if (!landOpen(was, x.id) && was.realm.owner[x.id] < 0) check(s.realm!.owner[x.id] === was.realm.owner[x.id] && !dales(s).some(d => d.buildings.some(b => l.of[b.node] === x.id)), `${at}: ${x.name} is not to be had before its time`);
+  };
   /** A year played on. In a deep run at every look; otherwise at each quarter day. */
   const plays = (s: GameState, at: string, least = 80) => {
     const was = dales(s).map(homesIn);
@@ -329,6 +335,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
         const t = processAction(closed, { type: 'TURN', policy: p });
         check(t !== closed && t.saga!.chapter === 2 && t.tick === (CHAPTERS[1].from - 1345) * YEAR && t.orders === closed.orders + 1, `${d}, ${p}: the second chapter opens on its day`);
         hold(closed, t, p, CHAPTERS[1].from - CHAPTERS[0].to, `${d}, ${p}, the first gap`);
+        shut(closed, t, `${d}, ${p}, the first gap`);
         check(isDeepStrictEqual(json(processAction(closed, { type: 'TURN', policy: p })), json(t)), `${d}, ${p}: and always the same`);
       }
       const t = processAction(closed, { type: 'TURN', policy: 'plant' });

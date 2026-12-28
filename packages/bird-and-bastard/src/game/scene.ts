@@ -11,6 +11,7 @@ import { around, step } from '../sim/lattice';
 import { manorsOf, WASTE, type Land } from '../sim/land';
 import { HOUSES, dales } from '../sim/realm';
 import { slopeAt, type DaleMap } from '../sim/maps';
+import { CHAPTERS, landOpen } from '../sim/chapters';
 import { alarms, inView, warRefusal } from '../sim/war';
 import { isTower } from '../sim/warrules';
 import { fieldOf } from '../sim/warroad';
@@ -219,7 +220,7 @@ export class Scene {
     const r = stream(404);
     const m = this.map;
     const fell = m.ground.flatMap((g, k) => ((g === 'i' || g === 'f') && slopeAt(m, k) <= 4 ? [k] : []));
-    for (let i = 0; i < Math.min(26, fell.length / 40); i++) {
+    for (let i = 0; i < Math.min(m.river.length ? 26 : 90, fell.length / 40); i++) {
       const at = fell[Math.floor(r() * fell.length)];
       const [fx, fy] = this.ground.flat(at);
       for (let k = 3 + Math.floor(r() * 5); k > 0; k--) this.beast('sheep', fx + (r() - 0.5) * 90, fy + (r() - 0.5) * 66, i * 20 + k);
@@ -472,7 +473,7 @@ export class Scene {
     const m = this.map;
     for (let n = 0; n < l.of.length; n++) for (let d = 0; d < 6; d++) {
       const k = step(m, n, d);
-      const o = owner[l.of[n]];
+      const o = owner[l.of[n]] ?? WASTE;
       if (k < 0 || o < 0 || owner[l.of[k]] === o) continue;
       let of = sides.get(o);
       if (!of) sides.set(o, (of = []));
@@ -1485,6 +1486,7 @@ export class Scene {
     if (!faded) drawFlock(g, null, L, T, R, B, t, season);
     // From far off the shade of a cloud is no more than a stain, so it fades out.
     if (!plain) drawCloudShade(g, L, T, R, B, t, season, clamp((z - 0.55) / 0.2));
+    if (land && s.saga) this.veil(g, s, land, L, T, R, B, season);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const air = faded ? 0.4 : close ? 1 : 0.65;
     // The first snow comes a little before the ground is white.
@@ -1786,6 +1788,31 @@ export class Scene {
     }
   }
 
+  /** A thin mist over land that no chapter has opened yet: to be seen, and plainly not to be had. One point of it to each node, so its edge is as soft as weather. */
+  private mist: { key: string; c: HTMLCanvasElement } | null = null;
+  private veil(g: CanvasRenderingContext2D, s: GameState, l: Land, L: number, T: number, R: number, B: number, season: Season): void {
+    const shut = l.manors.filter(m => !landOpen(s, m.id)).map(m => m.id);
+    if (!shut.length) return;
+    const key = `${season}/${shut.join()}`;
+    if (this.mist?.key !== key) {
+      const c = this.mist?.c ?? document.createElement('canvas');
+      c.width = Math.ceil(this.ground.w / TX) + 1;
+      c.height = Math.ceil(this.ground.h / TY) + 1;
+      const q = c.getContext('2d')!;
+      q.fillStyle = ['#a9b6b4', '#a8b3ac', '#b0aea2', '#b7c3cc'][season];
+      for (const id of shut) for (const n of l.manors[id].nodes) { if (this.map.salt?.[n]) continue; const [x, y] = this.ground.at(n); q.fillRect(Math.floor(x / TX), Math.floor(y / TY), 1, 2); }
+      this.mist = { key, c };
+    }
+    const a = Math.max(0, L / TX);
+    const b = Math.max(0, T / TY);
+    const w = Math.min(this.mist.c.width - a, (R - L) / TX);
+    const h = Math.min(this.mist.c.height - b, (B - T) / TY);
+    if (w <= 0 || h <= 0) return;
+    g.globalAlpha = 0.4;
+    g.drawImage(this.mist.c, a, b, w, h, a * TX, b * TY, w * TX, h * TY);
+    g.globalAlpha = 1;
+  }
+
   /** Whose land is whose, in the land view: every holder's, named as well as coloured. */
   private bound(g: CanvasRenderingContext2D, s: GameState, l: Land, over: Overlay, z: number, seen: (x: number, y: number, m?: number) => boolean, season: Season): void {
     const owner = s.realm!.owner;
@@ -1824,7 +1851,7 @@ export class Scene {
       if (!seen(x, y, 60 * u)) continue;
       const o = owner[m.id];
       const sale = s.realm!.sale.some(q => q.manor === m.id);
-      const who = o === 0 ? 'Yours' : o > 0 ? HOUSES.find(h => h.key === s.realm!.houses[o - 1].key)!.name : o === WASTE ? 'Waste' : sale ? 'For sale' : 'Freehold';
+      const who = o === 0 ? 'Yours' : o > 0 ? HOUSES.find(h => h.key === s.realm!.houses[o - 1].key)!.name : (o === WASTE ? 'Waste' : sale ? 'For sale' : 'Freehold') + (s.saga && m.opens && !landOpen(s, m.id) ? `, open from ${CHAPTERS[m.opens - 1].from}` : '');
       const [big, small] = [`700 ${15 * u}px "Alegreya Sans", sans-serif`, `500 ${13 * u}px "Alegreya Sans", sans-serif`];
       g.font = big;
       let w = g.measureText(m.name).width;

@@ -22,7 +22,7 @@ export function fieldOf(s: GameState): Field {
     const m = mapFor(s.seed, s.setup.size);
     // 0 cannot be walked, 1 can, 2 is soft, 3 is a ford, 4 has a wall on it.
     const walk = new Uint8Array(m.w * m.h);
-    for (let n = 0; n < walk.length; n++) walk[n] = !passable(m, n) ? 0 : m.ground[n] === 'w' ? 3 : m.ground[n] === 's' || m.beck[n] ? 2 : 1;
+    for (let n = 0; n < walk.length; n++) walk[n] = !passable(m, n) ? 0 : m.ground[n] === 'w' ? 3 : m.ground[n] === 's' || m.ground[n] === 'd' || m.beck[n] ? 2 : 1;
     for (const d of all) for (const b of d.buildings) { if (b.kind === 'bridge' && b.up) for (const n of b.span) walk[n] = 1; else walk[b.node] = 4; }
     f = { m, walk, key };
     if (fields.size > 6) fields.clear();
@@ -127,7 +127,7 @@ export function sightOf(s: GameState): readonly boolean[] | null {
   if (!s.guard || !s.holds) return null;
   const m = mapFor(s.seed, s.setup.size);
   const eyes = s.buildings.filter(b => lit(s, b) || isTower(b)).map((b): [number, number] => [b.node, b.kind === 'watch' ? beaconSees(m, b) : 10 + b.level * 2]);
-  const key = `${s.seed}/${s.holds.join()}/${eyes.join('/')}`;
+  const key = `${s.seed}/${s.setup.size}/${s.holds.join()}/${eyes.join('/')}`;
   let l = seen.get(key);
   if (!l) {
     const out = groundOf(s, s.holds).slice();
