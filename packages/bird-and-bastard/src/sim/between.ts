@@ -557,8 +557,8 @@ const some = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 export function passYears(s: GameState, policy: Policy): void {
   const last = CHAPTERS[s.saga!.chapter - 1];
   const next = CHAPTERS[s.saga!.chapter];
-  // Straight on: no year is passed over, and nothing is changed but the page. The books and everybody in the middle of his work go on.
-  if (straightOn(s)) { s.status = 'active'; s.result = null; openChapter(s, next.no); return; }
+  // Straight on: no year is passed over, and nothing is changed but the page, and the tale of the years before the last chapter is told and done with. The books and everybody in the middle of his work go on.
+  if (straightOn(s)) { s.status = 'active'; s.result = null; openChapter(s, next.no); s.saga!.tale = null; return; }
   goBy(s, policy, next.from - yearOf(s.tick));
   s.saga!.tale = { ...s.saga!.tale!, from: last.to, to: next.from };
   openChapter(s, next.no);
