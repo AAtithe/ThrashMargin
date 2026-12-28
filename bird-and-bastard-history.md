@@ -146,3 +146,141 @@ Archive.org items are at archive.org/details/ID.
 - DUMF: https://richardiii.net/richard-iii-his-world/his-life-and-death/the-anglo-scottish-war-1482/research-notes-the-dumfries-raid/ (summarising tool)
 - HARR: https://en.wikipedia.org/wiki/James_Harrington_(Yorkist_knight). IRT, DUD: Wikipedia, River Irt and River Duddon (summarising tool). OSM: https://www.openstreetmap.org
 - Summaries only: PINK https://quod.lib.umich.edu/e/ecco/004860427.0001.001/1:6.3; BAILEY https://onlinelibrary.wiley.com/doi/10.1111/ehr.70110; WAN https://murreyandblue.wordpress.com/2021/08/12/the-wanderings-of-king-henry-vi/; BER https://en.wikipedia.org/wiki/English_invasion_of_Scotland_(1482); CNW https://en.wikipedia.org/wiki/Council_of_the_North; BERG https://academic.oup.com/histres/article/94/266/675/6377832
+
+---
+
+# The field, the march and Bosworth: notes for the eighth chapter
+
+**Marks.** [sourced: KEY] page or full text read (scans as OCR). [summary: KEY] search summary only. Keys are links at the end. Section 7 lists what they changed in the design.
+
+## 1. Bosworth, Monday 22 August 1485
+
+**Numbers**
+
+| Army | Evidence |
+|---|---|
+| Henry | "scarce" 5,000, besides the Stanleys [sourced: VERG] |
+| King Richard | "twice so many and more" [sourced: VERG]. Modern: 7,500 to 15,000 [disputed: R3S, WIKI] |
+| Sir William Stanley | about 3,000, at the battle under him [sourced: VERG] |
+| Lord Stanley | "few less than" 5,000 at Lichfield [sourced: VERG]. Whether any fought: [disputed]. Modern, both brothers: 4,000 to 8,000 [disputed: WIKI, HOW] |
+| Northumberland | "large and well-provided" [sourced: CROW]; modern 2,500 to 4,000, Molinet 10,000 [disputed] |
+| Rhys ap Thomas | "a great band"; joined on the way to Shrewsbury for the lieutenancy of Wales [sourced: VERG]. 500 or 2,000 [sourced: WIKI] |
+
+**Ground.** Flat land on both sides of the Fenn Lane, a Roman road, about 3 km south-west of Ambion Hill, between Dadlington, Stoke Golding, Upton and Shenton. No marsh ever lay on Ambion Hill. [sourced: BT] 33 or 34 lead shot, up to 93 or 94 mm, spread over more than a kilometre. The silver-gilt boar, 29 mm, came from the edge of a medieval marsh. [sourced: BT, LEIC] That it marks where Richard fell is [disputed]. The Stanleys were likeliest on the rise to the south, toward Stoke Golding. [disputed: R3S]
+
+**Order of events** [sourced: VERG unless marked]
+1. The king's long van, archers in front under Norfolk; the king behind with picked men.
+2. Oxford leads a thin van, archers in front, Talbot right, Savage left. Henry follows with one troop of horse and a few foot. They keep the marsh on their right and the sun behind them.
+3. The king's guns are heard first (Molinet). [sourced: BT] Then arrows from both sides, then blades.
+4. Oxford lets no man go ten feet from the standards. A pause. Then he attacks "in array triangle", the wedge.
+5. The king sees Henry with few men and rides out past the vans. He kills Sir William Brandon, the standard bearer, and throws down John Cheyne.
+6. Sir William comes in with 3,000 when Henry's men are nearly out of hope. Richard dies in the press.
+7. "In the mean time" Oxford breaks the king's van. So **whether Norfolk fell before or after the charge is not known**.
+8. "More than two hours" in all; about 1,000 dead on Richard's side, scarcely 100 on Henry's. Lord Stanley sets the crown on Henry's head.
+
+**Northumberland.** Where he stood "not a blow was given or received". [sourced: CROW] Behind the king, or on the left wing: [disputed: R3S, FOARD]. Why: [disputed]. He was taken prisoner. [sourced: CROW]
+
+**Red coats.** Only the ballad: "ten thousand coats... as red as any blood, thereon the hart's head". [sourced: BESSY]
+
+## 2. The days before
+
+- January: warned of invasion and short of money, Richard sends men to raise sums "by prayers and threats, by right or by wrong". [sourced: CROW] Amounts: not found.
+- Council in the North: 1484, under the Earl of Lincoln. [sourced: BOOTH]
+- Array: Cumberland, 1 May 1484, with Sir Richard Hudleston named; again 8 December 1484, under Northumberland and Dacre. [sourced: BOOTH] So **the lawful call on Dalegarth's men was the king's.**
+- Proclamation of 23 June 1485 against "Henry Tydder": bastard on both sides, sold to France, bringing murder, robbery and disinheriting; all men to be ready "in their most defensible array". [sourced: PAST]
+- "A little before the landing" Lord Stanley was allowed home to Lancashire, leaving his son, Lord Strange, in his place. [sourced: CROW]
+- **7 August, Sunday**: landing at Mill Bay. **11 August**: the king has the news near Nottingham and writes for men "in all haste", on pain of forfeiting everything. [sourced: RUT] York acts only on **16 August**; its 80 men leave on the **19th** with ten days' pay at 12d. [sourced: YCR] Men of property who stayed away were threatened with loss of goods and life. [sourced: CROW]
+- Lord Stanley, summoned, pleaded the sweating sickness. Strange, caught escaping, confessed for himself, Sir William and Sir John Savage, not for his father. The two knights were proclaimed traitors at Coventry. [sourced: CROW]
+- **The threat to Strange.** As the armies closed Richard ordered his beheading; those told to do it put it off. [sourced: CROW] "I have other sons" is later tradition. [disputed]
+
+| August | Henry | Lord Stanley | Sir William |
+|---|---|---|---|
+| 12-14 | Mid Wales | leaves Lathom | Holt |
+| 15-16 | Shrewsbury, Newport | Lichfield, Atherstone | Holt, Nantwich |
+| 17-18 | Stafford | Atherstone | Stone; rides to meet Henry at Stafford |
+| 19 | Lichfield, Tamworth | Atherstone | Lichfield |
+| 20-21 | Atherstone, both brothers met | near by | near by |
+
+[sourced: JAMES, one reconstruction; others put Stafford on the 19th: disputed]
+
+**Letters that survive in substance**: Richard's to Henry Vernon, 11 August; his proclamation; Strange's to his father (reported). Henry's messengers said he would go by Shropshire for London and wished to be met. [sourced: VERG] Any letter to Eskdale: [invented is needed here].
+
+## 3. The road
+
+Modern foot routing, good to a few miles. [sourced: OSM, https://routing.openstreetmap.de]
+
+| Stage | Miles |
+|---|---|
+| Dalegarth, Ulpha, Duddon Bridge, Broughton, Ulverston | 23 |
+| Leven sands, Cartmel, Kent sands, Hest Bank | 14 |
+| Lancaster | 3 |
+| Preston 25; Warrington 31; Newcastle-under-Lyme 36; Lichfield 36; Atherstone 17 | 145 |
+| **Dalegarth to Atherstone** | **about 185** |
+| The same by Kendal, avoiding the sands | about 195 |
+
+- **Six days is not possible on foot**: 31 miles a day. Pack animals made 15 to 20, foot 20 at best. [summary: BP] Twelve days is 15 or 16 a day.
+- **Nor could word reach Eskdale on the 11th.** The king had it that day, York by the 16th.
+- **The sands.** Leven and Kent, yes: the ordinary road from Furness to Lancaster, with guides kept by the priories, about eleven miles shorter. [summary: SANDS] The Duddon sands, no: from Eskdale the bridge is nearer. Loss on the sands: [invented is needed here].
+
+## 4. Afterwards
+
+- Parliament met on **7 November 1485**. Attainted: 27 men beside the king. [sourced: AMIN] **None came from the north-western counties.** [sourced: BOOTH]
+- **Pardon of 24 September 1485** for Cumberland, Westmorland, York, Northumberland, Nottingham and Durham: all treasons before 22 September, because the north must keep the land against the Scots. Eight men excepted, Sir Thomas Broughton one. Hudleston was not one. Those who could not pay to sue were covered all the same. [sourced: YCR]
+- Lord Stanley: Earl of Derby, patent of 27 October 1485; on 25 February 1489 Broughton in Furness, Witherslack and land at Bootle, Corney and Gosforth. [sourced: MAT2]
+- Sir William: Lord Chamberlain, no earldom; beheaded 16 February 1495 over Perkin Warbeck. [sourced: WIKI]
+- Adam Pennington, Sir John's grandson: bailiff of Copeland, 24 September 1485. [sourced: MAT1]
+- Sir Thomas Broughton and Sir John Hudleston: in the ballad's list for Richard ("Hurlstean", perhaps Hudleston). [sourced: BOOTH, doubting it] Proclaimed for lying hidden, 20 July 1486; pardoned 17 August. [sourced: MAT1] Broughton joined Simnel in 1487 and lost everything. [sourced: VCHL]
+- **Dalegarth.** Head in 1485: Thomas (Anne Hudleston) or William (Alice Ducket), no deed found. William was head in 1501; his son Thomas "of the Dalegarth" by November 1503. [sourced: SEN, BEES] A John was fined as a Royalist about 1648; another (d. 1730) moved to Ponsonby; Dalegarth was sold in 1888. [sourced: JEFF, DSTAN] **No end of the male line found**: it bought Dalegarth back in 1947. No fine or loss after 1485 found.
+
+## 5. The two smaller fields
+
+**Millom, February 1466.** All that is known: "a small rising near Millom involving Roland Kirkby, and a couple of Penningtons", with Sir John Hudleston, his son Richard, Sir William Parr, William Harrington and Roland Thornburgh sent to subdue it. [sourced: BOOTH, from Patent Rolls 1461-67, p. 492, not seen] Day, numbers, place, cause, any fighting: [invented is needed here].
+
+**Dumfries, May 1482.**
+- Gloucester meant to enter Scotland on Wednesday, 22 May. York sent 80 men, "well arrayed and horsed", who were home by the 29th. [sourced: YCR]
+- Dumfries was burnt. The 44 towns in the same letter may belong to the summer. Leader: Gloucester; Hicks gives a later raid to Dacre. [disputed: DUMF] Force: a modern guess of up to 1,000.
+- **No fight is recorded.** Annan, Lochmaben and two towers had 200 extra men. [sourced: DUMF]
+- Crossing: low water, the Bowness Wath, a little over a mile, on foot behind guides, then the Annan. [sourced: DUMF, as "almost certainly"] Hudleston's part: [invented is needed here].
+
+## 6. How companies were armed and ordered
+
+- **Bows to bills: about even here.** Walter Strickland's roll for Kendal: 69 horsed bowmen, 74 horsed billmen, 71 foot bowmen, 76 foot billmen, 290 in all. [sourced: N&B; undated there, usually put about 1450] York sent archers only, 120, in 1481. [sourced: YCR]
+- **Harness.** Strickland's foot: "a jack, a sallet and a bow", or less. [sourced: N&B]
+- **Shafts**: a sheaf of 24, one or two sheaves a man. **Range**: guesses 180 to 249 yards; telling effect much nearer. [summary; disputed]
+- **Order**: van, main and rear; archers in front, falling back on the bills; horse on the wings. [sourced: FOARD] How many men at arms got down to fight: [disputed].
+- **Pay**: archer 6d a day and 2d for horse hire, 1482; 12d, 1485. [sourced: YCR]
+
+## 7. What in the contract must change
+
+1. **The march.** Set out on **10 August**, twelve days, kept as six pages of two days. The call must come before Henry lands: a letter from Lathom about 1 August [invented], resting on the June order. Word of the landing meets them on the road, about Preston, 14 or 15 August [inference]. To leave on the 16th every man must ride, 30 miles a day.
+2. **"Norfolk falls, the king rides".** Say the van gives way and leave the order open.
+3. **"Attainted" at Michaelmas** is six weeks early. On 24 September a man is *excepted from the pardon*; attainder follows in November. Lesser men were simply covered: "Fined and Pardoned" is the likelier fate, though a fine is [invented].
+4. **For Richard is the lawful side**, and perhaps your overlord's. Sir William was a proclaimed traitor before the battle. The muster page should say so.
+5. **Northumberland** "behind": a choice; say so.
+6. **Dumfries**: the men were horsed, and the clash is invented.
+7. **Millom**: "recorded" covers the rising, not a battle. You serve Hudleston, against Penningtons.
+8. Strange is spared by delay, not by mercy.
+
+## 8. Sentences for the notes
+
+- **Millom.** "A small rising near Millom in February 1466, with Roland Kirkby and two Penningtons in it, is recorded, and so are the men sent to put it down; no record found says on what ground, how many or whether they fought, so this field and your part in it are invented."
+- **Over the Solway.** "Gloucester's men burned Dumfries in May 1482 and were home within the week; the crossing by Bowness is likely, how much else they burned is disputed, and the fight at the water, Hudleston's company and yours are invented."
+- **Bosworth.** "The battle by the Fenn Lane, the king's charge and Sir William Stanley's 3,000 are recorded; the numbers, where the Stanleys and Northumberland stood and when Norfolk fell are disputed; that anyone from Dalegarth was there is invented."
+
+## Not found
+
+The Patent Roll entry for 1466; loan sums; Sir Richard Hudleston's death (family trees say 1485, some at Bosworth); Foard and Curry's 2013 book (its project's web summaries used).
+
+## Sources
+
+Archive.org items are at archive.org/details/ID. BEES, BOOTH, JEFF, N&B, SEN: as in `bird-and-bastard-history.md` (JEFF now read in historyandantiq00jeffgoog).
+- VERG: https://r3.org/wp-content/uploads/2021/12/Anglica-Historia.pdf, pp. 217-226. CROW: ingulphschronicl00ingu, pp. 498-505
+- PAST: pastonlettersad06gairuoft, no. 1001. RUT: manuscriptsofhis0001grea, p. 7. YCR: YASRS098, pp. 54-5, 117-26
+- MAT1, MAT2: materialsforhist01camp, pp. 512, 540-1; materialsforhist02camp, pp. 414-16
+- BESSY: https://readingroo.ms/4/2/5/8/42585/42585-h/42585-h.htm
+- BT: https://www.battlefieldstrust.com/resource-centre/warsoftheroses/battlepageview.asp?pageid=824. FOARD (2004): https://www.battlefieldstrust.com/media/584.pdf. LEIC: https://leicestershirecollections.org.uk/archaeology/bosworth-battlefield-collection
+- R3S: https://richardiii.net/richard-iii-his-world/the-war-of-the-roses/the-battles/the-battle-of-bosworth/. JAMES: https://richardiii.net/wp-content/uploads/2021/08/09-113-An-Amended-Itinerary-to-Bosworth-Field.pdf
+- DUMF: https://richardiii.net/richard-iii-his-world/his-life-and-death/the-anglo-scottish-war-1482/the-dumfries-raid/ and its research notes
+- AMIN: https://nathenamin.substack.com/p/the-first-tudor-parliament. VCHL: https://www.british-history.ac.uk/vch/lancs/vol8/pp400-406. DSTAN: https://archiveweb.cumbria.gov.uk/CalmView/Record.aspx?id=DSTAN
+- WIKI: Battle of Bosworth Field; William Stanley (died 1495). HOW: https://www.historyofwar.org/articles/battles_bosworth.html
+- BP: https://dokumen.pub/the-black-prince-and-the-grande-chevauchee-of-1355-9781783273560-9781787443129-1783273569.html. SANDS: https://www.lakesguides.co.uk/html/lgaz/lk09632.htm
