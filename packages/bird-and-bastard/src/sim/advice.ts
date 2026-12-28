@@ -645,6 +645,8 @@ export interface Kept {
   seen: number;
   /** Things put off, and until when. */
   later: Record<string, number>;
+  /** Things that have just left the screen, and until when they stay off it. */
+  gone?: Record<string, number>;
 }
 export const nothingKept = (): Kept => ({ now: null, seen: 0, later: {} });
 
@@ -767,8 +769,16 @@ const LINGER = 150;
 /** The same, for whoever is reading it: what was said last stays until it is done or something is clearly worse. */
 export function keepTo(s: GameState, k: Kept): Kept {
   if (quiet(s)) return k.now ? { ...k, now: null } : k;
+  const next = look(s, k);
+  if (!k.now || next.now?.id === k.now.id) return next;
+  // What has just gone from the screen stays away a while: with hands coming and going, the same thing would come and go with them.
+  const gone = Object.fromEntries(Object.entries(k.gone ?? {}).filter(x => x[1] > s.tick));
+  return { ...next, gone: { ...gone, [k.now.id]: s.tick + AWAY } };
+}
+const AWAY = 99;
+function look(s: GameState, k: Kept): Kept {
   const was = k.now && !(k.later[k.now.id] > s.tick) && s.tick >= k.seen ? k.now : null;
-  const { best, held } = choose(s, k.later, was?.id ?? null);
+  const { best, held } = choose(s, k.gone ? { ...k.later, ...Object.fromEntries(Object.entries(k.gone).map(([id, t]) => [id, Math.max(t, k.later[id] ?? 0)])) } : k.later, was?.id ?? null);
   if (was && held) return clearlyWorse(best, held) ? { ...k, now: best, seen: s.tick } : { ...k, now: held, seen: s.tick };
   if (was && s.tick - k.seen < LINGER && possible(s, was) && !clearlyWorse(best, was)) return k;
   return { ...k, now: best, seen: s.tick };

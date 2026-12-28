@@ -255,6 +255,16 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     check((plenty as number[]).every((n, i, all) => !i || n > all[i - 1]), 'it is dearer the harder the game');
   });
 
+  section('chapters: Ravenglass', () => {
+    const s = opened(4);
+    const id = promised(s);
+    check(manorsOf(s).manors[id]?.name === 'Ravenglass' && refusal(s, { type: 'BUY', manor: id }) === null, 'the haven is for sale to you from the first day of 1415');
+    const t = act(s, { type: 'BUY', manor: id });
+    check(t.holds!.includes(id) && aimsOf(t)!.find(a => a.id === 'haven')!.at(t)[0] === 1, 'and when it is bought the aim is met');
+    invariants(t, 'Ravenglass bought');
+    check(refusal(opened(4, 'gentle', 0), { type: 'BUY', manor: id }) !== null, 'but not for nothing');
+  });
+
   section('chapters: what each is judged on', () => {
     for (const c of CHAPTERS) {
       const wants = (['gentle', 'fair', 'hard'] as const).map(d => { const s = opened(c.no, d); return lastAim(s)[1]; });
@@ -347,6 +357,8 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
       check(refusal(s, { type: 'CONTINUE' }) !== null && refusal(s, { type: 'ADVANCE', ticks: 1 }) !== null, 'and the next comes first');
       s = act(s, { type: 'TURN', policy: 'plant' });
       check(s.status === 'active' && s.tick === tickOf(1362) && s.saga!.chapter === 2, 'the page is turned');
+      // Nothing goes on from here where the years between are not yet built.
+      if (!s.saga!.tale!.figures.length) return s;
       go();
       const ask = s.saga!.ask;
       check(!!ask, 'and a question is put');

@@ -74,7 +74,7 @@ function aimTurn(s: GameState): GameState {
   if (s.trade.hay.sell !== 40) order({ type: 'TRADE', good: 'hay', sell: 40, buy: 0 });
   // Silver comes of tenants: half the households hold by custom, those with a hand to spare for it first.
   const held = s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
-  if (fed && s.tick % 600 === 0 && held * Number(process.env.CU ?? 2) < homesIn(s)) for (const b of s.buildings.filter(x => x.kind === 'cottage' && x.tenure === 'cottar' && x.adults > x.homes).sort((p, q) => q.adults - q.homes - p.adults + p.homes || p.id - q.id)) if (order({ type: 'TENURE', id: b.id, tenure: 'customary' })) break;
+  if (fed && s.tick % 600 === 0 && held * 2 < homesIn(s)) for (const b of s.buildings.filter(x => x.kind === 'cottage' && x.tenure === 'cottar' && x.adults > x.homes).sort((p, q) => q.adults - q.homes - p.adults + p.homes || p.id - q.id)) if (order({ type: 'TENURE', id: b.id, tenure: 'customary' })) break;
   if (no === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s))) {
     order({ type: 'BUY', manor: promised(s) });
     // Every penny is wanted for it: wages by custom, and only bread of the packmen.

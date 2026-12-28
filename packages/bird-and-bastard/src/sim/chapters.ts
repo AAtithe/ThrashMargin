@@ -12,7 +12,7 @@ import { comeHome } from './company';
 import { LORDS, lordOf, lordsYear, newLords, pleased } from './lords';
 import { QUESTIONS } from './questions';
 import { PAGES } from './chaptertext';
-import { deed, draftRealm } from './realm';
+import { deed, draftRealm, priceOf } from './realm';
 import { DIFFICULTY, FIRST_YEAR, SEASON, YEAR, yearOf } from './rules';
 import { seedFromString } from './rng';
 import { draft, foodInStore, tell } from './tick';
@@ -105,10 +105,10 @@ export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).mano
 export const PONSONBY: Record<Difficulty, number> = { gentle: 4320, fair: 4800, hard: 5280 };
 export const EARNEST = 480;
 export const DEARER = 720;
-/** Its number, from the opening of the third chapter, or -1: nobody else may have it while it is kept for you. */
-export const promised = (s: GameState): number => mark(s, 'ponsonby') - 1;
+/** The manor kept for you in this chapter, or -1: Ponsonby in the third, and Ravenglass, with the tide at its door, in the fourth. Nobody else may have it, and it need not border your land. */
+export const promised = (s: GameState): number => mark(s, 'kept') - 1;
 /** What you would pay for a manor kept for you, or -1 for any other. */
-export const promisedPrice = (s: GameState, id: number): number => (s.saga && promised(s) === id ? PONSONBY[s.setup.difficulty] - mark(s, 'paid') + mark(s, 'dearer') : -1);
+export const promisedPrice = (s: GameState, id: number): number => (s.saga?.chapter === 3 && promised(s) === id ? PONSONBY[s.setup.difficulty] - mark(s, 'paid') + mark(s, 'dearer') : -1);
 
 // ---------------------------------------------------------------------------------------------
 // Aims.
@@ -147,7 +147,7 @@ const AIMS: readonly (readonly Objective[])[] = [
   [
     { id: 'ale', text: 'Brew 12 loads of ale', at: made('ale', 12) },
     { id: 'market', text: 'Win a charter for a market', at: has('market') },
-    { id: 'bridge', text: 'Build a bridge', at: has('bridge') },
+    { id: 'haven', text: 'Buy Ravenglass, where a quay can stand', at: s => [Number(s.holds?.includes(promised(s)) ?? false), 1] },
     { id: 'homes', text: 'Bring the dale to 55 households', at: homes(55) },
     { id: 'cloth', text: 'Make 6 loads of cloth', at: made('cloth', 6) },
   ],
@@ -180,7 +180,7 @@ export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kin
   if (no === 2) return aim === 'chapel' ? { build: 'chapel' } : aim === 'wool' && !s.buildings.some(b => b.kind === 'sheepfold') ? { build: 'sheepfold' } : null;
   if (no === 3 && (aim === 'half' || aim === 'last') && promised(s) >= 0) { const p = promisedPrice(s, promised(s)); return { order: { type: 'BUY', manor: promised(s) }, label: `Buy ${nameOfPromised(s)}`, cost: `${money(p)}, of the ${money(PONSONBY[all])} it was offered at.` }; }
   if (no === 3) return aim === 'watch' ? { build: 'watch' } : aim === 'pele' ? { build: 'pele' } : aim === 'church' ? { raise: 'chapel' } : null;
-  if (no === 4) return aim === 'market' ? { build: 'market' } : aim === 'bridge' ? { build: 'bridge' } : null;
+  if (no === 4) return aim === 'market' ? { build: 'market' } : aim === 'haven' && promised(s) >= 0 ? { order: { type: 'BUY', manor: promised(s) }, label: `Buy ${nameOfPromised(s)}`, cost: `${money(priceOf(s, promised(s)))}.` } : null;
   if (no === 5) return aim === 'hall' ? { raise: 'hall' } : null;
   if ((no === 6 || no === 7) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
   if (no === 7 && aim === 'kept') { const n = s.guard?.kept?.men ?? 0; return { order: { type: 'RETAIN', men: 6 }, label: 'Seal with 6 men', cost: `${money((6 - n) * INDENTURE)} now, and ${money(6 * INDENTURE)} each Michaelmas.` }; }
@@ -355,10 +355,12 @@ export function openChapter(s: GameState, no: number): void {
     }
     if (no > 2 && !s.war) s.war = newWar(seedFromString(`${s.seed}/war`), s.realm.houses.length);
   }
-  if (no === 3 && s.realm) {
+  if ((no === 3 || no === 4) && s.realm) {
     const l = manorsOf(s).manors.filter(x => s.realm!.owner[x.id] < 0);
-    const x = l.find(m => m.name === 'Ponsonby') ?? l.slice().sort((p, q) => q.worth - p.worth || p.id - q.id)[0];
-    if (x) { g.marks.ponsonby = x.id + 1; s.realm.owner[x.id] = FREEHOLD; }
+    const x = l.find(m => m.name === (no === 3 ? 'Ponsonby' : 'Ravenglass'));
+    if (x) { g.marks.kept = x.id + 1; s.realm.owner[x.id] = FREEHOLD; }
+    // Ponsonby is offered at Michaelmas (questions.ts). The haven is for sale from the first day.
+    if (x && no === 4) { s.realm.sale = [...s.realm.sale.filter(q => q.manor !== x.id), { manor: x.id, until: tickOf(CHAPTERS[3].to) + 1 }]; tell(s, `${x.name} is for sale, at ${money(priceOf(s, x.id))}, and has been offered to you first.`); }
   }
   if (no === 6) g.lords = newLords();
   if (no === 7 && g.lords) for (const l of g.lords) if (l.key === 'gloucester') { l.favour = 45; l.deeds = []; }

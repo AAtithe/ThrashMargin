@@ -23,9 +23,9 @@ export const PAGES: readonly { opening: string; opens: readonly string[]; aim: s
   },
   {
     opening: 'The sea has always been there. It is only lately that anything of yours has gone out on it. There is a haven at Ravenglass that dries out twice a day, and has never been any the worse for it.\n\nThe king is young, and has been reading about France. He will want archers, and you have some. You also have looms, and one man cannot stand at both.',
-    opens: ['The quay, and trade by sea.', 'Ravenglass and Miterdale.'],
+    opens: ['The quay, and trade by sea. It needs the tide, and a market town behind it.', 'Miterdale, and Ravenglass, which is for sale.'],
     aim: 'Sell to the world',
-    note: 'Recorded: Ravenglass had its market and fair from 1208, and the Penningtons a hand in it. Sir Richard Hudleston of Millom was at Agincourt, where an archer had 6d a day. The Scots burned Penrith in 1415. In 1425 Sir John Pennington gave up all his quarrels with Nicholas Stanley.\n\nInvented: what the quarrel was about, men of Eskdale in France, and the trade of the quay. No Stanley of this house has been found on the rolls for 1415, and no figures for the haven.',
+    note: 'Recorded: Ravenglass had its market and fair from 1208, and the Penningtons a hand in it. Sir Richard Hudleston of Millom was at Agincourt, where an archer had 6d a day. The Scots burned Penrith in 1415. In 1425 Sir John Pennington gave up all his quarrels with Nicholas Stanley.\n\nInvented: what the quarrel was about, men of Eskdale in France, and the trade of the quay, and Ravenglass being for sale. No Stanley of this house has been found on the rolls for 1415, and no figures for the haven.',
   },
   {
     opening: 'People have begun to say Dalegarth when they mean you. It is a good name, and wants a good house to go with it. Hudleston of Millom has a daughter, and has let it be known that he would like to see the roof first.\n\nMeanwhile Percy’s second son, Lord Egremont, is at Cockermouth with nothing to do and a great many friends. You have eight years to build something that a bride would live in.',
