@@ -548,6 +548,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   `drive:bird`). The planner's `inWant` stops a hungry dale buying or building what does not feed it; valleys at peace keep the old planner on purpose (`PEACE` in `drive.ts`). The picture is painted by workers (`hands.ts`, `work.ts`,
   `picture.ts`): paint through them, never on the main thread, and measure with `scripts/look/perf.cjs`. Sound (`sound.ts`) is made by the browser, off by default, and must never throw into the game.
   `npm run tours -- bird-and-bastard bird-levy` after touching a panel, the advice or either guided run.
+  **The seven chapters** (preset `saga`; `setup.chapters`, `family`, `lords`): `chapters.ts` (aims, the last aims and their figures by difficulty), `questions.ts` (what is put to the player; every figure in an answer's text is checked against what the answer does),
+  `between.ts` (the years between, a pure jump of whole years: every load and penny still goes through the books), `family.ts`, `lords.ts`, and `lakes.ts`, the one hand-made ground, whose sum is recorded: a change to it closes every save of the story. While a question waits (`waits(s)`)
+  the clock does not run, so anything that advances must stop on it. `npx tsx scripts/saga.ts <seed> <difficulty>` plays the whole story by the scripted player, `saga.ts many 20 <difficulty>` counts; after any change to the rules, the planner or a figure, run 20 a difficulty (about 90 seconds a story).
+  The seven chapters' screens (`Saga.tsx`, `Family.tsx`, `Lords.tsx`) take the screen in the one order written at the head of `src/components/front.ts`: anything new that wants the whole screen
+  goes in `frontOf`, never in a state of its own. `npm run tours -- bird-saga` walks them all with every text as long as it may be.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.

@@ -13,13 +13,15 @@ import { draftRealm, passTo, placeName, the, The } from './realm';
 import { roll } from './rng';
 import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
+import { landOpen, lookouts } from './chapters';
 import { mapFor } from './maps';
+import { headGives } from './family';
 import { abroadIn, burnDown, bury, canCall, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
 import { mind, pickMen } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
 import { doorAt, fieldOf, overFell, sees, skyline, spread, stride, trace, watching, wayFor } from './warroad';
 import {
-  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, CHOSEN, DOORS, DRIVEN_IN, HOLDS_LEAST, LIE_UP, NEXT_DOOR, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, LOOKED_FOR, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SHY, SIEGE_MOST, THINK_AGAIN, WORTH, YIELDED, carries, copyWar, count, isTower, laden, noMen, noted,
+  ARMS_KINDS, BEAST_TICKS, BOW_PRACTICE, BURN_TICKS, CAUGHT, CHASE_MOST, CHOSEN, DOORS, DRIVEN_IN, HOLDS_LEAST, LIE_UP, NEXT_DOOR, FIGHT_ROUND, GATHER_TICKS, LARDER, LIFT_TICKS, LOOKED_FOR, RALLY, standing, MEET, NERVE, NEVER_BURNT, RAID_MOST, RANSOM, RIDERS, SHY, SIEGE_MOST, THINK_AGAIN, WORTH, YIELDED, carries, copyWar, count, isTower, laden, noMen, noted,
   type Pace,
 } from './warrules';
 import type { Band, BandAim, Building, Fight, GameState, Good, Men, Side, Siege, Tone, War } from './types';
@@ -32,7 +34,7 @@ export function turnOf(s: GameState): Turn {
   return asTurn(s);
 }
 /** The same over a state that is a draft already, its realm and its war with it. */
-function asTurn(s: GameState): Turn {
+export function asTurn(s: GameState): Turn {
   const open = new Set<Side>();
   const peek = (i: Side) => (i === 0 ? s : i < 0 ? (undefined as unknown as GameState) : s.realm!.houses[i - 1].dale);
   return {
@@ -73,7 +75,21 @@ export function bandName(s: GameState, b: Pick<Band, 'side'>): string {
 const lower = (t: string) => (/^(Your|Riders|The) /.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
 export const kindName = (b: Pick<Building, 'kind'>): string => (b.kind === 'hall' ? 'hall' : RULES[b.kind].name.toLowerCase());
 /** Where a dale's men at home stand. */
-export const postOf = (d: GameState): number => (d.guard!.post >= 0 ? d.guard!.post : doorAt(d, d.buildings[0]));
+export function postOf(d: GameState): number {
+  const g = d.guard!;
+  if (g.post >= 0) return g.post;
+  // Indentured men need no telling: they go to the door raiders are making for, as soon as they can walk there.
+  const b = g.kept && !count(g.men) ? d.war?.bands.find(x => x.against === 0 && x.seen > 0 && (x.stage === 'out' || x.stage === 'work')) : undefined;
+  const x = b && d.buildings.find(k => k.id === b.target);
+  return x && d.tick - b.seen >= distance(mapFor(d.seed, d.setup.size), d.buildings[0].node, x.node) * 6 ? doorAt(d, x) : doorAt(d, d.buildings[0]);
+}
+/** The levy at home if it has mustered, and the indentured men if they have not just been beaten. */
+const ready = (d: GameState): Men => {
+  const g = d.guard!;
+  if (!g.kept || g.kept.ready > d.tick) return g.men;
+  const levy = g.ready <= d.tick ? g.men : noMen();
+  return { ...levy, bill: levy.bill + g.kept.men };
+};
 
 // ---------------------------------------------------------------------------------------------
 // Strength.
@@ -84,7 +100,7 @@ export function strengthOf(s: GameState, side: Side, men: Men, node: number): nu
   const bow = WORTH.bow + Math.floor((d?.guard?.practice ?? 0) / BOW_PRACTICE);
   const n = men.bill * WORTH.bill + men.bow * bow + men.horse * WORTH.horse;
   if (!s.realm) return n;
-  let by = 100;
+  let by = 100 + (side === 0 ? headGives(s, 'arms') : 0);
   const m = mapFor(s.seed, s.setup.size);
   if (d && s.realm.owner[manorsOf(s).of[node]] === side) {
     // Ground that falls away on some side of them, and the nearest wall at their backs.
@@ -203,6 +219,27 @@ function reachHome(t: Turn, b: Band): void {
   // Nobody else is standing to arms, so neither need they.
   if (!others && count(d.guard!.men) && !t.w.bands.some(x => x.against === b.side && x.seen > 0 && x.stage !== 'home') && (b.side !== 0 || d.guard!.posture !== 'none')) sendHome(d);
   remove(t, b);
+}
+
+/**
+ * The years go over them: sieges are given up, fights broken off, and every band is at its own door with what it has. Riders are
+ * gone over the fell. Everybody called is at home, and every gate is open. On a draft, its realm and its war with it.
+ */
+export function disperse(s: GameState): void {
+  if (!s.war) return;
+  const t = asTurn(s);
+  for (const x of t.w.sieges.slice()) rise(t, x);
+  t.w.fights = [];
+  for (const b of t.w.bands) if (b.stage === 'fight' || b.stage === 'sit') b.stage = 'home';
+  t.w.bands = t.w.bands.filter(b => b.side !== RIDERS);
+  for (const b of t.w.bands.slice()) if (t.w.bands.includes(b)) reachHome(t, b);
+  for (const i of [0, ...s.realm!.houses.map((_, k) => k + 1)]) {
+    if (!t.peek(i).guard) continue;
+    const d = t.dale(i);
+    sendHome(d);
+    Object.assign(d.guard!, { pent: 0, alert: 0, shut: false, served: 0 });
+  }
+  t.w.reports = [];
 }
 
 /** What they were driving off comes back to whoever it was taken from. */
@@ -371,7 +408,7 @@ function work(t: Turn, b: Band): void {
 /** Whether anybody has done anything about a band: shut the gates, called men up, or sent them after it. */
 const stirred = (t: Turn, b: Band): boolean => {
   const g = t.peek(b.against).guard!;
-  return g.shut || g.pent > 0 || count(g.men) > 0 || t.w.bands.some(x => x.side === b.against && x.aim === 'chase' && x.target === b.id);
+  return g.shut || g.pent > 0 || count(standing(g)) > 0 || t.w.bands.some(x => x.side === b.against && x.aim === 'chase' && x.target === b.id);
 };
 /** Whether they were seen from far enough off for people to look to themselves and their beasts, in a dale where anybody has been told to. */
 const heeded = (t: Turn, b: Band): boolean => b.seen > 0 && (b.stage === 'work' ? b.t0 : t.s.tick) - b.seen >= DRIVEN_IN && (b.against !== 0 || t.s.guard!.posture !== 'none' || stirred(t, b));
@@ -423,11 +460,11 @@ function step(t: Turn, b: Band): void {
 // ---------------------------------------------------------------------------------------------
 // Fights.
 
-const atHome = (d: GameState): boolean => count(d.guard!.men) > 0 && !d.guard!.shut && d.guard!.ready <= d.tick;
+const atHome = (d: GameState): boolean => !d.guard!.shut && ((count(d.guard!.men) > 0 && d.guard!.ready <= d.tick) || (!!d.guard!.kept && d.guard!.kept.ready <= d.tick));
 
 function begin(t: Turn, a: Band, b: Band | null, side: Side, node: number): void {
   const { s, w } = t;
-  const them = b ? b.men : t.peek(side).guard!.men;
+  const them = b ? b.men : ready(t.peek(side));
   w.fights.push({ node, a: a.id, b: b?.id ?? 0, sideA: a.side, sideB: side, round: a.men.bow + them.bow > 0 ? 0 : 2, next: s.tick + FIGHT_ROUND, fellA: 0, fellB: 0 });
   a.stage = 'fight';
   if (b) b.stage = 'fight';
@@ -449,7 +486,7 @@ function meet(t: Turn): void {
     if (distance(m, nodeOf(b), post) > MEET) continue;
     // Seeing more than they can beat, raiders go home; and those already going do not stop for a few.
     const ours = strengthOf(s, b.side, b.men, post);
-    const theirs = strengthOf(s, b.against, d.guard.men, post);
+    const theirs = strengthOf(s, b.against, ready(d), post);
     if (b.stage === 'out' && theirs * 100 > ours * NERVE) {
       if (b.against === 0) report(s, nodeOf(b), `${bandName(s, b)} saw how many were waiting for them, and turned back.`, 'good');
       if (b.side === 0) report(s, nodeOf(b), 'There were too many waiting. Your men have turned back.', 'bad');
@@ -466,7 +503,7 @@ function round(t: Turn, f: Fight): void {
   const B = f.b ? w.bands.find(b => b.id === f.b) ?? null : null;
   if (!A || (f.b && !B)) { w.fights = w.fights.filter(x => x !== f); for (const b of [A, B]) if (b) resume(t, b); return; }
   const home = B ? null : t.dale(f.sideB);
-  const menB = B ? B.men : home!.guard!.men;
+  let menB = B ? B.men : ready(home!);
   if (!count(menB)) { w.fights = w.fights.filter(x => x !== f); return resume(t, A); }
   const arrows = f.round < 2;
   const sA = strengthOf(s, f.sideA, A.men, f.node);
@@ -476,6 +513,7 @@ function round(t: Turn, f: Fight): void {
   const hitA = fallen(d, arrows ? strengthOf(s, f.sideB, bows(menB), f.node) : sB, sA, count(A.men));
   for (let k = 0; k < hitA; k++) down(t, f.sideA, A);
   for (let k = 0; k < hitB; k++) down(t, f.sideB, B);
+  if (home) menB = ready(home);
   f.fellA += hitA;
   f.fellB += hitB;
   f.round++;
@@ -490,10 +528,13 @@ function round(t: Turn, f: Fight): void {
 }
 /** One man down, taken from the arms as they stand. */
 function down(t: Turn, side: Side, b: Band | null): void {
-  const men = b ? b.men : t.dale(side).guard!.men;
+  const men = b ? b.men : ready(t.dale(side));
   if (!count(men)) return;
   let k = die(t.w, count(men));
   const arm = ARMS_KINDS.find(a => (k -= men[a]) < 0)!;
+  // The indentured stand among the bills, and one of them is as likely to fall as any.
+  const g = b ? null : t.dale(side).guard!;
+  if (arm === 'bill' && g?.kept && g.kept.ready <= t.s.tick && k + men.bill >= men.bill - g.kept.men) { if (--g.kept.men < 1) delete g.kept; return; }
   if (b) b.men[arm]--;
   if (side !== RIDERS) fall(t.dale(side), arm, b ? b.from : null, die(t.w, 997));
 }
@@ -509,8 +550,8 @@ function end(t: Turn, f: Fight, A: Band, B: Band | null, lostA: boolean): void {
   const { s, w } = t;
   w.fights = w.fights.filter(x => x !== f);
   // Horse ride down some of those who run.
-  const won = lostA ? (B ? B.men : t.peek(f.sideB).guard!.men) : A.men;
-  const ran = lostA ? A.men : B ? B.men : t.peek(f.sideB).guard!.men;
+  const won = lostA ? (B ? B.men : ready(t.peek(f.sideB))) : A.men;
+  const ran = lostA ? A.men : B ? B.men : ready(t.peek(f.sideB));
   for (let k = Math.min(won.horse, Math.floor(count(ran) / 2)); k > 0; k--) if (die(w, 100) < (ran.horse * 2 > count(ran) ? 15 : 30)) { down(t, lostA ? f.sideA : f.sideB, lostA ? A : B); if (lostA) f.fellA++; else f.fellB++; }
   // Only those who fell to somebody in the wrong are counted against him: a man who dies on another's land died there of his own will.
   const raider = [A, B].find(b => b && (b.aim === 'lift' || b.aim === 'burn' || b.aim === 'siege'));
@@ -530,7 +571,7 @@ function end(t: Turn, f: Fight, A: Band, B: Band | null, lostA: boolean): void {
   if (loser) {
     if (loser.against === winSide) restore(t, loser);
     if (!count(loser.men)) { strand(t, loser); } else goHome(t, loser);
-  } else sendHome(t.dale(f.sideB));
+  } else { const d = t.dale(f.sideB); sendHome(d); if (d.guard!.kept) d.guard!.kept.ready = s.tick + RALLY; }
   if (winner && w.bands.includes(winner)) resume(t, winner);
 }
 /** A band with nobody left in it. What it was driving is found by whoever owned it. */
@@ -642,7 +683,7 @@ function yields(t: Turn, x: Siege, b: Band, tower: Building, place: string): voi
   const { s, w } = t;
   const l = manorsOf(s);
   const id = l.of[tower.node];
-  const seat = l.manors[id].seat >= 0 || tower.kind === 'hall';
+  const seat = l.manors[id].seat >= 0 || tower.kind === 'hall' || (x.side === 0 && !landOpen(s, id));
   rise(t, x);
   const what = tower.kind === 'hall' ? 'hall' : 'tower';
   if (seat || b.side === RIDERS) {
@@ -719,7 +760,7 @@ export function warTurn(s: GameState): void {
     else if (b.stage === 'out' && s.tick - b.since > RAID_MOST) goHome(t, b);
     step(t, b);
   }
-  for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && (b.side === RIDERS && b.i === 0 ? skyline : sees)(t.peek(b.against), nodeOf(b))) spotted(t, b);
+  for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && ((b.side === RIDERS && b.i === 0 ? skyline : sees)(t.peek(b.against), nodeOf(b)) || (b.against === 0 && b.side === RIDERS && lookouts(s)))) spotted(t, b);
   for (const b of w.bands.slice()) if (b.seen > 0 && b.stage === 'out' && s.tick - b.seen === LOOKED_FOR) thinkAgain(t, b);
   meet(t);
   sieges(t);
@@ -739,7 +780,7 @@ function thinkAgain(t: Turn, b: Band): void {
   const x = d.buildings.find(k => k.id === b.target);
   if (!x) return;
   const node = doorAt(s, x);
-  const theirs = strengthOf(s, b.against, g.men, node) + strengthOf(s, b.against, pickMen(d, canCall(d)), node);
+  const theirs = strengthOf(s, b.against, standing(g), node) + strengthOf(s, b.against, pickMen(d, canCall(d)), node);
   if (theirs * 100 <= strengthOf(s, b.side, b.men, node) * NERVE || die(w, 100) >= THINK_AGAIN) return;
   if (b.against === 0) report(s, nodeOf(b), `${bandName(s, b)} have seen the beacon burning and men turning out under it. They have thought better of it, and gone.`, 'good');
   goHome(t, b);
@@ -756,5 +797,5 @@ function spotted(t: Turn, b: Band): void {
   const above = b.side === RIDERS && b.i === 0;
   const own = !above && s.holds!.includes(manorsOf(s).of[nodeOf(b)]);
   const x = s.buildings.find(k => k.id === b.target);
-  report(s, nodeOf(b), `${own ? '' : 'The beacon is lit. '}${bandName(s, b)}, about ${heads(s, count(b.men))}, are ${own ? 'on your land at' : above ? 'on the fell above' : 'at'} ${placeName(s, nodeOf(b))}${x ? `, making for the ${kindName(x)}` : ''}.`, 'bad');
+  report(s, nodeOf(b), `${own ? '' : s.buildings.some(k => k.kind === 'watch' && k.up) ? 'The beacon is lit. ' : 'Your men on the fell have seen them. '}${bandName(s, b)}, about ${heads(s, count(b.men))}, are ${own ? 'on your land at' : above ? 'on the fell above' : 'at'} ${placeName(s, nodeOf(b))}${x ? `, making for the ${kindName(x)}` : ''}.`, 'bad');
 }

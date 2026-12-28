@@ -5,6 +5,7 @@
  * `warpeace.ts` (feuds and where trouble comes from), `warmind.ts` (how a house answers) and `warread.ts` (what the screens ask).
  */
 import { distance } from './lattice';
+import { tierName } from './growth';
 import { mapFor, passable } from './maps';
 import { manorsOf } from './land';
 import { inStore } from './logistics';
@@ -18,10 +19,10 @@ import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './wa
 import { judgedAt, settleUp, shake } from './warpeace';
 import { anyone, termsOf } from './warread';
 import { doorAt, wayFor } from './warroad';
-import { NEVER_BURNT, PERCY_FEE, STOWED, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
+import { INDENTURE, KEEP_MOST, MUSTER, NEVER_BURNT, PERCY_FEE, STOWED, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
 import type { Feud, GameAction, GameState, Men, Siege } from './types';
 
-export { ARMS_KINDS, ARM_NAME, FIGHT_ROUND, RIDERS, WAR_LOOK, count, isTower, noMen, roomIn } from './warrules';
+export { ARMS_KINDS, ARM_NAME, FIGHT_ROUND, INDENTURE, RIDERS, WAR_LOOK, count, isTower, noMen, roomIn } from './warrules';
 export { alarms, inView, levyForecast, raidForecast, raidTargets, sight, termsOf } from './warread';
 export type { Alarm, LevyForecast, RaidForecast, Terms } from './warread';
 export { bandName, larderOf, nodeOf, strengthOf, warTurn } from './warfare';
@@ -30,13 +31,15 @@ export { loadsOf } from './warrules';
 export { bowmen, canCall, grown, menOut, mostMen, room, sheltered, underArms } from './warmen';
 export { beaconSees, wouldSee } from './warroad';
 
-export type WarOrder = Extract<GameAction, { type: 'LEVY' | 'STAND_DOWN' | 'POST' | 'POSTURE' | 'SHUT' | 'RAID' | 'CHASE' | 'RELIEVE' | 'RECALL' | 'SETTLE' | 'ARBITRATE' }>;
-const WAR_ORDERS: readonly string[] = ['LEVY', 'STAND_DOWN', 'POST', 'POSTURE', 'SHUT', 'RAID', 'CHASE', 'RELIEVE', 'RECALL', 'SETTLE', 'ARBITRATE'];
+export type WarOrder = Extract<GameAction, { type: 'RETAIN' | 'LEVY' | 'STAND_DOWN' | 'POST' | 'POSTURE' | 'SHUT' | 'RAID' | 'CHASE' | 'RELIEVE' | 'RECALL' | 'SETTLE' | 'ARBITRATE' }>;
+const WAR_ORDERS: readonly string[] = ['RETAIN', 'LEVY', 'STAND_DOWN', 'POST', 'POSTURE', 'SHUT', 'RAID', 'CHASE', 'RELIEVE', 'RECALL', 'SETTLE', 'ARBITRATE'];
 export const isWarOrder = (a: GameAction): a is WarOrder => WAR_ORDERS.includes(a.type);
 export const feudWith = (s: GameState, house: number): Feud | undefined => s.war?.feuds.find(f => f.house === house);
 export const siegeOf = (s: GameState, building: number): Siege | undefined => s.war?.sieges.find(x => x.building === building && x.against === 0);
 
 const loads = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
+/** The most men a house may keep by indenture, by its tier. */
+export const keepMost = (s: GameState): number => (s.tier + 1) * KEEP_MOST;
 /** Whether anybody is in sight and coming. */
 const w0 = (s: GameState): boolean => s.war!.bands.some(b => b.against === 0 && b.seen > 0 && b.stage !== 'home');
 /** Your men at home are at grips with somebody. */
@@ -58,6 +61,17 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
   const r = s.realm;
   if (!g || !w || !r) return 'There is no war in this dale.';
   switch (a.type) {
+    case 'RETAIN': {
+      const now = g.kept?.men ?? 0;
+      if (!s.saga || s.saga.chapter < 7) return 'Nobody serves by indenture in this dale.';
+      if (!Number.isInteger(a.men) || a.men < 0) return 'Not a number of men.';
+      if (a.men === now) return now ? `You keep ${now} already.` : 'You keep none.';
+      if (engaged(s)) return 'They are fighting.';
+      const most = keepMost(s);
+      if (a.men > most) return `A ${tierName(s.tier).toLowerCase()} can find beds for ${most} and no more.`;
+      const fee = (a.men - now) * INDENTURE;
+      return fee > s.silver ? `They want ${money(INDENTURE)} each to seal, ${money(fee)} in all, and the strongbox holds ${money(s.silver)}.` : null;
+    }
     case 'LEVY': {
       if (s.tier < WAR_TIER) return 'A hamlet has no levy to call. It comes with a township.';
       if (!anyone(a.men)) return 'Say how many are to come, and how they are to be armed.';
@@ -170,6 +184,13 @@ export function warOrder(s: GameState, a: WarOrder): void {
   const t = turnOf(s);
   const g = s.guard!;
   switch (a.type) {
+    case 'RETAIN': {
+      const now = g.kept?.men ?? 0;
+      if (a.men > now) pay(s, 'war', (a.men - now) * INDENTURE);
+      if (a.men) g.kept = { men: a.men, ready: g.kept?.ready ?? s.tick + MUSTER }; else delete g.kept;
+      tell(s, a.men > now ? `${a.men - now} ${a.men - now === 1 ? 'man has' : 'men have'} sealed an indenture with you. You keep ${a.men}, at ${money(a.men * INDENTURE)} each Michaelmas.` : a.men ? `You keep ${a.men} indentured ${a.men === 1 ? 'man' : 'men'} now.` : 'You have let your indentured men go.');
+      return;
+    }
     case 'LEVY': callUp(s, a.men, a.manors); tell(s, `${count(a.men)} ${count(a.men) === 1 ? 'man is' : 'men are'} called up. Their work stands open until they are home.`); return;
     case 'STAND_DOWN': sendHome(s); tell(s, 'The men are sent home to their work.'); return;
     case 'POST': {

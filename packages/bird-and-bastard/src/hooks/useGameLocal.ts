@@ -5,6 +5,18 @@ import { processAction } from '../sim/orders';
 import { yearOf } from '../sim/rules';
 import type { GameAction, GameState, Setup } from '../sim/types';
 
+/** Said of a save that is there and cannot be played: spoilt, or made by a build whose ground is not this one's. Nothing is written over it. */
+export const SPOILT = 'This dale’s save is damaged, or was made by a version of the game that this one cannot read, so it cannot be opened. It has been left as it was, and your other dales are not touched.';
+/** A stored state read and checked, or null. A reader that falls over on it means the same as one that will not have it. */
+export function readSave(raw: unknown): GameState | null {
+  try {
+    const s = migrateState(raw);
+    return isCurrentShape(s) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface SaveMeta {
   id: string;
   name: string;
@@ -92,18 +104,14 @@ export function useGameLocal() {
   }, [write]);
 
   const loadGame = useCallback((id: string) => {
-    try {
-      const raw = migrateState(JSON.parse(localStorage.getItem(stateKey(id)) || 'null'));
-      if (!isCurrentShape(raw)) {
-        setError('That dale could not be found in this browser.');
-        return;
-      }
-      setError(null);
-      latest.current = raw;
-      setState(raw);
-    } catch {
-      setError('That dale could not be read.');
-    }
+    let raw: unknown = null;
+    try { raw = JSON.parse(localStorage.getItem(stateKey(id)) || 'null'); } catch { raw = 'spoilt'; }
+    if (raw === null) { setError('That dale could not be found in this browser.'); return; }
+    const s = readSave(raw);
+    if (!s) { setError(SPOILT); return; }
+    setError(null);
+    latest.current = s;
+    setState(s);
   }, []);
 
   const dispatch = useCallback((action: GameAction) => {
@@ -112,7 +120,7 @@ export function useGameLocal() {
       const next = processAction(prev, action);
       if (next === prev) return prev;
       latest.current = next;
-      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage) dirty.current = true;
+      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
       else write(next);
       return next;
     });

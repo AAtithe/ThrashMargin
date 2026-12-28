@@ -5,12 +5,13 @@
  * and the maker tries the next one until it finds a dale that can be played.
  */
 import { around, distance, within, type Grid } from './lattice';
+import { lakesMap } from './lakes';
 import { roll, seedFromString } from './rng';
 import { MAP_DIMS, ROCK_LOADS } from './rules';
 import type { MapSize } from './types';
 
-/** g inbye grass, m water meadow, i intake (fellside), f open fell, s moss, c crag, w water. */
-export type Ground = 'g' | 'm' | 'i' | 'f' | 's' | 'c' | 'w';
+/** g inbye grass, m water meadow, i intake (fellside), f open fell, s moss, c crag, w water, d sand the tide covers (the Western Lakes only). */
+export type Ground = 'g' | 'm' | 'i' | 'f' | 's' | 'c' | 'w' | 'd';
 
 export interface DaleMap extends Grid {
   height: number[];
@@ -19,8 +20,10 @@ export interface DaleMap extends Grid {
   ford: boolean[];
   /** The beck: too wet to build on, easily stepped over. */
   beck: boolean[];
-  /** The river's row at each column. */
+  /** The river's row at each column. Empty on the Western Lakes, where there are many and none of them goes straight across. */
   river: number[];
+  /** Which water is the sea's: no mill turns by it, and only there can a quay stand. Nothing where the ground has no sea. */
+  salt?: readonly boolean[];
   trees: string;
   rocks: [number, number][];
   hall: number;
@@ -36,7 +39,7 @@ export interface DaleMap extends Grid {
 }
 
 /** Smooth value noise, 0 to 1. */
-function noiseField(seed: number): (x: number, y: number) => number {
+export function noiseField(seed: number): (x: number, y: number) => number {
   const cells: number[] = [];
   let s = seed;
   for (let i = 0; i < 1024; i++) {
@@ -63,7 +66,7 @@ export function slopeAt(m: DaleMap, node: number): number {
   return most;
 }
 
-export const isWet = (m: DaleMap, n: number) => (m.ground[n] === 's' || m.ford[n] || m.beck[n]) && !m.bridge?.has(n);
+export const isWet = (m: DaleMap, n: number) => (m.ground[n] === 's' || m.ground[n] === 'd' || m.ford[n] || m.beck[n]) && !m.bridge?.has(n);
 /** Where the bones of the fell show: crag, or fellside too steep to hold its turf. Not every dale has crag; every one has this. */
 export const isScar = (m: DaleMap, n: number) => m.ground[n] === 'c' || ((m.ground[n] === 'f' || m.ground[n] === 'i') && slopeAt(m, n) >= 5);
 export const passable = (m: DaleMap, n: number) => m.ground[n] !== 'c' && (m.ground[n] !== 'w' || m.ford[n]);
@@ -201,10 +204,14 @@ function make(seed: number, w: number, h: number, four = false): DaleMap {
   m.hall = m.seats[0];
   for (const seat of m.seats) if (seat >= 0) for (const n of within(m, seat, 4)) chars[n] = '0';
   m.trees = chars.join('');
-  let sum = 17;
-  for (let k = 0; k < size; k++) sum = (Math.imul(sum, 31) + height[k] * 8 + ground[k].charCodeAt(0) + (ford[k] ? 2 : 0) + (beck[k] ? 4 : 0) + (chars[k] === '1' ? 1 : 0)) | 0;
-  m.sum = sum;
+  m.sum = checksum(m);
   return m;
+}
+/** By which a save knows the ground it was made on. */
+export function checksum(m: DaleMap): number {
+  let sum = 17;
+  for (let k = 0; k < m.w * m.h; k++) sum = (Math.imul(sum, 31) + m.height[k] * 8 + m.ground[k].charCodeAt(0) + (m.ford[k] ? 2 : 0) + (m.beck[k] ? 4 : 0) + (m.trees[k] === '1' ? 1 : 0)) | 0;
+  return sum;
 }
 
 /** Why a dale cannot be played, or null. Everything the first years need must be within reach of the hall. */
@@ -222,7 +229,14 @@ export function mapProblem(m: DaleMap): string | null {
   const seen = new Set([m.hall]);
   const queue = [m.hall];
   for (let i = 0; i < queue.length; i++) for (const n of around(m, queue[i])) if (!seen.has(n) && passable(m, n)) { seen.add(n); queue.push(n); }
-  if (!near.some(n => m.river[n % m.w] - Math.floor(n / m.w) < -3 && seen.has(n))) return 'the far bank cannot be reached';
+  if (m.river.length) { if (!near.some(n => m.river[n % m.w] - Math.floor(n / m.w) < -3 && seen.has(n))) return 'the far bank cannot be reached'; }
+  else {
+    // Among many rivers the far bank is whatever is reached by a ford and not without one.
+    const dry = new Set([m.hall]);
+    const way = [m.hall];
+    for (let i = 0; i < way.length; i++) for (const n of around(m, way[i])) if (!dry.has(n) && passable(m, n) && m.ground[n] !== 'w' && distance(m, n, m.hall) <= 16) { dry.add(n); way.push(n); }
+    if (!near.some(n => m.ground[n] !== 'w' && seen.has(n) && !dry.has(n))) return 'the far bank cannot be reached';
+  }
   if (near.filter(n => seen.has(n)).length < near.length * 0.9) return 'the ground is broken up';
   return null;
 }
@@ -232,7 +246,7 @@ export function buildMap(seed: string, size: MapSize): DaleMap {
   const { w, h } = MAP_DIMS[size];
   const first = seedFromString(`${seed}/${size}`);
   let last: DaleMap | null = null;
-  const four = size === 'houses';
+  const four = !!MAP_DIMS[size].seats;
   for (let i = 0; i < 60; i++) {
     last = make((first + Math.imul(i, 7919)) | 0, w, h, four);
     const at = last;
@@ -244,10 +258,11 @@ export function buildMap(seed: string, size: MapSize): DaleMap {
 const made = new Map<string, DaleMap>();
 /** The same, kept: a map depends on nothing but its name, so remembering it changes no result. */
 export function mapFor(seed: string, size: MapSize): DaleMap {
-  const key = `${seed}/${size}`;
+  // There is one Western Lakes, whatever dice are thrown on it.
+  const key = size === 'lakes' ? 'lakes' : `${seed}/${size}`;
   let m = made.get(key);
   if (!m) {
-    m = buildMap(seed, size);
+    m = size === 'lakes' ? lakesMap() : buildMap(seed, size);
     if (made.size > 6) made.clear();
     made.set(key, m);
   }

@@ -8,7 +8,10 @@ import { landOf, levelCap, spanFrom, tierName } from './growth';
 import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { inStore, isStore } from './logistics';
-import { draft, tell } from './tick';
+import { draft, tell, waits } from './tick';
+import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
+import { POLICIES, passYears } from './between';
+import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
 import { isWarOrder, warOrder, warRefusal } from './war';
@@ -21,30 +24,40 @@ import type { Building, Flag, GameAction, GameState, Kind, Road } from './types'
 export const MAX_ADVANCE = 2400;
 
 /** What must be bought in to begin a building, in pence. */
-export const toolsFor = (s: GameState, k: Kind) => (s.setup.manor && !ownTools(s, k) ? TOOLS[k] ?? 0 : 0);
+export const toolsFor = (s: GameState, k: Kind) => (s.setup.manor && !ownTools(s, k) ? withHead(s, 'tools', TOOLS[k] ?? 0) : 0);
 /** A dale with a smithy uses its own tools instead of the packmen's. A market's charter is still bought. */
 export const ownTools = (s: GameState, k: Kind) => s.setup.growth && (TOOLS[k] ?? 0) > 0 && k !== 'market' && inStore(s, 'tools') > 0;
 /** Whether this dale knows a building, and its tier opens it. */
 export function closed(s: GameState, k: Kind): string | null {
   const tier = RULES[k].tier;
+  const soon = kindSoon(s, k, tier !== undefined);
+  if (soon) return soon;
   if (tier === undefined) return null;
   if (!s.setup.growth) return 'That is not known in this dale yet.';
   return s.tier < tier ? `That comes when the dale is a ${tierName(tier).toLowerCase()}.` : null;
 }
 
 export function refusal(s: GameState, a: GameAction): string | null {
+  if (a.type === 'TURN') return !s.saga || s.status !== 'ended' || s.result === 'lost' || s.saga.done || s.saga.chapter >= CHAPTERS.length ? 'There is no chapter to turn to.' : Object.prototype.hasOwnProperty.call(POLICIES, a.policy) ? null : 'Choose one of the three.';
+  if (a.type === 'CONTINUE' && s.saga && !s.saga.done) return 'The next chapter comes first.';
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
   if (s.status !== 'active') return 'This chapter is over.';
   const waiting = s.chapter.stage === 'warned' && s.chapter.choice === null;
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';
+  if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
+  if (waits(s)) return 'An answer is waited for.';
+  if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
+  const soon = tooSoon(s, a);
+  if (soon) return soon;
   if (isLandOrder(a)) return landRefusal(s, a);
   if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
   switch (a.type) {
     case 'PLACE':
+      if (WAR_BUILDINGS.includes(a.kind) && kindSoon(s, a.kind, true)) return kindSoon(s, a.kind, true);
       if (!BUILDABLE.includes(a.kind) && !(s.setup.conflict && WAR_BUILDINGS.includes(a.kind))) return 'That cannot be built.';
       if (closed(s, a.kind)) return closed(s, a.kind);
       if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : a.kind === 'market' ? 'the king’s charter' : 'its gear'}.`;
@@ -84,6 +97,8 @@ export function refusal(s: GameState, a: GameAction): string | null {
     case 'TERMS':
       if (!s.setup.manor) return 'There are no wages or rents in this game.';
       if (!Object.prototype.hasOwnProperty.call(WAGES, a.wage) || !Object.prototype.hasOwnProperty.call(RENTS, a.rent)) return 'Those are not terms.';
+      if (s.saga?.marks.rents && s.tick < tickOf(1370) && RENTS[a.rent].share > RENTS.low.share) return 'You gave your word that rents would stay low until 1370.';
+      if (s.saga?.marks.statute && a.wage === 'good' && s.tick < tickOf(1370)) return 'You have told the justices that you pay what the Statute allows. That holds until 1370.';
       return s.terms.wage === a.wage && s.terms.rent === a.rent ? 'Those are the terms already.' : null;
     case 'TRADE': {
       if (!s.setup.manor) return 'No packmen come in this game.';
@@ -95,18 +110,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
     }
     case 'FLAG':
       return node(a.node) ? flagProblem(m, occupied(s), a.node) : 'Off the edge of the dale.';
-    case 'ROAD': {
-      const p = a.path;
-      if (!Array.isArray(p) || !p.every(node)) return 'That is not a path.';
-      if (p.length < 3) return 'A path is at least two steps long.';
-      if (new Set(p).size !== p.length) return 'A path cannot cross itself.';
-      const o = occupied(s);
-      for (let i = 1; i < p.length; i++) if (!adjacent(m, p[i - 1], p[i])) return 'A path goes one step at a time.';
-      for (const end of [p[0], p[p.length - 1]]) if (!roadCanEnd(m, o, end)) return flagProblem(m, o, end) ?? 'No flag can stand at its end.';
-      for (let i = 1; i < p.length - 1; i++) if (!roadCanPass(m, o, p[i])) return 'Something is in the way.';
-      if (adjacent(m, p[0], p[p.length - 1])) return 'Its two flags would stand too close together.';
-      return null;
-    }
+    case 'ROAD': return roadProblem(s, m, a.path);
     case 'SPACE': {
       const r = s.roads.find(x => x.id === a.road);
       if (!r) return 'There is no such path.';
@@ -158,6 +162,20 @@ export function refusal(s: GameState, a: GameAction): string | null {
   }
 }
 
+/** Why a path cannot be laid so, or null. */
+export function roadProblem(s: GameState, m: DaleMap, p: readonly number[]): string | null {
+  const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
+  if (!Array.isArray(p) || !p.every(node)) return 'That is not a path.';
+  if (p.length < 3) return 'A path is at least two steps long.';
+  if (new Set(p).size !== p.length) return 'A path cannot cross itself.';
+  const o = occupied(s);
+  for (let i = 1; i < p.length; i++) if (!adjacent(m, p[i - 1], p[i])) return 'A path goes one step at a time.';
+  for (const end of [p[0], p[p.length - 1]]) if (!roadCanEnd(m, o, end)) return flagProblem(m, o, end) ?? 'No flag can stand at its end.';
+  for (let i = 1; i < p.length - 1; i++) if (!roadCanPass(m, o, p[i])) return 'Something is in the way.';
+  if (adjacent(m, p[0], p[p.length - 1])) return 'Its two flags would stand too close together.';
+  return null;
+}
+
 /** Order and clock alike: the next state, or the same object when the order is refused. */
 export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
@@ -176,6 +194,9 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   if (isLandOrder(a)) return landOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
   switch (a.type) {
+    case 'ANSWER': answer(d, a.choice); break;
+    case 'TURN': passYears(d, a.policy); break;
+    case 'SCHOOL': sendToSchool(d, a.person, a.school); break;
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));
       place(d, m, a.kind, a.node); break;
@@ -327,7 +348,7 @@ function liftFlag(d: GameState, m: DaleMap, f: Flag): void {
   d.flags = d.flags.filter(x => x.id !== f.id);
 }
 
-function clear(d: GameState, b: Building): void {
+export function clear(d: GameState, b: Building): void {
   // Whatever lay inside goes out to the flag, and finds its way to a store.
   const f = d.flags.find(x => x.id === b.flag)!;
   for (const g of GOODS) for (let i = 0; i < b.stock[g] + (b.pile?.[g] ?? 0); i++) f.goods.push({ g, to: 0 });

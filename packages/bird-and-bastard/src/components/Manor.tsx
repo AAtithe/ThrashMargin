@@ -1,5 +1,6 @@
 /** The manor's own screens: terms and the packmen's orders on the console, and the reeve's account, the one page of paper. */
 import { YearReview } from './YearReview';
+import { FamilyPanel, Tabs, familyWants } from './Family';
 import { useState } from 'react';
 import { useDialog } from './dialog';
 import { Button } from '../lib/Kit';
@@ -24,16 +25,20 @@ function Stepper({ label, value, none, least, onChange }: { label: string; value
   );
 }
 
-export function ManorPanel({ state: s, act }: { state: GameState; act: (a: GameAction) => void }) {
+export function ManorPanel({ state: s, act, first = 'manor' }: { state: GameState; act: (a: GameAction) => void; /** Which half is open to begin with. */ first?: 'manor' | 'family' }) {
   const tenants = TENURE_IDS.map(t => [t, s.buildings.filter(b => b.tenure === t).reduce((n, b) => n + b.homes, 0)] as const);
   const set = (g: Good, sell: number, buy: number) => {
     // The two orders never cross: raising one past the other moves the other along with it.
     const b = sell >= 0 ? Math.min(buy, sell) : buy;
     act({ type: 'TRADE', good: g, sell, buy: b });
   };
+  const [tab, setTab] = useState<'manor' | 'family'>(first);
+  const tabs = s.family && <Tabs label="What to look at" of={[{ id: 'manor', name: 'The manor' }, { id: 'family', name: 'The family', bad: familyWants(s) }]} at={tab} set={setTab} />;
+  if (s.family && tab === 'family') return <><span id="manor-title" className="kit-sr-only">The manor and the family</span>{tabs}<FamilyPanel state={s} act={act} /></>;
   const setBuy = (g: Good, buy: number) => act({ type: 'TRADE', good: g, sell: s.trade[g].sell >= 0 ? Math.max(s.trade[g].sell, buy) : -1, buy });
   return (
     <>
+      {tabs}
       <h2 id="manor-title">The manor</h2>
       <p>The strongbox holds <b>{money(s.silver)}</b>. {tenants.filter(([, n]) => n > 0).map(([t, n]) => `${n} ${n === 1 ? TENURES[t].name.toLowerCase() : TENURES[t].many}`).join(', ')}. The dale is {heartWord(meanHeart(s)).toLowerCase()}.</p>
       <h3>Wages</h3>

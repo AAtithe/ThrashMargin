@@ -98,7 +98,7 @@ windows and passes over the years between.
 | 2 | Empty Tofts | 1362-1369 | Eskdale and Boot | Second pestilence just past: land plentiful, hands scarce. Turn plough to sheep | Sheep, cattle, tenures, St Catherine's |
 | 3 | Ponsonby | 1386-1393 | West to the coast plain | Raise the price of a manor while the Scots raid (1388) | Purchase, pele towers, watch, levy |
 | 4 | The Sea Gate | 1415-1422 | Ravenglass and Miterdale | Sell to the world; the king wants archers for France | Market, port, cloth, ponies |
-| 5 | Dalegarth | 1437-1444 | Wasdale and the Duddon | A Hudleston marriage, a hall worthy of it, a lawsuit with Furness Abbey | Iron, arms, hall, marriage, law |
+| 5 | Dalegarth | 1452-1460 | Wasdale and the Duddon | A Hudleston marriage, a hall worthy of it, a lawsuit with Furness Abbey | Iron, arms, hall, marriage, law |
 | 6 | The King on the Fell | 1461-1466 | Millom and Furness border | A hunted king is said to be at Muncaster. Shelter him, report him, or see nothing | Allegiance, feuds, companies |
 | 7 | Gloucester's North | 1478-1483 | Toward Penrith and Kendal | Duke Richard is the best lord the north has had, and your cousins' rival. Scottish war of 1482 | Gunners, retinue, great council |
 | 8 | Bosworth | 1484-1485 | All of it, then Leicestershire | Muster, march, wait, choose | The field battle |
@@ -423,6 +423,47 @@ that does not at every difficulty, and one that raids does not outgrow both.
 - A house in want, with less than a quarter of a load of food for each household and until there is half a load, buys only bread, stops what feeds nobody, sows no barley and begins nothing that will not feed it (`inWant`, `plan.ts`). Only where there may be war: neighbours at peace are planned for as before.
 - Goods taken, lost and won are kept apart in the books (`taken`, `lost`, `won` on a stock line), so theft is never shown as a sale.
 
+### D8 as it is to be built: seven chapters and the family
+
+A new preset, The Stanleys, 1345 to 1484 (`saga`). The Heiress stays beside it as one short chapter, and every save there is plays on as it was. The slots are laid: `setup.chapters`, `family`, `lords`;
+`GameState.saga` and `family`; `chapters.ts`, `between.ts`, `family.ts`, `lords.ts`, `lakes.ts`. All are nothing where their setting is off, and `GOLDEN`, `PEACE` and `GROUND` do not move.
+
+**Dates.** A chapter runs from one Lady Day to another: 1345-51, 1362-70, 1386-94, 1415-23, 1452-60, 1461-67, 1478-84. That is 50 years, 200 minutes at Normal. The tick is the date everywhere, so the years between are a jump of whole years in the tick.
+
+**The ground** is one hand-made Western Lakes (`lakes.ts`), 192 by 192 nodes, the same for everybody; the seed sets the dice only. The sea to the west; the Esk, Mite, Irt and Duddon; Wastwater and Devoke Water; Hardknott and Black Combe. Its manors have
+their true names in their true places, compressed. Each manor opens with a chapter (`landOpen`): Austhwaite 1; Eskdale and Boot 2; the coast plain and Ponsonby 3; Ravenglass and Miterdale 4; Wasdale and the Duddon 5; Millom and the Furness border 6. Until then nobody gains it, walls it or builds on it, and
+the view says when it opens. Pennington, Hudleston and Furness Abbey hold their own seats from the first day and live by the same rules from the first day.
+
+**What each chapter opens**, by turning on what is already built: 2 growth. 3 raids and feuds, walling, buying. 4 the sea trade (each haven held, up to two, brings 4 loads more each way at every visit of the packmen and 6 in 100 more for goods; a quay, which wants a market town, brings the rest). 5 marriage, leases and the law. 6 the lords. 7 indentures. A thing not yet open is refused with the year it comes. What a tier asks for is unchanged.
+
+**Aims.** Each chapter has four or five aims in the order a sound plan meets them, and one last aim on which it is judged: thriving, held or faded. Difficulty moves the last aim's figure and nothing else that is new. No chapter is failed into an end: only an empty dale ends the story.
+
+**Questions.** Two to four in a chapter are put to the head of the house (`Saga.ask`), and the clock waits. Each has two or three answers, each with its effects stated in figures. None has an answer that is best at every stage of the dale. Where history is silent the chapter's note says so.
+
+| # | The strain | Put to the player |
+|---|---|---|
+| 2 | Land plentiful, hands scarce; the plague comes back in 1369 | Tenants ask lighter terms; plough or sheep; the wage the law allows or the wage they ask |
+| 3 | A price to be raised by 1394 while the Scots are out (1388) | Ponsonby is offered; who stands watch; ransom of a man taken |
+| 4 | Selling to the world while the king takes archers | Archers for France, 1415 and again; the quay's dues shared with Pennington |
+| 5 | A hall fit for a Hudleston bride, and the abbey at law | The match; the suit for a pasture; the guests' cost |
+| 6 | Towton's losers in the fells | Henry VI at the door (told as rumour): shelter, report, see nothing; whose badge your men wear |
+| 7 | The best lord the north has had is your cousins' rival | Gloucester's fee; men for Berwick, 1482; what is written to Lathom |
+
+**Lords.** Percy is `Realm.standing`. From chapter 6 there are three more, each 0 to 100 with its last eight causes: the lord of Penrith (Warwick, then Gloucester), Lord Stanley of Lathom, and the king. They are separate, and a player can stand well with all until chapter 7 makes that dear. They
+are what D9 reads: how far Sir William heeds you, and who writes to you. Each gives something while it is high and asks something: a fee, a word in court, men.
+
+**Indentures** (chapter 7): men kept under arms by contract for a yearly fee, who are not hands of the dale and do not end with forty days' service.
+
+**The family.** Twelve traits, two to a head, each worth one stated figure. Health falls with age. In the story heads are born, wed and die at their dates; in free play by the dice of `family.rng`. An heir may be schooled in land, law or arms, once, between 12 and 20, at a price. A head under 21 is a ward: a fee,
+and an overlord who takes a share until he is of age. No heir: a cousin comes, with standing and favour lost and a fine to pay. In the story's own dates neither a ward nor a cousin arises before 1484; both do in free play. It is always told a year or more beforehand that there is no heir, and it never ends the game. A marriage (`MARRY`) is of somebody: the head or a child of the house.
+
+**The years between** (`TURN`, `between.ts`). One policy: Plant, Save or Arm. A pure function of the closing state, the policy and the dice in it. Men go home, bands and sieges disperse, suits are settled, loads on the road come into store. Then year by year: households grow, wane and die (the plague years by name), what nobody mended goes
+down a level or falls, silver comes and goes, neighbours do the same by a policy of their own, land may change hands, heads succeed. Every load goes through the book and every penny through the purse. The policy tells by a tenth to a quarter in what it favours, and none is best for every chapter to follow. The chronicle has one page: a line for each year in which something
+happened, and each figure as it was and is with its reason, and the reasons add up. The books begin afresh at the opening.
+
+**Acceptance.** A scripted player finishes all seven at each difficulty, without a bankruptcy or an empty dale, on 20 seeds or more; difficulty in order on the last aims met; each policy the best of the three somewhere; each answer the better one for some dale. Any number of ticks at once is the same as one by one across a chapter's end and a
+question. A save packs under 250 KB at the end of chapter 7. A tick's p99 stays under 8 ms alone on a machine (missed: see the build log), and `TURN` under two seconds. An aim, a question and an opening page each fit a phone.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |
@@ -638,18 +679,18 @@ Supported by the sources found:
 - Simnel's landing at Piel in June 1487, Broughton's forfeiture and the grant to Stanley.
 
 Disputed or uncertain:
-- Whether 1345 is the marriage or a deed; the exact descent. Sources date Thomas Stanley's marriage to Anne Hudleston to 1437, while a pedigree sets that Thomas a generation later. Chapter 5 uses 1437.
+- Whether 1345 is the marriage or a deed; the exact descent. The marriage to Anne Hudleston was in 1459 or 1460: the pedigrees' 1437 misreads the 38th year of Henry VI. Chapter 5 was moved to 1452-60 to end on it.
 - Henry VI at Muncaster: told of 1461 and of 1464, and partly a later legend. Chapter 6 presents it as a rumour, dated to 1464.
 - The Stanley siege of Hornby and its great gun: 1470 or 1471. Used only as talk between houses.
 - Stanley numbers, positions and timing at Bosworth.
-- Millom's service to Gloucester rests on genealogical sites and needs a better source before D8.
 
 Invented:
 - The Eskdale house at Bosworth, its men in France, its part in the 1482 war and its lawsuit with the abbey.
 - Characters, speech and traits of heads of the family.
 - A hamlet growing to 1,200 people. No Eskdale township did that.
 
-A history pass against printed sources (the county society's Transactions, VCH, the Foard and Curry survey) is a task inside D8, before any chapter text is final.
+The history pass is done (28 December 2026) and is in `bird-and-bastard-history.md`: chapter text is held to it, and it outranks sections 2, 5 and 11 above where they differ. What it changed: the succession; chapter 5's dates; Austhwaite was held of the lords of Millom, so wardship is Hudleston's; Boot and
+St Catherine's were not Stanley land; the Scots' raid nearest home was on Cockermouth, about 1387; and Gloucester was little seen in Cumberland before 1480. What has no source and is the game's own: Ponsonby's price, deaths in Eskdale, a raid on it in 1388, Stanley men in France or in 1482, and a lawsuit with Furness Abbey.
 
 Sources read, 25 December 2026:
 - Lysons, Magna Britannia, vol. 4: https://www.british-history.ac.uk/magna-britannia/vol4/lxix-xcviii
@@ -961,3 +1002,30 @@ Pausing keeps the dale, and leaving the tab pauses it. The banner stands aside f
 
 Still weak: the biggest dale on a sharp screen without a graphics card draws about seven frames a second. It has never been tried on a real phone or in Safari, and nobody has yet judged the sound by ear. The first advice of a session takes about 90 ms. Following the advice alone at Hard
 still loses about 2 dales in 150. Seed `si-3` begins with a cottage no path can reach.
+
+### 2026-12-28: D8, seven chapters and the family
+
+The Stanleys, 1345 to 1484: seven chapters and the six gaps between them, on one hand-made Western Lakes of 42 manors. Nineteen questions, twelve traits, three lords beside Percy, indentured men, a chronicle for every gap. The Heiress stays as one short chapter, and every older save plays on as it did (`GOLDEN`, `PEACE` and `GROUND` have not moved).
+
+- **Balance.** The scripted player finished all seven chapters in 60 stories of 60, 20 at each difficulty, and no dale was emptied. Last aims thriving, of 20 (the seventh judged again on its final figures, from the same runs, since the figure does not touch play):
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | In 100 | Aims met |
+|---|---|---|---|---|---|---|---|---|---|
+| Gentle | 20 | 20 | 13 | 17 | 14 | 16 | 14 | 81 | 87 |
+| Fair | 20 | 15 | 15 | 15 | 13 | 9 | 10 | 69 | 85 |
+| Hard | 15 | 3 | 5 | 6 | 7 | 3 | 7 | 33 | 76 |
+
+- **The stall in the second chapter.** Half the Fair dales stood still at fourteen households for eight years, and one starved beside 29 loads of oats. The scripted player had let a third of its cottages for silver when every hand was already carrying. With that mended Fair went from 9 to 13 thriving of 20 on the same figures. The advice now tells a dale that has let too many to take one back, and never to open a quarry again while it starves.
+- **Policies**, where each does best: Plant for the fourth and fifth chapters, Save narrowly for the second and third, Arm for the seventh. For the sixth there is nothing in it. **Answers**: the five that could be doubted were measured again over 12 stories, and every one of them was the best answer for some dale.
+- **A hostile review** found 22 faults; 21 were real, and all are mended with a check each. The worst: building in the gaps that nobody paid for, suits that charged once, a damaged save that opened as something else, and heads who all died between chapters where nobody saw it. Heads now die in play in 1393, 1421 and 1457.
+- **History**, against sources: the Hudleston marriage is 1459 or 1460, so the fifth chapter was moved to 1452-60; the settlement is dated 1354 and 1345 is the family's own tradition; Constance was old Thomas's granddaughter. Every opening says what is recorded and what is invented. The sources are in `bird-and-bastard-history.md`.
+
+Departures from the contract: neither a ward nor a cousin can arise in the story before 1484 (in 50 years of free play 10 families in 100 meet a ward and 2 a cousin); questions begin in the second chapter; the plague of 1391 is not played; in the story corn is ground by hand at the hearth, at half its worth, before anybody starves beside it.
+
+Still weak:
+- **Speed.** Late in the story a tick's p99 is 18 to 33 ms, against the 8 of the contract. The median is about 2.7 ms: the rest is a pulse of about 20 ms every fifty ticks, when a neighbour takes his decisions. The Lakes cost 25 to 50 per cent more to draw than Four Houses.
+- **Haulage.** In a large dale most of the corn lies by the paths and a third of the mills wait for it, about half of all late Lady Days for the scripted player. Nobody goes hungry of it, and the reeve names the path.
+- **Silver.** The scripted player ends most late years with nothing in the box: it gives it to the lords. A player will want a reserve, and nothing says so.
+- Following the advice alone rarely buys Ponsonby. The advice does not save up for it; the aim says what it costs.
+- Hard is thin in the second and sixth chapters. Fair and Hard have been played through by script and not by hand. A real phone and Safari have never been tried.
+- The list of saves names the chapter only on a device that has opened the game.

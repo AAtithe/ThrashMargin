@@ -178,6 +178,31 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
     check(advise({ ...s, status: 'ended', result: 'lost' }) === null && advise({ ...s, chapter: { ...s.chapter, stage: 'warned' } }) === null, 'nothing is advised when nothing can be ordered');
     check(/next aim/.test(wayOn(s)) && !/undefined/.test(wayOn(t)), 'and there is always an aim to name');
   });
+  section('advice: a dale that has let too many cottages is told to take one back', () => {
+    let told = 0; let quarry = 0;
+    for (let q = 0; q < 3; q++) {
+      // A dale run by advice for four years, and then every cottage let that can be: a player short of silver might.
+      let s = playAdvice(begin(`let-${q}`, PRESETS.long.setup), 4 * YEAR).s;
+      const free = () => totalHands(s) - busyHands(s);
+      for (const b of s.buildings) if (b.kind === 'cottage' && b.homes) s = processAction(s, { type: 'TENURE', id: b.id, tenure: 'customary' });
+      const before = totalHands(s);
+      const later: Record<string, number> = {};
+      for (let i = 0; i < 60; i++) {
+        for (let n = 0; n < 6; n++) {
+          const x = keepTo(s, { now: null, seen: 0, later }).now;
+          if (!x) break;
+          sound(check, s, x, `let-${q}`, false);
+          if (x.id.startsWith('start:') && x.id === `start:${s.buildings.find(b => b.kind === 'quarry')?.id}` && inStore(s, 'bread') + inStore(s, 'fish') === 0 && free() < 1) quarry++;
+          if (x.id === 'cottar') { const h = totalHands(s); told++; s = follow(s, x); check(totalHands(s) > h, `let-${q}: and there are more hands for it (${h} to ${totalHands(s)})`); break; }
+          later[x.id] = s.tick + SEASON;
+        }
+        s = processAction(s, { type: 'ADVANCE', ticks: 100 });
+      }
+      check(before > 0, `let-${q}: some hands are left`);
+    }
+    check(told >= 3, `it is told to take tenants back (${told} times in three dales)`);
+    check(quarry === 0, `and never to open a quarry while it starves (${quarry})`);
+  });
   section('advice: idle hands are never passed over in silence', () => {
     for (let q = 0; q < 12; q++) {
       const name = `idle-${q}`;

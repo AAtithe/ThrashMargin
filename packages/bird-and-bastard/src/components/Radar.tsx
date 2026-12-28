@@ -8,6 +8,7 @@ import { TOP, TX, TY, groundFor } from '../game/ground';
 import { RANK, hands } from '../game/hands';
 import { shut } from '../game/sprites';
 import { usePace } from '../lib/motion';
+import { landOpen } from '../sim/chapters';
 import { landOf } from '../sim/growth';
 import { manorsOf } from '../sim/land';
 import { mapFor } from '../sim/maps';
@@ -25,10 +26,12 @@ export interface RadarView {
 
 /** Wider than this and the valley would be a ribbon: the ground is drawn taller instead. */
 const WIDEST = 1.9;
+/** And narrower than this it would push everything else out of the console: drawn a little flat instead. */
+const TALLEST = 1.3;
 /** How many times as wide as it is tall, worked out without waiting for the ground. */
 export function radarShape(s: GameState): number {
   const m = mapFor(s.seed, s.setup.size);
-  return Math.min(WIDEST, ((m.w + 0.5) * TX) / (TOP + m.h * TY - 160));
+  return Math.max(TALLEST, Math.min(WIDEST, ((m.w + 0.5) * TX) / (TOP + m.h * TY - 160)));
 }
 
 /** Every tree of every house, each house keeping count of its own land. */
@@ -84,7 +87,7 @@ export default function Radar({ state: s, dale, onMove }: { state: GameState; da
       const w = Math.min(760, Math.round(c.clientWidth * 2));
       const h = Math.round(w / shape);
       const key = `${now.seed}/${now.setup.size}/${season}/${w}`;
-      const life = `${key}|${landOf(now).bridge?.size ?? 0}|${dales(now).map(d => `${d.orders}.${d.roads.length}.${d.buildings.length}.${d.buildings.reduce((n, b) => n + Number(b.up), 0)}.${d.trees}`).join('|')}|${now.realm?.owner.join() ?? ''}`;
+      const life = `${key}|${landOf(now).bridge?.size ?? 0}|${dales(now).map(d => `${d.orders}.${d.roads.length}.${d.buildings.length}.${d.buildings.reduce((n, b) => n + Number(b.up), 0)}.${d.trees}`).join('|')}|${now.realm?.owner.join() ?? ''}|${now.saga?.chapter ?? ''}`;
       if (life === asked.current) return;
       const owner = now.realm?.owner ?? null;
       const all = dales(now);
@@ -92,7 +95,7 @@ export default function Radar({ state: s, dale, onMove }: { state: GameState; da
       hands().order('land', RANK.ground, () => ({
         t: 'land', seed: now.seed, size: now.setup.size, land: { season, w, h },
         life: {
-          season, w, h, owner, of: owner ? manorsOf(now).of : null, trees: woodland(now),
+          season, w, h, owner, of: owner ? manorsOf(now).of : null, trees: woodland(now), shut: owner && now.saga ? manorsOf(now).manors.filter(m => !landOpen(now, m.id)).map(m => m.id) : [],
           paths: all.flatMap(d => d.roads.map(r => r.path)),
           built: all.flatMap((d, house) => d.buildings.map(b => ({ node: b.node, hall: b.kind === 'hall', up: b.up, house }))),
         },

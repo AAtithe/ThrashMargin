@@ -11,7 +11,6 @@ import type { Building, GameState, Good, House, Load, Realm, Road, Role, Stock }
 
 const ROLES: readonly Role[] = ['carrier', 'builder', 'worker', 'out', 'back'];
 
-const goodsHeld = (s: Stock) => Object.fromEntries(GOODS.filter(g => s[g]).map(g => [g, s[g]]));
 const goodsBack = (s: Partial<Stock> | undefined): Stock => { const out = {} as Stock; for (const g of GOODS) out[g] = s?.[g] ?? 0; return out; };
 /** What most buildings and paths have most of the time. */
 const usualBuilding = (): Partial<Building> => ({
@@ -85,8 +84,35 @@ function woodsBack(runs: string, was: string): string {
   return out;
 }
 
+/**
+ * The third is the second with its buildings written short: a letter to a field, a number to a good, and the flag left out where it is the one set down
+ * just before the building, as it nearly always is. At the end of the story there are nine hundred of them.
+ */
+const SHORT = {
+  id: 'i', kind: 'k', node: 'n', flag: 'f', up: 'u', done: 'd', staff: 'w', due: 'q', on: 'o', first: 'r', out: 'x', level: 'l', mason: 'm', masonAt: 'M', turn: 't', span: 'b', homes: 'h', adults: 'a', health: 'H', eat: 'e', fire: 'F',
+  hungry: 'y', cold: 'c', tenure: 'T', since: 'S', heart: 'E', crop: 'C', make: 'K', fields: 'g', sown: 's0', reaped: 'R', w0: 'w0', w1: 'w1', pile: 'P0', stock: 's1',
+} as const satisfies Record<keyof Building, string>;
+const LONG = Object.fromEntries(Object.entries(SHORT).map(([k, v]) => [v, k]));
+const heldShort = (s: Stock): Row => GOODS.flatMap((g, i) => (s[g] ? [i, s[g]] : []));
+const heldLong = (r: Row | undefined): Stock => { const s = goodsBack(undefined); for (let i = 0; r && i < r.length; i += 2) s[GOODS[r[i] as number]] = r[i + 1] as number; return s; };
+function shortBuilding(b: Building): Record<string, unknown> {
+  const { stock, pile, ...rest } = b;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(thin(rest, usualBuilding()))) if (k !== 'flag' || v !== b.id - 1) out[SHORT[k as keyof Building]] = v;
+  const s = heldShort(stock);
+  if (s.length) out.s = s;
+  if (pile) out.p = heldShort(pile);
+  return out;
+}
+function longBuilding(r: Record<string, unknown>): Building {
+  const { s, p, ...rest } = r;
+  const b = { ...usualBuilding(), ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [LONG[k], v])), stock: heldLong(s as Row), pile: p ? heldLong(p as Row) : null } as unknown as Building;
+  if (b.flag === undefined) b.flag = b.id - 1;
+  return b;
+}
+
 export function packState(s: GameState): GameState | Record<string, unknown> {
-  if (!s.setup.growth) return s;
+  if (!s.setup.growth && !s.realm) return s;
   const m = mapFor(s.seed, s.setup.size);
   const now = s.tick;
   let last = 0;
@@ -101,8 +127,8 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
   });
   const book = (b: GameState['book']) => GOODS.map(g => { const l = b[g]; return l.open || l.made || l.in || l.used || l.sold ? [l.open, l.made, l.in, l.used, l.sold] : 0; });
   return {
-    ...s, packed: 2, flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
-    buildings: s.buildings.map(b => { const { stock, pile, ...rest } = b; return { ...thin(rest, usualBuilding()), s: goodsHeld(stock), ...(pile ? { p: goodsHeld(pile) } : {}) }; }),
+    ...s, packed: 3, flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
+    buildings: s.buildings.map(shortBuilding),
     walkers: s.walkers.map((w): Row => [w.id, ROLES.indexOf(w.role), w.to, w.path[0], wayOf(m, w.path), w.i, w.t0 - now, w.t1 - now, w.act ? 1 : 0]),
     accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left, ...(l.taken || l.lost || l.won ? [l.taken ?? 0, l.lost ?? 0, l.won ?? 0] : [])]) })),
     realm: s.realm && { ...s.realm, houses: s.realm.houses.map(h => ({ ...h, dale: packState(h.dale) })) },
@@ -111,7 +137,7 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
 }
 
 function unpackSecond(p: Record<string, unknown>): unknown {
-  const { packed: _, ...rest } = p;
+  const { packed, ...rest } = p;
   const s = rest as unknown as GameState;
   if (typeof s.seed !== 'string' || !s.setup || !(s.setup.size in MAP_DIMS) || typeof p.trees !== 'string') return p;
   const m = mapFor(s.seed, s.setup.size);
@@ -133,7 +159,7 @@ function unpackSecond(p: Record<string, unknown>): unknown {
   const realm = p.realm as (Omit<Realm, 'houses'> & { houses: (Omit<House, 'dale'> & { dale: unknown })[] }) | null;
   return {
     ...s, flags, roads, trees: woodsBack(p.trees, m.trees), book: book(p.book as (number[] | 0)[]), since: { ...s.since, book: book(s.since.book as unknown as (number[] | 0)[]) },
-    buildings: (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
+    buildings: packed === 3 ? (p.buildings as Record<string, unknown>[]).map(longBuilding) : (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
     walkers: (p.walkers as Row[]).map(([n, role, to, from, way, i, t0, t1, act]) => ({ id: n, role: ROLES[role as number], to, path: wayBack(m, from as number, way as string), i, t0: (t0 as number) + now, t1: (t1 as number) + now, act: act === 1 })),
     accounts: s.accounts.map(a => ({ ...a, stock: stockLines(a.stock as unknown as number[][]) })),
     realm: realm && { ...realm, houses: realm.houses.map(h => ({ ...h, dale: unpackState(h.dale) })) },
@@ -146,6 +172,6 @@ export function unpackState(raw: unknown): unknown {
   if (!p || typeof p !== 'object' || !Array.isArray(p.buildings) || !Array.isArray(p.roads) || !Array.isArray(p.accounts)) return raw;
   if (p.packed === 1) return unpackFirst(p);
   // A save damaged on its way comes back as it is, and the check on loading refuses it.
-  if (p.packed === 2) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
+  if (p.packed === 2 || p.packed === 3) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
   return raw;
 }

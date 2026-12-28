@@ -9,6 +9,7 @@
  *   npm run tours -- fireline-grand    # Grand War's guided first battle (Frontier)
  *   npm run tours -- house-of-niccolo  # The House of Niccolò's guided first session
  *   npm run tours -- bird-levy         # The Bird and The Bastard's guided first levy
+ *   npm run tours -- bird-saga         # Its seven chapters: every page, question, close and panel, at their longest
  *
  * War for the Planet's guided first turn (fireline-planet.cjs) was retired with new wars on
  * 2026-11-28: Grand War replaced the mode, so no war can be begun to play it (fireline-grand-war-design.md).
@@ -46,6 +47,7 @@ const GAMES = {
   'house-of-niccolo': { dir: 'packages/house-of-niccolo',   port: 5309 },
   'bird-and-bastard': { dir: 'packages/bird-and-bastard',   port: 5311 },
   'bird-levy':      { dir: 'packages/bird-and-bastard',     port: 5312 },
+  'bird-saga':      { dir: 'packages/bird-and-bastard',     port: 5313 },
   'mahjong':        { dir: 'packages/mahjong',              port: 5310 },
 };
 

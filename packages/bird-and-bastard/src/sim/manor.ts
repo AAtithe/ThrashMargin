@@ -2,11 +2,14 @@
  * The manor: tenures, wages, rents, contentment and the packmen. Every function here does nothing in a game
  * whose setup leaves the manor out, so Plain plays as it did before there was any.
  */
-import { DIFFICULTY, ENTRY_FINE, GOODS, INCOMERS_AGAIN, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, seasonOf } from './rules';
+import { DIFFICULTY, ENTRY_FINE, GOODS, HAVEN_LOADS, HAVEN_PRICE, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, plagueOf, seasonOf } from './rules';
 import { distance } from './lattice';
 import { landOf } from './growth';
 import { money } from './money';
 import { SERVICE } from './warrules';
+import { havens, woolOver } from './chapters';
+import { taxed } from './lords';
+import { WARD_TAKES, headGives, toOverlord, withHead } from './family';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
 export const TENURES: Record<Tenure, { name: string; many: string; terms: string }> = {
@@ -30,7 +33,7 @@ export const IN: readonly PurseLine[] = ['rents', 'sales', 'fines', 'received'];
 export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax', 'land', 'law', 'gifts', 'war'];
 export const LINE_NAME: Record<PurseLine, string> = {
   rents: 'Rents of tenants', sales: 'Sold to the packmen', fines: 'Fines of new tenants', wages: 'Wages', tools: 'Tools, stones and gear', bought: 'Bought of the packmen', tax: 'The king’s tax',
-  received: 'Land, gifts and settlements, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts', war: 'Men and war',
+  received: 'Land, gifts and settlements, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts, weddings and the family', war: 'Men and war',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -62,7 +65,8 @@ export function reasons(s: GameState, b: Building): Reason[] {
   }
   if (s.guard && s.buildings.some(x => x.kind === 'pele' && x.up)) add('A tower to go to in time of trouble', 4);
   if (s.guard && s.guard.served > SERVICE) add('Its men were kept too long at the levy', s.guard.served > SERVICE * 2 ? -20 : -12);
-  if (b.tenure === 'cottar' && s.chapter.stage === 'after') add('Hands are scarce now, and he knows it', -12);
+  add('An open-handed lord', headGives(s, 'heart'));
+  if (b.tenure === 'cottar' && (s.chapter.stage === 'after' || s.saga?.chapter === 2)) add('Hands are scarce now, and he knows it', -12);
   return out;
 }
 export const heading = (s: GameState, b: Building) => Math.max(0, Math.min(100, reasons(s, b).reduce((n, r) => n + r.by, 50)));
@@ -102,13 +106,14 @@ export function payWages(s: GameState): number {
   return due - paid;
 }
 
-export const rentOf = (s: GameState) => Math.floor((SILVER_RENT * RENTS[s.terms.rent].share) / 4);
+export const rentOf = (s: GameState) => withHead(s, 'rents', Math.floor((SILVER_RENT * RENTS[s.terms.rent].share) / 4));
 export const kindRentOf = (s: GameState) => Math.floor((KIND_RENT * RENTS[s.terms.rent].share) / 4);
 
 /** Michaelmas: rents come in, in silver and in oats, and the king's tax goes out. */
 export function michaelmasDues(s: GameState): void {
   const hall = s.buildings.find(b => b.kind === 'hall')!;
   let homes = 0;
+  const had = s.purse.rents;
   for (const b of s.buildings) {
     if (!home(b)) continue;
     homes += b.homes;
@@ -117,7 +122,9 @@ export function michaelmasDues(s: GameState): void {
     if (b.tenure === 'customary') pay(s, 'rents', rentOf(s) * b.homes);
     else { const n = kindRentOf(s) * b.homes; hall.stock.oats += n; s.book.oats.in += n; }
   }
-  const tax = s.owed + homes * TAX_EACH;
+  // While the head is under age his overlord has a share of them.
+  if (s.family?.ward) toOverlord(s, Math.floor((s.purse.rents - had) / WARD_TAKES));
+  const tax = s.owed + taxed(s, homes * TAX_EACH);
   const paid = Math.min(tax, s.silver);
   pay(s, 'tax', paid);
   s.owed = tax - paid;
@@ -131,14 +138,16 @@ export function roadOpen(s: GameState): boolean {
   const c = s.chapter;
   if (seasonOf(s.tick) === 3) return false;
   if (!s.setup.pestilence) return true;
-  return !(c.stage === 'sick' || (c.stage === 'warned' && c.choice === 'shut') || (c.stage === 'after' && s.tick < INCOMERS_AGAIN));
+  return !(c.stage === 'sick' || (c.stage === 'warned' && c.choice === 'shut') || (c.stage === 'after' && s.tick < plagueOf(s).again));
 }
 /** Pence a load: what they give for it, and what they ask. Corn follows the harvest. */
 export function priceOf(s: GameState, g: Good): { give: number; ask: number } {
   const corn = g === 'oats' || g === 'meal' || g === 'bread';
-  const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g];
-  const give = stands(s, 'quay') ? Math.floor((inland * 5) / 4) : inland;
-  return { give, ask: Math.floor((give * 3) / 2) + 1 };
+  const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g] + (g === 'wool' && s.saga ? woolOver(s) : 0);
+  const quay = stands(s, 'quay');
+  const give = quay ? Math.floor((inland * 5) / 4) : Math.floor((inland * (100 + HAVEN_PRICE * havens(s))) / 100);
+  // What they ask is the same whoever is asking.
+  return { give: withHead(s, 'trade', give), ask: Math.floor(((s.setup.size === 'lakes' ? inland : give) * 3) / 2) + 1 };
 }
 /** The next day they are due, supposing the road is open then. */
 export function nextPackmen(tick: number): number {
@@ -150,7 +159,7 @@ export function nextPackmen(tick: number): number {
 export interface Dealt { sold: [Good, number][]; bought: [Good, number][]; got: number; spent: number }
 const stands = (s: GameState, kind: Building['kind']) => s.buildings.some(b => b.kind === kind && b.up);
 /** Loads they will take at a visit, and as many they will leave. */
-export const loadsAVisit = (s: GameState) => LOADS_A_VISIT + (stands(s, 'market') ? MARKET_LOADS : 0) + (stands(s, 'quay') ? QUAY_LOADS : 0);
+export const loadsAVisit = (s: GameState) => LOADS_A_VISIT + (stands(s, 'market') ? MARKET_LOADS : 0) + (stands(s, 'quay') ? QUAY_LOADS : HAVEN_LOADS * havens(s));
 /** They trade by the standing orders: so many loads out, so many in. At the hall; once the dale has grown, from every store. */
 export function deal(s: GameState): Dealt {
   const hall = s.buildings.find(b => b.kind === 'hall')!;

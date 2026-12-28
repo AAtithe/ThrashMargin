@@ -139,6 +139,7 @@ export function ordered(was: GameState, s: GameState, a: GameAction): void {
     case 'SUE': tally('suit', 1); y.notes.push({ k: 'land', manor: a.manor, how: 'won', paid: 0, at: 0, till: 0 }); return;
     case 'MARRY': if (!land('married', spent('gifts'))) y.notes.push({ k: 'wed', to: a.house, pence: spent('gifts'), got: s.purse.received - was.purse.received }); return;
     case 'GIFT': {
+      if (a.house < -1) return;
       const of = (x: GameState) => (a.house === -1 ? x.realm!.standing : x.realm!.houses[a.house - 1].favour);
       let n = y.notes.find((x): x is Note<'gift'> => x.k === 'gift' && x.to === a.house && !x.old);
       if (!n) { n = { k: 'gift', to: a.house, pence: 0, favour: 0 }; y.notes.push(n); }

@@ -57,6 +57,15 @@ const MOULD: Rgb[] = [hex('#5e4f2f'), hex('#4b4527'), hex('#80562c'), hex('#6b56
 const FALLEN: Rgb[] = [hex('#8f5a2a'), hex('#b07c38'), hex('#6d4424'), hex('#a5672f'), hex('#5a4a2c')];
 /** The seed heads of grass. */
 const BENT: Rgb[] = [hex('#8f9558'), hex('#a89a72'), hex('#b8a06a'), hex('#a99a78')];
+/** Sand the tide has left, by season, and the water over it. */
+const SAND: Rgb[] = [hex('#b9a67e'), hex('#c2ad82'), hex('#b3a07c'), hex('#aaa28c')];
+interface Tide { shoal: Rgb; near: Rgb; sea: Rgb; far: Rgb }
+const TIDE: Tide[] = [
+  { shoal: hex('#8f8a6c'), near: hex('#5b7672'), sea: hex('#34565f'), far: hex('#2a4854') },
+  { shoal: hex('#918d6e'), near: hex('#557470'), sea: hex('#2d525f'), far: hex('#244555') },
+  { shoal: hex('#87826a'), near: hex('#566b68'), sea: hex('#33505a'), far: hex('#29434e') },
+  { shoal: hex('#7f7d70'), near: hex('#50646a'), sea: hex('#2c4653'), far: hex('#233a49') },
+];
 const SHINGLE: Rgb[] = [hex('#93866b'), hex('#97896b'), hex('#8c7f67'), hex('#8d8b86')];
 
 // ---- Textures, made once where they are first wanted. 1024 texels to 512 pixels of the world, and they wrap. -----
@@ -336,6 +345,21 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const gh = near < 0 ? 0 : Math.ceil(near / STEP) - gy + 4;
   const net = new Float32Array(gw * gh * F);
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) fields(gr, (gx + i) * STEP, (gy + j) * STEP, net, (j * gw + i) * F);
+  // Sand, salt and soundings, on the same net, where the ground has a sea and this square any of it.
+  let tide: Float32Array | null = null;
+  if (gr.sand) {
+    const n = new Float32Array(gw * gh * 3);
+    let any = false;
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      const [x, y, k] = [(gx + i) * STEP, (gy + j) * STEP, (j * gw + i) * 3];
+      // The grass comes down to it in tongues.
+      n[k] = gr.read(gr.sand, x + (noise(x * 0.021, y * 0.024 + 8) - 0.5) * 34, y + (noise(x * 0.02 + 60, y * 0.022) - 0.5) * 28);
+      n[k + 1] = gr.read(gr.salt!, x, y);
+      n[k + 2] = gr.read(gr.deep!, x, y);
+      if (n[k] > 0.01 || n[k + 2] > 0.01 || n[k + 1] > 0.01) any = true;
+    }
+    if (any) tide = n;
+  }
 
   const at = new Float32Array(F);
   const bank = (x: number, y: number, f: number): number => {
@@ -393,8 +417,37 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
       const river = at[SHORE] + soil * 1.3;
       const inside = Math.max(river, beck);
       let light = at[LIGHT];
+      let sand = 0;
+      let salt = 0;
+      let far = 0;
+      if (tide) {
+        const a = (gj * gw + gi) * 3;
+        const b = a + gw * 3;
+        sand = tide[a] * w00 + tide[a + 3] * w10 + tide[b] * w01 + tide[b + 3] * w11;
+        salt = tide[a + 1] * w00 + tide[a + 4] * w10 + tide[b + 1] * w01 + tide[b + 4] * w11;
+        far = tide[a + 2] * w00 + tide[a + 5] * w10 + tide[b + 2] * w01 + tide[b + 5] * w11;
+        sand = smooth((sand + soil * 0.05 + wide * 0.12 - 0.3) * 5);
+      }
       const cast = at[CAST];
-      if (inside > 0) {
+      if (inside > 0 && salt > 0.3 && beck <= river) {
+        // The sea: over sand at first, green, then the colour of what is above it. Long streaks lie along it.
+        const T3 = TIDE[season];
+        const streak = T.wide[(((sy * 1.9 + at[WX]) * res) & mask) * N + (((x * 0.36 + 50) * res) & mask)] / 127;
+        const s = 1 + soil * 0.05;
+        C[0] = SAND[season][0] * 0.78 * s; C[1] = SAND[season][1] * 0.79 * s; C[2] = SAND[season][2] * 0.78 * s;
+        const out = river + wide * 7 + soil * 2;
+        put(T3.shoal, smooth(out / 9));
+        put(T3.near, smooth((out - 5) / 26));
+        put(T3.sea, smooth((far + wide * 0.05 - 0.02) * 2.4));
+        put(T3.far, smooth((far + wide * 0.05 - 0.3) * 1.4));
+        const t = 1 + streak * 0.07 + wide * 0.05 + soil * 0.03 + (at[PATCH] * 0.03);
+        C[0] *= t; C[1] *= t; C[2] *= t;
+        // Where the last of a wave runs up, it leaves its edge.
+        if (river < 2.4) tint(214, 218, 208, 0.42 * smooth((soil + 0.35) * 2) * smooth(far * 14 + 0.2));
+        // Where a river comes down to it, the one turns into the other.
+        put(L.deep, (1 - smooth((salt - 0.3) * 2.6)) * 0.7 * smooth(out / 14));
+        light *= 0.12;
+      } else if (inside > 0) {
         // Water: the bed shows through at the edge, and the bank stands over it and shades it.
         const isBeck = beck > river;
         let line = 0;
@@ -413,11 +466,14 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         }
         put(L.shallow, Math.min(0.88, 0.06 + deep * 1.3));
         put(L.deep, deep * 0.94);
+        if (salt > 0.02 && !isBeck) put(TIDE[season].near, smooth(salt * 2.6) * 0.45 * deep);
         if (weed > 0) tint(L.lush[0] * 0.5, L.lush[1] * 0.78, L.lush[2] * 0.95, weed * 0.5);
         // The bed falls away at a shelf some way out.
         if (!isBeck) tint(L.deep[0] * 0.8, L.deep[1] * 0.86, L.deep[2] * 0.9, smooth((river + wide * 9 + soil * 2 - 17) / 7) * 0.36 * (1 - at[FORD]));
         // Where slack water and quick meet, froth draws out in a thread.
         if (line > 0) tint(196, 208, 204, line);
+        // A lake goes down into the dark.
+        if (far > 0.04) tint(L.deep[0] * 0.62, L.deep[1] * 0.72, L.deep[2] * 0.86, smooth((far + wide * 0.05 - 0.04) * 4) * 0.8);
         const t = 1 + wide * 0.09 + soil * 0.035;
         C[0] *= t; C[1] *= t; C[2] *= t;
         const reach = isBeck ? 3.2 : 11;
@@ -546,7 +602,21 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         // The margin: wet ground, and shingle where the current drops it.
         const river2 = river > -34 ? river : -34;
         let wet = 0;
-        if (river2 > -34 || beck > -9) {
+        if (sand > 0) {
+          // Firm sand, ribbed by the ebb; darker and shining where the water has lately gone or never quite goes.
+          const c = SAND[season];
+          const rib = T.wide[(((sy * 3.1 + x * 0.5 + at[WY] * 1.4) * res) & mask) * N + (((x * 0.55 - sy * 0.2 + at[WX]) * res) & mask)] / 127;
+          const damp = Math.max(smooth((river2 + 30 + wide * 16) / 26), smooth((at[WILD] - 0.5) * 5 + wide * 0.5) * 0.7) * smooth(sand * 1.5 - 0.4);
+          const g = 1 + soil * 0.09 + rib * (0.04 + damp * 0.09) + wide * 0.06;
+          C[0] += (c[0] * g * (1 - damp * 0.27) - C[0]) * sand; C[1] += (c[1] * g * (1 - damp * 0.25) - C[1]) * sand; C[2] += (c[2] * g * (1 - damp * 0.19) - C[2]) * sand;
+          // Water stands between the ribs and gives back the sky.
+          tint(148, 164, 164, sand * damp * smooth((rib - 0.12) * 4) * 0.34);
+          grassy *= 1 - sand;
+          light *= 1 - sand * 0.72;
+          // Wrack, along the last high water.
+          if (sand < 0.9 && sand > 0.35) tint(62, 52, 36, 0.4 * smooth((soil + wide * 0.5 - 0.1) * 5));
+        }
+        if (sand < 0.6 && (river2 > -34 || beck > -9)) {
           const beach = smooth((at[WILD] - 0.5) * 9 + at[FORD] * 2.4) * smooth((river2 + 13 + wide * 9) / 5) + smooth((beck + 2.2 + soil * 3.4 + wide * 3) / 3) * 0.5;
           if (beach > 0) {
             const s = 0.93 + (T.bed[(ty & (N / 2 - 1)) * (N / 2) + (tx & (N / 2 - 1))] / 127) * 0.5 + soil * 0.22;
@@ -579,7 +649,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
           // Snow lies deep on the high ground and in hollows, thin on the windward side, and the grass comes through.
           const lie = 0.66 + wide * 0.62 + soil * 0.3 + blade * 0.3 * grassy + at[PATCH] * -0.12 + smooth((up - 40) / 160) * 0.5 - light * 0.3
             - Math.min(1, moss > 0.3 ? 0.18 : 0) - wet * 1.1 - smooth(still * 1.7 - 0.5) * 0.9 - stony * (0.4 - face * 0.95);
-          const sn = Math.max(0.16, smooth((lie - 0.2) * 1.9)) * (1 - smooth(still * 1.7 - 0.42) * 0.85);
+          const sn = Math.max(0.16, smooth((lie - 0.2) * 1.9)) * (1 - smooth(still * 1.7 - 0.42) * 0.85) * (1 - sand * 0.93);
           // The wind has combed it into low ripples across its own way.
           const comb = T.wide[(((sy * 1.7 - x * 0.25) * res) & mask) * N + (((x * 0.7 + sy * 0.3 + 40) * res) & mask)] / 127;
           const s = 0.955 + wide * 0.05 + soil * 0.055 + blade * 0.03 + comb * 0.055;
@@ -716,6 +786,19 @@ function grow(pen: Pen, gr: Ground, season: number, l: number, r: number, far: n
     const shore = f[SHORE];
     const beck = f[BECK];
     if (shore > 5 || beck > -1) continue;
+    if (gr.sand) {
+      const bare = gr.read(gr.sand, x, y);
+      if (bare > 0.3) {
+        const p = rand();
+        if (shore > -4) continue;
+        if (p < 0.05) pen.stone(x, Y, 0.8 + rand() * 1.6, Math.floor(rand() * 999), L.rock, false);
+        else if (p < 0.16) for (let q = 0; q < 5; q++) { const [X, Z] = [x + (rand() - 0.5) * 17, Y + (rand() - 0.5) * 11]; pen.dab(X + 0.5, Z + 0.3, 0.9, 0.4, [70, 58, 40], 0.3, 2); pen.dab(X, Z, 0.45, 0.35, [206, 196, 168], 0.6, 3); }
+        else if (p < 0.6 && bare < 0.55) for (let q = 0; q < 7; q++) { const u = (q / 7 - 0.5) * 9; pen.blade(x + u, Y + rand() * 2, u * 0.25 + 1.6, 5 + rand() * 5, winter ? [148, 140, 104] : season === 2 ? [150, 142, 92] : [122, 134, 86], 0.62, 0.9); }
+        continue;
+      }
+      // By salt water there are no reeds: the turf runs out to the edge.
+      if (shore > -11 && gr.read(gr.salt!, x, y) > 0.25) continue;
+    }
     if (gr.heightAt(x, y) > 40 && gr.hidden(x, y)) continue;
     const v = Math.max(-1, Math.min(1, f[LIGHT] - f[CAST] * 0.7));
     const up = f[UP];
@@ -914,6 +997,7 @@ function lilies(pen: Pen, gr: Ground, season: number, l: number, r: number, far:
     if (rand() > 0.34) continue;
     const x = (i + rand()) * CELL;
     const y = (j + rand()) * CELL;
+    if (gr.salt && gr.read(gr.salt, x, y) > 0.12) continue;
     if (gr.shore(x, y) < 3 || gr.shore(x, y) > 13 || gr.read(gr.ford, x, y) > 0.05) continue;
     for (let q = 5 + Math.floor(rand() * 9); q > 0; q--) {
       const X = x + (rand() + rand() - 1) * 20;
@@ -944,7 +1028,7 @@ function falls(pen: Pen, gr: Ground, season: number, l: number, r: number, far: 
     const half = gr.beckAt(x, y);
     const Y = TOP + y - gr.heightAt(x, y);
     if (half < 1.5 || gr.shore(x, y) > -2 || pen.off(x, Y, 24) || gr.hidden(x, y)) continue;
-    const drop = (gr.heightAt(x, y - 9) - gr.heightAt(x, y + 9)) / 18;
+    const drop = ((gr.heightAt(x, y - 9) - gr.heightAt(x, y + 9)) / 18) * (b.up ? -1 : 1);
     if (drop < 0.12 && rand() > 0.3) continue;
     const steep = Math.min(1, drop * 2.4);
     const n = 3 + Math.floor(half * 0.7);

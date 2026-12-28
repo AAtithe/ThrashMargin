@@ -15,12 +15,14 @@ import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
   ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
-  INCOMERS_AGAIN, INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
-  WARNED_AT, YEAR, seasonOf,
+  INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, QUERN, RULES, SEASON, SHUT_SAVES, TREE_GROWS,
+  YEAR, plagueOf, seasonOf,
 } from './rules';
 import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
+import { CHAPTERS, chapterTick, copySaga, judge, reached, tickOf } from './chapters';
+import { copyFamily, familyYear, headGives } from './family';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
 import type { Building, Carrier, GameState, Good, Road, Tone, Walker } from './types';
 
@@ -46,6 +48,8 @@ export function draft(s: GameState): GameState {
     accounts: s.accounts.slice(),
     guard: s.guard && copyGuard(s.guard),
     war: s.war && copyWar(s.war),
+    saga: s.saga && copySaga(s.saga),
+    family: s.family && copyFamily(s.family),
   };
 }
 
@@ -59,6 +63,9 @@ const dice = (s: GameState, n: number): number => {
   s.rng = r.seed;
   return r.value;
 };
+
+/** Ticks to build in one load: fewer under a head who knows the work. */
+const buildTicks = (s: GameState) => Math.floor((BUILD_TICKS * (100 - headGives(s, 'build'))) / 100);
 
 export { inStore };
 export const isHome = (b: Building) => b.kind === 'cottage' && b.up && b.adults > 0;
@@ -159,7 +166,7 @@ function arrive(s: GameState, m: DaleMap, net: Net, w: Walker): void {
     gone();
     if (b?.up && b.pile && w.role === 'builder') {
       b.mason = 1;
-      b.masonAt = s.tick + BUILD_TICKS * GOODS.reduce((n, g) => n + (raiseCost(b, b.level + 1)[g] ?? 0), 0);
+      b.masonAt = s.tick + buildTicks(s) * GOODS.reduce((n, g) => n + (raiseCost(b, b.level + 1)[g] ?? 0), 0);
       return;
     }
     if (b && b.up === (w.role === 'worker')) { b.staff++; if (b.staff === 1) b.due = s.tick + 1; }
@@ -212,17 +219,17 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
     const cost = RULES[b.kind].cost;
     const total = GOODS.reduce((n, g) => n + (cost[g] ?? 0), 0);
     const here = GOODS.reduce((n, g) => n + b.stock[g], 0);
-    if (b.due > 0 && b.sown === 1) { b.done++; b.sown = 0; b.w1 += BUILD_TICKS; }
+    if (b.due > 0 && b.sown === 1) { b.done++; b.sown = 0; b.w1 += buildTicks(s); }
     if (b.done >= total) return finish(s, b);
-    if (b.done < here) { b.sown = 1; return again(BUILD_TICKS); }
+    if (b.done < here) { b.sown = 1; return again(buildTicks(s)); }
     return again(10);
   }
   // What it has made goes out before anything more is begun.
   while (b.out.length) {
     if (!setDown(s, net, b, b.out[0])) {
-      // Where there may be war, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
+      // Where there may be war, and in the first chapter of the story, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
       // for want of reapers and nothing else, and what a levy costs it can be told beforehand.
-      if (s.guard && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
+      if ((s.guard || (s.setup.size === 'lakes' && s.tick < CHAPTER_END)) && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
       return again(5);
     }
     b.out.shift();
@@ -353,6 +360,14 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
       b.eat = s.tick + (last === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (b.tenure === 'husbandman' ? 2 : 1);
       b.hungry = 0;
       b.health = Math.min(100, b.health + (last === 'meal' ? 8 : 25));
+    } else if (s.setup.size === 'lakes' && stores.reduce((n, st) => n + st.stock.oats, 0) >= b.homes * QUERN) {
+      // Nobody in the story starves beside his own corn. It is ground at the hearth, on a quern, and half of it is lost in the doing.
+      for (let left = b.homes * QUERN; left > 0;) { const from = stores.find(st => st.stock.oats > 0)!; const k = Math.min(left, from.stock.oats); from.stock.oats -= k; left -= k; }
+      s.book.oats.used += b.homes * QUERN;
+      b.eat = s.tick + POTTAGE_EVERY * (b.tenure === 'husbandman' ? 2 : 1);
+      b.hungry = 0;
+      const text = `There is corn in store and nothing made of it. People are grinding it by hand, ${QUERN} loads of oats to a meal.`;
+      if (!s.news.some(n => n.text === text)) tell(s, text, 'bad');
     } else {
       b.hungry++;
       b.eat = s.tick + HUNGRY_AGAIN;
@@ -395,7 +410,7 @@ function incomers(s: GameState): void {
   if (s.guard?.shy && s.tick < s.guard.shy) return;
   // Nor to one with a siege in it.
   if (s.guard && s.buildings.some(b => isTower(b) && b.eat > 0)) return;
-  if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < INCOMERS_AGAIN) || (c.stage === 'warned' && c.choice === 'shut'))) return;
+  if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < plagueOf(s).again) || (c.stage === 'warned' && c.choice === 'shut'))) return;
   // A hamlet draws one household at a time; a place of note draws more.
   for (let k = 0; k <= s.tier; k++) {
     const room = s.buildings.find(b => b.kind === 'cottage' && b.up && b.homes < b.level);
@@ -478,6 +493,7 @@ function newSeason(s: GameState): void {
   for (const b of s.buildings) { b.w0 = b.w1; b.w1 = 0; }
   if (season === 0) {
     guardYear(s);
+    if (s.family) familyYear(s);
     // Where there may be war the weather is the year's own, the same for the whole valley, and no order can change it.
     s.harvest = s.guard ? weatherOf(s, Math.floor(s.tick / YEAR)) : s.setup.weather ? [3, 4, 4, 4, 5][dice(s, 5)] : 4;
     for (const b of s.buildings) if (b.kind === 'farm' && b.up) { b.sown = 0; b.reaped = 0; }
@@ -503,33 +519,37 @@ function newSeason(s: GameState): void {
     for (const r of s.roads) if (r.pony) { if (kept < s.ponies && r.w0 * 4 >= SEASON) kept++; else r.pony = false; }
   }
   if (season === 3) {
-    const lost = s.buildings.reduce((n, b) => n + (b.kind === 'farm' && b.up ? cropOf(b, s.harvest) - b.reaped : 0), 0);
-    if (lost > 0) tell(s, `${lost} ${lost === 1 ? 'load' : 'loads'} of corn stood unreaped and rotted. The farms were short of hands.`, 'bad');
+    const farms = s.buildings.filter(b => b.kind === 'farm' && b.up && cropOf(b, s.harvest) > b.reaped);
+    const lost = farms.reduce((n, b) => n + cropOf(b, s.harvest) - b.reaped, 0);
+    // Reapers with a cut load still at the door were not short of hands: the path could not take it from them.
+    const held = farms.filter(b => b.staff > 0 && b.out.length > 0).reduce((n, b) => n + cropOf(b, s.harvest) - b.reaped, 0);
+    if (lost > 0) tell(s, `${lost} ${lost === 1 ? 'load' : 'loads'} of corn stood unreaped and rotted. ${held * 2 > lost ? 'The reapers stood waiting, with the path from the farm full of what they had cut.' : 'There were not the hands to bring it all in.'}`, 'bad');
   }
 }
 
 /** The pestilence: word of it, the year of it, and the end of the chapter. */
 function plague(s: GameState): void {
   const c = s.chapter;
-  if (c.stage === 'before' && s.tick >= WARNED_AT) {
+  const p = plagueOf(s);
+  if (c.stage === 'before' && s.tick >= p.warned) {
     c.stage = 'warned';
-    tell(s, 'Packmen bring word of a great pestilence, in the south now and moving.', 'bad');
+    tell(s, p.milder ? 'Packmen bring word that the pestilence is abroad again.' : 'Packmen bring word of a great pestilence, in the south now and moving.', 'bad');
   }
-  if (c.stage === 'warned' && s.tick >= SICK_FROM) {
+  if (c.stage === 'warned' && s.tick >= p.from) {
     c.stage = 'sick';
     tell(s, 'The pestilence is in the dale.', 'bad');
   }
   if (c.stage === 'sick') {
-    if (s.tick >= SICK_TO) {
+    if (s.tick >= p.to) {
       c.stage = 'after';
       tell(s, `The sickness has passed. ${c.dead} of the dale’s grown hands are dead.`, 'plain');
     } else {
       // Each household is visited once in the two seasons, on its own day.
       const homes = s.buildings.filter(b => b.kind === 'cottage' && b.up);
-      const span = SICK_TO - SICK_FROM;
+      const span = p.to - p.from;
       for (const [i, b] of homes.entries()) {
-        if (Math.floor((span * (i + 1)) / (homes.length + 1)) + SICK_FROM !== s.tick || b.adults === 0) continue;
-        const odds = DIFFICULTY[s.setup.difficulty].death - (c.choice === 'shut' ? SHUT_SAVES : 0) - (b.health >= 80 ? 6 : 0);
+        if (Math.floor((span * (i + 1)) / (homes.length + 1)) + p.from !== s.tick || b.adults === 0) continue;
+        const odds = DIFFICULTY[s.setup.difficulty].death - p.milder - (c.choice === 'shut' ? SHUT_SAVES : 0) - (b.health >= 80 ? 6 : 0);
         let died = 0;
         for (let k = 0; k < b.adults; k++) if (dice(s, 100) < odds) died++;
         if (!died) continue;
@@ -542,11 +562,25 @@ function plague(s: GameState): void {
   }
 }
 
+/** The clock waits on the player's word. */
+export const waits = (s: GameState): boolean => (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.saga?.ask;
+
 function endCheck(s: GameState): void {
   if (households(s) === 0) {
     s.status = 'ended';
     s.result = 'lost';
     tell(s, 'The last household has gone. The dale is empty.', 'bad');
+    return;
+  }
+  if (s.saga) {
+    const g = s.saga;
+    const c = CHAPTERS[g.chapter - 1];
+    if (g.done || s.tick < tickOf(c.to)) return;
+    s.status = 'ended';
+    s.result = judge(s);
+    g.past.push({ chapter: c.no, result: s.result, tick: s.tick, households: households(s), silver: s.silver, manors: s.holds?.length ?? 0, met: s.chapter.met.slice(), reached: reached(s) });
+    if (c.no === CHAPTERS.length) g.done = true;
+    tell(s, `Lady Day, ${c.to}. ${c.title}: the chapter closes.`, 'good');
     return;
   }
   if (s.setup.mode === 'story' && s.result === null && s.tick >= CHAPTER_END) {
@@ -596,7 +630,8 @@ export function run(before: GameState, ticks: number): GameState {
       checkObjectives(s);
     }
     if (s.tick % IDLE_EVERY === 0) {
-      lookRound(s, net);
+      // The reeve's tally is for whoever reads his account. In the story nobody reads a neighbour's, and three grown dales of them would be felt.
+      if (!s.seat || s.setup.size !== 'lakes') lookRound(s, net);
       if (s.setup.growth) {
         placePonies(s, net);
         while (reachedNext(s)) { s.tier++; tell(s, `The dale is a ${TIERS[s.tier].toLowerCase()} now. There is more that can be built, and higher that it can be raised.`, 'good'); }
@@ -604,8 +639,9 @@ export function run(before: GameState, ticks: number): GameState {
     }
     if (s.tick % SEASON === PACKMEN_AT) packmen(s);
     if (s.tick % INCOMERS_EVERY === 0) { homeless(s); incomers(s); }
+    if (s.saga) chapterTick(s);
     endCheck(s);
-    if (s.status !== 'active' || (s.chapter.stage === 'warned' && s.chapter.choice === null)) break;
+    if (s.status !== 'active' || waits(s)) break;
   }
   return s;
 }

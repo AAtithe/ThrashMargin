@@ -21,6 +21,7 @@ export function siteProblem(m: DaleMap, o: Occupied, s: Pick<GameState, 'trees' 
   const g = m.ground[node];
   if (g === 'w') return 'Water.';
   if (g === 's') return 'Moss: too soft to build on.';
+  if (g === 'd') return 'Sand: the tide comes over it.';
   if (g === 'c') return 'Crag.';
   if (m.beck[node]) return 'The beck runs here.';
   if (o.building.has(node) || o.flag.has(node) || o.road.has(node)) return 'Something stands here already.';
@@ -42,7 +43,8 @@ export function siteProblem(m: DaleMap, o: Occupied, s: Pick<GameState, 'trees' 
   if (rule.near) {
     const { what, within: r } = rule.near;
     const near = within(m, node, r).filter(n => !m.own || m.own[n]);
-    if (what === 'water' && !near.some(n => m.ground[n] === 'w' || (kind === 'mill' && m.beck[n]))) return kind === 'mill' ? 'A mill needs the beck or the river within two steps.' : 'Needs the river within two steps.';
+    if (what === 'water' && !near.some(n => (m.ground[n] === 'w' && !((kind === 'mill' || kind === 'fulling') && m.salt?.[n])) || (kind === 'mill' && m.beck[n]))) return kind === 'mill' ? 'A mill needs the beck or the river within two steps.' : 'Needs the river within two steps.';
+    if (kind === 'quay' && m.salt && !near.some(n => m.salt![n])) return 'A quay needs the tide within two steps: the sea, or the mouth of a river.';
     if (what === 'moss' && !near.some(n => m.ground[n] === 's')) return `Needs a moss within ${r} steps.`;
     if (what === 'rock' && !s.rocks.some(k => k[1] > 0 && (!m.own || m.own[k[0]]) && distance(m, k[0], node) <= r)) return `Needs an outcrop within ${r} steps.`;
     if (what === 'crag' && !near.some(n => isScar(m, n))) return `Needs crag or a steep fellside within ${r} steps.`;
@@ -82,7 +84,7 @@ export function fieldsFor(m: DaleMap, o: Occupied, s: Pick<GameState, 'rocks'>, 
 
 /** Trees that a woodcutter, or bare ground that a coppicer, can use near a node. */
 export function plantable(m: DaleMap, o: Occupied, s: Pick<GameState, 'trees' | 'rocks' | 'saplings'>, n: number): boolean {
-  return passable(m, n) && (!m.own || m.own[n]) && m.ground[n] !== 'w' && m.ground[n] !== 's' && !m.beck[n] && s.trees[n] !== '1' &&
+  return passable(m, n) && (!m.own || m.own[n]) && m.ground[n] !== 'w' && m.ground[n] !== 's' && m.ground[n] !== 'd' && !m.beck[n] && s.trees[n] !== '1' &&
     !o.building.has(n) && !o.flag.has(n) && !o.road.has(n) && !o.field.has(n) &&
     !s.rocks.some(r => r[0] === n) && !s.saplings.some(p => p[0] === n) &&
     !around(m, n).some(k => o.building.has(k) || o.flag.has(k));

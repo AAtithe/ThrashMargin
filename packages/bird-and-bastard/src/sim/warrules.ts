@@ -144,6 +144,15 @@ export const YIELDED = 2 * YEAR;
 export const PERCY_FEE = 120;
 export const RANSOM = 240;
 
+/** An indentured man's fee: when he seals, and at every Michaelmas. */
+export const INDENTURE = 120;
+/** The most a house of its tier may keep, so many to a tier. */
+export const KEEP_MOST = 6;
+/** Ticks before indentured men who have been beaten will stand again. */
+export const RALLY = 2 * SEASON;
+/** Everybody at home who would stand: the levy, and those kept by indenture, who come with bills of their own. */
+export const standing = (g: Guard): Men => (g.kept ? { ...g.men, bill: g.men.bill + g.kept.men } : g.men);
+
 export const newGuard = (): Guard => ({ men: noMen(), from: [], away: noMen(), awayFrom: [], ready: 0, alert: 0, pent: 0, post: -1, since: 0, served: 0, posture: 'stand', shut: false, practice: 0, dead: 0, burnt: 0 });
 export const newWar = (rng: number, houses: number): War => ({ rng, bands: [], fights: [], sieges: [], feuds: [], grudge: new Array(houses + 1).fill(100), reports: [], taken: [] });
 
@@ -158,7 +167,7 @@ export function noted(d: GameState, how: keyof RaidBook, g: Good, n: number): vo
   if (x) x[1] += n; else l.push([g, n]);
 }
 export const loadsOf = (r: RaidBook | undefined, how: keyof RaidBook, g: Good): number => r?.[how].find(x => x[0] === g)?.[1] ?? 0;
-export const copyGuard = (g: Guard): Guard => ({ ...g, ...(g.raid ? { raid: copyRaidBook(g.raid) } : {}), men: { ...g.men }, from: rows(g.from), away: { ...g.away }, awayFrom: rows(g.awayFrom) });
+export const copyGuard = (g: Guard): Guard => ({ ...g, ...(g.kept ? { kept: { ...g.kept } } : {}), ...(g.raid ? { raid: copyRaidBook(g.raid) } : {}), men: { ...g.men }, from: rows(g.from), away: { ...g.away }, awayFrom: rows(g.awayFrom) });
 export const copyWar = (w: War): War => ({
   ...w, bands: w.bands.map(b => ({ ...b, men: { ...b.men }, loot: goods(b.loot), ...(b.been ? { been: b.been.slice() } : {}), from: rows(b.from) })), fights: w.fights.map(f => ({ ...f })), sieges: w.sieges.map(x => ({ ...x })),
   feuds: w.feuds.map(f => ({ ...f, done: { ...f.done }, had: { ...f.had } })), grudge: w.grudge.slice(), reports: w.reports.slice(), taken: w.taken.map(x => ({ ...x })),
