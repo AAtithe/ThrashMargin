@@ -6,6 +6,7 @@ import type { Season } from './kit';
 import { LayPainter, SIDE, type Patch } from './layer';
 import { CHUNK, paintChunk, type Res } from './paint';
 import { pad, paintPicture, type Pad, type Painted, type Picture, type Lend, type PictureAsk, type Recipe } from './picture';
+import { paintFigures, type FigureAsk, type Page } from './field/figures';
 import { paintLand, paintLife, type LandAsk, type LifeAsk } from './small';
 
 interface Dale { seed: string; size: MapSize }
@@ -16,23 +17,30 @@ export type Job =
   /** `bare` is only the paths, which come before anything finer anywhere. */
   | (Dale & { t: 'lay'; patch: Patch; bare: boolean })
   | { t: 'picture'; ask: PictureAsk & { of: Recipe } }
+  /** A page of men for a field battle. */
+  | { t: 'figures'; ask: FigureAsk }
   | (Dale & { t: 'land'; land: LandAsk; life: LifeAsk });
 export type Done =
   | { t: 'square'; c: Painted }
   /** The worn earth and all that lies on it, and the shadow of the scrub: none if it is only the bare paths. */
   | { t: 'laid'; body: Painted; shade: Painted | null }
-  | { t: 'picture'; p: Picture };
+  | { t: 'picture'; p: Picture }
+  | { t: 'figures'; p: Page };
 
-let mine: { key: string; g: Ground; lay: LayPainter } | null = null;
+interface Lent { g: Ground; lay: LayPainter }
+/** The grounds there are: the dale's, and that of a field battle while one is fought. */
+const lands = new Map<string, Lent>();
 /** A ground already built, so as not to build it again: the page's own, or a copy of it that came to a worker without its methods. */
-export function lend(seed: string, size: MapSize, g: Ground): void {
+export function lend(seed: string, size: MapSize, g: Ground): Lent {
   if (!(g instanceof Ground)) Object.setPrototypeOf(g, Ground.prototype);
-  mine = { key: `${seed}/${size}`, g, lay: new LayPainter(g, lent) };
+  const key = `${seed}/${size}`;
+  const l = { g, lay: new LayPainter(g, lent) };
+  lands.delete(key);
+  if (lands.size > 1) lands.delete(lands.keys().next().value!);
+  lands.set(key, l);
+  return l;
 }
-function dale({ seed, size }: Dale): NonNullable<typeof mine> {
-  if (mine?.key !== `${seed}/${size}`) lend(seed, size, new Ground(mapFor(seed, size)));
-  return mine!;
-}
+const dale = ({ seed, size }: Dale): Lent => lands.get(`${seed}/${size}`) ?? lend(seed, size, new Ground(mapFor(seed, size)));
 let bare: { key: string; c: Pad } | null = null;
 
 /** What this browser lets a worker do: an old one has no canvas off the page, and can only reckon out the colours of the ground. */
@@ -88,6 +96,12 @@ export async function doJob(job: Job, done: (d: Done) => void): Promise<void> {
     // Both are taken now, before anything else is painted over them.
     const [body, shade] = await Promise.all([handed(p.body as Pad, 'body'), handed(p.shade as Pad, 'shade')]);
     done({ t: 'picture', p: { ...p, body, shade } });
+    return;
+  }
+  if (job.t === 'figures') {
+    const p = paintFigures(job.ask, lent);
+    const [body, shade] = await Promise.all([handed(p.body, 'body'), handed(p.shade, 'shade')]);
+    done({ t: 'figures', p: { ...p, body, shade } });
     return;
   }
   const { g, lay } = dale(job);

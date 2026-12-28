@@ -93,3 +93,30 @@ export function drawPole(g: Ctx, x: number, y: number, h: number): void {
   for (const [c, w, o] of [['#4a3825', 1.7, 0], ['#b59a6c', 0.7, -0.35]] as const) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x + o, y); g.lineTo(x + o, y - h); g.stroke(); }
   for (const [i, j, r] of [[-2.2, 0.6, 1.5], [1.6, 0.9, 1.7], [0, 1.6, 1.3]]) { g.fillStyle = '#57534b'; g.beginPath(); g.ellipse(x + i + 0.3, y + j + 0.3, r, r * 0.7, 0, 0, 7); g.fill(); g.fillStyle = '#9a9588'; g.beginPath(); g.ellipse(x + i - 0.1, y + j - 0.1, r * 0.8, r * 0.5, 0, 0, 7); g.fill(); }
 }
+
+/** Half the width of a gun's picture, and how far it reaches above and below where it stands. */
+export const GUN_ROOM = [34, 24, 18] as const;
+/** A gun of the king's: a long barrel of iron hoops on a low carriage of two wheels, its trail on the ground behind. `face` in sixteenths of a turn. */
+export function drawCannon(st: Stage, face: number): void {
+  const a = (face / 16) * Math.PI * 2;
+  const R = Stage.frame(0, 0, a);
+  const at = (u: number, v: number, z: number): P2 => up(R(u, v, z));
+  st.cast([R(-17, -4, 0), R(19, -2, 7), R(19, 2, 7), R(-17, 4, 0), R(2, -8, 10), R(2, 8, 10)]);
+  const wheel = (v: number) => {
+    // Seen from this height a wheel is an oval, flat or full by the way the gun lies.
+    const rim = Array.from({ length: 18 }, (_, i): P2 => { const t = (i / 18) * Math.PI * 2; return at(2 + Math.cos(t) * 6, v, 6 + Math.sin(t) * 6); });
+    st.g.lineWidth = 2; st.g.strokeStyle = '#2c2118'; st.g.beginPath(); rim.forEach((p, i) => (i ? st.g.lineTo(...p) : st.g.moveTo(...p))); st.g.closePath(); st.g.stroke();
+    st.g.lineWidth = 0.9; st.g.strokeStyle = '#8a6f4e'; st.g.stroke();
+    for (let i = 0; i < 6; i++) { const t = (i / 6) * Math.PI * 2 + 0.3; st.line(at(2, v, 6), at(2 + Math.cos(t) * 5.6, v, 6 + Math.sin(t) * 5.6), '#7a6043', 0.9); }
+    st.disc(...at(2, v, 6), 1.5, '#4a3828');
+  };
+  const near = Math.cos(a) >= 0 ? 1 : -1;
+  st.at(-3, () => wheel(-6.5 * near));
+  st.at(0, () => {
+    st.line(at(-17, 0, 1), at(6, 0, 7), '#3d2d1f', 4.4); st.line(at(-17, 0, 1.6), at(6, 0, 7.6), '#8b6b47', 2.4);
+    st.line(at(-8, 0, 8.6), at(19, 0, 10), '#23272a', 5); st.line(at(-8, 0, 9.6), at(19, 0, 11), '#737d83', 2);
+    for (const u of [-7, -1, 5, 11, 18]) { const [p, q] = [at(u, -2, 9.2 + u * 0.05), at(u, 2, 9.2 + u * 0.05)]; st.line([p[0], p[1] - 2], [q[0], q[1] + 0.8], '#343a3e', 1.5); st.line([p[0], p[1] - 2.2], [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 1.2], '#9aa5ab', 0.7); }
+    st.disc(...at(19.6, 0, 10), 1.5, '#0c0e0f');
+  });
+  st.at(4, () => wheel(6.5 * near));
+}

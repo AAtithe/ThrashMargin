@@ -62,7 +62,7 @@ export function sway(t: number, x: number, y: number, id: number, give = 1): num
 // ------------------------------------------------------------------------------------------------------------- smoke
 
 /** A puff: a loose heap of soft lumps, paler on the side of the light. Several, so no two in a column match. */
-function puff(n: number, tone: 'smoke' | 'dust'): HTMLCanvasElement {
+export function puff(n: number, tone: 'smoke' | 'dust'): HTMLCanvasElement {
   return sprite(`puff/${tone}/${n}`, 40, 40, g => {
     g.scale(0.625, 0.625);
     const r = stream(n * 71 + 5);
@@ -293,7 +293,7 @@ function snow(g: Ctx, w: number, h: number, t: number, density: number): void {
   g.globalAlpha = was;
 }
 
-function rain(g: Ctx, w: number, h: number, t: number, density: number): void {
+export function rain(g: Ctx, w: number, h: number, t: number, density: number): void {
   const area = (w * h) / 1e6;
   g.lineCap = 'butt';
   for (const [d, n, len, v, a, lw] of [[0, 360, 10, 560, 0.24, 0.8], [1, 170, 17, 780, 0.32, 1.05]]) {
