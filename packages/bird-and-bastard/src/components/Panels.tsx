@@ -15,12 +15,12 @@ import { closed, refusal, toolsFor, trackCost } from '../sim/orders';
 import { levelCap, needsFor, raiseCost, tierName } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck, type Why } from '../sim/why';
-import { objectives, finalAim } from '../sim/objectives';
 import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
 import { adviceFor } from './Advice';
+import { AimsList } from './Saga';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -247,6 +247,12 @@ export function SidePanel(props: Props) {
         </details>
       )}
       <p className="bb-soft">Tap a building, a path or a flag to ask after it.</p>
+      {story && (!s.setup.growth || (s.saga && !s.saga.done)) && (
+        <>
+          <h3 className="bb-rule">Aims</h3>
+          <AimsList state={s} />
+        </>
+      )}
       {s.setup.growth && (
         <>
           <h3 className="bb-rule" data-testid="tier">{s.tier === TIERS.length - 1 ? 'An honour' : `${/^[AEIOU]/.test(tierName(s.tier)) ? 'An' : 'A'} ${tierName(s.tier).toLowerCase()}, and to be ${/^[AEIOU]|^Honour/.test(tierName(s.tier + 1)) ? 'an' : 'a'} ${tierName(s.tier + 1).toLowerCase()}`}</h3>
@@ -255,19 +261,6 @@ export function SidePanel(props: Props) {
               {needsFor(s, s.tier + 1).map(n => <li key={n.text} className="bb-aim"><span>{n.text}</span><b data-tone={n.now >= n.need ? 'good' : undefined}>{n.now >= n.need ? 'Done' : n.need === 1 ? 'Not yet' : `${n.now} of ${n.need}`}</b></li>)}
             </ul>
           )}
-        </>
-      )}
-      {story && !s.setup.growth && (
-        <>
-          <h3 className="bb-rule">Aims</h3>
-          <ul className="bb-lines">
-            {objectives(s).map(o => {
-              const met = s.chapter.met.includes(o.id);
-              const [now, need] = o.at(s);
-              return <li key={o.id} className="bb-aim"><span>{o.text}</span><b data-tone={met ? 'good' : undefined}>{met ? 'Done' : `${now} of ${need}`}</b></li>;
-            })}
-            <li>{finalAim(s)}</li>
-          </ul>
         </>
       )}
       <h3 className="bb-rule">In store</h3>

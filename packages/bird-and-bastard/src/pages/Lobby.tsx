@@ -7,7 +7,14 @@ import { Button, Field, SelectField, Toggle } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import PortalNav from '../components/PortalNav';
 import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
+import { chapterNotes } from '../hooks/chapterNote';
 import type { Difficulty, MapSize, Setup } from '../sim/types';
+
+/**
+ * The Stanleys is first and is what a new player begins with. Its first chapter is The Heiress over again, with the same six years and the same
+ * guided start, and whoever finishes it goes on in the same dale and not back to this page. The Heiress is for somebody who wants the one evening.
+ */
+const NAMES: Record<PresetId, string> = { saga: 'The Stanleys', story: 'Austhwaite', long: 'The Long Dale', houses: 'Four Houses', plain: 'A new dale' };
 
 export const TITLE = 'Rise of The Bird and The Bastard';
 
@@ -15,8 +22,8 @@ export default function Lobby() {
   const navigate = useNavigate();
   const { saves, savesLoaded, error, createGame, loadGame, deleteGame } = useGameHybrid();
   const user = getStoredUser();
-  const [preset, setPreset] = useState<PresetId>('story');
-  const [setup, setSetup] = useState<Setup>(PRESETS.story.setup);
+  const [preset, setPreset] = useState<PresetId>('saga');
+  const [setup, setSetup] = useState<Setup>(PRESETS.saga.setup);
   const [name, setName] = useState('');
   const [seed, setSeed] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,7 +66,7 @@ export default function Lobby() {
     setBusy(true);
     setRefused(false);
     try {
-      const id = await createGame(name.trim() || (preset === 'story' ? 'Austhwaite' : preset === 'long' ? 'The Long Dale' : preset === 'houses' ? 'Four Houses' : 'A new dale'), setup, preset !== 'story' ? seed.trim() || undefined : undefined);
+      const id = await createGame(name.trim() || NAMES[preset], setup, preset !== 'story' ? seed.trim() || undefined : undefined);
       if (id) navigate(`/game/${id}`);
       else setRefused(true);
     } finally {
@@ -70,6 +77,7 @@ export default function Lobby() {
     await loadGame(id);
     navigate(`/game/${id}`);
   };
+  const notes = chapterNotes();
   const choose = (p: PresetId) => { setPreset(p); setSetup(PRESETS[p].setup); };
 
   return (
@@ -97,12 +105,13 @@ export default function Lobby() {
             <SelectField label="Difficulty" value={setup.difficulty} hint={DIFFICULTY[setup.difficulty].blurb} onChange={e => setSetup({ ...setup, difficulty: e.target.value as Difficulty })}>
               {(Object.keys(DIFFICULTY) as Difficulty[]).map(d => <option key={d} value={d}>{DIFFICULTY[d].label}</option>)}
             </SelectField>
-            {preset !== 'story' && preset !== 'houses' && (
+            {(preset === 'long' || preset === 'plain') && (
               <>
                 <SelectField label="Land" value={setup.size} onChange={e => setSetup({ ...setup, size: e.target.value as MapSize })}>
-                  {(Object.keys(MAP_DIMS) as MapSize[]).filter(z => z !== 'houses').map(z => <option key={z} value={z}>{MAP_DIMS[z].label}</option>)}
+                  {(Object.keys(MAP_DIMS) as MapSize[]).filter(z => z !== 'houses' && z !== 'lakes').map(z => <option key={z} value={z}>{MAP_DIMS[z].label}</option>)}
                 </SelectField>
                 <Toggle pressed={setup.manor} onPressedChange={v => setSetup({ ...setup, manor: v })}>Silver, tenures and packmen</Toggle>
+                <Toggle pressed={setup.family && setup.manor} disabled={!setup.manor} disabledReason={setup.manor ? '' : 'A family needs silver and tenures to live by.'} onPressedChange={v => setSetup({ ...setup, family: v })} data-testid="family-switch">A family, with heirs and marriages</Toggle>
                 <Toggle pressed={setup.growth} onPressedChange={v => setSetup({ ...setup, growth: v })}>Growth: tiers, trades and raising</Toggle>
                 <Toggle pressed={setup.weather} onPressedChange={v => setSetup({ ...setup, weather: v })}>Good and bad harvests</Toggle>
                 <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same dale." onChange={e => setSeed(e.target.value)} />
@@ -114,8 +123,10 @@ export default function Lobby() {
                 <p className="kit-hint">{setup.conflict ? 'From 1351 your neighbours, and riders from over the border, may come for your stock and stores. You may call up men, build towers, and ride against them. Expect a raid about ' + { gentle: 'one year in four.', fair: 'one year in three.', hard: 'every other year.' }[setup.difficulty] : 'Nobody takes up arms. The four houses contend by land, law and marriage alone.'}</p>
               </div>
             )}
+            {preset === 'houses' && <Toggle pressed={setup.family} onPressedChange={v => setSetup({ ...setup, family: v })} data-testid="family-switch">A family, with heirs and marriages</Toggle>}
+            {preset === 'saga' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The land is the same for everybody. The word sets the weather and the luck." onChange={e => setSeed(e.target.value)} />}
             {preset === 'houses' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same valley. Your neighbours always begin with a full store, and are given nothing after. Difficulty is how much less you begin with." onChange={e => setSeed(e.target.value)} />}
-            <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={preset === 'story' ? 'Austhwaite' : preset === 'long' ? 'The Long Dale' : preset === 'houses' ? 'Four Houses' : 'A new dale'} onChange={e => setName(e.target.value)} />
+            <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={NAMES[preset]} onChange={e => setName(e.target.value)} />
             {error && refused && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
             <div>
               <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
@@ -126,14 +137,14 @@ export default function Lobby() {
           <section aria-labelledby="your-dales" data-testid="saves">
             <h2 id="your-dales">Your dales</h2>
             {!savesLoaded ? <LoadingRows /> : saves.length === 0 ? (
-              <p style={{ color: 'var(--ui-text-soft)' }}>None yet. The first chapter is six years, about twenty-five minutes at Normal speed.</p>
+              <p style={{ color: 'var(--ui-text-soft)' }}>None yet. A first chapter is six years, about twenty-five minutes at Normal speed. All seven of The Stanleys are about three hours and twenty minutes.</p>
             ) : (
               <ul className="bb-saves">
                 {saves.map(s => (
                   <li key={s.id}>
                     <div>
                       <b>{s.name}</b>
-                      <small>{s.status === 'victory' ? 'Chapter finished' : s.status === 'defeated' ? 'Lost' : `In ${s.turn}`} · saved {new Date(s.savedAt).toLocaleString()}</small>
+                      <small>{whereIs(s, notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
                     </div>
                     <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'active' ? 'Continue' : 'Open'}</Button>
                     {confirmDelete === s.id ? (
@@ -166,4 +177,11 @@ export default function Lobby() {
       <PortalNav variant="footer" />
     </div>
   );
+}
+
+/** How far a dale has got: its chapter where it has them and this device has seen it, and its year. */
+function whereIs(s: { status: string; turn: number }, chapter?: string): string {
+  if (s.status === 'defeated') return chapter ? `Lost in ${s.turn}, ${chapter}` : 'Lost';
+  if (s.status === 'victory') return chapter ? `${chapter}, closed in ${s.turn}` : 'Chapter finished';
+  return chapter ? `${chapter}, in ${s.turn}` : `In ${s.turn}`;
 }

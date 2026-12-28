@@ -39,7 +39,7 @@ const GAMES = [
   { key: 'house-of-niccolo', dir: 'packages/house-of-niccolo', port: 5181, begin: 'Begin →', accentVar: '--ui-brass', tourSel: '[data-tour-offer]' },
   { key: 'fireline', dir: 'packages/fireline', port: 5178, begin: /Begin the battle/, accentVar: '--ui-accent' },
   { key: 'mahjong', dir: 'packages/mahjong', port: 5182, begin: 'Begin the game', accentVar: '--ui-accent' },
-  { key: 'bird-and-bastard', dir: 'packages/bird-and-bastard', port: 5183, begin: 'Begin the game', accentVar: '--ui-accent' },
+  { key: 'bird-and-bastard', dir: 'packages/bird-and-bastard', port: 5183, begin: 'Begin the game', first: '[data-testid="opening-close"]', accentVar: '--ui-accent' },
   // No lobby or Begin: it opens the account's one ledger directly, so checkLedger runs it.
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5179, ledger: true },
 ];
@@ -137,6 +137,8 @@ async function checkGame(browser, g) {
   await p.waitForURL(/\/game\//, { timeout: 15000 });
   const id = p.url().split('/game/')[1].split(/[?#]/)[0];
   if (g.key === 'niccolo') await p.getByRole('button', { name: 'Get to work' }).click({ timeout: 5000 }).catch(() => {});
+  // A first page to be read before the tour (`first`: the button that puts it away).
+  if (g.first) await p.locator(g.first).click({ timeout: 8000 }).catch(() => {});
   const tourSel = g.tourSel ?? (g.key === 'niccolo' ? 'button:has-text("Skip"), button:has-text("Explore on my own")' : '[data-tour-target], [data-tour-manual]');
   if (g.tour !== false) ok(g.key, 'guided tour still offered once the game opens', await p.locator(tourSel).first().waitFor({ timeout: 5000 }).then(() => true, () => false));
   else await p.locator('[data-testid=battlefield]').waitFor({ timeout: 10000 }).catch(() => {});

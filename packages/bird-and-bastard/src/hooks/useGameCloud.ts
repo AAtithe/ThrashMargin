@@ -144,7 +144,7 @@ export function useGameCloud() {
       }
       if (next === prev) return prev;
       latest.current = next;
-      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage) {
+      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) {
         dirty.current = true;
       } else {
         dirty.current = false;
