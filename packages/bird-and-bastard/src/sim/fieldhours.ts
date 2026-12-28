@@ -1,0 +1,141 @@
+/**
+ * Bosworth by its hours (dalegarth-design.md, D9): guns, arrows, the vans meet, a pause, Oxford's wedge, the king rides at
+ * Henry's standard, and Sir William comes in. Norfolk falls before the king rides or after it: nobody knows which it was. The hours strike whatever you do. What happens in them is fought
+ * out, but with history as it was the end of it is held: Henry is not brought down, and the king does not leave the field.
+ *
+ * Marks, each the tick it happened: `cause`, `early` (yours struck for somebody before the vans met), `vans`, `wedge`, `norfolk`, `charge`, `joined` (Sir William is in it), `turn`.
+ * `will` is what Sir William means to do: 0 to make up his own mind, 1 go in, 2 wait, 3 go home.
+ */
+import { decided } from './battle';
+import { captainDown, dice, mark, say, sideOf, up, breakUp } from './fieldfight';
+import type { Company, Field, FieldOrder, FieldSide } from './types';
+
+const party = (f: Field, key: string) => f.parties.findIndex(p => p.key === key);
+const of = (f: Field, key: string): Company[] => { const p = party(f, key); return f.companies.filter(c => c.party === p); };
+const strength = (f: Field, key: string): number => of(f, key).filter(up).reduce((n, c) => n + c.men, 0);
+const strikes = (f: Field, k: string): void => { f.marks[k] = f.tick; };
+/** A word that is not heeded is not said again for so long. */
+export const PATIENCE = 400;
+const sirWilliam = (f: Field): boolean => { const p = f.parties[party(f, 'william')]; return !!p.captain?.alive && of(f, 'william').some(up); };
+
+/** Sir William: how likely he is to do as he is told, 0 to 100, and why, in a sentence. Null on any other field, and when there is no more to be said to him. */
+export function heeds(f: Field, word: 'go' | 'wait' | 'home'): { odds: number; why: string } | null {
+  if (f.id !== 'bosworth' || mark(f, 'joined') || mark(f, 'gone') || mark(f, 'turn') || !sirWilliam(f)) return null;
+  const trust = mark(f, 'trust');
+  const open = !!mark(f, 'open');
+  const tired = mark(f, 'refused') * 12;
+  const say = (odds: number, why: string) => ({ odds: Math.max(0, Math.min(100, Math.round(odds))), why });
+  const rides = mark(f, 'charge');
+  const liked = trust >= 60 ? 'Lathom thinks well of you' : trust >= 30 ? 'Lathom has nothing against you' : 'Lathom thinks little of you';
+  if (f.parties[0].side === 1) {
+    if (word === 'go') return open ? say(trust / 4 - tired, `He has no love for the king, and you are the king’s. ${liked}.`) : say(0, 'You are the king’s, and he will not draw a sword for the king.');
+    if (word === 'home') return open ? say(trust / 3 - tired, `You are the king’s, and he knows why you say it. ${liked}.`) : say(0, 'He has been proclaimed a traitor already, and has no home to go to unless the king falls.');
+  }
+  if (word === 'wait') {
+    if (!rides) return say(90, 'It is what he means to do.');
+    return open ? say(15 + trust / 3 - tired, `Henry is about to be killed in front of him. ${liked}.`) : say(0, 'Henry is about to be killed in front of him, and he will not stand and look on.');
+  }
+  if (word === 'home') {
+    if (!open) return say(0, 'He has been proclaimed a traitor already, and has no home to go to unless the king falls.');
+    return say((rides ? 0 : 5) + trust / 4 - tired, `He has been proclaimed a traitor, and going home will not mend that. ${liked}.`);
+  }
+  if (rides) return say(70 + trust / 3 - tired, 'The king has come out into the open with few about him, and he sees it as well as you do.');
+  const base = mark(f, 'norfolk') ? 25 : mark(f, 'vans') ? 10 : 0;
+  return say(base + (trust * 45) / 100 - (f.parties[0].side === 0 ? 0 : 10) - tired, `${mark(f, 'norfolk') ? 'Norfolk is down, and it may be nearly time' : mark(f, 'vans') ? 'Nobody can say yet how it will go, and the king has his nephew' : 'It is not begun, and the king has his nephew'}. ${liked}${f.parties[0].side === 0 ? '' : ', and you have not said whose you are'}.`);
+}
+export function orderAtBosworth(f: Field, o: Extract<FieldOrder, { do: 'cause' | 'counsel' }>): string | null {
+  if (f.id !== 'bosworth') return 'There is no question here of whose you are.';
+  if (o.do === 'cause') return o.side !== 0 && o.side !== 1 && o.side !== -1 ? 'That is not a side.' : mark(f, 'cause') ? 'You have said whose you are.' : null;
+  if (o.say !== 'go' && o.say !== 'wait' && o.say !== 'home') return 'That is not a word to give him.';
+  if (mark(f, 'joined')) return 'He is in it already.';
+  if (mark(f, 'gone')) return 'He has gone.';
+  if (!sirWilliam(f)) return 'He is not there to be spoken to.';
+  if (mark(f, 'word') && f.tick - mark(f, 'word') < PATIENCE) return 'He has had your word, and will not hear another so soon.';
+  return null;
+}
+export function declared(f: Field, side: FieldSide): void {
+  f.parties[0].side = side;
+  // Said before the first tick it is said at the first: nought is for what has not happened.
+  f.marks.cause = Math.max(1, f.tick);
+  say(f, side === 0 ? 'You have declared for Henry Tudor.' : side === 1 ? 'You have declared for King Richard.' : 'You have declared for nobody, and will not strike today.', 'plain');
+}
+export function counselled(f: Field, word: 'go' | 'wait' | 'home'): void {
+  const h = heeds(f, word)!;
+  f.marks.word = Math.max(1, f.tick);
+  if (dice(f, 100) >= h.odds) {
+    f.marks.refused = mark(f, 'refused') + 1;
+    say(f, `Sir William has heard you, and will not. ${h.why}`, 'plain');
+    return;
+  }
+  f.marks.will = word === 'go' ? 1 : word === 'wait' ? 2 : 3;
+  f.marks.heeded = mark(f, 'heeded') + 1;
+  if (word === 'wait') { f.marks.until = f.tick + (mark(f, 'charge') ? 350 : 0); say(f, 'Sir William will wait a while yet.', 'plain'); }
+  if (word === 'go') comes(f, f.parties[0].side === 1 ? 1 : 0, 'Sir William has heeded you.');
+  if (word === 'home') { strikes(f, 'gone'); say(f, 'Sir William has heeded you, and is taking his men off the field.', 'plain'); }
+}
+function comes(f: Field, side: 0 | 1, first = ''): void {
+  const p = f.parties[party(f, 'william')];
+  p.side = side;
+  strikes(f, 'joined');
+  f.marks.will = 1;
+  say(f, `${first ? `${first} ` : ''}Sir William Stanley comes in ${side ? 'for the king' : 'against the king'}.`, f.parties[0].side === -1 ? 'plain' : f.parties[0].side === side ? 'good' : 'bad');
+}
+/** Every tick, before anybody is ordered. */
+export function hours(f: Field): void {
+  if (mark(f, 'turn')) return;
+  const t = f.tick;
+  if (t === 1) {
+    f.marks.atNorfolk = 2150 + dice(f, 1100);
+    f.marks.atCharge = 2600 + dice(f, 400);
+    say(f, 'The king’s guns have opened. Oxford is coming on, with the marsh on his right hand.', 'plain');
+    if (mark(f, 'late')) say(f, 'You have come late, and stand where there was room.', 'plain');
+  }
+  if (!mark(f, 'early') && mark(f, 'cause') && !mark(f, 'vans') && mark(f, 'struck')) strikes(f, 'early');
+  if (!mark(f, 'vans') && f.companies.some(c => c.state === 'fight' && f.parties[c.party].key === 'oxford')) { strikes(f, 'vans'); say(f, 'The vans have met.', 'plain'); }
+  if (mark(f, 'vans') && !mark(f, 'wedge') && t >= mark(f, 'vans') + 350) {
+    strikes(f, 'wedge');
+    say(f, 'Oxford has drawn his men in about their standards, and comes on again in a wedge.', 'plain');
+    for (const c of of(f, 'oxford')) if (up(c)) { c.heart = Math.min(100, c.heart + 8); if (c.state === 'fight') c.shock = t + 60; }
+  }
+  const open = !!mark(f, 'open');
+  const norfolk = f.parties[party(f, 'norfolk')].captain!;
+  const oxford = f.parties[party(f, 'oxford')].captain!;
+  if (!mark(f, 'norfolk') && (!norfolk.alive || (t >= mark(f, 'atNorfolk') && mark(f, 'vans')))) {
+    if (norfolk.alive && (!open || strength(f, 'oxford') >= strength(f, 'norfolk'))) captainDown(f, party(f, 'norfolk'));
+    if (!norfolk.alive) strikes(f, 'norfolk');
+    else if (oxford.alive && t === mark(f, 'atNorfolk')) say(f, 'Norfolk has the better of it, and Oxford’s men are giving ground.', 'plain');
+  }
+  const king = f.parties[party(f, 'king')].captain!;
+  const henry = f.parties[party(f, 'henry')].captain!;
+  if (!mark(f, 'charge') && king.alive && t >= mark(f, 'atCharge')) {
+    strikes(f, 'charge');
+    f.marks.atWilliam = t + 380 + dice(f, 160);
+    say(f, 'The king has seen Henry’s standard, with few about it, and rides out past the vans at it.', 'plain');
+  }
+  if (mark(f, 'charge') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
+    // With the crown in play he may think better of it. What you are to him, and whose, tells.
+    const mine = f.parties[0].side;
+    const odds = !open ? 100 : 62 + (mine === 0 ? 14 + Math.floor(mark(f, 'trust') / 10) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0);
+    if (dice(f, 100) < odds) comes(f, 0); else { strikes(f, 'stays'); say(f, 'Sir William has not stirred.', 'plain'); }
+  }
+  // As it was: his horse stuck fast, and he would not leave.
+  if (!open && king.alive && mark(f, 'joined') && mark(f, 'charge') && t >= Math.max(mark(f, 'joined'), mark(f, 'charge')) + 900 + (mark(f, 'atNorfolk') % 200)) {
+    say(f, 'The king’s horse is fast in the moss. He has been brought another, and will not take it.', 'plain');
+    captainDown(f, party(f, 'king'));
+  }
+  if (!king.alive) return crown(f, 0, 'King Richard is dead. The crown is Henry Tudor’s.');
+  if (!henry.alive) return crown(f, 1, 'Henry Tudor is dead, and Richard is king still.');
+  if (t < 6600) return;
+  // Nobody has come at the other by the afternoon, and the one with more men about him keeps the field.
+  if (strength(f, 'king') + strength(f, 'norfolk') > strength(f, 'henry') + strength(f, 'oxford')) crown(f, 1, 'Henry Tudor has got away to the west, and Richard is king still.');
+  else { captainDown(f, party(f, 'king')); crown(f, 0, 'King Richard is dead. The crown is Henry Tudor’s.'); }
+}
+function crown(f: Field, won: 0 | 1, text: string): void {
+  const mine = f.parties[0].side;
+  say(f, text, mine === -1 ? 'plain' : mine === won ? 'good' : 'bad');
+  decided(f, won);
+  for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === (won ? 0 : 1)) { c.heart = 0; breakUp(f, c, '', true); }
+  if (mine === (won ? 0 : 1)) for (const c of f.companies) if (!c.party && up(c)) breakUp(f, c, won ? 'Henry was dead' : 'the king was dead');
+  if (!won && !mark(f, 'lathom')) { strikes(f, 'lathom'); say(f, 'Lord Stanley is coming down the hill, now that it is won.', 'plain'); }
+}
+
