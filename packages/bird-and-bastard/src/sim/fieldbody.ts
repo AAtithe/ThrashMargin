@@ -77,6 +77,15 @@ export function straight(p: FieldPlan, ax: number, ay: number, bx: number, by: n
   for (let i = 1; i <= n; i++) if (groundAt(p, ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n) === 'water') return false;
   return true;
 }
+/** The same, with room for the men on either hand. */
+function roomy(p: FieldPlan, ax: number, ay: number, bx: number, by: number): boolean {
+  const x = bx - ax;
+  const y = by - ay;
+  const far = Math.sqrt(x * x + y * y) || 1;
+  const ox = (-y * 40) / far;
+  const oy = (x * 40) / far;
+  return straight(p, ax, ay, bx, by) && straight(p, ax + ox, ay + oy, bx + ox, by + oy) && straight(p, ax - ox, ay - oy, bx - ox, by - oy);
+}
 const COST: Record<Ground, number> = { open: 2, marsh: 5, wood: 3, hedge: 4, ford: 3, water: 0 };
 /** Costs to a square from everywhere, by field and square. Worked out again when wanted: a memory, not a part of the game. */
 const ways = new Map<string, Uint16Array>();
@@ -116,7 +125,7 @@ function STEEP(p: FieldPlan): Uint8Array {
 }
 /** Where to make for next on the way to a place: the place itself where nothing deep lies between, and otherwise as far along the way round as can be seen. Null when there is no way. */
 export function next(p: FieldPlan, x: number, y: number, tx: number, ty: number): [number, number] | null {
-  if (!p.wet || straight(p, x, y, tx, ty)) return [tx, ty];
+  if (!p.wet || roomy(p, x, y, tx, ty)) return [tx, ty];
   const to = Math.floor(ty / SQUARE) * p.w + Math.floor(tx / SQUARE);
   const cost = waysTo(p, to);
   let n = Math.floor(y / SQUARE) * p.w + Math.floor(x / SQUARE);
@@ -135,9 +144,9 @@ export function next(p: FieldPlan, x: number, y: number, tx: number, ty: number)
     n = m;
     const cx = (n % p.w) * SQUARE + SQUARE / 2;
     const cy = Math.floor(n / p.w) * SQUARE + SQUARE / 2;
-    if (best && !straight(p, x, y, cx, cy)) break;
+    if (best && !roomy(p, x, y, cx, cy)) break;
     best = [cx, cy];
   }
-  return best;
+  return best ?? [tx, ty];
 }
 export const planOf = (id: FieldId): FieldPlan => FIELDS[id];
