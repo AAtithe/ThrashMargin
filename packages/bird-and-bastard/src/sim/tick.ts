@@ -227,9 +227,9 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
   // What it has made goes out before anything more is begun.
   while (b.out.length) {
     if (!setDown(s, net, b, b.out[0])) {
-      // Where there may be war, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
+      // Where there may be war, and in the story, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
       // for want of reapers and nothing else, and what a levy costs it can be told beforehand.
-      if (s.guard && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
+      if ((s.guard || s.setup.size === 'lakes') && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
       return again(5);
     }
     b.out.shift();
@@ -511,8 +511,11 @@ function newSeason(s: GameState): void {
     for (const r of s.roads) if (r.pony) { if (kept < s.ponies && r.w0 * 4 >= SEASON) kept++; else r.pony = false; }
   }
   if (season === 3) {
-    const lost = s.buildings.reduce((n, b) => n + (b.kind === 'farm' && b.up ? cropOf(b, s.harvest) - b.reaped : 0), 0);
-    if (lost > 0) tell(s, `${lost} ${lost === 1 ? 'load' : 'loads'} of corn stood unreaped and rotted. The farms were short of hands.`, 'bad');
+    const farms = s.buildings.filter(b => b.kind === 'farm' && b.up && cropOf(b, s.harvest) > b.reaped);
+    const lost = farms.reduce((n, b) => n + cropOf(b, s.harvest) - b.reaped, 0);
+    // Reapers with a cut load still at the door were not short of hands: the path could not take it from them.
+    const held = farms.filter(b => b.staff > 0 && b.out.length > 0).reduce((n, b) => n + cropOf(b, s.harvest) - b.reaped, 0);
+    if (lost > 0) tell(s, `${lost} ${lost === 1 ? 'load' : 'loads'} of corn stood unreaped and rotted. ${held * 2 > lost ? 'The reapers stood waiting, with the path from the farm full of what they had cut.' : 'There were not the hands to bring it all in.'}`, 'bad');
   }
 }
 

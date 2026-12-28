@@ -289,7 +289,8 @@ function raiseAt(d: GameState, kind: Kind, node: number): Building | null {
 /** A path again for any door that has lost its own, when land has changed hands. */
 function rejoin(d: GameState): void {
   const m = landOf(d);
-  for (const b of d.buildings) lead(d, m, b);
+  let to = network(d).to(hall(d).flag);
+  for (const b of d.buildings) if (!to.has(b.flag)) { const n = d.roads.length; lead(d, m, b); if (d.roads.length !== n) to = network(d).to(hall(d).flag); }
 }
 /** A better building where one stands, or null. */
 function raiseUp(d: GameState, b: Building): boolean {

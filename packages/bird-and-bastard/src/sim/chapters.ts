@@ -110,7 +110,7 @@ export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).mano
 // Ponsonby.
 
 /** What Ponsonby costs in all, by difficulty. */
-export const PONSONBY: Record<Difficulty, number> = { gentle: 2880, fair: 3120, hard: 3360 };
+export const PONSONBY: Record<Difficulty, number> = { gentle: 2880, fair: 3000, hard: 3120 };
 export const EARNEST = 480;
 export const DEARER = 720;
 /** The manor kept for you in this chapter, or -1: Ponsonby in the third, and Ravenglass, with the tide at its door, in the fourth. Nobody else may have it, and it need not border your land. */
@@ -215,7 +215,7 @@ const people = (want: Last['want'], least: number): Last => ({
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
-  people({ gentle: 22, fair: 23, hard: 24 }, 60),
+  people({ gentle: 19, fair: 20, hard: 21 }, 60),
   {
     want: PONSONBY, at: s => (s.holds?.includes(promised(s)) ? PONSONBY[s.setup.difficulty] : Math.min(PONSONBY[s.setup.difficulty] - 1, s.silver + mark(s, 'paid'))), held: (n, w) => n * 2 >= w,
     text: (w, y) => `Buy Ponsonby before Lady Day, ${y}, for ${money(w)} in all`,
@@ -233,7 +233,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the hall was ${n > 0 ? '' : 'not '}in stone and slate.`,
   },
   {
-    want: { gentle: 68, fair: 72, hard: 76 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
+    want: { gentle: 70, fair: 72, hard: 74 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
     text: (w, y) => `Stand at ${w} with two of the great on Lady Day, ${y}: Percy, Warwick, Lord Stanley and the king`,
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },

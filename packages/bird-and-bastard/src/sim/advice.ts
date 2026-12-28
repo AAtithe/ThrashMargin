@@ -25,7 +25,7 @@ import { lastAim, wayTo } from './chapters';
 import { alarms } from './warread';
 import { underArms } from './warmen';
 import { waits } from './tick';
-import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TIERS, YEAR, makes, noStock, plagueOf, seasonOf } from './rules';
+import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TAX_EACH, TIERS, YEAR, makes, noStock, plagueOf, seasonOf } from './rules';
 import type { Building, GameAction, GameState, Good, Kind, Road, Stock } from './types';
 
 export type AdviceAction =
@@ -498,9 +498,10 @@ function cases(l: Look): Case[] {
     const needless = buying.find(g => (FOOD.includes(g) ? gap <= 0 && food > h * 1.5 : g === 'peat' ? cold <= 0 : l.has(g) >= 6));
     if (needless && s.silver < bill * 3 + 60) add({ id: `end:${needless}`, grade: 'held', title: `Buy no more ${GOOD_NAME[needless]}`, cause: `The strongbox holds ${money(s.silver)}, wages take ${money(bill)} a quarter, and ${needless === 'peat' && l.has('peat') < hearths ? 'there is time to cut enough peat before the winter' : `there is enough ${FOOD.includes(needless) ? 'food' : GOOD_NAME[needless]} without buying`}.`, called: 'silver going out', brings: `Up to ${money(Math.max(1, s.trade[needless].buy - l.has(needless)) * priceOf(s, needless).ask)} saved at each visit.`, worth: 130, want: { how: 'order', order: { type: 'TRADE', good: needless, sell: s.trade[needless].sell, buy: 0 }, label: 'Stop buying it', cost: 'Nothing. You can order it again.' } });
     const rented = s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
-    if (s.silver < bill * (s.setup.growth ? 4 : 2) + 24 && l.free > 1 && rented * (s.setup.growth ? 3 : 5) < h) {
+    // Before there is trade to speak of, rent is all that ever comes in: a small dale is told of it while there is still a year's wages and tax in the box.
+    if (s.silver < bill * (s.setup.growth ? 4 : 5) + 24 + (s.setup.growth ? 0 : h * 5) && (l.free > 1 || s.silver < bill * 3) && rented * (s.setup.growth ? 3 : 4) < h) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
-      if (t) add({ id: 'tenant', grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and wages take ${money(bill)} every quarter day.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))} of ${l.free} free, who will work his own land. The terms stand for a year.` }, more: at(t) });
+      if (t) add({ id: 'tenant', grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and wages take ${money(bill)} every quarter day.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}, who will work his own land. The terms stand for a year.` }, more: at(t) });
     }
     const strips = s.buildings.reduce((n, b) => n + (b.tenure === 'husbandman' ? b.homes : 0), 0);
     if (short > 1 && l.free > 1 && strips * 3 < h) {
@@ -694,6 +695,10 @@ function choose(s: GameState, later: Record<string, number>, hold: string | null
   return { best, held };
 }
 
+/** What nobody can do without, whatever is in the box. */
+const FIRST_NEEDS: readonly Kind[] = ['mill', 'bakehouse', 'farm', 'fishery', 'woodcutter', 'sawpit'];
+/** What the box must meet before long, and no advice spends: two quarter days of wages, and the king's tax at Michaelmas. */
+const fallsDue = (s: GameState): number => (s.setup.manor ? wageBill(s) * 2 + homesIn(s) * TAX_EACH : 0);
 /** The action itself, when it can be done at this moment; 'dear' when only the stores stand in the way, and 'busy' when only the building already in hand does. */
 function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction; cost: string } | 'dear' | 'busy' | null {
   const { s } = l;
@@ -710,7 +715,7 @@ function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction
   if ((rule.staff > 0 && l.tight && !(w.kind === 'peat' && !l.count('peat'))) || l.sites.some(b => b.kind === w.kind && w.kind !== 'cottage')) return null;
   if (l.sites.length >= crews(l)) return 'busy';
   const tools = toolsFor(s, w.kind);
-  if (tools > s.silver) return null;
+  if (tools > s.silver || (tools && !FIRST_NEEDS.includes(w.kind) && s.silver - tools < fallsDue(s))) return null;
   if (!payable(l, rule.cost, w.kind === 'sawpit' || w.kind === 'woodcutter' || w.kind === 'quarry' ? undefined : kept)) return 'dear';
   const node = l.plot(w.kind, w.at, w.at ? c.more ? `@${c.more.id}` : '' : '');
   if (node < 0 || refusal(s, { type: 'PLACE', kind: w.kind, node }) !== null) return null;

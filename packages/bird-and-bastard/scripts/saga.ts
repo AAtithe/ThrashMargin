@@ -8,7 +8,7 @@
  *   npx tsx scripts/saga.ts many <seeds> [difficulty] [policy] [answers] [from]
  *       so many stories, and what they came to by chapter
  */
-import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, promisedPrice, questionOf, reached, wayTo } from '../src/sim/chapters';
+import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, promisedPrice, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
 import { keepTo } from '../src/sim/advice';
 import { heirOf } from '../src/sim/family';
 import { homesIn, tierName } from '../src/sim/growth';
@@ -101,6 +101,8 @@ function aimTurn(s: GameState): GameState {
     const now = s.guard!.kept?.men ?? 0;
     const spare = Math.floor((s.silver - 900) / 240);
     if (spare > 0 && now < 24) for (const n of [Math.min(24, now + spare), 18, 12]) if (n > now && order({ type: 'RETAIN', men: n })) break;
+    // In the last year what is felled is kept for staves, and goes to no saw and no pit.
+    if (s.tick >= tickOf(1484) - 2 * SEASON) for (const b of s.buildings) if (b.up && b.on && (b.kind === 'sawpit' || b.kind === 'charcoal')) order({ type: 'WORK', id: b.id, on: false });
     // A bow is no use to a man without a stave: timber is kept for them, and arms bought.
     if (s.silver > 600) order({ type: 'TRADE', good: 'arms', sell: 40, buy: 30 });
     if (s.trade.timber.sell !== 60) order({ type: 'TRADE', good: 'timber', sell: 60, buy: s.silver > 300 ? 50 : 0 });
