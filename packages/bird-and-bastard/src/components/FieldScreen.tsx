@@ -381,9 +381,9 @@ function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boo
 }
 const causeWord = (f: Field) => (f.marks.cause ? { '0': 'You are for Henry', '1': 'You are for Richard', '-1': 'You are for neither' }[String(f.parties[0].side)]! : 'Whose are you?');
 const CAUSES: [FieldSide, string, string][] = [
-  [1, 'For King Richard', 'The lawful side. He is the crowned king, and the men of Cumberland were called out for him. It is to be against your own kin.'],
-  [0, 'For Henry Tudor', 'The side of your kin, and against the law. Whoever stands with him is a traitor until he wins, as Sir William has been proclaimed already.'],
-  [-1, 'For neither', 'None of yours will strike a blow today. Nobody will thank you for it, whoever wins.'],
+  [1, 'For King Richard', 'The lawful side. He is the crowned king, and the men of Cumberland were called out for him. It is to be against your own kin. The men he sent to watch you come in beside you, and Oxford turns some of his to meet you.'],
+  [0, 'For Henry Tudor', 'The side of your kin, and against the law. Whoever stands with him is a traitor until he wins, as Sir William has been proclaimed already. The king’s watch comes on at you.'],
+  [-1, 'For neither', 'None of yours will strike another blow today, and the king’s watch lets you be. Nobody will thank you for it, whoever wins.'],
 ];
 function Cause({ state, close, declare }: { state: GameState; close: () => void; declare: (s: FieldSide) => void }) {
   const [at, setAt] = useState<FieldSide | null>(null);
