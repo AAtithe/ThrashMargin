@@ -1601,7 +1601,7 @@ section('the Michaelmas account', () => {
 driveReview(section, check);
 adviceSections(section, check);
 driveChapters(section, check, invariants, deep, part, parts);
-driveBosworth(section, check, invariants, deep, part, parts);
+driveBosworth(section, check, invariants, deep, part, parts, shuffle);
 lakesSections(section, check, deep, part, parts);
 driveBattle(section, check, shuffle, deep, part, parts);
 

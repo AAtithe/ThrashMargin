@@ -669,6 +669,8 @@ export interface Ending {
   /** What came of it: pence given, or taken when below nought, and the manors granted or forfeited. 0 and none until the men are home and it is known. */
   pence: number;
   land: number[];
+  /** Henry Tudor lost, and got away with his life. Left out when he did not. */
+  fled?: true;
   /** Men of yours who fought the king's watch before you had said whose you were. Left out when there were none. */
   tried?: number;
 }
