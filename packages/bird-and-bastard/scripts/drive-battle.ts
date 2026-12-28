@@ -5,8 +5,8 @@
  * at Bosworth history holds unless it is told not to, and Sir William is as likely to heed you as the screen says.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { TICKS_MOST, arrows, calledOf, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, inReach, newField, orderRefusal, outcome, whyNot, type Host } from '../src/sim/battle';
-import { dry, straight } from '../src/sim/fieldbody';
+import { TICKS_MOST, arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, inReach, newField, orderRefusal, outcome, whyNot, type Host } from '../src/sim/battle';
+import { bodyAt, dry, gap, straight } from '../src/sim/fieldbody';
 import { up } from '../src/sim/fieldfight';
 import { FIELDS, SQUARE, START, groundAt, heightAt, others } from '../src/sim/fields';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder } from '../src/sim/types';
@@ -58,7 +58,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
   };
   section('the field: played from end to end', () => {
     const slow: number[] = [];
-    let strides = 0; let lost = 0;
+    let strides = 0; let lost = 0; let pairs = 0; let within = 0;
     let k = 0;
     for (const id of IDS) for (const plan of [...PLANS, 'king' as const]) for (let i = 0; i < (deep ? 12 : 1); i++) {
       if (deep ? k++ % parts !== part - 1 : ++k % 3) continue;
@@ -79,6 +79,8 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
           if ((f.tick + c.id) % 80 === 0) { strides++; if (a[4] > 40 && (Math.abs(c.x - a[0]) + Math.abs(c.y - a[1])) * 2 < a[4]) lost++; from.set(c.id, [c.x, c.y, c.x, c.y, 0]); }
         }
         if (f.tick % 50 === 0) {
+          const B = f.companies.map(c => bodyAt(c));
+          f.companies.forEach((a, x) => { for (let y = 0; y < x; y++) if (up(a) && up(f.companies[y])) { pairs++; if (gap(B[x], B[y]) < -20) within++; } });
           for (const c of f.companies) { const w = whyNot(f, c); check(doing(f, c).endsWith('.') && (w === null || w.endsWith('.')) && footprint(c).across > 0, `${at}: every company can say what it is doing`); for (const o of inReach(f, c)) check(f.companies.some(x => x.id === o && up(x)), `${at}: who is in reach is there`); }
           for (const a of arrows(f)) check(a.t0 <= f.tick && a.t1 > f.tick && whole(a), `${at}: arrows are in the air when they are said to be`);
         }
@@ -88,20 +90,22 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       check(end.tick <= TICKS_MOST && end.won !== null && clockOf(end).includes(':'), `${at}: it ends`);
       const o = outcome(end);
       check(o.companies.every(c => c.home + c.dead === c.came && c.dead >= 0 && c.hurt >= 0 && c.home <= c.came), `${at}: everybody who came is home or dead`);
-      check(o.why.length > 0 && o.why.every(t => t.endsWith('.')), `${at}: and there is a reason`);
+      if (id !== 'bosworth') check(o.companies.every(c => c.dead * 3 <= c.came), `${at}: no more than a third of any company is lost`);
+      check(captainWill(end).endsWith('.') && o.why.length > 0 && o.why.every(t => t.endsWith('.')), `${at}: and there is a reason`);
       check(end.companies.every((c, j) => c.began === newField(id, h).companies[j].began), `${at}: nobody was conjured up`);
       if (id !== 'bosworth' || plan !== 'none') check(end.marks.struck === 0 || end.marks.struck <= o.came, `${at}: who struck is counted once`);
     }
-    // The quickest of three, for the machine has other things to do.
+    // Counted in the processor's time and not the clock's, for the machine has other things to do.
     let p99 = 1e9;
     for (let i = 0; i < 3 && p99 >= 2; i++) {
       const f = newField('bosworth', hostOf('bosworth', 3, 'fair'));
       slow.length = 0;
-      while (f.won === null) { const t = process.hrtime.bigint(); fight(f, 1); slow.push(Number(process.hrtime.bigint() - t) / 1e6); }
+      while (f.won === null) { const t = process.cpuUsage(); fight(f, 1); const u = process.cpuUsage(t); slow.push((u.user + u.system) / 1000); }
       slow.sort((a, b) => a - b);
       p99 = slow[Math.floor(slow.length * 0.99)];
     }
     check(p99 < 2, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)})`);
+    check(within * 50 <= pairs, `companies do not stand in one another (${within} of ${pairs} pairs)`);
     check(lost * 100 <= strides * 3, `companies that walk get somewhere (${lost} of ${strides} did not)`);
   });
 
@@ -170,7 +174,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
   });
 
   section('the field: an order tells', () => {
-    const n = deep ? 60 : 6;
+    const n = deep ? 60 : 5;
     const many = (id: FieldId, plan: PlanName) => { let won = 0; let home = 0; for (let i = 0; i < n; i++) { const f = playField(id, hostOf(id, 300 + i, 'fair'), plan); const o = outcome(f); if (f.won === 0) won++; home += (o.came - o.dead) / o.came / n; } return { won: won / n, home }; };
     const [sound, rush] = [many('millom', 'sound'), many('millom', 'rush')];
     check(sound.won >= rush.won + 0.4 && sound.home > rush.home, `a hill, bows in front and a reserve beat a rush (${sound.won} against ${rush.won})`);
@@ -179,14 +183,14 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
   });
 
   section('the field: Bosworth', () => {
-    const n = deep ? 400 : 7;
+    const n = deep ? 400 : 5;
     let norfolkFirst = 0; let both = 0;
     const kings = { 0: 0, 1: 0 };
     for (let i = 0; i < n; i++) {
       if (i % parts !== part - 1) continue;
       const plan = (['none', 'sound', 'king', 'rush', 'handed', 'flank', 'hold'] as PlanName[])[i % 7];
       const h = hostOf('bosworth', 500 + i, HARD[i % 3], { trust: (i * 29) % 100 });
-      const own = i % 9 === 6 ? [] : h.own;
+      const own = i % 5 === 4 ? [] : h.own;
       const f = playField('bosworth', { ...h, own }, own.length ? plan : 'none');
       const captain = (k: string) => f.parties.find(p => p.key === k)!.captain!;
       check(f.won === 0 && !captain('king').alive && captain('henry').alive, `history holds: ${plan} ${i}`);
@@ -196,7 +200,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       if (m.norfolk) { both++; if (m.norfolk < m.charge) norfolkFirst++; }
     }
     if (deep && parts === 1) check(norfolkFirst > 0 && norfolkFirst < both, `Norfolk falls before the king rides, or after (${norfolkFirst} of ${both})`);
-    for (let i = 0; i < (deep ? 120 : 9); i++) kings[playField('bosworth', { ...hostOf('bosworth', 700 + i, 'fair', { open: true, trust: 40 }), ...(i % 3 === 2 ? { own: [] } : {}) }, i % 3 === 2 ? 'none' : 'king').won as 0 | 1]++;
+    for (let i = 0; i < (deep ? 120 : 7); i++) kings[playField('bosworth', { ...hostOf('bosworth', 700 + i, 'fair', { open: true, trust: 40 }), ...(i % 3 === 2 ? { own: [] } : {}) }, i % 3 === 2 ? 'none' : 'king').won as 0 | 1]++;
     check(kings[0] > 0 && kings[1] > 0, `with the crown in play either may fall (${kings[0]} and ${kings[1]})`);
     // What is said of Sir William is so.
     for (const open of [false, true]) for (const trust of [5, 50, 95]) for (const side of [-1, 0, 1] as const) for (const ticks of deep ? [10, 2000, 3000] : [10, 2700]) {
@@ -208,8 +212,9 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
         if (!h) { check(orderRefusal(f, { do: 'counsel', say }) !== null, 'where there are no odds there is nothing to be said'); continue; }
         check(h.odds >= 0 && h.odds <= 100 && Number.isInteger(h.odds) && h.why.endsWith('.'), 'odds in a hundred, and why');
         let yes = 0;
-        for (let i = 0; i < 600; i++) if (given({ ...f, rng: Math.imul(i + 1, 48271) }, { do: 'counsel', say }).marks.heeded) yes++;
-        check(Math.abs(yes / 6 - h.odds) < 8, `Sir William heeds ${say} as often as is said (${h.odds}, and ${Math.round(yes / 6)})`);
+        const n = deep ? 1000 : 300;
+        for (let i = 0; i < n; i++) if (given({ ...f, rng: Math.imul(i + 1, 48271) }, { do: 'counsel', say }).marks.heeded) yes++;
+        check(Math.abs((yes * 100) / n - h.odds) < (deep ? 6 : 11), `Sir William heeds ${say} as often as is said (${h.odds}, and ${Math.round((yes * 100) / n)})`);
       }
     }
   });

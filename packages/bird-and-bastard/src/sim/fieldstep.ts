@@ -73,6 +73,7 @@ export const goingAt = (p: FieldPlan, x: number, y: number, tx: number, ty: numb
   return (GOING[groundAt(p, x, y)] * (up1 > 0 ? 78 : 100)) / 100;
 };
 
+const wheel = (f: Field, c: Company, i: number, out: Meant, to: number): void => { const by = turnBy(c.face, to); if (by && (f.tick + i) % WHEEL[c.arm] === 0) out.face = (c.face + (by > 0 ? 1 : 15)) % 16; };
 /** One tick of a company that is on its feet and not at blows. */
 export function meant(f: Field, i: number, bodies: Body[]): Meant {
   const c = f.companies[i];
@@ -80,7 +81,6 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
   const p = planOf(f.id);
   const o = c.order;
   const out: Meant = { x: c.x, y: c.y, face: c.face, state: 'stand', foe: -1, why: null };
-  const wheel = (to: number): void => { const by = turnBy(c.face, to); if (by && (f.tick + i) % WHEEL[c.arm] === 0) out.face = (c.face + (by > 0 ? 1 : 15)) % 16; };
   let to: [number, number] | null = null;
   let run = false;
   let back = false;
@@ -120,7 +120,7 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
       const head = faceTo(x, y, c.face);
       const see = back ? nearest(f, c, 4000) : null;
       const want = see ? faceTo(see.x - c.x, see.y - c.y, c.face) : back && !mark(f, `off${c.id}`) ? c.face : head;
-      wheel(want);
+      wheel(f, c, i, out, want);
       const off = back ? 0 : Math.abs(turnBy(c.face, head));
       const on = groundAt(p, c.x, c.y);
       const pace = Math.floor(((run ? RUN : WALK)[c.arm] * goingAt(p, c.x, c.y, c.x + (x * 60) / far, c.y + (y * 60) / far) * (back ? 70 : off > 4 ? 0 : off > 2 ? 50 : 100) * (c.wind < BLOWN ? 78 : 100)) / 1000000);
@@ -168,14 +168,14 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
     const t = out.foe >= 0 ? foeOf(f, out.foe)! : aimFor(f, c, B);
     if (t) {
       const want = faceTo(t.x - c.x, t.y - c.y, c.face);
-      wheel(want);
+      wheel(f, c, i, out, want);
       if (Math.abs(turnBy(c.face, want)) <= 2) { out.state = 'loose'; out.foe = t.id; } else out.foe = -1;
       return shuffle(f, i, bodies, out, p);
     }
     if (c.shafts <= 0) out.why = c.arm === 'gun' ? 'The powder is spent.' : 'They have no arrows left.';
   }
   const see = (f.tick + i) % WHEEL[c.arm] ? null : nearest(f, c, 2200);
-  if (see) wheel(faceTo(see.x - c.x, see.y - c.y, c.face));
+  if (see) wheel(f, c, i, out, faceTo(see.x - c.x, see.y - c.y, c.face));
   return shuffle(f, i, bodies, out, p);
 }
 /** Friends who have come to stand in one another draw apart, a tenth of a pace at a time. */
