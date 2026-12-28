@@ -11,8 +11,6 @@ import type { Still } from './still';
 
 interface Shaft { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; at: number; long: number; top: number; id: number }
 interface Puff { x: number; y: number; at: number; long: number; k: number; id: number; kind: 'dust' | 'smoke' | 'flash'; dx: number; dy: number }
-/** Pixels a second. */
-const SPEED = 330;
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 
 export class Air {
@@ -27,7 +25,7 @@ export class Air {
     if (this.shafts.length > 420) return;
     const far = Math.hypot(to[0] - x, to[1] - y);
     const g = this.land.ground;
-    this.shafts.push({ x0: x, y0: y, z0: g.heightAt(x, y) + 19, x1: to[0], y1: to[1], z1: g.heightAt(to[0], to[1]), at: t, long: 0.35 + far / SPEED, top: Math.min(150, 14 + far * 0.2), id: this.n++ });
+    this.shafts.push({ x0: x, y0: y, z0: g.heightAt(x, y) + 19, x1: to[0], y1: to[1], z1: g.heightAt(to[0], to[1]), at: t, long: 1.35 + (this.n % 7) * 0.05, top: Math.min(150, 14 + far * 0.2), id: this.n++ });
   }
   dust(x: number, y: number, t: number, k = 1, long = 1.5): void { if (this.puffs.length < 90) this.puffs.push({ x, y, at: t, long, k, id: this.n++, kind: 'dust', dx: 0, dy: 0 }); }
   gun(x: number, y: number, a: number, t: number): void {

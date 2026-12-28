@@ -270,7 +270,7 @@ function fields(gr: Ground, x: number, y: number, o: Float32Array, k: number): v
   const wet = smooth((shore + 30) / 30);
   o[k + SHORE] = shore;
   const e = 5;
-  const tilt = ((swell(x + e, y) - swell(x - e, y)) * 0.8 + (swell(x, y + e) - swell(x, y - e)) * 0.35) / (e * 2);
+  const tilt = ((swell(x + e, y) - swell(x - e, y)) * 0.8 + (swell(x, y + e) - swell(x, y - e)) * 0.35) / (e * 2) * gr.swells;
   const rib = h > 80 ? smooth((h - 80) / 150) * ((ribs(x + 6, y) - ribs(x - 6, y)) / 12) * 0.33 : 0;
   o[k + LIGHT] = gr.read(gr.shade, x, y) * (1 - wet * 0.8) + rib + tilt * (1 - wet * 0.85) * (1 - smooth(moss * 1.6) * 0.6) * (1 - smooth((h - 170) / 160) * 0.5) * 0.8;
   o[k + PATCH] = (a * 0.5 + b * 0.32 + c * 0.18 - 0.5) * 2.4;

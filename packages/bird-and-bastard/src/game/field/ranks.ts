@@ -6,17 +6,14 @@
  *
  * Measures are pixels of the flat (land.ts) and seconds of the battle, which stand still while time is stopped.
  */
-import type { Company, Field, FieldArm } from '../../sim/types';
+import { FILE, LOOSE, RANK, RELEASE } from '../../sim/battle';
+import type { Company, Field } from '../../sim/types';
 import type { Armed } from '../arms';
-import { shotTime } from '../arms';
 import { hash } from '../people';
 import { kitKey, kitOf } from './dress';
 import { FACES, ROUND, frameAt, riding, type Act } from './figures';
 import { PX, type Land } from './land';
 
-/** Ground a man takes in the rank, and from the rank behind, in tenths of a pace: as the rules have it. */
-const FILE: Record<FieldArm, number> = { bill: 20, bow: 22, arms: 20, horse: 28, gun: 40 };
-const RANK: Record<FieldArm, number> = { bill: 20, bow: 26, arms: 20, horse: 40, gun: 30 };
 /** Men to one gun. */
 export const CREW = 5;
 
@@ -134,7 +131,7 @@ export class Ranks {
     if (!b) {
       if (c.state === 'gone') return;
       const kit = kitOf(f, c);
-      b = { id: c.id, c, kit, key: kitKey(kit), x, y, a: face, v: 0, men: [], files: c.files, next: 0, broke: c.state === 'rout' ? t - 6 : -1, met: -99, seen: 0, box: [0, 0, 0, 0], fired: 0 };
+      b = { id: c.id, c, kit, key: kitKey(kit), x, y, a: face, v: 0, men: [], files: c.files, next: 0, broke: c.state === 'rout' ? t - 6 : -1, met: -99, seen: 0, box: [0, 0, 0, 0], fired: -1 };
       this.bodies.set(c.id, b);
     }
     b.seen = this.frame;
@@ -196,10 +193,10 @@ export class Ranks {
       }
       if (broken) {
         // Every man for himself: they spread as they go, and no two keep the same pace.
-        const wild = ease(far / 5);
+        const wild = ease(far / 3.5);
         const own = hash(m.id, 8);
-        back = back * (1 - wild * 0.3) + (own - 0.35) * 92 * wild;
-        side = side * (1 + wild * 0.7) + m.way * 78 * wild + Math.sin(t * 0.9 + m.id) * 5 * wild;
+        back = back * (1 - wild * 0.3) + (own - 0.35) * 130 * wild;
+        side = side * (1 + wild * 0.5) + (m.way + (hash(m.id, 9) - 0.5)) * 62 * wild + Math.sin(t * 0.9 + m.id) * 5 * wild;
         act = 'flee';
         look = b.a + m.way * 0.35 + Math.sin(t * 0.8 + m.id * 1.7) * 0.2;
       } else if (c.state === 'fight') {
@@ -259,9 +256,10 @@ export class Ranks {
     if (crowd && c.state === 'loose' && !still && dt > 0) {
       // Each gun in its turn; a gun is a long while loading.
       const guns = Math.ceil(n / CREW);
-      const every = 7.5 / guns;
-      const turn = Math.floor(t / every);
-      if (turn !== b.fired) { if (b.fired) { const s = ((turn % guns) - (guns - 1) / 2) * 52; this.events.push({ t: 'gun', x: b.x - uy * s + ux * 12, y: b.y + ux * s + uy * 12, a: b.a }); } b.fired = turn; }
+      // They go off one after another, about the moment the rules have them fire.
+      const q = (t * 10 - c.since - RELEASE) / LOOSE.gun;
+      const turn = Math.floor(q) * guns + Math.floor(clamp((q - Math.floor(q)) * 14, 0, guns - 1));
+      if (turn !== b.fired) { if (turn >= 0 && turn > b.fired) { const s = ((turn % guns) - (guns - 1) / 2) * 52; this.events.push({ t: 'gun', x: b.x - uy * s + ux * 12, y: b.y + ux * s + uy * 12, a: b.a }); } b.fired = turn; }
     }
     if (c.state === 'gone' && (still || far > 30)) this.bodies.delete(c.id);
   }
@@ -289,9 +287,8 @@ export class Ranks {
         m.frame = Math.floor(m.leg * 8);
         break;
       case 'loose': {
-        // They shoot more or less together at first, and each in his own time after.
-        const T = shotTime(own);
-        const q = t / T + own * 0.45;
+        // They shoot by the volley, as the rules have it, but no two let go at quite the same moment.
+        const q = (t * 10 - b.c.since - RELEASE) / LOOSE.bow + 0.6 - own * 0.07;
         const n = Math.floor(q);
         const u = q - n;
         m.frame = still ? 4 : frameAt('loose', u);

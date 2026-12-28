@@ -31,11 +31,9 @@ const HORSE: Room = { half: 35, up: 52, low: 17, left: 24, right: 50, top: 18, f
 const DOWN: Room = { half: 27, up: 22, low: 17, left: 26, right: 26, top: 16, foot: 16 };
 export const riding = (a: Armed, act: Act): boolean => a.arm === 'horse' && !a.foot && act !== 'fall' && act !== 'lie';
 export const roomOf = (a: Armed, act: Act): Room => (act === 'fall' || act === 'lie' ? DOWN : riding(a, act) ? HORSE : FOOT);
-/** A shadow is soft: half the points will do for it. */
-const SOFT = 0.5;
 
-export interface FigureAsk { kit: Armed; act: Act; /** In sixteenths of a turn, as Company.face. */ face: number; season: Season; res: number }
-export interface Page { body: Painted; shade: Painted; /** Points to a cell, across and down. */ w: number; h: number; sw: number; sh: number; res: number; room: Room; frames: number }
+export interface FigureAsk { kit: Armed; act: Act; /** In sixteenths of a turn, as Company.face. */ face: number; season: Season; res: number; /** Points of a shadow to one of the figure: it is soft, and a half or less will do. */ soft: number }
+export interface Page { body: Painted; shade: Painted; /** Points to a cell, across and down. */ w: number; h: number; sw: number; sh: number; res: number; /** Points to a pixel of the world in the shadow. */ dim: number; room: Room; frames: number }
 
 /** The fifth part of each man's blows are parried, and the rest are his own way of striking. */
 const kindly = (id: number, want: number): number => { for (let n = 0; n < 60; n++) { const q = hash(n, id); if (want === 0 ? q < 0.4 : q > 0.5 && q < 0.75) return n; } return 0; };
@@ -74,7 +72,7 @@ export function paintFigures(a: FigureAsk, lend: Lend): { body: Pad; shade: Pad 
   const room = roomOf(a.kit, a.act);
   const n = FRAMES[a.act];
   const { res } = a;
-  const soft = res * SOFT;
+  const soft = res * a.soft;
   const [w, h] = [Math.ceil(room.half * 2 * res), Math.ceil((room.up + room.low) * res)];
   const [sw, sh] = [Math.ceil((room.left + room.right) * soft), Math.ceil((room.top + room.foot) * soft)];
   const g = lend(w * n, h * FACES, 'body').getContext('2d') as Ctx;
@@ -83,10 +81,10 @@ export function paintFigures(a: FigureAsk, lend: Lend): { body: Pad; shade: Pad 
   for (let j = 0; j < FACES; j++) for (let i = 0; i < n; i++) {
     const o = figureAt(a, j, i);
     // The feet stand on a whole point, so that nobody shivers from one frame to the next.
-    d.save(); d.beginPath(); d.rect(i * sw, j * sh, sw, sh); d.clip(); d.setTransform(soft, 0, 0, soft, i * sw + room.left * soft, j * sh + room.top * soft); castPerson(d, o); d.restore();
+    d.save(); d.beginPath(); d.rect(i * sw, j * sh, sw, sh); d.clip(); d.setTransform(soft, 0, 0, soft, i * sw + Math.round(room.left * soft), j * sh + Math.round(room.top * soft)); castPerson(d, o); d.restore();
     g.save(); g.beginPath(); g.rect(i * w, j * h, w, h); g.clip(); g.setTransform(res, 0, 0, res, i * w + Math.round(room.half * res), j * h + Math.round(room.up * res)); person(g, o); g.restore();
   }
-  return { body: g.canvas as Pad, shade: d.canvas as Pad, w, h, sw, sh, res, room, frames: n };
+  return { body: g.canvas as Pad, shade: d.canvas as Pad, w, h, sw, sh, res, dim: soft, room, frames: n };
 }
 
 interface Kept { page: Page; used: number; act: Act; face: number }
@@ -103,6 +101,7 @@ export class Figures {
   lacking = 0;
   rough = 0;
   most = 110e6;
+  soft = 0.5;
   constructor(private readonly hands: Hands, private readonly season: Season) {}
 
   begin(): void {
@@ -126,7 +125,7 @@ export class Figures {
     const q = m.get(name);
     if (q) q.used = this.frame;
     if (q && q.page.res === res) return q.page;
-    this.hands.ask(`f${res}/${this.season}/${key}/${name}`, ahead ? 5 : q ? 4 : 1.5, () => ({ t: 'figures', ask: { kit, act, face, season: this.season, res } }), d => { if (d.t === 'figures') this.keep(m!, name, act, face, d.p); });
+    this.hands.ask(`f${res}/${this.season}/${key}/${name}`, ahead ? 5 : q ? 4 : 1.5, () => ({ t: 'figures', ask: { kit, act, face, season: this.season, res, soft: this.soft } }), d => { if (d.t === 'figures') this.keep(m!, name, act, face, d.p); });
     if (ahead) return null;
     if (q) { this.rough++; return q.page; }
     let best: Kept | null = null;

@@ -390,7 +390,7 @@ const rgba = (c: number[], k = 1): string => `rgba(${c.slice(0, 3).map(Math.roun
  * The light over everything, laid on last in screen pixels. `through` (0 to 1, how much of the season has gone) carries
  * it on toward the next, halfway by its end, and from 1 to 1.4 the rest of the way as the season turns.
  */
-export function drawLight(g: Ctx, w: number, h: number, season: number, t: number, through = 0.4): void {
+export function drawLight(g: Ctx, w: number, h: number, season: number, t: number, through = 0.4, /** Only the darker edge, for a third of the cost. */ edgeOnly = false): void {
   const p = Math.round(ease((clamp(through, 0, 1.4) - 0.6) / 0.8) * 24);
   const a = LIGHT[((season % 4) + 4) % 4];
   const b = LIGHT[(season + 1) % 4];
@@ -412,7 +412,7 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
     layers[kind] = { key, c };
     return c;
   };
-  const tone = layer('tone', q => {
+  const tone = edgeOnly ? null : layer('tone', q => {
     const l = q.createLinearGradient(0, 0, 240, 150);
     l.addColorStop(0, rgba(now('sun')));
     l.addColorStop(0.5, rgba(now('mid')));
@@ -437,7 +437,7 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
   // The day is never quite even: thin cloud passes over the sun.
   g.globalAlpha = was * (0.93 + 0.07 * Math.sin(t * 0.09));
   g.globalCompositeOperation = 'soft-light';
-  put(tone);
+  if (tone) put(tone);
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = was;
   put(edge);
