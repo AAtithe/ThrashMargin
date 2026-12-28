@@ -102,7 +102,7 @@ export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).mano
 // Ponsonby.
 
 /** What Ponsonby costs in all, by difficulty. */
-export const PONSONBY: Record<Difficulty, number> = { gentle: 4320, fair: 4800, hard: 5280 };
+export const PONSONBY: Record<Difficulty, number> = { gentle: 3840, fair: 4320, hard: 4800 };
 export const EARNEST = 480;
 export const DEARER = 720;
 /** The manor kept for you in this chapter, or -1: Ponsonby in the third, and Ravenglass, with the tide at its door, in the fourth. Nobody else may have it, and it need not border your land. */
@@ -293,11 +293,11 @@ export function chapterTick(s: GameState): void {
   const c = CHAPTERS[g.chapter - 1];
   // What there was at the first tick of the chapter, whatever was done to the books in the years between.
   if (g.marks['had:sales'] === undefined && g.chapter > 1) { for (const k of ['wool', 'ale', 'cloth', 'iron', 'arms'] as const) g.marks[`had:${k}`] = s.book[k].made; g.marks['had:sales'] = s.purse.sales; }
-  if (s.tick % 10 || g.chapter < 2 || g.done) return;
+  if (s.tick % 10 || g.chapter < 2) return;
   if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
   if (s.tick === CROWNED && g.lords) crowned(s);
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
-  if (g.ask || s.tick >= tickOf(c.to) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
+  if (g.done || g.ask || s.tick >= tickOf(c.to) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
   const q = QUESTIONS.find(x => x.chapter === g.chapter && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
   if (!q || !quiet(s)) return;
   g.marks[`put:${q.id}`] = 1;
