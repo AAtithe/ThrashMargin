@@ -7,6 +7,7 @@
  * `will` is what Sir William means to do: 0 to make up his own mind, 1 go in, 2 wait, 3 go home.
  */
 import { decided } from './battle';
+import { FIELDS, groundAt } from './fields';
 import { captainDown, dice, mark, say, sideOf, up, breakUp } from './fieldfight';
 import type { Company, Field, FieldOrder, FieldSide } from './types';
 
@@ -135,12 +136,13 @@ export function hours(f: Field): void {
   if (mark(f, 'charge') && mark(f, 'atWilliam') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
     // With the crown in play he may think better of it. What you are to him, and whose, tells.
     const mine = f.parties[0].side;
-    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0);
+    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0) - (mark(f, 'hard') - 1) * (mine === 1 ? -10 : 10);
     if (dice(f, 100) < odds) comes(f, 0); else { strikes(f, 'stays'); say(f, 'Sir William has not stirred.', 'plain'); }
   }
   // As it was: his horse stuck fast, and he would not leave.
   if (!open && king.alive && mark(f, 'joined') && mark(f, 'charge') && t >= Math.max(mark(f, 'joined'), mark(f, 'charge')) + 900 + (mark(f, 'atNorfolk') % 200)) {
-    say(f, 'The king’s horse is fast in the moss. He has been brought another, and will not take it.', 'plain');
+    const he = f.companies.find(c => c.id === king.company)!;
+    say(f, groundAt(FIELDS.bosworth, he.x, he.y) === 'marsh' ? 'The king’s horse is fast in the moss. He has been brought another, and will not take it.' : 'The king is off his horse in the press. He has been brought another, and will not take it.', 'plain');
     captainDown(f, party(f, 'king'));
   }
   if (!king.alive) return crown(f, 0, 'King Richard is dead. The crown is Henry Tudor’s.');
