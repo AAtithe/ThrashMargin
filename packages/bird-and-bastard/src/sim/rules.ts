@@ -174,7 +174,7 @@ export const MAP_DIMS: Record<MapSize, { w: number; h: number; label: string; se
   dale: { w: 96, h: 60, label: 'A dale (96 by 60)' },
   wide: { w: 128, h: 72, label: 'A long dale (128 by 72)' },
   houses: { w: 256, h: 80, label: 'The land of four houses (256 by 80)', seats: true },
-  lakes: { w: 256, h: 80, label: 'The Western Lakes', seats: true },
+  lakes: { w: 192, h: 192, label: 'The Western Lakes', seats: true },
 };
 
 export const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; start: Partial<Stock>; silver: number; death: number; goal: number }> = {
