@@ -630,7 +630,8 @@ export function run(before: GameState, ticks: number): GameState {
       checkObjectives(s);
     }
     if (s.tick % IDLE_EVERY === 0) {
-      lookRound(s, net);
+      // The reeve's tally is for whoever reads his account. In the story nobody reads a neighbour's, and three grown dales of them would be felt.
+      if (!s.seat || s.setup.size !== 'lakes') lookRound(s, net);
       if (s.setup.growth) {
         placePonies(s, net);
         while (reachedNext(s)) { s.tier++; tell(s, `The dale is a ${TIERS[s.tier].toLowerCase()} now. There is more that can be built, and higher that it can be raised.`, 'good'); }
