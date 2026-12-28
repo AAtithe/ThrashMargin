@@ -124,12 +124,12 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   return s.guard ? warTurnOf(s, 'ready', memo) : s;
 }
 /** A chapter to its close. */
-export function playChapter(s: GameState, memo: Memo = {}, plan: SagaPlan = SOUND, each?: (s: GameState) => void): GameState {
-  while (s.status === 'active') {
+export function playChapter(s: GameState, memo: Memo = {}, plan: SagaPlan = SOUND, each?: (s: GameState) => void, until = Infinity): GameState {
+  while (s.status === 'active' && s.tick < until) {
     s = sagaTurn(s, memo, plan);
     if (waits(s)) continue;
     const every = 100;
-    const t = processAction(s, { type: 'ADVANCE', ticks: every - (s.tick % every) });
+    const t = processAction(s, { type: 'ADVANCE', ticks: Math.min(until - s.tick, every - (s.tick % every)) });
     if (t === s) throw new Error(`the clock has stopped: ${refusal(s, { type: 'ADVANCE', ticks: 1 })}`);
     s = t;
     each?.(s);

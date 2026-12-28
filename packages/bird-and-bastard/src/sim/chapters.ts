@@ -149,7 +149,7 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'market', text: 'Win a charter for a market', at: has('market') },
     { id: 'bridge', text: 'Build a bridge', at: has('bridge') },
     { id: 'homes', text: 'Bring the dale to 55 households', at: homes(55) },
-    { id: 'cloth', text: 'Make 12 loads of cloth', at: made('cloth', 12) },
+    { id: 'cloth', text: 'Make 6 loads of cloth', at: made('cloth', 6) },
   ],
   [
     { id: 'iron', text: 'Smelt 12 loads of iron', at: made('iron', 12) },
@@ -358,7 +358,7 @@ export function openChapter(s: GameState, no: number): void {
   if (no === 3 && s.realm) {
     const l = manorsOf(s).manors.filter(x => s.realm!.owner[x.id] < 0);
     const x = l.find(m => m.name === 'Ponsonby') ?? l.slice().sort((p, q) => q.worth - p.worth || p.id - q.id)[0];
-    if (x) g.marks.ponsonby = x.id + 1;
+    if (x) { g.marks.ponsonby = x.id + 1; s.realm.owner[x.id] = FREEHOLD; }
   }
   if (no === 6) g.lords = newLords();
   if (no === 7 && g.lords) for (const l of g.lords) if (l.key === 'gloucester') { l.favour = 45; l.deeds = []; }
