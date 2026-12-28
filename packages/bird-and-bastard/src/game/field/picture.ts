@@ -1,0 +1,446 @@
+/**
+ * The picture of a field battle, in the look of the dale: the same ground, sun, trees and people. It is given the state of
+ * the field, the clock and where the view lies, and draws; it reads the state and never writes to it. The screen owns the
+ * view (FieldMap.tsx): a corner in paces and so many pixels to a pace. Hills stand up in the picture, so a point of the
+ * screen is a place on the ground only through `under`.
+ *
+ *   land.ts     the ground made from the plan, and every measure
+ *   still.ts    the ground laid down, trodden, with the fallen on it
+ *   ranks.ts    where every man is and what he is doing
+ *   figures.ts  the men as painted by the workers
+ *   air.ts      arrows, dust and smoke
+ *   marks.ts    what is chosen and where it is going
+ *   tags.ts     the plates
+ */
+import { FIELDS, CELL } from '../../sim/fields';
+import type { Company, Field, FieldId } from '../../sim/types';
+import { drawLight, drawSplash, drawWeather, rain, wind } from '../fx';
+import { SCRUB_ROOM, TREE_ROOM, drawSwaying, treeLean } from '../flora';
+import { Hands, small as phone } from '../hands';
+import { SHADE, SHADE_ALPHA, kept } from '../kit';
+import { animal, hash } from '../people';
+import { GUN_ROOM } from '../camp';
+import { Sprites, facing, lay, layShade } from '../sprites';
+import { drawCloudShade, drawWater } from '../water';
+import { Air } from './air';
+import { LIVERY, coatOf } from './dress';
+import { FACES, Figures, FRAMES, type Page } from './figures';
+import { Land, PX } from './land';
+import { GOLD, extent, ring, way } from './marks';
+import { CREW, Ranks, clamp, type Body, type Event } from './ranks';
+import { Still, lies } from './still';
+import { Tags, whose, type Asked, type Whose } from './tags';
+
+/** What the screen has the picture mark. The last three may be left out. */
+export interface FieldShown {
+  chosen: readonly number[];
+  /** The company under the pointer or the mark. */
+  over: number | null;
+  /** An order waits for whom it is against. */
+  aiming: boolean;
+  /** Where an order being given would lead, for each of these: a place in tenths of a pace, or a company. */
+  lead?: readonly { id: number; x: number; y: number; foe?: number; hot?: boolean }[];
+  /** Enemies within reach of whoever is chosen. */
+  reach?: readonly number[];
+  /** Pixels of the screen under other things, where no plate should lie. */
+  covered?: { top: number; foot: number; right?: number; left?: number };
+}
+export interface View { x: number; y: number; z: number }
+
+/** What a thing on the field is, for the drawing of it. */
+const enum Is { Man, Tree, Bush, Fallen, Horse, Gun }
+interface Thing { d: number; is: Is; b: Body | null; i: number }
+/** The most points to a pixel of the world a figure is painted at. Closer than that he is let grow a little soft: a page of him would weigh too much. */
+const FINEST = 2.6;
+
+export class FieldPicture {
+  /** The size of the ground, in paces. */
+  readonly w: number;
+  readonly h: number;
+  readonly land: Land;
+  readonly ranks: Ranks;
+  private readonly hands: Hands;
+  private readonly sprites: Sprites;
+  private readonly figures: Figures;
+  private readonly still: Still;
+  private readonly air: Air;
+  readonly tags = new Tags();
+  private readonly shadow = document.createElement('canvas');
+  private seconds = -1;
+  private last = 0;
+  private scale = 0;
+  private res = 0;
+  private big = 1;
+  private settled = 0;
+  private things: Thing[] = [];
+  private view = { x: 0, y: 0, z: 1 };
+  private f: Field | null = null;
+  private tick = -1;
+  private spray: { x: number; y: number; at: number; id: number }[] = [];
+  /** Whoever makes the noise listens here: what happened in the frame just drawn, who is about, and where we stand. */
+  heard: ((e: readonly Event[], b: Iterable<Body>, view: { x: number; y: number; reach: number }, gone: number) => void) | null = null;
+
+  constructor(id: FieldId) {
+    const plan = FIELDS[id];
+    this.w = plan.w * CELL;
+    this.h = plan.h * CELL;
+    this.land = new Land(plan);
+    this.hands = new Hands(Math.max(1, Math.min(phone() ? 2 : 3, (navigator.hardwareConcurrency || 2) - 1)));
+    this.hands.help = false;
+    this.sprites = new Sprites(this.hands);
+    this.figures = new Figures(this.hands, this.land.season);
+    if (phone()) this.figures.most = 48e6;
+    this.still = new Still(this.land, this.hands, this.figures);
+    this.ranks = new Ranks(this.land);
+    this.air = new Air(this.land, this.still);
+  }
+  close(): void { this.still.close(); this.sprites.close(); this.figures.clear(); this.tags.clear(); this.hands.close(); this.shadow.width = this.shadow.height = 0; }
+  /** Every picture thrown away and made again: the browser has lost what was on them. */
+  afresh(): void { kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
+  /** Nothing of the ground or the men is wanting. */
+  get whole(): boolean { return this.still.lacking + this.figures.lacking + this.sprites.lacking === 0; }
+  /** And nothing is still to be made finer. */
+  get full(): boolean { return this.whole && this.still.rough + this.figures.rough + this.sprites.rough === 0; }
+
+  /** The place on the ground that shows at a point of the picture, in tenths of a pace: what an order goes to. The point is as the screen measures it, in tenths of a pace from the corner of the field, and knows nothing of hills. */
+  under(x: number, y: number): { x: number; y: number } { return this.land.under(...this.land.pixel(x / 10, y / 10)); }
+  /** Where a place on the ground shows, in the same measure: for whatever the screen lays over it, or to bring it into view. */
+  shows(x: number, y: number): { x: number; y: number } {
+    const [fx, fy] = this.land.flat(x / 10, y / 10);
+    const [a, b] = this.land.shown(fx, this.land.high(fx, fy));
+    return { x: Math.round(a * 10), y: Math.round(b * 10) };
+  }
+  /** What a company covers as it shows, in paces: left, top, right and foot. */
+  bounds(id: number): [number, number, number, number] | null {
+    const b = this.ranks.bodies.get(id);
+    if (!b?.men.length) return null;
+    return [...this.land.shown(b.box[0], b.box[1]), ...this.land.shown(b.box[2], b.box[3])] as [number, number, number, number];
+  }
+
+  /** The company at a point of the picture, or near enough to it: its plate, then its men. */
+  pick(f: Field, x: number, y: number, slack: number): Company | null {
+    const { view: v } = this;
+    const give = (slack / 10) * v.z;
+    const find = (id: number | null) => (id === null ? null : f.companies.find(c => c.id === id && c.men > 0) ?? null);
+    const tag = this.tags.at((x / 10 - v.x) * v.z, (y / 10 - v.y) * v.z, Math.max(2, give));
+    if (tag !== null) return find(tag);
+    const [px, py] = this.land.pixel(x / 10, y / 10);
+    let best: number | null = null;
+    let far = 13 + (slack / 10) * PX;
+    for (const b of this.ranks.bodies.values()) {
+      if (b.c.state === 'gone' || px < b.box[0] - 90 || px > b.box[2] + 90 || py < b.box[1] - 110 || py > b.box[3] + 90) continue;
+      for (const m of b.men) { const d = Math.hypot(m.x - px, (m.py - 9 - py) * 0.75); if (d < far) { far = d; best = b.id; } }
+    }
+    return find(best);
+  }
+
+  /** Let so much of the battle go by without drawing it, half a second or less at a time: the fallen and the trodden ground are then as they would have been. */
+  pass(f: Field): void { this.happen(this.ranks.step(f, f.tick, false), this.ranks.t, () => false); this.air.clear(); }
+
+  draw(g: CanvasRenderingContext2D, f: Field, cam: View, w: number, h: number, dpr: number, clock: number, seconds: number, shown: FieldShown): void {
+    const { land } = this;
+    const now = performance.now();
+    if (this.f && (f.id !== this.f.id || f.tick < this.tick)) { this.still.clean(); this.air.clear(); this.spray = []; }
+    this.f = f;
+    this.tick = f.tick;
+    const passed = this.seconds < 0 ? 0 : clamp(seconds - this.seconds, 0, 0.1);
+    if (passed > 0) this.last = now;
+    // Seconds that have stood for more than a slow frame mean that motion is off.
+    const quiet = now - this.last > 120;
+    this.seconds = seconds;
+    const gone = this.ranks.step(f, clock, quiet);
+    const t = this.ranks.t;
+    this.view = { x: cam.x, y: cam.y, z: cam.z };
+
+    // The world in pixels, and so many points of the screen to each.
+    const scale = (cam.z * dpr) / PX;
+    if (Math.abs(scale - this.scale) > 1e-6) { this.settled = this.scale ? now + 170 : 0; this.scale = scale; }
+    const moving = now < this.settled;
+    const [L, T] = land.pixel(cam.x, cam.y);
+    const [X, Y] = [Math.round(L * scale), Math.round(T * scale)];
+    const [R, B] = [L + (w * dpr) / scale, T + (h * dpr) / scale];
+    const small = Math.min(w, h) < 600;
+    this.sprites.begin(scale, moving, small);
+    this.figures.begin();
+    // From far off a man is drawn a little larger than he is, or an army is only dust.
+    const big = (this.big = clamp(0.62 / (scale / dpr), 1, 1.5));
+    if (!moving || !this.res) this.res = Math.max(0.24, Math.min(FINEST, Math.round(scale * big * 250) / 250));
+    const { res } = this;
+    const world = () => g.setTransform(scale, 0, 0, scale, -X, -Y);
+    world();
+    facing(g.canvas, scale, X, Y);
+    g.globalAlpha = 1;
+    g.fillStyle = land.season === 3 ? '#c4cdd1' : '#5c6c3a';
+    g.fillRect(L, T, R - L, B - T);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'low';
+    const seen = (x: number, y: number, m = 50) => x > L - m && x < R + m && y > T - m && y < B + m;
+
+    this.happen(gone, t, seen);
+    this.still.draw(g, scale, X, Y, moving, small, res, big, this.ranks.downs, t);
+    world();
+    if (land.wet) drawWater(g, land.ground, L, T, R, B, seconds, land.season);
+    this.marked(g, f, shown, scale, seconds);
+
+    // Shadows go on a layer of their own and are laid down together, so that no two make a darker one.
+    const s = this.shadow.getContext('2d')!;
+    const part = dpr > 1.4 ? 0.34 : 0.5;
+    const [sw, sh] = [Math.ceil(w * dpr * part), Math.ceil(h * dpr * part)];
+    if (this.shadow.width !== sw || this.shadow.height !== sh) { this.shadow.width = sw; this.shadow.height = sh; }
+    s.setTransform(1, 0, 0, 1, 0, 0);
+    s.clearRect(0, 0, sw, sh);
+    const q = scale * part;
+    const [ox, oy] = [-X * part, -Y * part];
+
+    let n = 0;
+    const add = (d: number, is: Is, b: Body | null, i: number) => { const o = (this.things[n] ??= { d: 0, is, b: null, i: 0 }); n++; o.d = d; o.is = is; o.b = b; o.i = i; };
+    const near = scale / dpr > 0.5;
+    land.trees.forEach((tr, i) => { if (seen(tr.x, tr.y, 90)) add(tr.d, Is.Tree, null, i); });
+    land.hedges.forEach((b, i) => { if (seen(b.x, b.y, 45)) add(b.d, Is.Bush, null, i); });
+    for (const b of this.ranks.bodies.values()) {
+      if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
+      for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (seen(m.x, m.py, 45)) add(m.y, Is.Man, b, i); }
+      if (b.kit.arm === 'gun') for (let i = 0; i < Math.ceil(b.men.length / CREW); i++) add(this.gunAt(b, i)[2], Is.Gun, b, i);
+    }
+    this.ranks.downs.forEach((d, i) => { if (!d.laid) add(d.y - 2, Is.Fallen, null, i); });
+    this.ranks.loose.forEach((d, i) => { if (seen(d.x, land.high(d.x, d.y))) add(d.y, Is.Horse, null, i); });
+    this.things.length = n;
+    const things = this.things.sort((a, b) => a.d - b.d);
+
+    const tree = (i: number) => { const r = land.trees[i]; return this.sprites.get(`tree/${r.kind}/${r.v}`, TREE_ROOM, 300 + r.v * 7 + r.kind.length, land.season, { t: 'tree', kind: r.kind, v: r.v, age: 1 }); };
+    const bush = (i: number) => { const r = land.hedges[i]; return this.sprites.get(`bush/${r.kind}/${r.v}`, SCRUB_ROOM, 5 + r.v, land.season, { t: 'scrub', kind: r.kind, v: r.v }); };
+    // First every shadow. A man's is laid in the measure of the layer itself, so that nothing need be set for each.
+    const pages: (Page | null)[] = [];
+    for (let k = 0; k < n; k++) {
+      const o = things[k];
+      pages[k] = null;
+      if (o.is === Is.Man) {
+        const m = o.b!.men[o.i];
+        const p = (pages[k] = this.figures.get(o.b!.kit, m.act, m.face, res));
+        if (!p) continue;
+        const u = (q * big) / (p.res * 0.5);
+        s.drawImage(p.shade, Math.min(m.frame, p.frames - 1) * p.sw, (m.id % FACES) * p.sh, p.sw, p.sh, m.x * q + ox - p.room.left * q * big, (m.py + m.deep * 0.4) * q + oy - p.room.top * q * big, p.sw * u, p.sh * u);
+        continue;
+      }
+      s.setTransform(q, 0, 0, q, ox, oy);
+      if (o.is === Is.Tree) { const r = land.trees[o.i]; const p = tree(o.i); if (p) layShade(s, p, r.x, r.y, r.k); }
+      else if (o.is === Is.Bush) { const r = land.hedges[o.i]; const p = bush(o.i); if (p) layShade(s, p, r.x, r.y, r.k); }
+      else if (o.is === Is.Gun) { const [x, y] = this.gunAt(o.b!, o.i); const p = this.cannon(o.b!); if (p) layShade(s, p, x, y, 1.1); }
+      else if (o.is === Is.Horse) this.horse(null, s, o.i);
+      else this.falling(s, true, o.i, t, res);
+      s.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = SHADE_ALPHA;
+    g.drawImage(this.shadow, 0, 0, sw / part, sh / part);
+    g.globalAlpha = 1;
+
+    // Then everybody and everything, from the back to the front.
+    const bearers = this.bearers();
+    for (let k = 0; k < n; k++) {
+      const o = things[k];
+      if (o.is === Is.Man) {
+        const m = o.b!.men[o.i];
+        const p = pages[k];
+        if (p) {
+          const r = p.room;
+          const [cx, cy] = [Math.min(m.frame, p.frames - 1) * p.w, (m.id % FACES) * p.h];
+          // Up to the knee in it, what is under the water is not there to be seen.
+          const tall = m.deep > 0.3 ? Math.min(p.h, Math.ceil((r.up - m.deep + 1.2) * p.res)) : p.h;
+          const y = m.py + m.deep;
+          if (Math.abs(p.res - scale * big) < 0.0021) g.drawImage(p.body, cx, cy, p.w, tall, Math.round(m.x * scale - X) - Math.round(r.half * p.res), Math.round(y * scale - Y) - Math.round(r.up * p.res), p.w, tall);
+          else { const u = (scale * big) / p.res; g.drawImage(p.body, cx, cy, p.w, tall, m.x * scale - X - r.half * scale * big, y * scale - Y - r.up * scale * big, p.w * u, tall * u); }
+          if (m.deep > 1.5 && near) { world(); this.ripple(g, m, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
+        }
+        if (bearers.get(o.b!.id) === m.id) { world(); this.banner(g, f, o.b!, m.x, m.py + m.deep, scale / dpr, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
+        continue;
+      }
+      world();
+      if (o.is === Is.Tree) { const r = land.trees[o.i]; const p = tree(o.i); if (p) { if (near && !quiet) drawSwaying(g, p.body, r.x, r.y, p.bw, p.up, p.bh, r.k, treeLean(r.kind, seconds, r.x, r.y, o.i)); else lay(g, p, r.x, r.y, r.k); } }
+      else if (o.is === Is.Bush) { const r = land.hedges[o.i]; const p = bush(o.i); if (p) lay(g, p, r.x, r.y, r.k); }
+      else if (o.is === Is.Gun) { const [x, y] = this.gunAt(o.b!, o.i); const p = this.cannon(o.b!); if (p) lay(g, p, x, y, 1.1); }
+      else if (o.is === Is.Horse) this.horse(g, null, o.i);
+      else this.falling(g, false, o.i, t, res);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    world();
+    this.air.low(g, t, seen, wind(seconds, (L + R) / 2, (T + B) / 2));
+    for (let i = this.spray.length - 1; i >= 0; i--) { const p = this.spray[i]; const u = (t - p.at) / 0.7; if (u >= 1 || u < 0) this.spray.splice(i, 1); else if (seen(p.x, p.y)) drawSplash(g, p.x, p.y, u, 0.8, p.id); }
+    this.air.high(g, t, seen, scale);
+    drawCloudShade(g, L, T, R, B, seconds, land.season);
+    for (const l of shown.lead ?? []) {
+      const b = this.ranks.bodies.get(l.id);
+      if (!b?.men.length) continue;
+      const e = l.foe !== undefined ? this.ranks.bodies.get(l.foe) : undefined;
+      if (e) way(g, land, [b.x, b.y], [e.x, e.y], scale, GOLD, !!l.hot, seconds * 14);
+      else this.leads(g, b, land.flat(l.x / 10, l.y / 10), !!l.hot, scale, seconds, false);
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (f.marks.rain) rain(g, w, h, seconds, 0.7);
+    else if (land.season === 3) drawWeather(g, w, h, seconds, 3, 0.35);
+    drawLight(g, w, h, land.season, seconds);
+    this.plates(g, f, shown, L, T, scale / dpr, w, h, dpr, now, quiet);
+    this.hands.turn();
+    this.heard?.(this.ranks.events, this.ranks.bodies.values(), { x: (L + R) / 2, y: (T + B) / 2, reach: (R - L) / 2 }, gone);
+  }
+
+  // --------------------------------------------------------------------------------------------------- what happens
+
+  private happen(gone: number, t: number, seen: (x: number, y: number, m?: number) => boolean): void {
+    const { land, air, still } = this;
+    for (const e of this.ranks.events) {
+      if (e.t === 'arrow') air.arrow(e.x, e.y, e.to, t);
+      else if (e.t === 'gun') air.gun(e.x, e.y, e.a, t);
+      else if (e.t === 'meet') for (let i = 0; i < Math.min(12, e.wide / 14); i++) { const s = (hash(i, Math.round(e.x)) - 0.5) * e.wide; air.dust(e.x - Math.sin(e.a) * s + Math.cos(e.a) * 8, e.y + Math.cos(e.a) * s + Math.sin(e.a) * 8, t + i * 0.03, e.horse ? 1.9 : 1.4, 1.3); }
+    }
+    if (gone <= 0) return;
+    const beat = Math.floor(t * 20);
+    for (const b of this.ranks.bodies.values()) {
+      const horse = b.kit.arm === 'horse';
+      for (const m of b.men) {
+        const fast = m.v > (horse ? 45 : 26);
+        const fights = m.act === 'strike';
+        const die = hash(m.id, beat);
+        // Feet wear the grass, hooves far more, and a line that fights in one place most of all.
+        if ((m.v > 6 && die < gone * (horse ? 5 : 2.4)) || (fights && die < gone * 1.6)) {
+          const [x, y] = [m.x + (hash(beat, m.id) - 0.5) * 9, m.y + (hash(beat + 1, m.id) - 0.5) * 7];
+          if (!land.inWater(x, y)) still.trod(x, land.high(x, y), m.id + beat, horse || fights);
+        }
+        if (!seen(m.x, m.py, 60)) continue;
+        if (fast && m.deep < 1 && die > 1 - gone * (horse ? 1.5 : 0.22) && land.season !== 3) air.dust(m.x - Math.cos(m.a) * 9, m.y - Math.sin(m.a) * 7 + 1, t, horse ? 1.15 : 0.6, horse ? 1.5 : 1);
+        if (m.deep > 1.6 && m.v > 7 && die > 1 - gone * 1.4 && this.spray.length < 50 && land.inWater(m.x, m.y)) this.spray.push({ x: m.x + Math.cos(m.a) * 3, y: m.py, at: t, id: m.id });
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------------------------------- what stands there
+
+  private falling(g: CanvasRenderingContext2D, shade: boolean, i: number, t: number, res: number): void {
+    const d = this.ranks.downs[i];
+    const u = clamp((t - d.at) / 1.05);
+    const p = this.figures.get(d.kit, u >= 1 ? 'lie' : 'fall', lies(d.face), res);
+    this.figures.get(d.kit, 'lie', lies(d.face), res, true);
+    if (!p) return;
+    const col = Math.min(p.frames - 1, Math.floor(u * FRAMES.fall));
+    const r = p.room;
+    const py = this.land.high(d.x, d.y);
+    const v = d.id % FACES;
+    const k = this.big;
+    if (shade) g.drawImage(p.shade, col * p.sw, v * p.sh, p.sw, p.sh, d.x - r.left * k, py - r.top * k, (p.sw * k) / (p.res * 0.5), (p.sh * k) / (p.res * 0.5));
+    else g.drawImage(p.body, col * p.w, v * p.h, p.w, p.h, d.x - r.half * k, py - r.up * k, (p.w * k) / p.res, (p.h * k) / p.res);
+  }
+  private horse(g: CanvasRenderingContext2D | null, shade: CanvasRenderingContext2D | null, i: number): void {
+    const h = this.ranks.loose[i];
+    if (shade) shade.fillStyle = SHADE;
+    animal(g, shade, 'pony', { x: h.x, y: this.land.high(h.x, h.y), t: this.ranks.t, id: h.id, season: this.land.season, k: 1.1, go: { dx: Math.cos(h.a), dy: Math.sin(h.a), walk: h.walk / 2, pace: 1, run: true } });
+  }
+  /** Where one of their guns stands, as it shows, and its depth. */
+  private gunAt(b: Body, i: number): [number, number, number] {
+    const guns = Math.ceil(b.men.length / CREW);
+    const s = (i - (guns - 1) / 2) * 52;
+    const [x, y] = [b.x - Math.sin(b.a) * s - Math.cos(b.a) * 8, b.y + Math.cos(b.a) * s - Math.sin(b.a) * 8];
+    return [x, this.land.high(x, y), y];
+  }
+  private cannon(b: Body) { const face = Math.round((b.a / Math.PI) * 8) & 15; return this.sprites.get(`gun/${face}`, GUN_ROOM, 3, this.land.season, { t: 'cannon', face }); }
+  private ripple(g: CanvasRenderingContext2D, m: { x: number; y: number; py: number; id: number; v: number }, s: number): void {
+    g.strokeStyle = this.land.inWater(m.x, m.y) ? 'rgba(220,234,236,.5)' : 'rgba(60,66,40,.45)';
+    g.lineWidth = 0.6;
+    const r = 3.4 + (m.v > 4 ? Math.sin(s * 6 + m.id) * 0.8 + 0.8 : Math.sin(s * 1.3 + m.id) * 0.3);
+    g.beginPath(); g.ellipse(m.x, m.py, r, r * 0.42, 0, 0, Math.PI * 2); g.stroke();
+  }
+
+  // --------------------------------------------------------------------------------------------------- banners
+
+  /** Who carries the banner of each company: a man in the second rank, behind the middle. Those who run have thrown it down. */
+  private bearers(): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const b of this.ranks.bodies.values()) {
+      if (!b.men.length || b.c.state === 'rout' || b.c.state === 'gone') continue;
+      const n = b.men.length;
+      out.set(b.id, b.men[b.kit.arm === 'gun' ? n - 1 : Math.min(n - 1, (n > b.files ? b.files : 0) + Math.floor(Math.min(b.files, n) / 2))].id);
+    }
+    return out;
+  }
+  /**
+   * A plain cloth on a pole. Yours has a swallow's tail, a friend's runs to a point, an enemy's is square; a captain's is
+   * half as large again. From far off it is drawn larger than it is, for it is what tells one crowd of men from another.
+   */
+  private banner(g: CanvasRenderingContext2D, f: Field, b: Body, x: number, y: number, z: number, s: number): void {
+    const party = f.parties[b.c.party];
+    const led = !!party.captain?.alive && party.captain.company === b.id;
+    const who: Whose = whose(f, b.c);
+    const cloth = LIVERY[coatOf(party, b.c.party)].cloth;
+    const k = (led ? 1.36 : 1) * clamp(0.62 / z, 1, 2.5);
+    const seat = b.kit.arm === 'horse' ? 13 : 0;
+    const top = 31 * k + seat + 4;
+    const blow = wind(s, x, y);
+    const [LONG, H] = [(who === 'yours' || led ? 21 : 17) * k, 11.5 * k];
+    g.lineCap = 'butt';
+    for (const [c, w, o] of [['#33271a', 1.9, 0], ['#c2a676', 0.8, -0.35]] as const) { g.strokeStyle = c; g.lineWidth = w * Math.sqrt(k); g.beginPath(); g.moveTo(x + o, y - 6 - seat); g.lineTo(x + o, y - top - 1.5 * k); g.stroke(); }
+    g.fillStyle = led ? '#f0cf6a' : '#d8dde0'; g.beginPath(); g.arc(x, y - top - 2 * k, (led ? 1.7 : 1.1) * k, 0, 7); g.fill();
+    const n = 7;
+    const slack = clamp(1.05 - blow * 1.35, 0.05, 0.75);
+    const wave = (u: number) => u * 5.6 - s * (4 + blow * 3) + b.id;
+    const at = (u: number, v: number): [number, number] => {
+      const w = Math.sin(wave(u)) * (0.3 + u) * (0.7 + blow) * 1.25 * k;
+      const taper = who === 'friend' || who === 'one' || who === 'waits' ? 1 - u * 0.86 : 1;
+      return [x + 0.6 + u * LONG * (1 - slack * 0.42), y - top + u * u * LONG * slack * 0.75 + w + H * (0.5 + (v - 0.5) * taper)];
+    };
+    const bands = cloth.length;
+    for (let j = 0; j < bands; j++) for (let i = 0; i < n; i++) {
+      const [u0, u1] = [i / n, Math.min(1, (i + 1.12) / n)];
+      const [v0, v1] = [j / bands, (j + 1) / bands];
+      // The last of a swallow's tail is cut in, from both corners to the middle.
+      const p = i === n - 1 && who === 'yours' ? (j ? [at(u0, 0.5), at(1.14, 1), at(u0, 1)] : [at(u0, 0), at(1.14, 0), at(u0, bands > 1 ? 0.5 : 1)]) : [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+      g.fillStyle = cloth[j];
+      g.beginPath(); p.forEach((r, m) => (m ? g.lineTo(r[0], r[1]) : g.moveTo(r[0], r[1]))); g.closePath(); g.fill();
+      const fold = Math.cos(wave((u0 + u1) / 2));
+      if (Math.abs(fold) > 0.25) { g.fillStyle = fold > 0 ? `rgba(255,246,214,${(fold * 0.24).toFixed(2)})` : `rgba(16,10,14,${(-fold * 0.34).toFixed(2)})`; g.fill(); }
+    }
+  }
+
+  // --------------------------------------------------------------------------------------------------- marks and plates
+
+  /** On the ground, under everybody's feet. */
+  private marked(g: CanvasRenderingContext2D, f: Field, shown: FieldShown, scale: number, s: number): void {
+    const { bodies } = this.ranks;
+    const reach = new Set(shown.reach ?? []);
+    const u = scale > 0.7 ? 1 : 0.8;
+    for (const b of bodies.values()) {
+      if (!b.men.length || b.c.state === 'gone' || b.c.state === 'rout') continue;
+      const chosen = shown.chosen.includes(b.id);
+      const over = shown.over === b.id;
+      const who = whose(f, b.c);
+      const mark = reach.has(b.id) || (shown.aiming && who !== 'yours' && who !== 'friend');
+      if (!chosen && !over && !mark) continue;
+      ring(g, this.land, b, ...extent(b), scale, chosen ? GOLD : mark ? '#ff9a7a' : '#fdf8e8', (chosen ? 3 : over ? 2.6 : 1.8) * u, chosen || over ? [] : [7, 5], chosen ? 'rgba(255,216,58,.13)' : '');
+    }
+    for (const id of shown.chosen) {
+      const b = bodies.get(id);
+      if (!b?.men.length || shown.lead?.some(l => l.id === id)) continue;
+      const o = b.c.order;
+      if (o.do === 'go') this.leads(g, b, this.land.flat(o.x / 10, o.y / 10), false, scale, s, true);
+      else if ((o.do === 'at' || o.do === 'charge') && b.c.state !== 'fight') { const e = bodies.get(o.foe); if (e?.men.length) way(g, this.land, [b.x, b.y], [e.x + Math.cos(e.a) * 12, e.y + Math.sin(e.a) * 12], scale, GOLD, o.do === 'charge', s * 14); }
+    }
+  }
+  /** The way to a place, and the ground they would cover when they had come to it. */
+  private leads(g: CanvasRenderingContext2D, b: Body, to: [number, number], hot: boolean, scale: number, s: number, faint: boolean): void {
+    if (Math.hypot(to[0] - b.x, to[1] - b.y) < 30) return;
+    way(g, this.land, [b.x, b.y], to, scale, GOLD, hot, s * 14);
+    ring(g, this.land, { x: to[0], y: to[1], a: Math.atan2(to[1] - b.y, to[0] - b.x) }, ...extent(b), scale, GOLD, faint ? 1.4 : 2.2, [6, 5]);
+  }
+  private plates(g: CanvasRenderingContext2D, f: Field, shown: FieldShown, L: number, T: number, z: number, w: number, h: number, dpr: number, now: number, still: boolean): void {
+    const list: Asked[] = [];
+    const reach = new Set(shown.reach ?? []);
+    for (const b of this.ranks.bodies.values()) {
+      if (!b.men.length || b.c.men <= 0 || b.c.state === 'gone') continue;
+      const lift = b.kit.arm === 'horse' ? 40 : 30;
+      const [x0, y0, x1, y1] = b.box;
+      const who = whose(f, b.c);
+      const over = shown.over === b.id;
+      list.push({ id: b.id, c: b.c, whose: who, coat: coatOf(f.parties[b.c.party], b.c.party), box: [(x0 - L) * z, (y0 - lift - T) * z - 2, (x1 - L) * z, (y1 + 5 - T) * z], shown: { chosen: shown.chosen.includes(b.id), over, aimed: reach.has(b.id) || (shown.aiming && over && who !== 'yours' && who !== 'friend') } });
+    }
+    const c = shown.covered;
+    this.tags.draw(g, list, [c?.left ?? 0, c?.top ?? 0, w - (c?.right ?? 0), h - (c?.foot ?? 0)], dpr, z * PX, now, still);
+  }
+}

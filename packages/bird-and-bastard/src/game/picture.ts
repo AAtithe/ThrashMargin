@@ -4,8 +4,8 @@
  */
 import type { Kind } from '../sim/types';
 import { drawBridge, drawBridgeRail, drawBuilding, drawRuin, drawSite, drawWorks } from './buildings';
-import { drawGear, drawTent } from './camp';
-import { drawField, drawFlag, drawOutcrop, drawTree, type FieldState, type Joined, type TreeKind } from './flora';
+import { drawCannon, drawGear, drawTent } from './camp';
+import { drawField, drawFlag, drawOutcrop, drawScrub, drawTree, type FieldState, type Joined, type ScrubKind, type TreeKind } from './flora';
 import { Stage, type Ctx, type P2, type Season } from './kit';
 
 type Stock = Partial<Record<string, number>>;
@@ -20,7 +20,10 @@ export type Recipe =
   | { t: 'field'; state: FieldState; v: number; joined: Joined; edge: 'wall' | 'balk' }
   | { t: 'flag'; at: number; blow: number; full: boolean; cloth: string }
   | { t: 'tent'; v: number; house: number; lord: boolean }
-  | { t: 'gear'; v: number };
+  | { t: 'gear'; v: number }
+  /** For a hedge on the ground of a battle, which men stand behind. */
+  | { t: 'scrub'; kind: ScrubKind; v: number }
+  | { t: 'cannon'; face: number };
 
 /** Half the width there must be room for, and how far above and below the place it stands on. */
 export type Room = readonly [number, number, number];
@@ -64,6 +67,8 @@ function draw(st: Stage, r: Recipe): void {
     case 'flag': drawFlag(st.g, 0, 0, r.at, r.blow, r.full, st.season, r.cloth); break;
     case 'tent': drawTent(st, r.v, r.house, r.lord); break;
     case 'gear': drawGear(st, r.v); break;
+    case 'scrub': drawScrub(st, r.kind, r.v); break;
+    case 'cannon': drawCannon(st, r.face); break;
   }
 }
 
