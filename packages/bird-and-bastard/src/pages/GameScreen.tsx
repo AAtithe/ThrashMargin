@@ -431,7 +431,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   // On a phone what to do next is behind a button, so it is opened when the last card is put away. The same function at every drawing: the tour waits a moment before it goes on, and a new one would begin the wait again.
   const atEnd = useRef(false);
   atEnd.current = narrow && tour === STEPS.length - 1;
-  const onStep = useCallback((i: number | null) => { if (i === null && atEnd.current) setSheet(true); setTour(i); }, []);
+  const onStep = useCallback((i: number | null) => { if (i === null) { setView('dale'); if (atEnd.current) setSheet(true); } setTour(i); }, []);
   const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setPaused(false); setTour(0); };
   const keep = () => { save(); say(saveError ?? 'Saving the dale as it stands.'); };
   const radar = <Radar state={state} dale={dale as RefObject<RadarView | null>} />;
@@ -576,7 +576,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
-            {!picked && saga && <AimsBox state={state} open={() => setAgain(true)} />}
+            {(!picked || !narrow) && saga && <AimsBox state={state} open={() => setAgain(true)} />}
             {!picked && advised && <Advice aside={aiming} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">

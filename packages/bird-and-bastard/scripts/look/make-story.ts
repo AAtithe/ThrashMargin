@@ -1,7 +1,7 @@
 /**
  * Makes the saves the screens of the seven chapters are looked at with, from one story played through by the scripted player
  * (scripts/saga.ts), with real orders, real answers and real years between:
- *   npx tsx scripts/look/make-story.ts <folder> [seed] [difficulty]     every opening, question and close, each a file
+ *   npx tsx scripts/look/make-story.ts <folder> [seed] [difficulty]     every opening, question, death and close, each a file
  *   npx tsx scripts/look/make-story.ts                                   the few that scripts/tours/bird-saga.cjs opens, in saga_story.json.gz
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { sagaTurn } from '../saga';
 
 const [dir, seed = 'saga-1', difficulty = 'gentle'] = process.argv.slice(2);
 /** What the tour opens: a question with a thing refused or paid for, the closes on either side of the long gaps and the short one, and a day in the sixth and seventh. */
-const KEEP = ['1-close', '2-ask-terms', '2-close', '5-close', '6-mid', '7-mid', '7-close'];
+const KEEP = ['1-close', '2-ask-terms', '2-close', '3-death', '5-close', '6-mid', '7-mid', '7-close'];
 const TURNS: readonly Policy[] = ['plant', 'save', 'arm', 'plant', 'save', 'arm'];
 const found: [string, GameState][] = [];
 const note = (name: string, s: GameState) => { found.push([name, s]); if (dir) writeFileSync(path.join(dir, `${name}.json.gz`), gzipSync(JSON.stringify(packState({ ...s, id: `story-${name}` })))); };
@@ -29,7 +29,9 @@ for (;;) {
   note(`${no}-open`, s);
   const memo: Memo = {};
   const half = s.tick + 7200;
+  let heads = s.family!.heads.length;
   while (s.status === 'active') {
+    if (s.family!.heads.length > heads) { heads = s.family!.heads.length; note(`${no}-death`, s); }
     if (s.saga!.ask) note(`${no}-ask-${s.saga!.ask.id}`, s);
     else if (waits(s)) note(`${no}-ask-pestilence`, s);
     else if (s.tick === half) note(`${no}-mid`, s);

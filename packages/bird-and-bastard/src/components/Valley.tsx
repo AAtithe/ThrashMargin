@@ -5,7 +5,7 @@ import { Tabs } from './Family';
 import { LordsPanel } from './Lords';
 import { FeudCard, RaidPlan } from './Feuds';
 import { GoodIcon } from './icons';
-import { CHAPTERS, landOpen, overlord } from '../sim/chapters';
+import { CHAPTERS, havenSays, landMoves, landOpen, overlord, promised } from '../sim/chapters';
 import { matchOf } from '../sim/family';
 import { homesIn, tierName } from '../sim/growth';
 import { FREEHOLD, WASTE, manorsOf } from '../sim/land';
@@ -46,7 +46,9 @@ export function HoldingPanel({ state: s, id, act }: Props & { id: number }) {
   const house = o > 0 ? r.houses[o - 1] : null;
   const sale = r.sale.find(x => x.manor === id);
   const holder = lease ? `Leased of ${houseName(s, lease.of)} until ${yearOf(lease.until)}, at ${money(lease.rent)} a year` : o === 0 ? (m.seat === 0 ? 'Yours: your own hall stands here' : 'Yours') : house ? `Held by ${houseName(s, o)}` : o === WASTE ? 'Waste, held by nobody' : 'Held by a freeholder';
-  const near = borders(manorsOf(s), s.holds!, id);
+  // What is kept for you by name can be had though nothing of yours lies beside it.
+  const near = borders(manorsOf(s), s.holds!, id) || (!!s.saga && promised(s) === id);
+  const haven = havenSays(s, id);
   const later = opensIn(s, id);
   return (
     <>
@@ -55,6 +57,7 @@ export function HoldingPanel({ state: s, id, act }: Props & { id: number }) {
       {wall && <p className="bb-why" data-tone="good">{wall.by === 0 ? 'Your wallers' : houseName(s, wall.by).replace(/^y/, 'Y')} will have it walled in by {yearOf(wall.until)}.</p>}
       {sale && <p className="bb-why" data-tone="stuck">For sale until Michaelmas {yearOf(sale.until)}. Others may buy it after a year.</p>}
       <p>{on.buildings ? `${many(on.homes, 'household')} and ${many(on.buildings, 'building')} stand on it, and go with it.` : 'Nothing stands on it.'} The bare land is worth {money(m.worth)}.</p>
+      {haven && <p>{haven}</p>}
       {suit && (
         <>
           <h3>At law</h3>
@@ -134,7 +137,7 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
   const l = manorsOf(s);
   const name = (id: number) => l.manors[id].name;
   const [tab, setTab] = useState<'valley' | 'lords'>('valley');
-  const near = l.manors.filter(m => r.owner[m.id] < 0 && borders(l, s.holds!, m.id));
+  const near = l.manors.filter(m => r.owner[m.id] < 0 && (borders(l, s.holds!, m.id) || (!!s.saga && promised(s) === m.id)));
   const later = near.map(m => ({ m, c: opensIn(s, m.id) })).filter(x => x.c !== null);
   const forSale = near.filter(m => landOpen(s, m.id) && r.sale.some(x => x.manor === m.id));
   const waste = near.filter(m => landOpen(s, m.id) && r.owner[m.id] === WASTE && !r.walling.some(w => w.manor === m.id));
@@ -150,6 +153,7 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
       {overlord(s) === 'Percy' && <div className="bb-row">
         {[480, 2400].map(n => { const a: GameAction = { type: 'GIFT', house: -1, good: null, n }; return <Button key={n} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>Send Percy {money(n)}, +{giftBuys(n, true)}</Button>; })}
       </div>}
+      {overlord(s) === 'Percy' && refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 }) !== null && <p className="bb-soft">{refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 })}</p>}
       <p className="bb-soft">Paying the king’s tax in full and raising a fine church lift it. So it is the courts listen.</p>
       {(r.suits.length > 0 || r.leases.length > 0 || r.walling.some(w => w.by === 0)) && (
         <>
@@ -161,12 +165,12 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
           </ul>
         </>
       )}
-      <h3>Land beside yours</h3>
-      <ul className="bb-lines" data-testid="land-near">
+      <h3>Land to be had</h3>
+      {!landMoves(s) ? <p data-testid="land-near">Land passes from nobody to anybody by the wall or the purse before {CHAPTERS[2].from}, when {CHAPTERS[2].title} begins.</p> : <ul className="bb-lines" data-testid="land-near">
         {forSale.map(m => go(m.id, `${m.name}: for sale at ${money(priceOf(s, m.id))}`))}
         {waste.map(m => go(m.id, `${m.name}: waste, to wall in for ${WALL_STONE} stone and ${money(wallFee(s, m.id))}`))}
         {forSale.length + waste.length === 0 && <li>Nothing is to be had just now but from the other houses.</li>}
-      </ul>
+      </ul>}
       {later.length > 0 && (
         <>
           <h3>Not to be had yet</h3>

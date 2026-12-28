@@ -9,7 +9,7 @@ import { nameIn } from './Family';
 import { Vignette } from './Vignette';
 import { Button, LiveRegion } from '../lib/Kit';
 import { BusyLabel } from '../lib/Loading';
-import { CHAPTERS, answerRefusal, chapterOf, questionOf, whyJudged } from '../sim/chapters';
+import { CHAPTERS, answerRefusal, chapterOf, openingOf, questionOf, whyJudged } from '../sim/chapters';
 import { POLICIES } from '../sim/between';
 import { headOf, heirOf } from '../sim/family';
 import { money } from '../sim/money';
@@ -125,7 +125,7 @@ function Opening({ state: s, on }: { state: GameState; on: ReactNode }) {
       <Vignette no={c.no} />
       <h2 id="opening-title">{c.title}</h2>
       <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, from Lady Day {c.from} to {c.to}</p>
-      <div className="bb-prose">{paragraphs(c.opening)}</div>
+      <div className="bb-prose">{paragraphs(openingOf(s))}</div>
       {head && <p className="bb-leaf-house">Head of the house: {nameIn(s.family!, head)}, aged {year - head.born}. {heir ? `Heir: ${heir.name}, aged ${year - heir.born}.` : 'There is no heir yet.'}</p>}
       <div className="bb-leaf-two">
         <section>

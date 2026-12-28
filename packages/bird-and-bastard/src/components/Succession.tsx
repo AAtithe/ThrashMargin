@@ -75,9 +75,9 @@ export function Succession({ state: s, at, close, family }: { state: GameState; 
         <h2 id="death-title">{old.name} is dead</h2>
         <p className="bb-leaf-when">Lady Day, {was.to}</p>
         <div className="bb-prose">
-          <p>{nameIn(f, old)}, died {was.end}, at {was.to - old.born}. {old.sex === 'm' ? 'He' : 'She'} had headed the house {long < 1 ? 'less than a year' : long === 1 ? 'for a year' : `for ${long} years`}.</p>
+          <p>{nameIn(f, old)}{nameIn(f, old).includes(',') ? ',' : ''} died {was.end}, at {was.to - old.born}. {old.sex === 'm' ? 'He' : 'She'} had headed the house {long < 1 ? 'less than a year' : long === 1 ? 'for a year' : `for ${long} years`}.</p>
           <p><b>{nameIn(f, now)}</b>, {kin(s, now, old)}, heads it now, at {age}.{last ? heir ? ` The heir is ${heir.name}, aged ${is.from - heir.born}.` : ` There is nobody to follow ${him} yet.` : ''}</p>
-          {cousin && <p>There was no heir. The house has gone to a man the neighbours do not know{s.realm ? ', and your standing and every neighbour’s favour are the less for it' : ''}. There was a fine to pay.</p>}
+          {cousin && <p>There was no heir. The house has gone to a man the neighbours do not know{s.realm ? ', and your standing and every neighbour’s favour are the less for it' : ''}.{is.cost ? ` The fine was ${money(is.cost - (ward?.paid ?? 0))}.` : ''}</p>}
           {ward && <p>{now.sex === 'm' ? 'He' : 'She'} is under age, and a ward until {ward.until}. The wardship cost {money(ward.paid)}, and Hudleston of Millom takes a share of the silver rents until then. What {now.name} is good at counts for nothing before that.</p>}
         </div>
         <div className="bb-leaf-two">

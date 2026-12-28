@@ -35,13 +35,19 @@ export function familyWants(s: GameState): boolean {
   return !!s.family && !!head && !heirOf(s) && (yearOf(s.tick) - head.born >= 40 || s.family.health < 50);
 }
 
-function Traits({ p }: { p: Person }) {
+/** The school a man has been to, or is at, as it tells today: a head gives all of what he learned, an heir half of it once he is home. */
+function Schooled({ state: s, p, head }: { state: GameState; p: Person; head: boolean }) {
+  const k = SCHOOLS[p.school!];
+  const away = p.home && p.home > s.tick;
+  return <li><b>{away ? `At school, in ${k.label.toLowerCase()}, until ${yearOf(p.home!)}` : `Schooled in ${k.label.toLowerCase()}`}</b><span>{k.does}{head ? '' : ` ${k.waits}`}</span></li>;
+}
+function Traits({ state: s, p, head = false }: { state: GameState; p: Person; head?: boolean }) {
   const all = p.traits.map(id => TRAITS.find(t => t.id === id)).filter(t => t !== undefined);
   if (!all.length && !p.school) return null;
   return (
     <ul className="bb-traits">
       {all.map(t => <li key={t.id}><b>{t.name}</b><span>{t.does}</span></li>)}
-      {p.school && <li><b>Schooled in {SCHOOLS[p.school].label.toLowerCase()}</b><span>{SCHOOLS[p.school].does}</span></li>}
+      {p.school && <Schooled state={s} p={p} head={head} />}
     </ul>
   );
 }
@@ -55,16 +61,16 @@ function kinTo(p: Person, head: Person): string {
 }
 const taught = (s: GameState, p: Person) => { const age = yearOf(s.tick) - p.born; return !p.school && age >= SCHOOL_FROM && age <= SCHOOL_TO; };
 /** The choice of a schooling, while there is one to make: what each is worth and what it costs. */
-function Schools({ state: s, p, act, first }: { state: GameState; p: Person; act: (a: GameAction) => void; /** Laid out, and not folded. */ first: boolean }) {
+function Schools({ state: s, p, act, first, waits }: { /** He is the heir, and gives something while he waits. */ waits: boolean; state: GameState; p: Person; act: (a: GameAction) => void; /** Laid out, and not folded. */ first: boolean }) {
   const schools = Object.keys(SCHOOLS) as School[];
   const no = schools.map(k => schoolRefusal(s, p.id, k));
   return (
     <details className="bb-schools" open={first || undefined}>
       <summary>Have {p.sex === 'm' ? 'him' : 'her'} schooled</summary>
-      <p className="bb-soft">{he(p)} may be schooled once, and in one thing, before {his(p)} twenty-first year.</p>
+      <p className="bb-soft">{he(p)} may be schooled once, and in one thing, before {his(p)} twenty-first year, and is away for a year.{waits || p.id === s.family!.head ? '' : ' Only the head and the heir give the house what they have learned.'}</p>
       {schools.map((k, i) => (
         <div key={k}>
-          <span><b>{SCHOOLS[k].label}.</b> {SCHOOLS[k].does}</span>
+          <span><b>{SCHOOLS[k].label}.</b> {SCHOOLS[k].does}{waits ? ` ${SCHOOLS[k].waits}` : ''}</span>
           <Button size="small" disabled={no[i] !== null} disabledReason={no[i] ?? ''} onClick={() => act({ type: 'SCHOOL', person: p.id, school: k })} data-testid={`school-${p.id}-${k}`} aria-label={`School ${p.name} in ${SCHOOLS[k].label.toLowerCase()}, ${money(SCHOOLS[k].cost)}`}>{money(SCHOOLS[k].cost)}</Button>
         </div>
       ))}
@@ -79,9 +85,9 @@ function Kin({ state: s, head, p, act, heir }: { state: GameState; head: Person;
   return (
     <li>
       <p><b>{p.name}</b>, {kinTo(p, head)}, {age < 1 ? 'born this year' : `aged ${age}`}{p.wed ? `, wed to ${p.wed.to} in ${yearOf(p.wed.at)}` : ''}.{heir ? ' The heir.' : ''}{!heir && like ? ` ${like.charAt(0).toUpperCase()}${like.slice(1)}.` : ''}{!heir && p.school ? ` Schooled in ${SCHOOLS[p.school].label.toLowerCase()}.` : ''}</p>
-      {heir && <Traits p={p} />}
+      {heir && <Traits state={s} p={p} />}
       {!p.school && age < SCHOOL_FROM && <p className="bb-soft">Old enough to be schooled in {p.born + SCHOOL_FROM}.</p>}
-      {taught(s, p) && <Schools state={s} p={p} act={act} first={heir} />}
+      {taught(s, p) && <Schools state={s} p={p} act={act} first={heir} waits={heir} />}
     </li>
   );
 }
@@ -106,7 +112,7 @@ export function FamilyPanel({ state: s, act }: { state: GameState; act: (a: Game
       {f.ward && year < f.ward.until && (
         <div className="bb-callout" data-testid="ward">
           <h3>A ward until {f.ward.until}</h3>
-          <p>{head.name} is under age. Hudleston of Millom has the keeping of {head.sex === 'm' ? 'him' : 'her'}, and takes a share of the silver rents until then. The wardship itself cost {money(f.ward.paid)}.</p>
+          <p>{head.name} is under age. Hudleston of Millom has the keeping of {head.sex === 'm' ? 'him' : 'her'}, and takes a share of the silver rents until then. The wardship itself cost {money(f.ward.paid)}. What {head.sex === 'm' ? 'he' : 'she'} is good at counts for nothing until then.</p>
         </div>
       )}
       <div className="bb-callout" data-bad={heir ? undefined : ''} data-testid="heir">
@@ -115,8 +121,8 @@ export function FamilyPanel({ state: s, act }: { state: GameState; act: (a: Game
           : <p>If {head.name} died today the house would pass to a cousin{s.realm ? ', at a loss of standing and of every neighbour’s favour' : ''}, and there would be a fine to pay.</p>}
       </div>
       {f.ward && year < f.ward.until && (head.traits.length > 0 || head.school) && <h3>What {head.sex === 'm' ? 'he' : 'she'} will be, once of age</h3>}
-      <Traits p={head} />
-      {f.ward && taught(s, head) && <Schools state={s} p={head} act={act} first />}
+      <Traits state={s} p={head} head />
+      {f.ward && taught(s, head) && <Schools state={s} p={head} act={act} first waits={false} />}
       {kin.length > 0 && <><h3>The family</h3><ul className="bb-kin">{kin.map(p => <Kin key={p.id} state={s} head={head} heir={p.id === heir?.id} p={p} act={act} />)}</ul></>}
       {past.length > 0 && (
         <>
