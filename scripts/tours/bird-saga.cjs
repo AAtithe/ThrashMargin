@@ -12,7 +12,8 @@
  * Every text is as long as the contract lets it be (dalegarth-design.md, "D8 as it is to be built"): an opening of 90 words, a question of 60, an
  * answer's effect of 25, twenty-five years in a dozen lines and eight figures. The sim's own modules are served with those put
  * over them, in this browser only (OVER below), so the screens are held to the longest there may be and not to what is written
- * today. The run named `real` has nothing put over it and takes the game as it is.
+ * today. The run named `real` has nothing put over it: it opens days of one story the scripted player played through
+ * (packages/bird-and-bastard/scripts/look/saga_story.json.gz, made by make-story.ts), and turns its pages by the game's own years between.
  *
  * Checks: each screen is the one expected and no other is up with it; the clock stands still under it; its buttons are on the
  * screen, 40 px or more, and nothing scrolls sideways; the keyboard is in the dialog and stays there; nothing is chosen for
@@ -124,6 +125,18 @@ async function putOver(page) {
 
 /** Makes a dale as it is wanted, in the page, from the game's own modules, and keeps it as the game would. */
 const alarm = () => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '../../packages/bird-and-bastard/scripts/look/war_alarm.json.gz'))));
+const STORY = () => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '../../packages/bird-and-bastard/scripts/look/saga_story.json.gz'))));
+/** A day of the story, as it was saved. */
+async function putStory(page, name) {
+  const s = STORY()[name];
+  await page.evaluate(([id, text]) => {
+    // A late dale is two hundred kilobytes, and the browser keeps five million: the last one makes room.
+    for (const k of Object.keys(localStorage)) if (k.startsWith('bird_save_')) localStorage.removeItem(k);
+    localStorage.setItem(`bird_save_${id}`, text);
+  }, [s.id, JSON.stringify(s)]);
+  await page.goto(`${BASE}/game/${s.id}`);
+  await page.locator('[data-testid="dale"]').waitFor({ timeout: 30000 });
+}
 async function put(page, kind) {
   const id = await page.evaluate(async ([kind, raw]) => {
     const { createInitialState, migrateState } = await import('/src/sim/state.ts');
@@ -148,7 +161,15 @@ async function put(page, kind) {
     if (kind === 'close') { at(2, C.tickOf(1370)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(2); }
     if (kind === 'year') { at(5, C.tickOf(C.CHAPTERS[4].to)); s.status = 'ended'; s.result = 'thriving'; s.saga.past = past(5); }
     if (kind === 'last') { at(7, C.tickOf(1484)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(7); s.saga.done = true; }
-    if (kind === 'end') { at(1, C.tickOf(1351) - 30); s.chapter.stage = 'over'; }
+    if (kind === 'death' || kind === 'ward') {
+      at(3, C.tickOf(1390) + 30);
+      const boy = kind === 'ward';
+      const who = (id, name, born, died, of, traits, school = null) => ({ id, name, sex: 'm', born, died, of, wed: null, traits, school });
+      s.family = { ...s.family, next: 9, head: 2, health: 80, ward: boy ? { until: 1398, paid: 600 } : null,
+        people: [who(1, 'Nicholas', 1322, 1390, 0, ['careful', 'pious'], 'law'), who(2, 'Thomas', boy ? 1377 : 1360, 0, 1, ['pious'], 'arms'), who(3, 'Nicholas', 1388, 0, 2, [])],
+        heads: [{ id: 1, from: 1345, to: 1390, end: 'of a fever' }, { id: 2, from: 1390, to: 0, end: '' }] };
+      if (boy) s.saga.ask = { id: 'fixture', at: s.tick };
+    }
     if (kind === 'house') {
       at(6, C.tickOf(1463) + 300);
       s.saga.past = past(5);
@@ -234,6 +255,31 @@ async function runOne(browser, run) {
   };
   const gone = async id => { await wait(250); if (await page.locator(T(id)).count()) await fail(`${id} is still up`); };
   const narrow = run.vp !== 'desktop';
+  /** A close is up: the policy is chosen, the page turned, and what follows read to the first day of the next chapter. */
+  const turnPage = async policy => {
+    await expect('close', ['turn', 'fold']);
+    if (!(await page.locator(T('turn')).isDisabled()) || await page.locator('[data-pick][aria-pressed="true"]').count()) await fail('a policy was chosen beforehand');
+    await page.locator(`[data-pick="${policy}"]`).scrollIntoViewIfNeeded();
+    await page.click(`[data-pick="${policy}"]`);
+    await wait(200);
+    await shot('policy');
+    const from = await readDale(page);
+    // Three presses in one breath.
+    await page.evaluate(() => { const b = document.querySelector('[data-testid="turn"]'); b.click(); b.click(); b.click(); });
+    await expect('chronicle', ['to-opening']);
+    await page.click(T('to-opening'));
+    await expect('opening', ['opening-close', 'to-tale']);
+    const turned = await readDale(page);
+    if (turned.chapter !== from.chapter + 1 || turned.policy !== policy || turned.status !== 'active') await fail(`turned from ${from.chapter} to ${turned.chapter} with ${turned.policy}`);
+    await page.click(T('to-tale'));
+    await expect('chronicle', ['to-opening']);
+    await page.click(T('to-opening'));
+    await wait(200);
+    await page.click(T('opening-close'));
+    await gone('opening');
+    await wait(1500);
+    if (!(await page.locator('[role="dialog"]').count()) && (await readDale(page)).tick <= turned.tick) await fail('the clock did not go on after the opening');
+  };
   try {
     if (!run.real) await putOver(page);
     await page.goto(`${BASE}/`);
@@ -261,10 +307,34 @@ async function runOne(browser, run) {
     if (narrow) { await page.click(T('sheet-open')); await wait(500); await shot('sheet'); }
 
     if (run.real) {
-      // The game's own text, to the end of the first chapter and into the second.
-      await put(page, 'end');
-      await page.click(T('resume'));
-      await page.locator('[data-testid="speed"]').getByRole('button', { name: 'Faster' }).click();
+      // The game's own text, answers and years between.
+      await putStory(page, '2-ask-terms');
+      await expect('question', ['answer', 'fold']);
+      const asked = await readDale(page);
+      await page.locator('[data-pick]:not([disabled])').first().click();
+      await page.click(T('answer'));
+      await gone('question');
+      if ((await readDale(page)).answers.length !== asked.answers.length + 1) await fail('the answer is not in the save');
+      for (const name of ['1-close', '2-close', '5-close']) {
+        await putStory(page, name);
+        await turnPage('plant');
+      }
+      for (const name of ['6-mid', '7-mid']) {
+        await putStory(page, name);
+        await wait(1500);
+        await page.click(T('manor-open'));
+        await page.click(T('tab-family'));
+        await wait(200);
+        await shot(`${name}-family`);
+        await page.click(T('valley-open'));
+        await page.click(T('tab-lords'));
+        await wait(200);
+        await shot(`${name}-lords`);
+        if (name === '7-mid') { await page.click(T('guard-open')); await page.locator(T('indentures')).scrollIntoViewIfNeeded(); await wait(200); await shot('indentures'); }
+      }
+      await putStory(page, '7-close');
+      await expect('last-page', ['carry-on']);
+      throw null;
     } else {
       // 3. A question. Nothing is chosen for you, and the map can be looked at first.
       await put(page, 'question');
@@ -291,30 +361,7 @@ async function runOne(browser, run) {
       // 4. The chapter's close.
       await put(page, 'close');
     }
-    await expect('close', ['turn', 'fold']);
-    if (!(await page.locator(T('turn')).isDisabled()) || await page.locator('[data-pick][aria-pressed="true"]').count()) await fail('a policy was chosen beforehand');
-    await page.locator('[data-pick="save"]').scrollIntoViewIfNeeded();
-    await page.click('[data-pick="save"]');
-    await wait(200);
-    await shot('policy');
-    const from = await readDale(page);
-    // Three presses in one breath.
-    await page.evaluate(() => { const b = document.querySelector('[data-testid="turn"]'); b.click(); b.click(); b.click(); });
-    await expect('chronicle', ['to-opening']).catch(() => {});
-    if (run.real && await page.locator(T('opening')).count() && !await page.locator(T('chronicle')).count()) await fail('no chronicle');
-    await page.click(T('to-opening'));
-    await expect('opening', ['opening-close', 'to-tale']);
-    const turned = await readDale(page);
-    if (turned.chapter !== from.chapter + 1 || turned.policy !== 'save' || turned.status !== 'active') await fail(`turned from ${from.chapter} to ${turned.chapter} with ${turned.policy}`);
-    await page.click(T('to-tale'));
-    await expect('chronicle', ['to-opening']);
-    await page.click(T('to-opening'));
-    await wait(200);
-    await page.click(T('opening-close'));
-    await gone('opening');
-    await wait(1500);
-    if (!run.real || !(await page.locator('[role="dialog"]').count())) if ((await readDale(page)).tick <= turned.tick) await fail('the clock did not go on after the opening');
-    if (run.real) throw null;
+    await turnPage('save');
 
     // A single year between two chapters has little in it, and is not called years.
     if (await page.evaluate(async () => { const { CHAPTERS: c } = await import('/src/sim/chapters.ts'); return c[5].from - c[4].to === 1; })) {
@@ -324,6 +371,28 @@ async function runOne(browser, run) {
       await expect('chronicle', ['to-opening']);
       if (!/^The year between/.test(await page.locator('#tale-title').innerText())) await fail('one year is called years');
     }
+
+    // A death is told once, by itself, and before anything that is asked of the new man.
+    await put(page, 'death');
+    await expect('succession', ['succession-close', 'succession-family']);
+    await page.click(T('succession-family'));
+    if (!(await page.locator(T('family')).waitFor({ timeout: 3000 }).then(() => true, () => false))) await fail('the page of the death does not lead to the family');
+    await page.reload();
+    await page.locator(T('dale')).waitFor({ timeout: 30000 });
+    await wait(1200);
+    if (await page.locator(T('succession')).count()) await fail('a death is told twice');
+    await put(page, 'ward');
+    await expect('succession', ['succession-close']);
+    await page.click(T('succession-close'));
+    await expect('question', ['answer']);
+
+    // A save nobody can read is said to be one, in words, and nothing is written over it.
+    await page.evaluate(() => localStorage.setItem('bird_save_spoilt', '{"schema":6,"tick":"x","setup":{},"book":{},"buildings":[],"roads":[1]}'));
+    await page.goto(`${BASE}/game/spoilt`);
+    await page.locator('[role="alert"]').first().waitFor({ timeout: 8000 });
+    await shot('spoilt');
+    if (!/damaged/.test(await page.locator('body').innerText())) await fail('a damaged save is not said to be one');
+    await page.getByRole('button', { name: 'Back to your dales' }).click();
 
     // 5. The family and the lords, and land that is not open yet.
     await put(page, 'house');

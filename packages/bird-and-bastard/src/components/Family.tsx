@@ -114,6 +114,7 @@ export function FamilyPanel({ state: s, act }: { state: GameState; act: (a: Game
         {heir ? <p>{he(heir)} would head the house if {head.name} died today{year - heir.born < 21 ? `, and would be a ward until ${heir.born + 21}` : ''}.</p>
           : <p>If {head.name} died today the house would pass to a cousin{s.realm ? ', at a loss of standing and of every neighbour’s favour' : ''}, and there would be a fine to pay.</p>}
       </div>
+      {f.ward && year < f.ward.until && (head.traits.length > 0 || head.school) && <h3>What {head.sex === 'm' ? 'he' : 'she'} will be, once of age</h3>}
       <Traits p={head} />
       {f.ward && taught(s, head) && <Schools state={s} p={head} act={act} first />}
       {kin.length > 0 && <><h3>The family</h3><ul className="bb-kin">{kin.map(p => <Kin key={p.id} state={s} head={head} heir={p.id === heir?.id} p={p} act={act} />)}</ul></>}

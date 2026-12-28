@@ -1110,3 +1110,16 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-note { margin-top: 2px; }
   .bb-leaf-foot { margin-top: 6px; padding-top: 7px; padding-bottom: calc(8px + var(--sb)); }
 }
+.bb-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 14px; }
+.bb-reasons li { line-height: 1.34; }
+.bb-reasons li::first-letter { text-transform: uppercase; }
+.bb-reasons b { font-weight: 700; white-space: nowrap; }
+.bb-paper .bb-still { margin: 8px 0 0; line-height: 1.34; }
+.bb-paper .bb-next { margin-top: 2px; }
+/* A death: two men side by side, and what the house has by each. */
+.bb-gifts { list-style: none; margin: 0; padding: 0; }
+.bb-gifts li { padding: 6px 0; border-top: 1px solid var(--paper-rule); line-height: 1.32; }
+.bb-gifts li:first-child { border-top: 2px solid var(--paper-ink); }
+.bb-gifts b { display: block; }
+.bb-gifts span { color: var(--paper-soft); }
+.bb-paper .bb-death h3 { margin-bottom: 5px; }

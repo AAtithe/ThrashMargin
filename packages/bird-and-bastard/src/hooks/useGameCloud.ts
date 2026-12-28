@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { processAction } from '../sim/orders';
-import { isCurrentShape, migrateState } from '../sim/state';
 import { packState } from '../sim/pack';
 import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState, Setup } from '../sim/types';
-import type { SaveMeta } from './useGameLocal';
+import { SPOILT, readSave, type SaveMeta } from './useGameLocal';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 export const SESSION_EXPIRED =
@@ -119,9 +118,9 @@ export function useGameCloud() {
         setError(data.message ?? 'Failed to load the dale');
         return;
       }
-      const migrated = migrateState(data.state);
-      if (!isCurrentShape(migrated)) {
-        setError('That dale is from an older version of the game');
+      const migrated = readSave(data.state);
+      if (!migrated) {
+        setError(SPOILT);
         return;
       }
       saver.current?.reset(gameId, data.version);

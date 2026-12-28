@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
+import { SPOILT } from '../hooks/useGameLocal';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { clearToken, getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
@@ -10,6 +11,7 @@ import Dale, { type DaleHandle } from '../components/Dale';
 import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, LastPage, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/Family';
+import { Succession, headsRead, readHeads } from '../components/Succession';
 import { noteChapter } from '../hooks/chapterNote';
 import { CHAPTERS, questionOf } from '../sim/chapters';
 import { Advice, adviceFor } from '../components/Advice';
@@ -77,7 +79,8 @@ export default function GameScreen() {
         error={expired ? SIGN_IN_AGAIN : error}
         actions={expired
           ? <Button tone="primary" onClick={() => { clearToken(); navigate('/'); }}>Sign in again</Button>
-          : <><Button tone="primary" onClick={() => id && loadGame(id)}>Try again</Button><Button onClick={() => navigate('/')}>Back to your dales</Button></>}
+          : error === SPOILT ? <Button tone="primary" onClick={() => navigate('/')}>Back to your dales</Button>
+            : <><Button tone="primary" onClick={() => id && loadGame(id)}>Try again</Button><Button onClick={() => navigate('/')}>Back to your dales</Button></>}
       />
     );
   }
@@ -130,7 +133,13 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [closed, setClosed] = useState(false);
   const [read, setRead] = useState(0);
   const [again, setAgain] = useState(false);
-  const front = frontOf(state, { over: closed, read, told, again, account });
+  /** How many heads of the house the player has been told of: each death after that is told once. */
+  const [known, setKnown] = useState(() => headsRead(state));
+  const knows = (n: number) => { setKnown(n); readHeads(state.id, n); };
+  /** The panel of the manor opened at the family, so many times, from a page that spoke of it. */
+  const [manorAt, setManorAt] = useState(0);
+  const [passing, setPassing] = useState(false);
+  const front = frontOf(state, { over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
   const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' ? front : null;
   const [folded, setFolded] = useState<string | null>(null);
   const choice = front === 'pestilence' || front === 'question';
@@ -185,6 +194,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setCharted(false);
     if (GROUPS.some(g => g.id === id)) setGroup(id);
     setLevy(false);
+    setManorAt(0);
     setPanel(p => (p === id ? null : id));
   };
   const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); setPosting(false); }, []);
@@ -280,6 +290,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   useLayoutEffect(() => { if (choice && trouble) setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // The end that was put away was that one: carried on, the dale may yet have another.
   useEffect(() => { if (state.status === 'active') setClosed(false); }, [state.status]);
+  // A death waits, as the reeve does, until nobody is at the door.
+  useEffect(() => setPassing(!!trouble), [trouble]);
   // The reeve waits with his account until nobody is at the door.
   useEffect(() => { if (!trouble && lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount, trouble]);
   // The guided start stands aside for an alarm, and the clock is not held by a card nobody can see.
@@ -501,7 +513,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <BuildList state={state} group={panel!} pick={begin} />
             </section>
           )}
-          {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel state={state} act={act} /></section>}
+          {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel key={manorAt} first={manorAt ? 'family' : 'manor'} state={state} act={act} /></section>}
           {panel === 'valley' && state.realm && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} call={callMen} /></section>}
           {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} teach={trouble ? undefined : () => { stopAiming(); setPaused(false); setLesson(n => n + 1); }} /></section>}
           <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : placing && best !== null ? best : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} />
@@ -581,7 +593,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         )}
       </div>
 
-      {paged && <ChapterPage key={`${saga!.chapter}${front}`} state={state} again={front === 'again'} close={() => { if (front === 'again') { setAgain(false); return; } setRead(saga!.chapter); setPaused(false); }} />}
+      {paged && <ChapterPage key={`${saga!.chapter}${front}`} state={state} again={front === 'again'} close={() => { if (front === 'again') { setAgain(false); return; } setRead(saga!.chapter); setPaused(false); if (state.family) knows(state.family.heads.length); }} />}
+      {front === 'succession' && <Succession key={known} state={state} at={known} close={() => knows(known + 1)} family={() => { knows(known + 1); stopAiming(); setSheet(false); setCharted(false); setLevy(false); setPanel('manor'); setManorAt(n => n + 1); }} />}
       {front === 'question' && full && <ChapterQuestion key={saga!.ask!.id} state={state} give={id => act({ type: 'ANSWER', ask: saga!.ask!.id, choice: id })} fold={() => setFolded(waitingOn)} />}
       {front === 'pestilence' && full && (
         <QuestionCard
