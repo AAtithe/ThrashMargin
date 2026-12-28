@@ -522,6 +522,16 @@ in. You command your own companies and nobody else's.
 **Accepted when.** Every ending is reached by a scripted player at each difficulty, and all six with Open history on and off. Handing over is within five points over 150 seeds a field. Difficulty is in order on fields won. No field runs past twelve minutes at Normal, and none stands still for two with nobody able to say why. Any number of ticks at once equals the same ticks one by one, a save
 in the middle of a march or a field plays on the same, and every man and load that goes out is accounted for. A tick of the field takes under 2 ms at p99. The picture holds 30 frames a second with 24 companies on a laptop without a graphics card. Every page and the field itself fit a phone. The whole story still packs under 250 KB.
 
+**Corrected by the history check** (28 December 2026, `bird-and-bastard-history.md`), and in force over what is said above:
+
+- The road is about 185 miles, over the Leven and Kent sands. Six days on foot is impossible. They set out on **10 August**, twelve days as six pages of two, on a letter from Lathom of about the 1st (invented). The king had news of the landing only on the 11th: it meets your men on the road, about Preston.
+- **Richard's is the lawful side.** Cumberland was arrayed for him, and Sir William was proclaimed a traitor before the battle. The muster page and the choice of a cause say so. It is what makes the choice one.
+- "Attainted" cannot be known at Michaelmas. The ending keeps its key and is called **Excepted from the Pardon**: the pardon of 24 September covered Cumberland, eight men excepted; parliament attainted in November, and nobody from the north-west for this battle.
+- The king's van gives way, and whether Norfolk fell before the king rode or after is not known: the field may do either, and the words do not claim an order.
+- Northumberland behind the king is a choice, and the notes say it is disputed. So are the red coats, which are from a ballad.
+- Dumfries was burnt by horsemen and no fight is recorded; Millom's rising is recorded in one sentence, and you go for Hudleston against Kirkby and two Penningtons. Both fights are invented, and are said to be.
+- Lord Strange lives by delay and not by mercy.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |
