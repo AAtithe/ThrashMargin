@@ -23,6 +23,8 @@ const DEEP = 26;
 const RISE = 2.7;
 /** Pixels to a place where the light on the ground is kept (ground.ts). */
 const GRID = 16;
+/** Pixels along a side of the squares the sheep's paths are kept by. */
+const STEPS = 256;
 /** The seed of what grows wild. */
 export const SCRUB_SEED = 11;
 /**
@@ -163,21 +165,23 @@ export class Land {
     this.hedges.sort((a, b) => a.d - b.d);
   }
 
-  private trods: Path2D[] | null = null;
+  private trods: Map<number, Path2D> | null = null;
   /**
    * Sheep tread every bank into little steps that go round it on the level, and they tell a rise from flat ground sooner
-   * than any light does. Each is a line at one height, in short lengths, as it shows on the picture.
+   * than any light does. Each is a line at one height, in short lengths, as it shows on the picture; and they are kept by squares
+   * of the picture, for only a small piece of it is ever laid at once.
    */
-  steps(): Path2D[] {
-    if (this.trods) return this.trods;
-    const out: Path2D[] = [];
+  *steps(x0: number, y0: number, x1: number, y1: number): Generator<Path2D> {
+    const all = (this.trods ??= this.tread());
+    for (let j = Math.floor((y0 - 20) / STEPS); j * STEPS < y1 + 20; j++) for (let i = Math.floor((x0 - 20) / STEPS); i * STEPS < x1 + 20; i++) { const p = all.get(j * 256 + i); if (p) yield p; }
+  }
+  private tread(): Map<number, Path2D> {
+    const out = new Map<number, Path2D>();
     const s = 16;
     const [w, h] = [Math.floor(this.ground.w / s), Math.floor((this.ground.map.h * TY) / s)];
     const z = new Float32Array(w * h);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) z[j * w + i] = this.ground.heightAt(i * s, j * s) + (noise(i * 0.21, j * 0.21) - 0.5) * 5;
     for (let level = 9; level < 9 * RISE * 8; level += 14) {
-      const p = new Path2D();
-      let any = false;
       for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
         const c = [z[j * w + i], z[j * w + i + 1], z[(j + 1) * w + i + 1], z[(j + 1) * w + i]];
         const at: [number, number][] = [];
@@ -191,11 +195,14 @@ export class Land {
           const [x, y] = [[i + u, j], [i + 1, j + u], [i + 1 - u, j + 1], [i, j + 1 - u]][k];
           at.push([x * s, TOP + y * s - level]);
         }
-        if (at.length === 2) { any = true; p.moveTo(...at[0]); p.lineTo(...at[1]); }
+        if (at.length !== 2) continue;
+        const key = Math.floor(at[0][1] / STEPS) * 256 + Math.floor(at[0][0] / STEPS);
+        let p = out.get(key);
+        if (!p) out.set(key, (p = new Path2D()));
+        p.moveTo(...at[0]); p.lineTo(...at[1]);
       }
-      if (any) out.push(p);
     }
-    return (this.trods = out);
+    return out;
   }
 
   /** From paces to the flat of the picture, and back. */

@@ -8,6 +8,8 @@ const SIDE = 256;
 interface Tile { c: HTMLCanvasElement; g: CanvasRenderingContext2D; sign: string; used: number }
 
 export class Plates {
+  /** `solid`: what is laid covers all of its tile, so nothing need be mixed with what is under it, which is twice as quick. */
+  constructor(private readonly solid = false) {}
   private readonly tiles = new Map<string, Tile>();
   private readonly spare: Tile[] = [];
   private scale = 0;
@@ -31,7 +33,7 @@ export class Plates {
       let t = this.tiles.get(key);
       if (!t) {
         t = this.spare.pop();
-        if (!t) { const c = document.createElement('canvas'); c.width = c.height = SIDE; t = { c, g: c.getContext('2d')!, sign: '', used: 0 }; }
+        if (!t) { const c = document.createElement('canvas'); c.width = c.height = SIDE; t = { c, g: c.getContext('2d', { alpha: !this.solid })!, sign: '', used: 0 }; }
         t.sign = '-';
         this.tiles.set(key, t);
       }
@@ -47,6 +49,15 @@ export class Plates {
     }
     if (this.tiles.size > n * 1.3) for (const [k, t] of this.tiles) if (t.used < this.frame) { this.tiles.delete(k); this.spare.push(t); }
     while (this.spare.length > 12) empty(this.spare.pop()!);
+  }
+  /** Something more laid on what is there already, tile by tile, without any of it being painted again. Nothing is drawn on a tile unless `paint` is given a piece of the ground it touches. */
+  more(paint: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void): void {
+    const s = SIDE / this.scale;
+    for (const [key, t] of this.tiles) {
+      const [i, j] = key.split('/').map(Number);
+      t.g.setTransform(this.scale, 0, 0, this.scale, -i * SIDE, -j * SIDE);
+      paint(t.g, i * s, j * s, (i + 1) * s, (j + 1) * s);
+    }
   }
   /** Give the memory back. */
   clear(): void {

@@ -33,7 +33,7 @@ export const riding = (a: Armed, act: Act): boolean => a.arm === 'horse' && !a.f
 export const roomOf = (a: Armed, act: Act): Room => (act === 'fall' || act === 'lie' ? DOWN : riding(a, act) ? HORSE : FOOT);
 
 export interface FigureAsk { kit: Armed; act: Act; /** In sixteenths of a turn, as Company.face. */ face: number; season: Season; res: number; /** Points of a shadow to one of the figure: it is soft, and a half or less will do. */ soft: number }
-export interface Page { body: Painted; shade: Painted; /** Points to a cell, across and down. */ w: number; h: number; sw: number; sh: number; res: number; /** Points to a pixel of the world in the shadow. */ dim: number; room: Room; frames: number }
+export interface Page { body: Painted; shade: Painted; /** Points to a cell, across and down. */ w: number; h: number; sw: number; sh: number; res: number; /** Points to a pixel of the world in the shadow. */ dim: number; room: Room; frames: number; /** What of each cell has anything in it: left, top, right and foot, in points from its corner. For the figure and for his shadow, frame by frame and then man by man. Most of a cell is air, and laying air costs as much as laying iron. */ body4: Int16Array; shade4: Int16Array }
 
 /** The fifth part of each man's blows are parried, and the rest are his own way of striking. */
 const kindly = (id: number, want: number): number => { for (let n = 0; n < 60; n++) { const q = hash(n, id); if (want === 0 ? q < 0.4 : q > 0.5 && q < 0.75) return n; } return 0; };
@@ -84,7 +84,20 @@ export function paintFigures(a: FigureAsk, lend: Lend): { body: Pad; shade: Pad 
     d.save(); d.beginPath(); d.rect(i * sw, j * sh, sw, sh); d.clip(); d.setTransform(soft, 0, 0, soft, i * sw + Math.round(room.left * soft), j * sh + Math.round(room.top * soft)); castPerson(d, o); d.restore();
     g.save(); g.beginPath(); g.rect(i * w, j * h, w, h); g.clip(); g.setTransform(res, 0, 0, res, i * w + Math.round(room.half * res), j * h + Math.round(room.up * res)); person(g, o); g.restore();
   }
-  return { body: g.canvas as Pad, shade: d.canvas as Pad, w, h, sw, sh, res, dim: soft, room, frames: n };
+  const used = (c: Ctx, cw: number, ch: number): Int16Array => {
+    const out = new Int16Array(n * FACES * 4);
+    const W = cw * n;
+    const px = new Uint32Array(c.getImageData(0, 0, W, ch * FACES).data.buffer);
+    for (let j = 0; j < FACES; j++) for (let i = 0; i < n; i++) {
+      let [x0, y0, x1, y1] = [cw, ch, 0, 0];
+      for (let y = 0; y < ch; y++) { const row = (j * ch + y) * W + i * cw; for (let x = 0; x < cw; x++) if (px[row + x] >>> 24 > 3) { if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; if (y < y0) y0 = y; y1 = y + 1; } }
+      if (x1 <= x0) { x0 = y0 = 0; x1 = y1 = 1; }
+      out.set([x0, y0, x1, y1], (j * n + i) * 4);
+    }
+    return out;
+  };
+  const [body4, shade4] = [used(g, w, h), used(d, sw, sh)];
+  return { body4, shade4, body: g.canvas as Pad, shade: d.canvas as Pad, w, h, sw, sh, res, dim: soft, room, frames: n };
 }
 
 interface Kept { page: Page; used: number; act: Act; face: number }

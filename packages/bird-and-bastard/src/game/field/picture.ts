@@ -54,6 +54,8 @@ interface Thing { d: number; is: Is; b: Body | null; i: number }
 const FINEST = 2.6;
 /** Below this many pixels of the screen to one of the world, a company that is not at blows is drawn whole, from a picture of it made a few times a second. */
 const FAR = 0.62;
+/** The same where the machine is slow. */
+const NEARER = 1.05;
 /** Milliseconds such a picture lasts while they move. Those who stand keep theirs until something changes. */
 const LASTS = 62;
 interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number }
@@ -149,7 +151,7 @@ export class FieldPicture {
   }
 
   /** Let so much of the battle go by without drawing it, half a second or less at a time: the fallen and the trodden ground are then as they would have been. */
-  pass(f: Field, /** What is in the air stays there: for the last second or two before it is drawn. */ keep = false): void { this.happen(this.ranks.step(f, f.tick, false), this.ranks.t, () => keep); if (!keep) this.air.clear(); }
+  pass(f: Field, /** What is in the air stays there: for the last second or two before it is drawn. */ keep = false): void { this.happen(this.ranks.step(f, f.tick, false), this.ranks.t, () => keep); if (!keep) this.air.clear(); this.still.lie(this.ranks.downs, this.ranks.t); }
 
   draw(g: CanvasRenderingContext2D, f: Field, cam: View, w: number, h: number, dpr: number, clock: number, seconds: number, shown: FieldShown): void {
     const { land } = this;
@@ -157,6 +159,8 @@ export class FieldPicture {
     if (this.f && (f.id !== this.f.id || f.tick < this.tick)) { this.still.clean(); this.air.clear(); this.spray = []; }
     this.f = f;
     this.tick = f.tick;
+    this.keepUp(now);
+    this.still.slow = this.plain;
     const passed = this.seconds < 0 ? 0 : clamp(seconds - this.seconds, 0, 0.1);
     if (passed > 0) this.last = now;
     // Seconds that have stood for more than a slow frame mean that motion is off.
@@ -229,7 +233,7 @@ export class FieldPicture {
     this.about.hedges.forEach((on, i) => { const r = land.hedges[i]; if (on && seen(r.x, r.y, 45)) add(r.d, Is.Bush, null, i); });
     for (const b of this.ranks.bodies.values()) {
       if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
-      const whole = scale / dpr < FAR && !moving && b.c.state !== 'fight' && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
+      const whole = scale / dpr < (this.plain ? NEARER : FAR) && !moving && b.c.state !== 'fight' && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
       if (whole) add(b.men.reduce((m, o) => Math.max(m, o.y), 0) - 4, Is.Crowd, b, 0);
       else for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (seen(m.x, m.py, 45)) add(m.y, Is.Man, b, i); }
       if (b.kit.arm === 'gun') for (let i = 0; i < Math.ceil(b.men.length / CREW); i++) add(this.gunAt(b, i)[2], Is.Gun, b, i);
@@ -255,10 +259,14 @@ export class FieldPicture {
         if (!p) continue;
         const u = (q * big) / p.dim;
         const [x, y] = [m.x * q + ox - p.room.left * q * big, (m.py + m.deep * 0.4) * q + oy - p.room.top * q * big];
-        const [cx, cy] = [Math.min(m.frame, p.frames - 1) * p.sw, (m.id % FACES) * p.sh];
-        if (Math.abs(u - 1) < 0.006) s.drawImage(p.shade, cx, cy, p.sw, p.sh, Math.round(x), Math.round(y), p.sw, p.sh);
-        else s.drawImage(p.shade, cx, cy, p.sw, p.sh, x, y, p.sw * u, p.sh * u);
-        shaded(x, y, p.sw * u, p.sh * u);
+        const col = Math.min(m.frame, p.frames - 1);
+        const row = m.id % FACES;
+        const at = (row * p.frames + col) * 4;
+        const [x0, y0] = [p.shade4[at], p.shade4[at + 1]];
+        const [cw, ch] = [p.shade4[at + 2] - x0, p.shade4[at + 3] - y0];
+        if (Math.abs(u - 1) < 0.006) s.drawImage(p.shade, col * p.sw + x0, row * p.sh + y0, cw, ch, Math.round(x) + x0, Math.round(y) + y0, cw, ch);
+        else s.drawImage(p.shade, col * p.sw + x0, row * p.sh + y0, cw, ch, x + x0 * u, y + y0 * u, cw * u, ch * u);
+        shaded(x + x0 * u, y + y0 * u, cw * u, ch * u);
         continue;
       }
       if (o.is === Is.Crowd) {
@@ -299,12 +307,17 @@ export class FieldPicture {
         const p = pages[k];
         if (p) {
           const r = p.room;
-          const [cx, cy] = [Math.min(m.frame, p.frames - 1) * p.w, (m.id % FACES) * p.h];
+          const col = Math.min(m.frame, p.frames - 1);
+          const row = m.id % FACES;
+          const at = (row * p.frames + col) * 4;
+          const [x0, y0] = [p.body4[at], p.body4[at + 1]];
           // Up to the knee in it, what is under the water is not there to be seen.
-          const tall = m.deep > 0.3 ? Math.min(p.h, Math.ceil((r.up - m.deep + 1.2) * p.res)) : p.h;
+          const tall = Math.max(1, (m.deep > 0.3 ? Math.min(p.body4[at + 3], Math.ceil((r.up - m.deep + 1.2) * p.res)) : p.body4[at + 3]) - y0);
+          const wide = p.body4[at + 2] - x0;
+          const [cx, cy] = [col * p.w + x0, row * p.h + y0];
           const y = m.py + m.deep;
-          if (Math.abs(p.res - scale * big) < 0.0021) g.drawImage(p.body, cx, cy, p.w, tall, Math.round(m.x * scale - X) - Math.round(r.half * p.res), Math.round(y * scale - Y) - Math.round(r.up * p.res), p.w, tall);
-          else { const u = (scale * big) / p.res; g.drawImage(p.body, cx, cy, p.w, tall, m.x * scale - X - r.half * scale * big, y * scale - Y - r.up * scale * big, p.w * u, tall * u); }
+          if (Math.abs(p.res - scale * big) < 0.0021) g.drawImage(p.body, cx, cy, wide, tall, Math.round(m.x * scale - X) - Math.round(r.half * p.res) + x0, Math.round(y * scale - Y) - Math.round(r.up * p.res) + y0, wide, tall);
+          else { const u = (scale * big) / p.res; g.drawImage(p.body, cx, cy, wide, tall, m.x * scale - X - r.half * scale * big + x0 * u, y * scale - Y - r.up * scale * big + y0 * u, wide * u, tall * u); }
           if (m.deep > 1.5 && near) { world(); this.ripple(g, m, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
         }
         if (bearers.get(o.b!.id) === m.id) { world(); this.banner(g, f, o.b!, m.x, m.py + m.deep, scale / dpr, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
@@ -330,7 +343,7 @@ export class FieldPicture {
     this.air.low(g, t, seen, wind(seconds, (L + R) / 2, (T + B) / 2));
     for (let i = this.spray.length - 1; i >= 0; i--) { const p = this.spray[i]; const u = (t - p.at) / 0.7; if (u >= 1 || u < 0) this.spray.splice(i, 1); else if (seen(p.x, p.y)) drawSplash(g, p.x, p.y, u, 0.8, p.id); }
     this.air.high(g, t, seen, scale);
-    drawCloudShade(g, L, T, R, B, seconds, land.season);
+    if (!this.plain) drawCloudShade(g, L, T, R, B, seconds, land.season);
     for (const l of shown.lead ?? []) {
       const b = this.ranks.bodies.get(l.id);
       if (!b?.men.length) continue;
@@ -341,7 +354,7 @@ export class FieldPicture {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (f.marks.rain) rain(g, w, h, seconds, 0.7);
     else if (land.season === 3) drawWeather(g, w, h, seconds, 3, 0.35);
-    drawLight(g, w, h, land.season, seconds, 0.4, true);
+    if (!this.plain) drawLight(g, w, h, land.season, seconds, 0.4, true);
     this.plates(g, f, shown, L, T, scale / dpr, w, h, dpr, now, quiet);
     this.hands.turn();
     this.frame++;
@@ -390,7 +403,7 @@ export class FieldPicture {
     for (const m of b.men) { if (m.v > 0.5 || (m.act !== 'stand' && m.act !== 'brace')) stir = true; sum = (sum * 31 + m.id + Math.round(m.x) * 7 + Math.round(m.y) * 13 + m.face) % 1000003; }
     const key = stir ? `${res}/${b.men.length}` : `${res}/${sum}/${b.men[0].act}`;
     if (c) c.used = this.frame;
-    if (c && c.key === key && (!stir || now - c.at < LASTS)) return c;
+    if (c && c.key === key && (!stir || now - c.at < (this.plain ? LASTS * 1.8 : LASTS))) return c;
     const pages: Page[] = [];
     for (const m of b.men) { const p = this.figures.get(b.kit, m.act, m.face, res); if (!p || p.res !== res) return c && c.key.startsWith(`${res}/`) ? c : null; pages.push(p); }
     if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame }));
@@ -430,6 +443,22 @@ export class FieldPicture {
     settle(land.hedges, about.hedges);
   }
   private stirs = false;
+  /** The machine cannot keep up: cloud shadow and the dusk at the edge are left out, which are the whole screen gone over twice for very little, and a company is drawn as one from nearer to. */
+  plain = false;
+  private gaps: number[] = [];
+  private drawn = 0;
+  private quick = 0;
+  /** Judged by the time from one frame to the next, over a second or so. It comes down soon and goes back late. */
+  private keepUp(now: number): void {
+    const gap = now - this.drawn;
+    this.drawn = now;
+    if (gap > 1200 || !this.whole) { this.gaps = []; return; }
+    this.gaps.push(gap);
+    if (this.gaps.length < 8 || this.gaps.reduce((a, b) => a + b, 0) < 900) return;
+    const mid = this.gaps.sort((a, b) => a - b)[this.gaps.length >> 1];
+    this.gaps = [];
+    if (mid > 30) { this.plain = true; this.quick = 0; } else if (this.plain && mid < 19 && ++this.quick > 12) { this.plain = false; this.quick = -24; } else if (mid >= 19) this.quick = Math.min(0, this.quick);
+  }
   private readonly crowds = new Map<number, Crowd>();
   private frame = 0;
 

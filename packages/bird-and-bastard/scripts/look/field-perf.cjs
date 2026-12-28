@@ -26,12 +26,13 @@ const rank = (a, q) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length 
       if (AS[as].hasTouch) await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(opt('slow', 4)) });
       await page.goto(`${server.resolvedUrls.local[0]}scripts/look/field.html?field=${opt('field', 'bosworth')}&hand=1&play=1&see=${see}&tick=${tick}&own=bill:60,bow:60,bill:60,horse:60,arms:60`);
       await page.waitForFunction(() => document.title === 'ok', null, { timeout: 90000 }).catch(() => console.log('never ready'));
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(Number(opt('settle', 7000)));
       const events = [];
       cdp.on('Tracing.dataCollected', e => events.push(...e.value.filter(q => q.name === 'RunTask' || q.name === 'FireAnimationFrame')));
       await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', excludedCategories: ['*'], includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline'] } });
       if (args.includes('--why')) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await cdp.send('Profiler.start'); }
       await page.waitForTimeout(6000);
+      const how = await page.evaluate(() => `${document.getElementById('c').width / innerWidth} points, ${window.__field.p.plain ? 'plain' : 'full'}`);
       const profile = args.includes('--why') ? (await cdp.send('Profiler.stop')).profile : null;
       const told = new Promise(r => cdp.once('Tracing.tracingComplete', r));
       await cdp.send('Tracing.end');
@@ -42,7 +43,7 @@ const rank = (a, q) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length 
       const cost = events.filter(e => e.name === 'RunTask' && `${e.pid}/${e.tid}` === main && at.some(t => t >= e.ts && t < e.ts + e.dur)).map(e => (e.tdur ?? e.dur) / 1000).sort((a, b) => a - b);
       const work = drew.map(e => (e.tdur ?? e.dur ?? 0) / 1000).sort((a, b) => a - b);
       const gap = at.slice(1).map((t, i) => (t - at[i]) / 1000).sort((a, b) => a - b);
-      console.log(`${as} | ${see} from ${tick} | ${Math.round(1000 / (gap.reduce((a, b) => a + b, 0) / gap.length))} a second | work p50 ${rank(work, 0.5).toFixed(1)} p95 ${rank(work, 0.95).toFixed(1)} | frame p50 ${rank(cost, 0.5).toFixed(1)} p95 ${rank(cost, 0.95).toFixed(1)} ms | gap p50 ${rank(gap, 0.5).toFixed(1)} p95 ${rank(gap, 0.95).toFixed(1)}`);
+      console.log(`${as} | ${see} from ${tick} | ${Math.round(1000 / (gap.reduce((a, b) => a + b, 0) / gap.length))} a second | work p50 ${rank(work, 0.5).toFixed(1)} p95 ${rank(work, 0.95).toFixed(1)} | frame p50 ${rank(cost, 0.5).toFixed(1)} p95 ${rank(cost, 0.95).toFixed(1)} ms | ${how} | load ${require('os').loadavg()[0].toFixed(1)} | gap p50 ${rank(gap, 0.5).toFixed(1)} p95 ${rank(gap, 0.95).toFixed(1)}`);
       if (profile) {
         const self = new Map();
         const node = new Map(profile.nodes.map(n => [n.id, n]));
