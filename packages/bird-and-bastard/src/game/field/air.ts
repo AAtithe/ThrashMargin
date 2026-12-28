@@ -27,11 +27,11 @@ export class Air {
     const g = this.land.ground;
     this.shafts.push({ x0: x, y0: y, z0: g.heightAt(x, y) + 19, x1: to[0], y1: to[1], z1: g.heightAt(to[0], to[1]), at: t, long: 1.35 + (this.n % 7) * 0.05, top: Math.min(150, 14 + far * 0.2), id: this.n++ });
   }
-  dust(x: number, y: number, t: number, k = 1, long = 1.5): void { if (this.puffs.length < 90) this.puffs.push({ x, y, at: t, long, k, id: this.n++, kind: 'dust', dx: 0, dy: 0 }); }
+  dust(x: number, y: number, t: number, k = 1, long = 1.5): void { if (this.puffs.length < 110) this.puffs.push({ x, y, at: t, long, k, id: this.n++, kind: 'dust', dx: 0, dy: 0 }); }
   gun(x: number, y: number, a: number, t: number): void {
     const [dx, dy] = [Math.cos(a), Math.sin(a)];
     this.puffs.push({ x: x + dx * 26, y: y + dy * 26, at: t, long: 0.16, k: 1, id: this.n++, kind: 'flash', dx, dy });
-    for (let i = 0; i < 9; i++) this.puffs.push({ x: x + dx * (24 + i * 7), y: y + dy * (24 + i * 7), at: t + i * 0.02, long: 4.5 + hash(this.n, 3) * 3.5, k: 0.8 + hash(this.n, 5) * 0.7, id: this.n++, kind: 'smoke', dx: dx * (1 - i / 10), dy: dy * (1 - i / 10) });
+    for (let i = 0; i < 18; i++) this.puffs.push({ x: x + dx * (14 + i * 6), y: y + dy * (14 + i * 6) + (hash(this.n, 9) - 0.5) * 12, at: t + i * 0.02, long: 6 + hash(this.n, 3) * 5, k: 1.1 + hash(this.n, 5) * 0.9, id: this.n++, kind: 'smoke', dx: dx * (1 - i / 10), dy: dy * (1 - i / 10) });
   }
 
   /** What lies low, under the arrows: dust and smoke. */
@@ -51,9 +51,9 @@ export class Air {
         g.fillStyle = m; g.fillRect(p.x - r * 2, py - 9 - r * 2, r * 4, r * 4);
       } else {
         const out = 1 - (1 - Math.min(1, u * 3)) ** 3;
-        const r = (6 + 27 * Math.pow(u, 0.55)) * p.k;
-        g.globalAlpha = clamp(u * 12) * (1 - u) ** 1.35 * 0.85;
-        g.drawImage(puff(p.id % 9, 'smoke'), p.x + p.dx * 26 * out + u * wind * 70 - r, py - 9 + p.dy * 20 * out - u * 26 - r, r * 2, r * 1.8);
+        const r = (9 + 34 * Math.pow(u, 0.5)) * p.k;
+        g.globalAlpha = clamp(u * 12) * (1 - u) ** 1.1 * 0.95;
+        g.drawImage(puff(p.id % 9, 'smoke'), p.x + p.dx * 12 * out + u * wind * 70 - r, py - 9 + p.dy * 10 * out - u * 26 - r, r * 2, r * 1.8);
         g.globalAlpha = 1;
       }
     }
@@ -78,7 +78,7 @@ export class Air {
       const q = at(Math.min(1, u + 0.03));
       const [dx, dy] = [q[0] - x, q[1] - y - (q[2] - z)];
       const m = Math.hypot(dx, dy) || 1;
-      const n = 9.5;
+      const n = 12;
       lines.push([x, py, (dx / m) * n, (dy / m) * n]);
       const gy = this.land.high(x, y);
       const h = Math.max(0, py < gy ? (gy - py) * 0.6 : 0);
@@ -88,7 +88,7 @@ export class Air {
     const w = Math.max(1, 0.75 / scale);
     g.lineCap = 'butt';
     g.strokeStyle = 'rgba(8,12,16,.3)'; g.lineWidth = w; g.stroke();
-    for (const [c, k, from, to] of [['#35281a', 1.25, 0, 1], ['#dcc99f', 0.55, 0, 0.72], ['#f6f3ea', 1.5, 0.72, 1]] as const) {
+    for (const [c, k, from, to] of [['#2a1f13', 1.5, 0, 1], ['#e6d3a4', 0.7, 0.1, 0.74], ['#f6f3ea', 1.6, 0.76, 1]] as const) {
       g.strokeStyle = c; g.lineWidth = w * k; g.beginPath();
       for (const [x, y, dx, dy] of lines) { g.moveTo(x - dx * from, y - dy * from); g.lineTo(x - dx * to, y - dy * to); }
       g.stroke();

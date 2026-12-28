@@ -48,10 +48,15 @@ export interface FieldShown {
 export interface View { x: number; y: number; z: number }
 
 /** What a thing on the field is, for the drawing of it. */
-const enum Is { Man, Tree, Bush, Fallen, Horse, Gun }
+const enum Is { Man, Tree, Bush, Fallen, Horse, Gun, Crowd }
 interface Thing { d: number; is: Is; b: Body | null; i: number }
 /** The most points to a pixel of the world a figure is painted at. Closer than that he is let grow a little soft: a page of him would weigh too much. */
 const FINEST = 2.6;
+/** Below this many pixels of the screen to one of the world, a company that is not at blows is drawn whole, from a picture of it made a few times a second. */
+const FAR = 0.62;
+/** Milliseconds such a picture lasts while they move. Those who stand keep theirs until something changes. */
+const LASTS = 62;
+interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number }
 /** Points along a side of a square of the shadow layer. A whole number of the screen's at every size, so that no join shows. */
 const BIT = 68;
 
@@ -99,9 +104,9 @@ export class FieldPicture {
     this.ranks = new Ranks(this.land);
     this.air = new Air(this.land, this.still);
   }
-  close(): void { this.still.close(); this.sprites.close(); this.figures.clear(); this.tags.clear(); this.hands.close(); this.shadow.width = this.shadow.height = 0; }
+  close(): void { for (const c of this.crowds.values()) c.body.width = c.shade.width = 0; this.crowds.clear(); this.still.close(); this.sprites.close(); this.figures.clear(); this.tags.clear(); this.hands.close(); this.shadow.width = this.shadow.height = 0; }
   /** Every picture thrown away and made again: the browser has lost what was on them. */
-  afresh(): void { kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
+  afresh(): void { this.crowds.clear(); kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
   /** Nothing of the ground or the men is wanting. */
   get whole(): boolean { return this.still.lacking + this.figures.lacking + this.sprites.lacking === 0; }
   /** And nothing is still to be made finer. */
@@ -144,7 +149,7 @@ export class FieldPicture {
   }
 
   /** Let so much of the battle go by without drawing it, half a second or less at a time: the fallen and the trodden ground are then as they would have been. */
-  pass(f: Field): void { this.happen(this.ranks.step(f, f.tick, false), this.ranks.t, () => false); this.air.clear(); }
+  pass(f: Field, /** What is in the air stays there: for the last second or two before it is drawn. */ keep = false): void { this.happen(this.ranks.step(f, f.tick, false), this.ranks.t, () => keep); if (!keep) this.air.clear(); }
 
   draw(g: CanvasRenderingContext2D, f: Field, cam: View, w: number, h: number, dpr: number, clock: number, seconds: number, shown: FieldShown): void {
     const { land } = this;
@@ -180,7 +185,7 @@ export class FieldPicture {
     world();
     facing(g.canvas, scale, X, Y);
     g.globalAlpha = 1;
-    g.fillStyle = land.season === 3 ? '#c4cdd1' : '#5c6c3a';
+    g.fillStyle = land.season === 3 ? '#c4cdd1' : '#a9b4ba';
     g.fillRect(L, T, R - L, B - T);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'low';
@@ -205,7 +210,7 @@ export class FieldPicture {
     this.still.draw(g, scale, X, Y, moving, small, res, big, this.ranks.downs, t);
     world();
     if (land.wet) drawWater(g, land.ground, L, T, R, B, seconds, land.season);
-    this.marked(g, f, shown, scale, seconds);
+    this.marked(g, f, shown, scale / dpr, seconds);
 
     // Shadows go on a layer of their own and are laid down together, so that no two make a darker one.
     const s = this.shadow.getContext('2d')!;
@@ -224,7 +229,9 @@ export class FieldPicture {
     this.about.hedges.forEach((on, i) => { const r = land.hedges[i]; if (on && seen(r.x, r.y, 45)) add(r.d, Is.Bush, null, i); });
     for (const b of this.ranks.bodies.values()) {
       if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
-      for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (seen(m.x, m.py, 45)) add(m.y, Is.Man, b, i); }
+      const whole = scale / dpr < FAR && !moving && b.c.state !== 'fight' && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
+      if (whole) add(b.men.reduce((m, o) => Math.max(m, o.y), 0) - 4, Is.Crowd, b, 0);
+      else for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (seen(m.x, m.py, 45)) add(m.y, Is.Man, b, i); }
       if (b.kit.arm === 'gun') for (let i = 0; i < Math.ceil(b.men.length / CREW); i++) add(this.gunAt(b, i)[2], Is.Gun, b, i);
     }
     this.ranks.downs.forEach((d, i) => { if (!d.laid) add(d.y - 2, Is.Fallen, null, i); });
@@ -252,6 +259,13 @@ export class FieldPicture {
         if (Math.abs(u - 1) < 0.006) s.drawImage(p.shade, cx, cy, p.sw, p.sh, Math.round(x), Math.round(y), p.sw, p.sh);
         else s.drawImage(p.shade, cx, cy, p.sw, p.sh, x, y, p.sw * u, p.sh * u);
         shaded(x, y, p.sw * u, p.sh * u);
+        continue;
+      }
+      if (o.is === Is.Crowd) {
+        const c = this.crowds.get(o.b!.id)!;
+        const [x, y] = [Math.round(c.sx + (o.b!.x - c.x) * q + ox), Math.round(c.sy + (o.b!.y - c.y) * q + oy)];
+        s.drawImage(c.shade, x, y);
+        shaded(x, y, c.shade.width, c.shade.height);
         continue;
       }
       s.setTransform(q, 0, 0, q, ox, oy);
@@ -296,6 +310,14 @@ export class FieldPicture {
         if (bearers.get(o.b!.id) === m.id) { world(); this.banner(g, f, o.b!, m.x, m.py + m.deep, scale / dpr, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
         continue;
       }
+      if (o.is === Is.Crowd) {
+        const b = o.b!;
+        const c = this.crowds.get(b.id)!;
+        g.drawImage(c.body, Math.round(c.bx + (b.x - c.x) * scale - X), Math.round(c.by + (b.y - c.y) * scale - Y));
+        const m = b.men.find(k => k.id === bearers.get(b.id));
+        if (m) { world(); this.banner(g, f, b, m.x, m.py + m.deep, scale / dpr, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
+        continue;
+      }
       world();
       if (o.is === Is.Tree) { const r = land.trees[o.i]; const p = tree(o.i); if (p) { if (near && !quiet) drawSwaying(g, p.body, r.x, r.y, p.bw, p.up, p.bh, r.k, treeLean(r.kind, seconds, r.x, r.y, o.i)); else lay(g, p, r.x, r.y, r.k); } }
       else if (o.is === Is.Bush) { const r = land.hedges[o.i]; const p = bush(o.i); if (p) lay(g, p, r.x, r.y, r.k); }
@@ -313,8 +335,8 @@ export class FieldPicture {
       const b = this.ranks.bodies.get(l.id);
       if (!b?.men.length) continue;
       const e = l.foe !== undefined ? this.ranks.bodies.get(l.foe) : undefined;
-      if (e) way(g, land, [b.x, b.y], [e.x, e.y], scale, GOLD, !!l.hot, seconds * 14);
-      else this.leads(g, b, land.flat(l.x / 10, l.y / 10), !!l.hot, scale, seconds, false);
+      if (e) way(g, land, [b.x, b.y], [e.x, e.y], scale / dpr, GOLD, !!l.hot, seconds * 14);
+      else this.leads(g, b, land.flat(l.x / 10, l.y / 10), !!l.hot, scale / dpr, seconds, false);
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (f.marks.rain) rain(g, w, h, seconds, 0.7);
@@ -322,6 +344,8 @@ export class FieldPicture {
     drawLight(g, w, h, land.season, seconds, 0.4, true);
     this.plates(g, f, shown, L, T, scale / dpr, w, h, dpr, now, quiet);
     this.hands.turn();
+    this.frame++;
+    for (const [id, c] of this.crowds) if (c.used < this.frame - 60) { c.body.width = c.shade.width = 0; this.crowds.delete(id); }
     this.heard?.(this.ranks.events, this.ranks.bodies.values(), { x: (L + R) / 2, y: (T + B) / 2, reach: (R - L) / 2 }, gone);
   }
 
@@ -354,6 +378,43 @@ export class FieldPicture {
     }
   }
 
+  /**
+   * A whole company on a picture of its own, or null while its figures are still being painted. From far off nobody can
+   * tell whether a leg has moved in the last sixteenth of a second, and an army of a thousand is laid down in twenty strokes.
+   */
+  private crowd(b: Body, scale: number, q: number, now: number): Crowd | null {
+    const { res, big } = this;
+    let c = this.crowds.get(b.id);
+    let stir = false;
+    let sum = b.men.length;
+    for (const m of b.men) { if (m.v > 0.5 || (m.act !== 'stand' && m.act !== 'brace')) stir = true; sum = (sum * 31 + m.id + Math.round(m.x) * 7 + Math.round(m.y) * 13 + m.face) % 1000003; }
+    const key = stir ? `${res}/${b.men.length}` : `${res}/${sum}/${b.men[0].act}`;
+    if (c) c.used = this.frame;
+    if (c && c.key === key && (!stir || now - c.at < LASTS)) return c;
+    const pages: Page[] = [];
+    for (const m of b.men) { const p = this.figures.get(b.kit, m.act, m.face, res); if (!p || p.res !== res) return c && c.key.startsWith(`${res}/`) ? c : null; pages.push(p); }
+    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame }));
+    const r = pages[0].room;
+    const [l, t, e, k] = [b.box[0], b.box[1], b.box[2], b.box[3]];
+    c.bx = Math.floor((l - r.half * big) * scale) - 2; c.by = Math.floor((t - r.up * big) * scale) - 2;
+    c.sx = Math.floor((l - r.left * big) * q) - 2; c.sy = Math.floor((t - r.top * big) * q) - 2;
+    const size = (o: HTMLCanvasElement, w: number, h: number) => { if (o.width < w || o.height < h || o.width > w * 2 + 40) { o.width = w; o.height = h; } else o.getContext('2d')!.clearRect(0, 0, o.width, o.height); return o.getContext('2d')!; };
+    const g = size(c.body, Math.ceil((e + r.half * big) * scale) - c.bx + 4, Math.ceil((k + r.low * big + 6) * scale) - c.by + 4);
+    const s = size(c.shade, Math.ceil((e + r.right * big) * q) - c.sx + 4, Math.ceil((k + r.foot * big + 6) * q) - c.sy + 4);
+    const order = b.men.map((_, i) => i).sort((i, j) => b.men[i].y - b.men[j].y);
+    for (const i of order) {
+      const m = b.men[i];
+      const p = pages[i];
+      const at = Math.min(m.frame, p.frames - 1);
+      const row = m.id % FACES;
+      s.drawImage(p.shade, at * p.sw, row * p.sh, p.sw, p.sh, Math.round((m.x - r.left * big) * q) - c.sx, Math.round((m.py + m.deep * 0.4 - r.top * big) * q) - c.sy, p.sw, p.sh);
+      const tall = m.deep > 0.3 ? Math.min(p.h, Math.ceil((r.up - m.deep + 1.2) * p.res)) : p.h;
+      g.drawImage(p.body, at * p.w, row * p.h, p.w, tall, Math.round(m.x * scale) - Math.round(r.half * p.res) - c.bx, Math.round((m.py + m.deep) * scale) - Math.round(r.up * p.res) - c.by, p.w, tall);
+    }
+    c.key = key; c.at = now + (b.id % 5) * 3; c.x = b.x; c.y = b.y;
+    return c;
+  }
+
   /** Settle, now and then, which trees have anybody about them. Close to, all of them are drawn afresh, for they stir in the wind. */
   private sort(now: number, all: boolean): void {
     const { about, land } = this;
@@ -369,6 +430,8 @@ export class FieldPicture {
     settle(land.hedges, about.hedges);
   }
   private stirs = false;
+  private readonly crowds = new Map<number, Crowd>();
+  private frame = 0;
 
   // --------------------------------------------------------------------------------------------------- what stands there
 

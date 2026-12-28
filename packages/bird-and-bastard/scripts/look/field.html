@@ -21,7 +21,7 @@ if (q.get('cause')) order({ do: 'cause', side: +q.get('cause') });
 if (q.get('hand')) f.handed = true;
 const end = q.get('file') ? 0 : +get('tick', 0);
 p.pass(f);
-while (f.tick < end && f.won === null) { f = copyField(f); fight(f, Math.min(5, end - f.tick)); p.pass(f); }
+while (f.tick < end && f.won === null) { f = copyField(f); fight(f, Math.min(f.tick < end - 50 ? 5 : 1, end - f.tick)); p.pass(f, f.tick > end - 50); }
 c.width = innerWidth * dpr; c.height = innerHeight * dpr;
 const [W, H] = [innerWidth, innerHeight];
 const about = list => { const b = list.map(x => p.bounds(x.id)).filter(Boolean); const [l, t, r, k] = [Math.min(...b.map(x => x[0])) - 16, Math.min(...b.map(x => x[1])) - 22, Math.max(...b.map(x => x[2])) + 16, Math.max(...b.map(x => x[3])) + 14]; const z = Math.max(W / p.w, Math.min(9, W / (r - l), H / (k - t))); return { x: (l + r) / 2 - W / 2 / z, y: (t + k) / 2 - H / 2 / z, z }; };

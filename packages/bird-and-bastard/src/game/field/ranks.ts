@@ -7,7 +7,7 @@
  * Measures are pixels of the flat (land.ts) and seconds of the battle, which stand still while time is stopped.
  */
 import { FILE, LOOSE, RANK, RELEASE } from '../../sim/battle';
-import type { Company, Field } from '../../sim/types';
+import type { Company, CompanyState, Field } from '../../sim/types';
 import type { Armed } from '../arms';
 import { hash } from '../people';
 import { kitKey, kitOf } from './dress';
@@ -57,6 +57,8 @@ export interface Body {
   box: [number, number, number, number];
   /** The last time a volley or a gun of theirs was let go. */
   fired: number;
+  /** What they are seen to be doing, and since when they have been said to do something else: nobody takes up a bow and puts it down again five times in as many seconds. */
+  doing: CompanyState; other: number;
 }
 export interface Down { x: number; y: number; id: number; at: number; kit: Armed; key: string; face: number; v: number; /** Lies in what lies there: not yet laid on the ground for good. */ laid: boolean }
 /** Something that has just happened, for the air (air.ts) and the ear (noise.ts). */
@@ -131,7 +133,7 @@ export class Ranks {
     if (!b) {
       if (c.state === 'gone') return;
       const kit = kitOf(f, c);
-      b = { id: c.id, c, kit, key: kitKey(kit), x, y, a: face, v: 0, men: [], files: c.files, next: 0, broke: c.state === 'rout' ? t - 6 : -1, met: -99, seen: 0, box: [0, 0, 0, 0], fired: -1 };
+      b = { id: c.id, c, kit, key: kitKey(kit), x, y, a: face, v: 0, men: [], files: c.files, next: 0, broke: c.state === 'rout' ? t - 6 : -1, met: -99, seen: 0, box: [0, 0, 0, 0], fired: -1, doing: c.state, other: -1 };
       this.bodies.set(c.id, b);
     }
     b.seen = this.frame;
@@ -140,6 +142,10 @@ export class Ranks {
     if (c.state === 'rout' && was.state !== 'rout') { b.broke = t; this.events.push({ t: 'break', x, y }); }
     if (c.state !== 'rout' && c.state !== 'gone') b.broke = -1;
     if (c.state === 'fight' && was.state !== 'fight' && t - b.met > 4) { b.met = t; this.events.push({ t: 'meet', x, y, a: face, wide: (c.files * FILE[c.arm] * PX) / 10, horse: c.arm === 'horse' }); }
+    if (c.state === b.doing) b.other = -1;
+    else if (b.other < 0) b.other = t;
+    if (c.state !== b.doing && (still || t - b.other > 0.55 || c.state === 'fight' || c.state === 'rout' || c.state === 'gone' || c.state === 'run')) { b.doing = c.state; b.other = -1; }
+    const doing = b.doing;
     // The front swings round and is not turned like a page.
     const swing = Math.atan2(Math.sin(face - b.a), Math.cos(face - b.a));
     const about = Math.abs(swing) > 1.9 && !still;
@@ -171,12 +177,13 @@ export class Ranks {
     const [fx, fy] = foe ? [foe.x - Math.cos(foe.a) * 14, foe.y - Math.sin(foe.a) * 14] : [0, 0];
     const box: [number, number, number, number] = [1e9, 1e9, -1e9, -1e9];
     const crowd = c.arm === 'gun';
+    const wary = !moving && !crowd && c.order.do !== 'reserve' && doing === 'stand' && this.pressed(f, b);
     for (let i = 0; i < n; i++) {
       const m = b.men[i];
       const rank = crowd ? 0 : Math.floor(i / files);
       const row = crowd ? 0 : Math.min(files, n - rank * files);
       const file = (i % files) - (row - 1) / 2;
-      const loose = c.arm === 'arms' ? 1.6 : c.arm === 'horse' ? 5 : 3.6;
+      const loose = c.arm === 'arms' ? 2.6 : c.arm === 'horse' ? 6.5 : 6;
       let back = rank * deep + (hash(m.id, 1) - 0.5) * loose;
       let side = file * wide + (hash(m.id, 2) - 0.5) * loose;
       let act: Act = moving ? (running ? (c.order.do === 'charge' || c.state === 'run' ? 'charge' : 'run') : 'march') : 'stand';
@@ -189,7 +196,7 @@ export class Ranks {
         const [fw, rt, does] = CREWED[i % CREW];
         const s = (g - (guns - 1) / 2) * 52;
         back = -fw + 8; side = s + rt;
-        if (!moving) act = c.state === 'loose' && does === 'march' ? 'brace' : does === 'march' ? 'stand' : does;
+        if (!moving) act = doing === 'loose' && does === 'march' ? 'brace' : does === 'march' ? 'stand' : does;
       }
       if (broken) {
         // Every man for himself: they spread as they go, and no two keep the same pace.
@@ -199,7 +206,7 @@ export class Ranks {
         side = side * (1 + wild * 0.5) + (m.way + (hash(m.id, 9) - 0.5)) * 62 * wild + Math.sin(t * 0.9 + m.id) * 5 * wild;
         act = 'flee';
         look = b.a + m.way * 0.35 + Math.sin(t * 0.8 + m.id * 1.7) * 0.2;
-      } else if (c.state === 'fight') {
+      } else if (doing === 'fight') {
         act = rank < 1 ? 'strike' : 'brace';
         // The line gives and takes; the front of it is never straight for long.
         const push = Math.sin(t * 0.8 + file * 0.6 + c.id) * 3 + Math.sin(t * 2.3 + m.id) * 1.4;
@@ -215,10 +222,10 @@ export class Ranks {
             if (d < edge) { look = Math.atan2(dy, dx); act = 'strike'; } else act = 'brace';
           } else if (rank < 2) look = b.a + clamp(Math.atan2(Math.sin(Math.atan2(dy, dx) - b.a), Math.cos(Math.atan2(dy, dx) - b.a)), -0.5, 0.5) * 0.6;
         }
-      } else if (c.state === 'loose' && !crowd) {
+      } else if (doing === 'loose' && !crowd) {
         act = c.arm === 'bow' ? 'loose' : c.arm === 'horse' ? 'stand' : 'brace';
         if (foe) look = Math.atan2(foe.y - b.y, foe.x - b.x);
-      } else if (!moving && !crowd && c.order.do !== 'reserve' && this.pressed(f, b)) act = 'brace';
+      } else if (wary) act = 'brace';
       tx = b.x - ux * back - uy * side;
       ty = b.y - uy * back + ux * side;
 
@@ -253,7 +260,7 @@ export class Ranks {
       if (m.py > box[3]) box[3] = m.py;
     }
     b.box = box;
-    if (crowd && c.state === 'loose' && !still && dt > 0) {
+    if (crowd && doing === 'loose' && !still && dt > 0) {
       // Each gun in its turn; a gun is a long while loading.
       const guns = Math.ceil(n / CREW);
       // They go off one after another, about the moment the rules have them fire.

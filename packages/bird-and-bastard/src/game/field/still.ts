@@ -43,7 +43,7 @@ export class Still {
   growth: { ready: number; draw: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void } | null = null;
 
   constructor(private readonly land: Land, private readonly hands: Hands, private readonly figures: Figures) {
-    this.seed = `field/${land.plan.id}`;
+    this.seed = `field/${land.plan.id}/${land.plan.title}`;
     lend(this.seed, 'dale', land.ground);
     hands.lend(this.seed, 'dale', land.ground);
     this.store = new GroundStore(land.ground, this.seed, 'dale', hands);

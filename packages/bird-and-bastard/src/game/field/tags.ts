@@ -184,11 +184,14 @@ export class Tags {
           if (best) break;
         }
         if (!best) {
-          // No room near it at all: up the screen, a step at a time, with a line down to them.
+          // No room close by: the nearest there is, with a line to them. Where even that is far off, their banner has to do, unless they are yours.
           const q = this.face(a, false, dpr);
           const [w, h] = [q.w - 10, q.h - 10];
-          const x = Math.max(keep[0] + 3, Math.min(keep[2] - w - 3, mid - w / 2));
-          for (let k = 0; k < 16 && !best; k++) for (const d of [1, -1]) { const y = d > 0 ? t - h - 8 - k * (h + 3) : b + 10 + k * (h + 3); if (y > keep[1] && y + h < keep[3] && !hits(x, y, w, h)) { best = { x, y, w, h, full: false, way: 0 }; break; } }
+          for (let far = 46; far < (a.whose === 'yours' || prime ? 320 : 120) && !best; far += 18) for (let k = 0; k < 14; k++) {
+            const u = -Math.PI / 2 + ((k + 1) >> 1) * (k % 2 ? 1 : -1) * 0.449;
+            const [x, y] = [mid - w / 2 + Math.cos(u) * far * 1.25, (t + b) / 2 - h / 2 + Math.sin(u) * far];
+            if (x > keep[0] && x + w < keep[2] && y > keep[1] && y + h < keep[3] && !hits(x, y, w, h)) { best = { x, y, w, h, full: false, way: 0 }; break; }
+          }
         }
         if (!best) { this.spots.delete(a.id); continue; }
         if (!s) this.spots.set(a.id, (s = { id: a.id, ...best, seen: 0, born: now, ax: 0, ay: 0 }));

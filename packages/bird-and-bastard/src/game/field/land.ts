@@ -17,6 +17,8 @@ import { WET, type Line } from '../ways';
 export const PX = TX / CELL;
 /** Squares of ground beyond the edge of the field, so that the picture never ends where the field does. */
 const PAD = 7;
+/** More of it above and below, for a phone held upright sees a wide field in a narrow band. */
+const DEEP = 26;
 /** Units of the dale's height for one of the field's. A rise the rules call 9 stands as tall as a house and a half. */
 const RISE = 2.7;
 /** Pixels to a place where the light on the ground is kept (ground.ts). */
@@ -39,7 +41,19 @@ export const SEASON: Record<FieldId, Season> = { millom: 3, solway: 0, bosworth:
 export interface Tree { x: number; y: number; d: number; kind: TreeKind; v: number; k: number }
 export interface Bush { x: number; y: number; d: number; kind: ScrubKind; v: number; k: number }
 
+/** Ground that is not a field's: a length of the road there (road.ts). */
+export interface Lie {
+  season?: Season;
+  /** Squares of ground above and below what the plan has. */
+  over?: number;
+  roads?: { at: readonly (readonly [number, number])[]; wear: number; track: boolean }[];
+  /** Sand the tide has left, at a place in squares, and the sea's own water. */
+  sand?: (x: number, y: number) => boolean;
+  trees?: readonly TreeKind[];
+}
+
 export class Land {
+  private over = DEEP;
   readonly ground: Ground;
   readonly season: Season;
   readonly trees: Tree[] = [];
@@ -50,10 +64,11 @@ export class Land {
   readonly wet: boolean;
   readonly roads: { r: { path: number[]; wear: number; track: boolean }; l: Line }[] = [];
 
-  constructor(readonly plan: FieldPlan) {
-    this.season = SEASON[plan.id] ?? 1;
+  constructor(readonly plan: FieldPlan, private readonly how: Lie = {}) {
+    this.season = how.season ?? SEASON[plan.id] ?? 1;
+    const deep = (this.over = how.over ?? DEEP);
     const w = plan.w + PAD * 2;
-    const h = Math.ceil(((plan.h + PAD * 2) * TX) / TY) + 3;
+    const h = Math.ceil(((plan.h + deep * 2) * TX) / TY) + 3;
     const letters: Letter[] = [];
     const height: number[] = [];
     const ford: boolean[] = [];
@@ -61,9 +76,10 @@ export class Land {
     const TO: Record<Under, Letter> = { open: 'g', marsh: 's', wood: 'g', hedge: 'g', water: 'w', ford: 'w' };
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const [x, y] = this.paces((i + (j & 1) / 2 + 0.5) * TX, (j + 0.5) * TY);
-      const u = groundAt(plan, x * 10, y * 10);
-      const z = heightAt(plan, x * 10, y * 10);
-      letters.push(z >= 5 && u === 'open' ? 'i' : TO[u]);
+      const u = this.beyond(x, y);
+      // A hill that comes to the edge goes down again beyond it.
+      const z = heightAt(plan, x * 10, y * 10) * Math.max(0, 1 - Math.max(0, -x, -y, x - plan.w * CELL, y - plan.h * CELL) / 90);
+      letters.push(u === 'open' && how.sand?.(x / CELL, y / CELL) ? 'd' : z >= 5 && u === 'open' ? 'i' : TO[u]);
       height.push(z * RISE);
       ford.push(u === 'ford');
       trees.push(u === 'wood' ? '1' : '0');
@@ -75,7 +91,7 @@ export class Land {
     // The rules' heights go up by steps; a hill does not.
     let soft = height;
     for (let b = 0; b < 3; b++) soft = soft.map((v, n) => { const i = n % w; const j = Math.floor(n / w); const of = (x: number, y: number) => soft[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))]; return (v * 2 + of(i - 1, j) + of(i + 1, j) + of(i, j - 1) + of(i, j + 1)) / 6; });
-    const map: DaleMap = { w, h, height: soft, ground: letters, ford, beck: letters.map(() => false), river: [], salt: this.wet ? letters.map(() => false) : undefined, trees: trees.join(''), rocks: [], hall: 0, seats: [], sum: 0 };
+    const map: DaleMap = { w, h, height: soft, ground: letters, ford, beck: letters.map(() => false), river: [], salt: this.wet || how.sand ? letters.map(l => !!how.sand && l === 'w') : undefined, trees: trees.join(''), rocks: [], hall: 0, seats: [], sum: 0 };
     this.ground = new Ground(map);
     // These are low hills, and all depends on them: the sun is let make more of their slopes than it would.
     const { shade } = this.ground;
@@ -86,7 +102,7 @@ export class Land {
       shade[i] = shade[i] * 3.4 + Math.min(0.12, up * 0.0011);
     }
     this.ground.swells = 0.42;
-    for (const r of ROADS[plan.id] ?? []) this.roads.push({ r: { path: [7, 11], wear: r.wear, track: r.track }, l: this.line(r.at) });
+    for (const r of how.roads ?? ROADS[plan.id] ?? []) this.roads.push({ r: { path: [7, 11], wear: r.wear, track: r.track }, l: this.line(r.at) });
     this.plant(plan);
   }
 
@@ -106,11 +122,21 @@ export class Land {
     return { n: q.length >> 3, x: Float32Array.from(q, v => v[0]), y: Float32Array.from(y), d: Float32Array.from(q, v => v[1]), far: Float32Array.from(far), over: Uint8Array.from(q, v => (this.ground.shore(v[0], v[1]) > 0 ? WET : 0)), box: [Math.min(...q.map(v => v[0])), Math.min(...y), Math.max(...q.map(v => v[0])), Math.max(...y)], seen: 0 };
   }
 
+  /** What is underfoot at a place in paces, off the edge as well: water runs on, a wood thins out, and all else is grass. */
+  private beyond(x: number, y: number): Under {
+    const { plan: p } = this;
+    const u = groundAt(p, x * 10, y * 10);
+    const off = Math.max(-x, -y, x - p.w * CELL, y - p.h * CELL) / CELL;
+    if (off <= 0) return u;
+    if (u === 'water' || u === 'ford') return 'water';
+    return (u === 'wood' || u === 'marsh') && off < 4 && noise(x * 0.31, y * 0.31) > 0.25 + off * 0.17 ? u : 'open';
+  }
+
   /** Woods where the plan has them, and a line of thorn and hazel along each hedge. */
   private plant(p: FieldPlan): void {
-    const kinds: TreeKind[] = p.id === 'solway' ? ['birch', 'thorn', 'ash', 'thorn'] : p.id === 'millom' ? ['thorn', 'birch', 'ash', 'holly'] : ['oak', 'ash', 'oak', 'thorn'];
-    for (let j = -PAD; j < p.h + PAD + 3; j++) for (let i = -PAD; i < p.w + PAD; i++) {
-      const u = groundAt(p, (i + 0.5) * CELL * 10, (j + 0.5) * CELL * 10);
+    const kinds: readonly TreeKind[] = this.how.trees ?? (p.id === 'solway' ? ['birch', 'thorn', 'ash', 'thorn'] : p.id === 'millom' ? ['thorn', 'birch', 'ash', 'holly'] : ['oak', 'ash', 'oak', 'thorn']);
+    for (let j = -this.over; j < p.h + this.over + 3; j++) for (let i = -PAD; i < p.w + PAD; i++) {
+      const u = this.beyond((i + 0.5) * CELL, (j + 0.5) * CELL);
       if (u !== 'wood' && u !== 'hedge') continue;
       const r = stream((j + 40) * 977 + (i + 40) * 31 + 5);
       if (u === 'wood') {
@@ -173,8 +199,8 @@ export class Land {
   }
 
   /** From paces to the flat of the picture, and back. */
-  flat(px: number, py: number): [number, number] { return [(px + PAD * CELL) * PX, (py + PAD * CELL) * PX]; }
-  paces(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, y / PX - PAD * CELL]; }
+  flat(px: number, py: number): [number, number] { return [(px + PAD * CELL) * PX, (py + this.over * CELL) * PX]; }
+  paces(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, y / PX - this.over * CELL]; }
   /** Where a point of the flat shows, up the picture. */
   high(x: number, y: number): number { return TOP + y - this.ground.heightAt(x, y); }
 
@@ -196,8 +222,8 @@ export class Land {
   }
   inWater(x: number, y: number): boolean { return this.wet && this.ground.shore(x, y) > 1; }
   /** A place of the picture in paces from the top left corner of the field, as the screen measures it (it knows nothing of hills), from pixels; and back. */
-  shown(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, (y - TOP) / PX - PAD * CELL]; }
-  pixel(a: number, b: number): [number, number] { return [(a + PAD * CELL) * PX, TOP + (b + PAD * CELL) * PX]; }
+  shown(x: number, y: number): [number, number] { return [x / PX - PAD * CELL, (y - TOP) / PX - this.over * CELL]; }
+  pixel(a: number, b: number): [number, number] { return [(a + PAD * CELL) * PX, TOP + (b + this.over * CELL) * PX]; }
   /** The picture's whole extent that the camera may look at: left, top, right and foot. */
   get box(): [number, number, number, number] {
     const [l, t] = this.flat(-2 * CELL, -2 * CELL);
