@@ -15,13 +15,13 @@ import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
   ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
-  INCOMERS_AGAIN, INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, SICK_FROM, SICK_TO, TREE_GROWS,
-  WARNED_AT, YEAR, seasonOf,
+  INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, TREE_GROWS,
+  YEAR, plagueOf, seasonOf,
 } from './rules';
 import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
-import { CHAPTERS, chapterTick, copySaga, judge, tickOf } from './chapters';
+import { CHAPTERS, chapterTick, copySaga, judge, reached, tickOf } from './chapters';
 import { copyFamily, familyYear } from './family';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
 import type { Building, Carrier, GameState, Good, Road, Tone, Walker } from './types';
@@ -399,7 +399,7 @@ function incomers(s: GameState): void {
   if (s.guard?.shy && s.tick < s.guard.shy) return;
   // Nor to one with a siege in it.
   if (s.guard && s.buildings.some(b => isTower(b) && b.eat > 0)) return;
-  if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < INCOMERS_AGAIN) || (c.stage === 'warned' && c.choice === 'shut'))) return;
+  if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < plagueOf(s).again) || (c.stage === 'warned' && c.choice === 'shut'))) return;
   // A hamlet draws one household at a time; a place of note draws more.
   for (let k = 0; k <= s.tier; k++) {
     const room = s.buildings.find(b => b.kind === 'cottage' && b.up && b.homes < b.level);
@@ -516,25 +516,26 @@ function newSeason(s: GameState): void {
 /** The pestilence: word of it, the year of it, and the end of the chapter. */
 function plague(s: GameState): void {
   const c = s.chapter;
-  if (c.stage === 'before' && s.tick >= WARNED_AT) {
+  const p = plagueOf(s);
+  if (c.stage === 'before' && s.tick >= p.warned) {
     c.stage = 'warned';
-    tell(s, 'Packmen bring word of a great pestilence, in the south now and moving.', 'bad');
+    tell(s, p.milder ? 'Packmen bring word that the pestilence is abroad again.' : 'Packmen bring word of a great pestilence, in the south now and moving.', 'bad');
   }
-  if (c.stage === 'warned' && s.tick >= SICK_FROM) {
+  if (c.stage === 'warned' && s.tick >= p.from) {
     c.stage = 'sick';
     tell(s, 'The pestilence is in the dale.', 'bad');
   }
   if (c.stage === 'sick') {
-    if (s.tick >= SICK_TO) {
+    if (s.tick >= p.to) {
       c.stage = 'after';
       tell(s, `The sickness has passed. ${c.dead} of the dale’s grown hands are dead.`, 'plain');
     } else {
       // Each household is visited once in the two seasons, on its own day.
       const homes = s.buildings.filter(b => b.kind === 'cottage' && b.up);
-      const span = SICK_TO - SICK_FROM;
+      const span = p.to - p.from;
       for (const [i, b] of homes.entries()) {
-        if (Math.floor((span * (i + 1)) / (homes.length + 1)) + SICK_FROM !== s.tick || b.adults === 0) continue;
-        const odds = DIFFICULTY[s.setup.difficulty].death - (c.choice === 'shut' ? SHUT_SAVES : 0) - (b.health >= 80 ? 6 : 0);
+        if (Math.floor((span * (i + 1)) / (homes.length + 1)) + p.from !== s.tick || b.adults === 0) continue;
+        const odds = DIFFICULTY[s.setup.difficulty].death - p.milder - (c.choice === 'shut' ? SHUT_SAVES : 0) - (b.health >= 80 ? 6 : 0);
         let died = 0;
         for (let k = 0; k < b.adults; k++) if (dice(s, 100) < odds) died++;
         if (!died) continue;
@@ -563,7 +564,7 @@ function endCheck(s: GameState): void {
     if (g.done || s.tick < tickOf(c.to)) return;
     s.status = 'ended';
     s.result = judge(s);
-    g.past.push({ chapter: c.no, result: s.result, tick: s.tick, households: households(s), silver: s.silver, manors: s.holds?.length ?? 0, met: s.chapter.met.slice() });
+    g.past.push({ chapter: c.no, result: s.result, tick: s.tick, households: households(s), silver: s.silver, manors: s.holds?.length ?? 0, met: s.chapter.met.slice(), reached: reached(s) });
     if (c.no === CHAPTERS.length) g.done = true;
     tell(s, `Lady Day, ${c.to}. ${c.title}: the chapter closes.`, 'good');
     return;

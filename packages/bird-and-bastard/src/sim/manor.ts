@@ -2,11 +2,13 @@
  * The manor: tenures, wages, rents, contentment and the packmen. Every function here does nothing in a game
  * whose setup leaves the manor out, so Plain plays as it did before there was any.
  */
-import { DIFFICULTY, ENTRY_FINE, GOODS, INCOMERS_AGAIN, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, seasonOf } from './rules';
+import { DIFFICULTY, ENTRY_FINE, GOODS, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, plagueOf, seasonOf } from './rules';
 import { distance } from './lattice';
 import { landOf } from './growth';
 import { money } from './money';
 import { SERVICE } from './warrules';
+import { woolOver } from './chapters';
+import { taxed } from './lords';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
 export const TENURES: Record<Tenure, { name: string; many: string; terms: string }> = {
@@ -62,7 +64,7 @@ export function reasons(s: GameState, b: Building): Reason[] {
   }
   if (s.guard && s.buildings.some(x => x.kind === 'pele' && x.up)) add('A tower to go to in time of trouble', 4);
   if (s.guard && s.guard.served > SERVICE) add('Its men were kept too long at the levy', s.guard.served > SERVICE * 2 ? -20 : -12);
-  if (b.tenure === 'cottar' && s.chapter.stage === 'after') add('Hands are scarce now, and he knows it', -12);
+  if (b.tenure === 'cottar' && (s.chapter.stage === 'after' || s.saga?.chapter === 2)) add('Hands are scarce now, and he knows it', -12);
   return out;
 }
 export const heading = (s: GameState, b: Building) => Math.max(0, Math.min(100, reasons(s, b).reduce((n, r) => n + r.by, 50)));
@@ -117,7 +119,7 @@ export function michaelmasDues(s: GameState): void {
     if (b.tenure === 'customary') pay(s, 'rents', rentOf(s) * b.homes);
     else { const n = kindRentOf(s) * b.homes; hall.stock.oats += n; s.book.oats.in += n; }
   }
-  const tax = s.owed + homes * TAX_EACH;
+  const tax = s.owed + taxed(s, homes * TAX_EACH);
   const paid = Math.min(tax, s.silver);
   pay(s, 'tax', paid);
   s.owed = tax - paid;
@@ -131,12 +133,12 @@ export function roadOpen(s: GameState): boolean {
   const c = s.chapter;
   if (seasonOf(s.tick) === 3) return false;
   if (!s.setup.pestilence) return true;
-  return !(c.stage === 'sick' || (c.stage === 'warned' && c.choice === 'shut') || (c.stage === 'after' && s.tick < INCOMERS_AGAIN));
+  return !(c.stage === 'sick' || (c.stage === 'warned' && c.choice === 'shut') || (c.stage === 'after' && s.tick < plagueOf(s).again));
 }
 /** Pence a load: what they give for it, and what they ask. Corn follows the harvest. */
 export function priceOf(s: GameState, g: Good): { give: number; ask: number } {
   const corn = g === 'oats' || g === 'meal' || g === 'bread';
-  const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g];
+  const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g] + (g === 'wool' && s.saga ? woolOver(s) : 0);
   const give = stands(s, 'quay') ? Math.floor((inland * 5) / 4) : inland;
   return { give, ask: Math.floor((give * 3) / 2) + 1 };
 }

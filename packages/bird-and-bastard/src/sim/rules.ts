@@ -235,6 +235,11 @@ export const SICK_FROM = 4 * YEAR; // spring 1349
 export const SICK_TO = 4 * YEAR + 2 * SEASON; // autumn 1349
 export const INCOMERS_AGAIN = 4 * YEAR + 3 * SEASON;
 export const CHAPTER_END = 6 * YEAR; // Lady Day 1351
+/** The pestilence that a dale has next to fear, or had last: the great one, and on the Western Lakes that of 1369 after it, which took fewer. */
+export interface Pestilence { warned: number; from: number; to: number; again: number; milder: number }
+const FIRST_PLAGUE: Pestilence = { warned: WARNED_AT, from: SICK_FROM, to: SICK_TO, again: INCOMERS_AGAIN, milder: 0 };
+const LATER_PLAGUE: Pestilence = { warned: 23 * YEAR + 2 * SEASON + 100, from: 24 * YEAR, to: 24 * YEAR + 2 * SEASON, again: 24 * YEAR + 3 * SEASON, milder: 12 };
+export const plagueOf = (s: { tick: number; setup: Setup }): Pestilence => (s.setup.size === 'lakes' && s.tick >= CHAPTER_END + YEAR ? LATER_PLAGUE : FIRST_PLAGUE);
 
 // ---------------------------------------------------------------------------------------------
 // Growth (dalegarth-design.md §8).

@@ -21,9 +21,11 @@ import { closed, refusal, spots, toolsFor, trackCost } from './orders';
 import { spotFor, wayToHall } from './suggest';
 import { money } from './money';
 import { finalAim, objectives } from './objectives';
+import { lastAim, wayTo } from './chapters';
 import { alarms } from './warread';
 import { underArms } from './warmen';
-import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, INCOMERS_AGAIN, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TIERS, YEAR, makes, noStock, seasonOf } from './rules';
+import { waits } from './tick';
+import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TIERS, YEAR, makes, noStock, plagueOf, seasonOf } from './rules';
 import type { Building, GameAction, GameState, Good, Kind, Road, Stock } from './types';
 
 export type AdviceAction =
@@ -166,7 +168,7 @@ const treesBy = (s: GameState, node: number, r = 7) => within(landOf(s), node, r
 /** Whether an empty cottage would be taken: the food, the road, and the dale's good name. */
 function settlers(s: GameState): boolean {
   const c = s.chapter;
-  if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < INCOMERS_AGAIN) || (c.stage === 'warned' && c.choice === 'shut'))) return false;
+  if (s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'after' && s.tick < plagueOf(s).again) || (c.stage === 'warned' && c.choice === 'shut'))) return false;
   if (s.guard?.shy && s.tick < s.guard.shy) return false;
   return !s.setup.manor || meanHeart(s) >= 40;
 }
@@ -599,6 +601,20 @@ function growth(l: Look, add: (c: Case) => void, build: (k: Kind, c: Omit<Case, 
       else if (/iron/.test(n.text)) make('iron');
     }
   }
+  if (s.saga && s.saga.chapter > 1) {
+    const left = objectives(s).filter(o => !s.chapter.met.includes(o.id));
+    for (const o of [...left, { id: 'last', text: finalAim(s), at: () => lastAim(s) }]) {
+      const w = wayTo(s, o.id);
+      if (!w) continue;
+      const [now, need] = o.at(s);
+      if (now >= need) continue;
+      const what = needWords(o.text);
+      const c = { grade: 'aim' as const, called: `the next aim`, worth: 200 - Math.min(80, left.findIndex(x => x.id === o.id) * 20), cause: `It is an aim of this chapter to ${what}.`, brings: `One aim nearer to the chapter’s last: ${needWords(finalAim(s))}.` };
+      if ('build' in w) build(w.build, { ...c, brings: `${cap(RULES[w.build].does)}. ${c.brings}` });
+      else if ('raise' in w) { const b = s.buildings.filter(x => x.kind === w.raise && x.up && !x.pile).sort((p, q) => q.level - p.level || p.id - q.id)[0]; if (b) raise(l, add, b, c); }
+      else if (refusal(s, w.order) === null) add({ ...c, id: `aim:${w.order.type}`, title: w.label, worth: 240, want: { how: 'order', order: w.order, label: w.label, cost: w.cost } });
+    }
+  }
   const site = (k: Kind) => l.sites.some(b => b.kind === k);
   if (s.tier > 0) {
     if (l.count('meadow') < h / 14 && !site('meadow')) build('meadow', { grade: 'aim', worth: 60, cause: 'Cattle want hay, and nobody mows enough of it.', called: 'too little hay', brings: 'About 9 loads of hay a year, in summer and autumn.' });
@@ -739,7 +755,7 @@ function save(l: Look, c: Case, kind: Kind): Advice | null {
   };
 }
 
-const quiet = (s: GameState) => s.status !== 'active' || (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.guard?.shut;
+const quiet = (s: GameState) => s.status !== 'active' || waits(s) || !!s.guard?.shut;
 
 /** The one thing worth putting right first, or null when nothing is, or when there is a more pressing word on the screen. */
 export function advise(s: GameState): Advice | null {
@@ -773,6 +789,12 @@ export const notNow = (s: GameState, k: Kept): Kept => (k.now ? keepTo(s, { ...k
 export function wayOn(s: GameState): string {
   const sites = s.buildings.filter(b => !b.up).map(b => a(b.kind));
   const hand = sites.length ? `${cap(list([...new Set(sites)]))} ${sites.length === 1 ? 'is' : 'are'} going up. ` : '';
+  if (s.saga && s.saga.chapter > 1) {
+    const o = objectives(s).find(x => !s.chapter.met.includes(x.id));
+    if (!o) return `${hand}The last aim: ${needWords(finalAim(s))}.`;
+    const [now, need] = o.at(s);
+    return `${hand}The next aim: ${needWords(o.text)}.${need > 1 ? ` ${now} of ${need} so far.` : ''}`;
+  }
   if (s.setup.growth && s.tier < TIERS.length - 1) {
     const n = needsFor(s, s.tier + 1).find(x => x.now < x.need);
     if (n) return `${hand}The next aim is ${needWords(n.text)}${n.need > 1 ? `: ${n.now} so far` : ''}.`;

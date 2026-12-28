@@ -12,6 +12,7 @@ import { callOff, die, passBySword, prizes, report, sendBand, sendRiders, type T
 import { pickMen } from './warmind';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
+import { greatRaid, raidIsYours, unrest } from './chapters';
 import { BIGGEST, FAVOUR, FEUD_FAVOUR, GRUDGE, HEAT, NEVER_BURNT, ONE_IN, PRICE_BURNT, PRICE_DEAD, PRICE_LIFTED, RAID_HEAT, SIEGE_HEAT, STANDING, STRONG, TORCHES, TROUBLE, TRUCE, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
 import type { BandAim, Feud, GameState, Side, Tally } from './types';
 
@@ -161,8 +162,8 @@ function trouble(t: Turn): void {
   const r = s.realm!;
   // The year Otterburn was fought, the riders came down on whoever was richest and worst guarded.
   if (yearOf(s.tick) === 1388 && s.tick % YEAR === 2 * SEASON + 150) {
-    const to = [0, 1, 2, 3].filter(i => t.peek(i).status === 'active' && t.peek(i).tier >= WAR_TIER && !w.bands.some(b => b.against === i)).sort((p, q) => richness(t.peek(q)) - richness(t.peek(p)) || p - q)[0];
-    if (to !== undefined) { riders(t, to, 150); return; }
+    const to = raidIsYours(s) && !w.bands.some(b => b.against === 0) ? 0 : [0, 1, 2, 3].filter(i => t.peek(i).status === 'active' && t.peek(i).tier >= WAR_TIER && !w.bands.some(b => b.against === i)).sort((p, q) => richness(t.peek(q)) - richness(t.peek(p)) || p - q)[0];
+    if (to !== undefined) { riders(t, to, to === 0 ? greatRaid(s) : 150); return; }
   }
   const feuds = w.feuds.filter(f => f.truce <= s.tick && !r.houses[f.house - 1].wed && f.heat >= RAID_HEAT);
   const hottest = Math.max(0, ...feuds.map(f => f.heat));
@@ -170,7 +171,7 @@ function trouble(t: Turn): void {
   // A feud as hot as this does not wait for chance: when their corn is in, one winter in two or so, they come to stay.
   const worst = feuds.find(f => f.heat === hottest);
   if (quiet && worst && hottest >= SIEGE_HEAT && siegeTime(s.tick) && s.buildings.some(isTower) && rides(t, worst.house) && die(w, 6) === 0 && sally(t, worst.house, 0, hottest)) return;
-  if (quiet && s.tier >= WAR_TIER && die(w, ONE_IN[s.setup.difficulty] * 100) < 100 + hottest) {
+  if (quiet && s.tier >= WAR_TIER && die(w, ONE_IN[s.setup.difficulty] * 100) < Math.floor(((100 + hottest) * unrest(s)) / 100)) {
     const from: [Side, number][] = [[-3, s.harvest === 3 ? 60 : 30]];
     r.houses.forEach((h, k) => {
       const f = feuds.find(x => x.house === k + 1);

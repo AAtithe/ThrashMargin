@@ -26,6 +26,8 @@ export interface Manor {
   seat: number;
   /** At the start: a seat's number, or WASTE or FREEHOLD. */
   first: number;
+  /** The chapter in which it opens to whoever does not begin with it. Left out: from the first. */
+  opens?: number;
 }
 export interface Land {
   manors: readonly Manor[];

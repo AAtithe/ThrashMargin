@@ -132,8 +132,9 @@ function answer(t: Turn, i: Side, b: Band): void {
   // Men of yours already under arms stand where you put them, the hall if you have not said.
   if (count(g.men)) { if (i > 0 && g.post < 0 && !g.shut) { const y = t.dale(i).guard!; y.post = post; y.ready = Math.max(y.ready, s.tick + muster(s, d, post)); } return; }
   if (g.shut) return;
+  const kept = g.kept && g.kept.ready <= s.tick ? strengthOf(s, i, { ...noMen(), bill: g.kept.men }, post) : 0;
   // Those out after them already are counted: nobody is called to do again what is being done.
-  const out = s.war!.bands.filter(x => x.side === i && x.aim === 'chase' && x.target === b.id && x.stage !== 'home').reduce((n, x) => n + strengthOf(s, i, x.men, post), 0);
+  const out = s.war!.bands.filter(x => x.side === i && x.aim === 'chase' && x.target === b.id && x.stage !== 'home').reduce((n, x) => n + strengthOf(s, i, x.men, post), kept);
   if (out >= foe) return;
   const men = against(s, i, d, foe, out, post, s.tick - b.seen + ticksLeft(s, b) >= DRIVEN_IN);
   const have = strengthOf(s, i, men, post) + out;

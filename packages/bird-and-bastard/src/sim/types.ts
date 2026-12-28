@@ -365,6 +365,8 @@ export interface Closed {
   silver: number;
   manors: number;
   met: string[];
+  /** The figure it was judged on (chapters.ts). */
+  reached?: number;
 }
 /** The years between two chapters, line by line: what changed, and why. */
 export interface Chronicle {
@@ -530,6 +532,8 @@ export interface Guard {
   shy?: number;
   /** Loads taken, lost and won. Left out until there are any. */
   raid?: RaidBook;
+  /** Billmen kept by indenture for a yearly fee: hands of nobody's cottage. `ready`: the tick they will stand again after a beating. Left out when there are none. */
+  kept?: { men: number; ready: number };
 }
 
 /** Whose band it is: a house by number (0 is yours), or RIDERS, who belong to nobody (war.ts). */
@@ -721,11 +725,13 @@ export type GameAction =
   | { type: 'COUNSEL'; manor: number; on: boolean }
   | { type: 'DROP'; manor: number }
   | { type: 'MARRY'; house: number }
-  /** To a house by number, or to the overlord (-1): silver, or loads of a good out of your stores. */
+  /** To a house by number, or to the overlord (-1), or to Penrith (-2), Lathom (-3) or the king (-4): silver, or loads of a good out of your stores. */
   | { type: 'GIFT'; house: number; good: Good | null; n: number }
   /** Call up so many men so armed. They come from the cottages of the manors named, or from all. */
   | { type: 'LEVY'; men: Men; manors: number[] | null }
   | { type: 'STAND_DOWN' }
+  /** Keep so many men by indenture, no more and no fewer. */
+  | { type: 'RETAIN'; men: number }
   /** Send the men at home to stand at a node, or -1 for the hall. */
   | { type: 'POST'; node: number }
   | { type: 'POSTURE'; posture: Posture }

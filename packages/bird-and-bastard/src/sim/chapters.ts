@@ -1,11 +1,26 @@
 /**
  * The chapters (dalegarth-design.md §5 and "D8 as it is to be built"): when each is played, what it asks, what is put to the
- * head of the house in it, and what it opens. Nothing here acts in a dale without `saga`.
+ * head of the house in it, and what it opens. Nothing here acts in a dale without `saga`, but for the dates on which things
+ * open to the neighbours, who live on the same ground by the same calendar. The words are in chaptertext.ts.
  */
-import { DIFFICULTY, FIRST_YEAR, YEAR } from './rules';
 import { homesIn } from './growth';
+import { FREEHOLD, manorsOf, type Manor } from './land';
+import { inStore } from './logistics';
+import { meanHeart, pay } from './manor';
+import { money } from './money';
+import { comeHome } from './company';
+import { LORDS, lordOf, lordsYear, newLords, pleased } from './lords';
+import { QUESTIONS } from './questions';
+import { PAGES } from './chaptertext';
+import { deed, draftRealm } from './realm';
+import { DIFFICULTY, FIRST_YEAR, SEASON, YEAR, yearOf } from './rules';
+import { seedFromString } from './rng';
+import { draft, foodInStore, tell } from './tick';
+import { canCall, underArms } from './warmen';
+import { MEN_A_LOAD, WAR_TIER, newGuard, newWar } from './warrules';
+import { INDENTURE } from './warrules';
 import type { Objective } from './objectives';
-import type { GameState, Result, Saga } from './types';
+import type { Difficulty, GameAction, GameState, Kind, Result, Saga } from './types';
 
 export interface Choice {
   id: string;
@@ -24,59 +39,339 @@ export interface Chapter {
   /** Lady Day of the first year, and of the year it closes. */
   from: number;
   to: number;
-  /** The page a chapter opens with: where the family stands and what the trouble is. */
+  /** The page a chapter opens with: where the family stands and what the trouble is. Paragraphs are split by a blank line. */
   opening: string;
   /** What it opens, in a line each. */
   opens: readonly string[];
-  /** The last aim, on which it is judged. */
+  /** The last aim, on which it is judged, without its figure. `aimText` has the figure. */
   aim: string;
+  /** What is recorded, what is disputed and what is invented. */
+  note: string;
 }
 
-const BLANK = { opening: '', opens: [], aim: '' } as const;
-export const CHAPTERS: readonly Chapter[] = [
-  { no: 1, title: 'The Heiress', from: 1345, to: 1351, ...BLANK },
-  { no: 2, title: 'Empty Tofts', from: 1362, to: 1370, ...BLANK },
-  { no: 3, title: 'Ponsonby', from: 1386, to: 1394, ...BLANK },
-  { no: 4, title: 'The Sea Gate', from: 1415, to: 1423, ...BLANK },
-  { no: 5, title: 'Dalegarth', from: 1437, to: 1445, ...BLANK },
-  { no: 6, title: 'The King on the Fell', from: 1461, to: 1467, ...BLANK },
-  { no: 7, title: 'Gloucester’s North', from: 1478, to: 1484, ...BLANK },
+const DATES: readonly [string, number, number][] = [
+  ['The Heiress', 1345, 1351], ['Empty Tofts', 1362, 1370], ['Ponsonby', 1386, 1394], ['The Sea Gate', 1415, 1423], ['Dalegarth', 1452, 1460], ['The King on the Fell', 1461, 1467], ['Gloucester’s North', 1478, 1484],
 ];
+export const CHAPTERS: readonly Chapter[] = DATES.map(([title, from, to], i) => ({ no: i + 1, title, from, to, ...PAGES[i] }));
 export const tickOf = (year: number) => (year - FIRST_YEAR) * YEAR;
 export const chapterOf = (s: GameState): Chapter | null => (s.saga ? CHAPTERS[s.saga.chapter - 1] : null);
+/** The chapter a day of the story belongs to: for the neighbours, who have no saga of their own. */
+const chapterAt = (tick: number): number => { let n = 1; for (const [i, d] of DATES.entries()) if (tick >= tickOf(d[1])) n = i + 1; return n; };
 
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
   ...g, answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
 });
+const mark = (s: GameState, k: string): number => s.saga?.marks[k] ?? 0;
 
+// ---------------------------------------------------------------------------------------------
+// What is open, and from when.
+
+const FROM: Partial<Record<GameAction['type'], number>> = {
+  RAISE: 2, TRACK: 2, CROP: 2, MAKE: 2,
+  WALL: 3, BUY: 3, LEVY: 3, STAND_DOWN: 3, POST: 3, POSTURE: 3, SHUT: 3, RAID: 3, CHASE: 3, RELIEVE: 3, RECALL: 3, SETTLE: 3, ARBITRATE: 3,
+  LEASE: 5, QUIT: 5, SUE: 5, COUNSEL: 5, DROP: 5, MARRY: 5, RETAIN: 7,
+};
+const comes = (no: number): string => `That comes in ${CHAPTERS[no - 1].from}, with the chapter called ${CHAPTERS[no - 1].title}.`;
+/** Why an order is before its time in the story, or null. */
+export function tooSoon(s: GameState, a: GameAction): string | null {
+  if (!s.saga) return null;
+  // Percy comes to these parts by marriage about 1386, and is nobody's lord here before that.
+  const no = a.type === 'GIFT' && a.house < 0 ? (a.house < -1 ? 6 : 3) : FROM[a.type] ?? 1;
+  return s.saga.chapter < no ? comes(no) : null;
+}
+const LATER: Partial<Record<Kind, number>> = { pele: 3, watch: 3, butts: 3, quay: 4 };
+/** The same of a building. It holds for the neighbours as it does for you, but that they have grown from the first day. */
+export function kindSoon(s: GameState, k: Kind, tiered: boolean): string | null {
+  if (!s.saga && s.setup.size !== 'lakes') return null;
+  const no = LATER[k] ?? (tiered && s.saga ? 2 : 1);
+  return (s.saga ? s.saga.chapter : chapterAt(s.tick)) < no ? comes(no) : null;
+}
+/** The chapter in which a manor of the Western Lakes can first be gained, walled or built on by anybody who does not begin with it. */
+export const landOpen = (s: GameState, manor: number): boolean => !s.saga || s.saga.chapter >= (manorsOf(s).manors[manor]?.opens ?? 1);
+/** Why nobody can have a manor yet, or null. */
+export const landSoon = (s: GameState, manor: number): string | null => (landOpen(s, manor) ? null : `${manorsOf(s).manors[manor].name} is not to be had before ${CHAPTERS[manorsOf(s).manors[manor].opens! - 1].from}.`);
+/** Whether land passes between houses by the wall and the purse yet, and whether anybody goes to law. */
+export const landMoves = (s: GameState): boolean => !s.saga || s.saga.chapter >= 3;
+export const lawSits = (s: GameState): boolean => !s.saga || s.saga.chapter >= 5;
+
+/** Farmed land that opens with the chapter and has nobody left on it: two manors at most, Eskdale Green and Boot in the second. */
+export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).manors.filter(x => x.opens === s.saga!.chapter && s.realm!.owner[x.id] === FREEHOLD).slice(0, 2) : []);
+
+// ---------------------------------------------------------------------------------------------
+// Ponsonby.
+
+/** What Ponsonby costs in all, by difficulty. */
+export const PONSONBY: Record<Difficulty, number> = { gentle: 4800, fair: 6000, hard: 7200 };
+export const EARNEST = 480;
+export const DEARER = 720;
+/** Its number, from the opening of the third chapter, or -1: nobody else may have it while it is kept for you. */
+export const promised = (s: GameState): number => mark(s, 'ponsonby') - 1;
+/** What you would pay for a manor kept for you, or -1 for any other. */
+export const promisedPrice = (s: GameState, id: number): number => (s.saga && promised(s) === id ? PONSONBY[s.setup.difficulty] - mark(s, 'paid') + mark(s, 'dearer') : -1);
+
+// ---------------------------------------------------------------------------------------------
+// Aims.
+
+const has = (kind: Kind, level = 1) => (s: GameState): [number, number] => [Number(s.buildings.some(b => b.kind === kind && b.up && b.level >= level)), 1];
+const made = (g: 'wool' | 'ale' | 'cloth' | 'iron' | 'arms', n: number) => (s: GameState): [number, number] => [Math.max(0, Math.min(n, s.saga!.marks[`had:${g}`] === undefined ? 0 : s.book[g].made - mark(s, `had:${g}`))), n];
+const homes = (n: number) => (s: GameState): [number, number] => [Math.min(n, homesIn(s)), n];
+/** Silver taken from the packmen and the boats since the chapter opened. */
+const sold = (s: GameState): number => (s.saga!.marks['had:sales'] === undefined ? 0 : Math.max(0, s.purse.sales - mark(s, 'had:sales')));
+/** Men who could stand to arms today, those under arms and indentured with them: hands that would answer, as far as there is something to put in them. */
+export function inTheField(s: GameState): number {
+  const g = s.guard;
+  if (!g) return 0;
+  const bows = Math.floor((s.buildings.reduce((n, b) => n + (b.kind === 'cottage' ? b.adults : 0), 0) * (10 + g.practice)) / 110);
+  return underArms(s) + (g.kept?.men ?? 0) + Math.min(canCall(s), inStore(s, 'arms') * MEN_A_LOAD + Math.min(bows, inStore(s, 'timber') * MEN_A_LOAD));
+}
+/** The favour of the great, the best first: Percy, Penrith, Lathom and the king. */
+const great = (s: GameState): number[] => [s.realm?.standing ?? 0, ...LORDS.map(k => lordOf(s, k)?.favour ?? 0)].sort((p, q) => q - p);
+
+const AIMS: readonly (readonly Objective[])[] = [
+  [],
+  [
+    { id: 'chapel', text: 'Build a chapel', at: has('chapel') },
+    { id: 'wool', text: 'Shear 12 loads of wool', at: made('wool', 12) },
+    { id: 'heart', text: 'Bring contentment to 60', at: s => [Math.min(60, meanHeart(s)), 60] },
+    { id: 'homes', text: 'Bring the dale to 20 households', at: homes(20) },
+    { id: 'tier', text: 'Become a township', at: s => [Math.min(1, s.tier), 1] },
+  ],
+  [
+    { id: 'watch', text: 'Build a beacon', at: has('watch') },
+    { id: 'pele', text: 'Build a pele tower', at: has('pele') },
+    { id: 'church', text: 'Raise the chapel to a church', at: has('chapel', 2) },
+    { id: 'homes', text: 'Bring the dale to 35 households', at: homes(35) },
+    { id: 'half', text: 'Lay by half the price of Ponsonby, or buy it', at: s => (s.holds?.includes(promised(s)) ? [1, 1] : [Number(promised(s) >= 0 && (mark(s, 'paid') + s.silver) * 2 >= PONSONBY[s.setup.difficulty]), 1]) },
+  ],
+  [
+    { id: 'ale', text: 'Brew 12 loads of ale', at: made('ale', 12) },
+    { id: 'market', text: 'Win a charter for a market', at: has('market') },
+    { id: 'bridge', text: 'Build a bridge', at: has('bridge') },
+    { id: 'homes', text: 'Bring the dale to 55 households', at: homes(55) },
+    { id: 'cloth', text: 'Make 12 loads of cloth', at: made('cloth', 12) },
+  ],
+  [
+    { id: 'iron', text: 'Smelt 12 loads of iron', at: made('iron', 12) },
+    { id: 'hall', text: 'Raise the hall to stone and slate', at: has('hall', 3) },
+    { id: 'kin', text: 'Be joined by marriage with another house', at: s => [Number(!!s.realm?.houses.some(h => h.wed)), 1] },
+    { id: 'law', text: 'Come out of the abbey’s suit, or any other', at: s => [Number(mark(s, 'suit') > 0 && !s.realm!.suits.length), 1] },
+    { id: 'homes', text: 'Bring the dale to 75 households', at: homes(75) },
+  ],
+  [
+    { id: 'arms', text: 'Hold 8 loads of arms in store', at: s => [Math.min(8, inStore(s, 'arms')), 8] },
+    { id: 'bows', text: 'Bring your archers to a practice of 30', at: s => [Math.min(30, s.guard?.practice ?? 0), 30] },
+    { id: 'lord', text: 'Stand at 60 with a great lord', at: s => [Math.min(60, great(s)[0]), 60] },
+    { id: 'food', text: 'Hold a load of food for every household', at: s => [Math.min(homesIn(s), foodInStore(s)), Math.max(1, homesIn(s))] },
+    { id: 'homes', text: 'Bring the dale to 90 households', at: homes(90) },
+  ],
+  [
+    { id: 'kept', text: 'Keep 6 indentured men', at: s => [Math.min(6, s.guard?.kept?.men ?? 0), 6] },
+    { id: 'bows', text: 'Bring your archers to a practice of 50', at: s => [Math.min(50, s.guard?.practice ?? 0), 50] },
+    { id: 'two', text: 'Stand at 50 with both Gloucester and Lord Stanley', at: s => [Math.min(50, lordOf(s, 'gloucester')?.favour ?? 0, lordOf(s, 'stanley')?.favour ?? 0), 50] },
+    { id: 'purse', text: 'Have £20 in the strongbox', at: s => [Math.min(4800, s.silver), 4800] },
+    { id: 'homes', text: 'Bring the dale to 110 households', at: homes(110) },
+  ],
+];
+/** What an aim wants doing next, for whoever advises (advice.ts): a building, one to be raised, or an order as it stands. Null where it is only time, or trade, or people. */
+export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kind } | { order: GameAction; label: string; cost: string } | null {
+  const no = s.saga?.chapter ?? 1;
+  const all = s.setup.difficulty;
+  if (no === 2) return aim === 'chapel' ? { build: 'chapel' } : aim === 'wool' && !s.buildings.some(b => b.kind === 'sheepfold') ? { build: 'sheepfold' } : null;
+  if (no === 3 && (aim === 'half' || aim === 'last') && promised(s) >= 0) { const p = promisedPrice(s, promised(s)); return { order: { type: 'BUY', manor: promised(s) }, label: `Buy ${nameOfPromised(s)}`, cost: `${money(p)}, of the ${money(PONSONBY[all])} it was offered at.` }; }
+  if (no === 3) return aim === 'watch' ? { build: 'watch' } : aim === 'pele' ? { build: 'pele' } : aim === 'church' ? { raise: 'chapel' } : null;
+  if (no === 4) return aim === 'market' ? { build: 'market' } : aim === 'bridge' ? { build: 'bridge' } : null;
+  if (no === 5) return aim === 'hall' ? { raise: 'hall' } : null;
+  if ((no === 6 || no === 7) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
+  if (no === 7 && aim === 'kept') { const n = s.guard?.kept?.men ?? 0; return { order: { type: 'RETAIN', men: 6 }, label: 'Seal with 6 men', cost: `${money((6 - n) * INDENTURE)} now, and ${money(6 * INDENTURE)} each Michaelmas.` }; }
+  return null;
+}
 /** The aims of the chapter in hand. In the first they are the first chapter's own (objectives.ts). */
-export const aimsOf = (_s: GameState): readonly Objective[] | null => null;
+export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
+
+/** The last aim: the figure it asks for at each difficulty, the figure as it stands, and how much of it is enough to have held. */
+interface Last {
+  want: Record<Difficulty, number>;
+  at: (s: GameState) => number;
+  held: (n: number, want: number) => boolean;
+  text: (want: number, year: number) => string;
+  told: (n: number, want: number, s: GameState) => string;
+}
+const people = (want: Last['want'], least: number): Last => ({
+  want, at: homesIn, held: (n, w) => n * 100 >= w * least,
+  text: (w, y) => `Have ${w} households on Lady Day, ${y}`,
+  told: (n, w) => `There ${n === 1 ? 'was 1 household' : `were ${n} households`}, against the ${w} you set out to have.`,
+});
+const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
+const LAST: readonly Last[] = [
+  { ...people(goals, 0), held: n => n >= 5 },
+  people({ gentle: 16, fair: 19, hard: 22 }, 60),
+  {
+    want: PONSONBY, at: s => (s.holds?.includes(promised(s)) ? PONSONBY[s.setup.difficulty] : Math.min(PONSONBY[s.setup.difficulty] - 1, s.silver + mark(s, 'paid'))), held: (n, w) => n * 2 >= w,
+    text: (w, y) => `Buy Ponsonby before Lady Day, ${y}, for ${money(w)} in all`,
+    told: (n, w) => (n >= w ? `Ponsonby is bought and paid for: ${money(w)}.` : `You had ${money(n)} toward the ${money(w)} that Ponsonby cost, and it was not bought.`),
+  },
+  {
+    want: { gentle: 4800, fair: 7200, hard: 9600 }, at: sold, held: (n, w) => n * 2 >= w,
+    text: (w, y) => `Sell ${money(w)} of goods by Lady Day, ${y}`,
+    told: (n, w) => `You sold ${money(n)} of goods in eight years, against the ${money(w)} you set out to sell.`,
+  },
+  {
+    // Households, and below nought when the hall is not what it should be.
+    want: { gentle: 60, fair: 70, hard: 80 }, at: s => (has('hall', 3)(s)[0] ? homesIn(s) : -homesIn(s)), held: (n, w) => n * 100 >= w * 60 || -n >= w,
+    text: (w, y) => `Have the hall in stone and slate, and ${w} households round it, on Lady Day, ${y}`,
+    told: (n, w) => `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the hall was ${n > 0 ? '' : 'not '}in stone and slate.`,
+  },
+  {
+    want: { gentle: 55, fair: 62, hard: 70 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
+    text: (w, y) => `Stand at ${w} with two of the great on Lady Day, ${y}: Percy, Warwick, Lord Stanley and the king`,
+    told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
+  },
+  {
+    want: { gentle: 24, fair: 32, hard: 42 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
+    told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
+  },
+];
+const lastOf = (s: GameState): Last => LAST[(s.saga?.chapter ?? 1) - 1];
+const wantOf = (s: GameState): number => lastOf(s).want[s.setup.difficulty];
+/** The last aim with its figure, as the list of aims shows it, and how it stands today. */
+export const aimText = (s: GameState): string => lastOf(s).text(wantOf(s), chapterOf(s)!.to);
+export const lastAim = (s: GameState): [number, number] => { const n = lastOf(s).at(s); return [Math.min(n < 0 ? wantOf(s) - 1 : wantOf(s), Math.abs(n)), wantOf(s)]; };
+/** The figure a chapter would be judged on if it closed today. */
+export const reached = (s: GameState): number => lastOf(s).at(s);
 
 /** How the chapter would be judged if it closed today. */
 export function judge(s: GameState): Result {
-  const n = homesIn(s);
-  return n >= DIFFICULTY[s.setup.difficulty].goal ? 'thriving' : n >= 5 ? 'held' : 'faded';
+  const n = reached(s);
+  return n >= wantOf(s) ? 'thriving' : lastOf(s).held(n, wantOf(s)) ? 'held' : 'faded';
 }
+/** The figure reached against the figure set, of the last chapter that closed, in a sentence. '' before any has. */
+export function whyJudged(s: GameState): string {
+  const c = s.saga?.past[s.saga.past.length - 1];
+  if (!c) return '';
+  const l = LAST[c.chapter - 1];
+  return l.told(c.reached ?? 0, l.want[s.setup.difficulty], s);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Questions.
 
 /** What is put to the head of the house, as the screen shows it. */
-export const questionOf = (_s: GameState): Question | null => null;
-/** Why an answer cannot be given, or null. */
-export const answerRefusal = (s: GameState, ask: string, choice: string): string | null =>
-  !s.saga?.ask ? 'Nothing is asked of you.' : s.saga.ask.id !== ask || !questionOf(s)?.choices.some(c => c.id === choice) ? 'That is not what is asked.' : null;
+export function questionOf(s: GameState): Question | null {
+  const q = s.saga?.ask && QUESTIONS.find(x => x.id === s.saga!.ask!.id);
+  return q ? { title: q.title(s), text: q.text(s), choices: q.choices(s).map(({ id, label, does }) => ({ id, label, does })) } : null;
+}
+/** Why an answer cannot be given, or null. There is always one that can. */
+export function answerRefusal(s: GameState, ask: string, choice: string): string | null {
+  if (!s.saga?.ask) return 'Nothing is asked of you.';
+  const q = QUESTIONS.find(x => x.id === s.saga!.ask!.id);
+  const c = s.saga.ask.id === ask && q ? q.choices(s).find(x => x.id === choice) : undefined;
+  if (!c) return 'That is not what is asked.';
+  if (c.cost && c.cost > s.silver) return `It would cost ${money(c.cost)}, and the strongbox holds ${money(s.silver)}.`;
+  return c.no ?? null;
+}
 /** An answer that has not been refused, on a draft. */
 export function answer(s: GameState, choice: string): void {
-  s.saga!.answers.push([s.saga!.ask!.id, choice]);
-  s.saga!.ask = null;
+  const g = s.saga!;
+  const c = QUESTIONS.find(x => x.id === g.ask!.id)!.choices(s).find(x => x.id === choice)!;
+  g.answers.push([g.ask!.id, choice]);
+  g.ask = null;
+  if (s.realm) s.realm = draftRealm(s.realm);
+  c.act(s);
 }
 
-/** Called for every tick of a dale with chapters, after everything else: events fall due here, and questions are put. */
-export function chapterTick(_s: GameState): void { /* D8 */ }
+/** Nobody is at the door, or on the way to it: orders are refused while a question waits, and that is no time for one. */
+const quiet = (s: GameState): boolean => !s.war || (!s.war.bands.some(b => b.against === 0 && b.stage !== 'home') && !s.war.sieges.some(x => x.against === 0));
+
+/**
+ * Called for every tick of a dale with chapters, after everything else: events fall due here, and questions are put. It
+ * reads of the neighbours only what changes at the court's looks, so that any number of ticks at once is the same as one by one.
+ */
+export function chapterTick(s: GameState): void {
+  const g = s.saga!;
+  const c = CHAPTERS[g.chapter - 1];
+  // What there was at the first tick of the chapter, whatever was done to the books in the years between.
+  if (g.marks['had:sales'] === undefined && g.chapter > 1) { for (const k of ['wool', 'ale', 'cloth', 'iron', 'arms'] as const) g.marks[`had:${k}`] = s.book[k].made; g.marks['had:sales'] = s.purse.sales; }
+  if (s.tick % 10 || g.chapter < 2 || g.done) return;
+  if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
+  if (s.tick === CROWNED && g.lords) crowned(s);
+  if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
+  if (g.ask || s.tick >= tickOf(c.to) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
+  const q = QUESTIONS.find(x => x.chapter === g.chapter && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
+  if (!q || !quiet(s)) return;
+  g.marks[`put:${q.id}`] = 1;
+  g.ask = { id: q.id, at: s.tick };
+}
+/** A quarter day in the valley's court, with the realm a draft: what a chapter's answers go on costing between houses. */
+export function chapterCourt(s: GameState, michaelmas: boolean): void {
+  if (!s.saga) return;
+  if (michaelmas && mark(s, 'dues') && !s.realm!.houses[0].failed) {
+    const h = s.realm!.houses[0];
+    if (s.silver < DUES) { deed(s, 1, -10, 'You did not pay the dues you promised'); tell(s, 'There was no silver for the dues you promised to Muncaster.', 'bad'); return; }
+    pay(s, 'land', DUES);
+    h.dale = draft(h.dale);
+    pay(h.dale, 'received', DUES);
+  }
+}
+export const DUES = 120;
+
+/** 26 June 1483. Whoever is the king's friend now is Gloucester's, and the other way about. */
+const CROWNED = tickOf(1483) + SEASON;
+function crowned(s: GameState): void {
+  const [duke, king] = [lordOf(s, 'gloucester')!, lordOf(s, 'crown')!];
+  pleased(s, 'crown', Math.trunc((duke.favour - king.favour) / 2), 'Gloucester is king', 1483);
+  tell(s, 'King Edward is dead, and Gloucester has taken the crown. Half of what the king thinks of you now is what Gloucester thought.');
+}
+
+/** Indentured men have their fee at Michaelmas. As many are kept as there is silver for. */
+function payIndentures(s: GameState): void {
+  const k = s.guard?.kept;
+  if (!k) return;
+  const n = Math.min(k.men, Math.floor(s.silver / INDENTURE));
+  pay(s, 'war', n * INDENTURE);
+  if (n < k.men) tell(s, `There was silver for ${n} of your ${k.men} indentured men. The rest have found another lord.`, 'bad');
+  if (n) k.men = n; else delete s.guard!.kept;
+}
+
 /** Everything a chapter changes as it opens: settings turned on, land opened, lords met. On a draft, at its first tick. */
 export function openChapter(s: GameState, no: number): void {
-  s.saga!.chapter = no;
-  if (no > 1) s.setup = { ...s.setup, growth: true };
-  s.chapter = { ...s.chapter, met: [] };
+  const g = s.saga!;
+  comeHome(s);
+  g.chapter = no;
+  g.ask = null;
+  g.marks = {};
+  const setup = { growth: true, conflict: no > 2, pestilence: no < 3 };
+  // The sickness comes back in 1369; after that nobody counts by it any more.
+  const chapter = (d: GameState, choice: 'shut' | 'open' | null) => ({ ...d.chapter, stage: 'before' as const, choice, dead: 0, met: [] });
+  if (s.year) s.year = { ...s.year, dead: s.year.dead - s.chapter.dead };
+  s.setup = { ...s.setup, ...setup };
+  s.chapter = { ...chapter(s, null), peak: homesIn(s) };
+  if (no > 2 && !s.guard) s.guard = newGuard();
+  if (s.realm) {
+    s.realm = draftRealm(s.realm);
+    for (const h of s.realm.houses) {
+      h.dale = { ...h.dale, setup: { ...h.dale.setup, ...setup }, chapter: chapter(h.dale, h.dale.chapter.choice ?? 'open'), guard: no > 2 ? h.dale.guard ?? newGuard() : null };
+    }
+    if (no > 2 && !s.war) s.war = newWar(seedFromString(`${s.seed}/war`), s.realm.houses.length);
+  }
+  if (no === 3 && s.realm) {
+    const l = manorsOf(s).manors.filter(x => s.realm!.owner[x.id] < 0);
+    const x = l.find(m => m.name === 'Ponsonby') ?? l.slice().sort((p, q) => q.worth - p.worth || p.id - q.id)[0];
+    if (x) g.marks.ponsonby = x.id + 1;
+  }
+  if (no === 6) g.lords = newLords();
+  if (no === 7 && g.lords) for (const l of g.lords) if (l.key === 'gloucester') { l.favour = 45; l.deeds = []; }
 }
-/** The chapter in which a manor of the Western Lakes can first be gained, walled or built on by anybody who does not begin with it. */
-export const landOpen = (_s: GameState, _manor: number): boolean => true;
+/** Whether the great raid of 1388 comes to your door: in the story it does, once there is anything there to come for. */
+export const raidIsYours = (s: GameState): boolean => !!s.saga && s.tier >= WAR_TIER;
+/** Its strength: less where riders were hired to keep the fell. */
+export const greatRaid = (s: GameState): number => (mark(s, 'fellwatch') ? 100 : 150);
+/** Pence a load of wool fetches over its price, while the clothiers' promise holds. */
+export const woolOver = (s: GameState): number => mark(s, 'clothiers');
+/** Who your overlord is, as a sentence names him: Percy, but not in the first two chapters. */
+export const overlord = (s: GameState): string => (s.saga && s.saga.chapter < 3 ? 'your overlord' : 'Percy');
+/** How much likelier trouble is than it was, in hundredths, for what was said to Lord Egremont. */
+export const unrest = (s: GameState): number => (s.saga && s.tick < tickOf(1456) && mark(s, 'unrest')) || 100;
+export const nameOfPromised = (s: GameState): string => manorsOf(s).manors[promised(s)]?.name ?? 'Ponsonby';
+export const closesOn = (s: GameState): number => yearOf(tickOf(chapterOf(s)!.to));

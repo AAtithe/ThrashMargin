@@ -9,7 +9,7 @@ import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
-import { CHAPTERS, answer, answerRefusal } from './chapters';
+import { CHAPTERS, answer, answerRefusal, kindSoon, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
 import { schoolRefusal, sendToSchool } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
@@ -30,6 +30,8 @@ export const ownTools = (s: GameState, k: Kind) => s.setup.growth && (TOOLS[k] ?
 /** Whether this dale knows a building, and its tier opens it. */
 export function closed(s: GameState, k: Kind): string | null {
   const tier = RULES[k].tier;
+  const soon = kindSoon(s, k, tier !== undefined);
+  if (soon) return soon;
   if (tier === undefined) return null;
   if (!s.setup.growth) return 'That is not known in this dale yet.';
   return s.tier < tier ? `That comes when the dale is a ${tierName(tier).toLowerCase()}.` : null;
@@ -47,12 +49,15 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (waits(s)) return 'An answer is waited for.';
   if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
+  const soon = tooSoon(s, a);
+  if (soon) return soon;
   if (isLandOrder(a)) return landRefusal(s, a);
   if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
   switch (a.type) {
     case 'PLACE':
+      if (WAR_BUILDINGS.includes(a.kind) && kindSoon(s, a.kind, true)) return kindSoon(s, a.kind, true);
       if (!BUILDABLE.includes(a.kind) && !(s.setup.conflict && WAR_BUILDINGS.includes(a.kind))) return 'That cannot be built.';
       if (closed(s, a.kind)) return closed(s, a.kind);
       if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : a.kind === 'market' ? 'the king’s charter' : 'its gear'}.`;
@@ -92,6 +97,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
     case 'TERMS':
       if (!s.setup.manor) return 'There are no wages or rents in this game.';
       if (!Object.prototype.hasOwnProperty.call(WAGES, a.wage) || !Object.prototype.hasOwnProperty.call(RENTS, a.rent)) return 'Those are not terms.';
+      if (s.saga?.marks.rents && RENTS[a.rent].share > RENTS.low.share) return 'You gave your word that rents would stay low until 1370.';
       return s.terms.wage === a.wage && s.terms.rent === a.rent ? 'Those are the terms already.' : null;
     case 'TRADE': {
       if (!s.setup.manor) return 'No packmen come in this game.';

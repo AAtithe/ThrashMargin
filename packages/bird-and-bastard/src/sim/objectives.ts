@@ -1,6 +1,6 @@
 /** The chapter's aims, in the order a sound plan meets them. Each stays met once met. */
-import { aimsOf, chapterOf } from './chapters';
-import { DIFFICULTY, FOOD, GOODS, WARNED_AT } from './rules';
+import { aimText, aimsOf } from './chapters';
+import { DIFFICULTY, FOOD, GOODS, plagueOf } from './rules';
 import type { GameState } from './types';
 
 export interface Objective {
@@ -23,7 +23,7 @@ const ALL: readonly Objective[] = [
 export const objectives = (s: GameState): readonly Objective[] => aimsOf(s) ?? ALL.filter(o => o.id !== 'trade' || s.setup.manor);
 
 /** The last aim is the chapter itself, judged on Lady Day 1351. */
-export const finalAim = (s: GameState) => (s.saga && s.saga.chapter > 1 ? chapterOf(s)!.aim : `Have ${DIFFICULTY[s.setup.difficulty].goal} households on Lady Day, 1351`);
+export const finalAim = (s: GameState) => (s.saga ? aimText(s) : `Have ${DIFFICULTY[s.setup.difficulty].goal} households on Lady Day, 1351`);
 
 export function checkObjectives(s: GameState): void {
   for (const o of objectives(s)) {
@@ -35,4 +35,4 @@ export function checkObjectives(s: GameState): void {
   }
 }
 
-export const ticksToWarning = (s: GameState) => Math.max(0, WARNED_AT - s.tick);
+export const ticksToWarning = (s: GameState) => Math.max(0, plagueOf(s).warned - s.tick);
