@@ -1306,3 +1306,6 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 @media (max-width: 900px), (max-height: 480px) {
   .bb-field-side { flex-direction: row; top: auto; right: calc(8px + var(--sr)); bottom: calc(var(--foot, 240px) + 8px); gap: 4px; padding: 4px; }
 }
+@media (max-height: 480px) and (orientation: landscape) {
+  .bb-field-side { bottom: calc(var(--foot, 180px) + 4px); top: 50px; flex-direction: column; bottom: auto; }
+}

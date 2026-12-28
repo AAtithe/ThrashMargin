@@ -179,6 +179,14 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   const go = (on: boolean, quick = fast) => { if (on && lesson.held) { tell('The clock waits for the lesson.'); return; } setRun(on); setFast(quick); };
   useEffect(() => { if (lesson.held) setRun(false); }, [lesson.held]);
   useEffect(() => { if (lesson.look && lesson.spot) map.current?.look(lesson.spot.x, lesson.spot.y); }, [lesson.look]); // eslint-disable-line react-hooks/exhaustive-deps
+  // How tall the foot is, for whatever stands on it (styles.css).
+  useEffect(() => {
+    const el = root.current?.querySelector<HTMLElement>('.bb-field-foot');
+    if (!el) return;
+    const watch = new ResizeObserver(() => root.current?.style.setProperty('--foot', `${el.offsetHeight}px`));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const covered = useCallback(() => {
     const el = root.current;
     const narrow = window.matchMedia('(max-width: 900px), (max-height: 480px)').matches;
