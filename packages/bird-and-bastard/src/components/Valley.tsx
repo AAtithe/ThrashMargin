@@ -28,10 +28,11 @@ function Offer({ state: s, act, order, children, tone, testid }: Props & { order
   return <Button tone={tone} disabled={no !== null} disabledReason={no ?? ''} onClick={() => act(order)} data-testid={testid}>{children}</Button>;
 }
 
-/** The chapter in which a manor may first be gained, or null where it may be already or never will be. */
+/** The chapter in which a manor may first be gained, or null where it may be already or never will be. Nothing passes by the wall or the purse before the third, but the farms left empty are offered in the second. */
 function opensIn(s: GameState, manor: number) {
-  if (!s.saga || landOpen(s, manor)) return null;
-  return CHAPTERS.slice(s.saga.chapter).find(c => landOpen({ ...s, saga: { ...s.saga!, chapter: c.no } }, manor)) ?? null;
+  if (!s.saga) return null;
+  const from = (no: number) => { const at = { ...s, saga: { ...s.saga!, chapter: no } }; return landOpen(at, manor) && (landMoves(at) || (no === 2 && s.saga!.chapter < 2 && s.realm!.owner[manor] === FREEHOLD)); };
+  return from(s.saga.chapter) ? null : CHAPTERS.slice(s.saga.chapter).find(c => from(c.no)) ?? null;
 }
 
 /** The manor that was tapped: who has it, what stands on it, and every way there is of getting it. */
