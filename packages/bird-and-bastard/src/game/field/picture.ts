@@ -286,7 +286,7 @@ export class FieldPicture {
 
     // Where nothing has changed since the last frame, that is still what is on the canvas; and on a slow machine it is let lie.
     const same = `${X}/${Y}/${scale}/${W}/${H}/${dpr}/${this.sorted}/${JSON.stringify(shown)}`;
-    const kept = this.plain && tiled && !moving && !(this.still.lacking + this.still.rough + this.sprites.lacking + this.sprites.rough) && this.held.same === same && this.held.on === g.canvas && this.held.dirty.length === dirty.length;
+    const kept = this.plain && tiled && !moving && !(this.sprites.lacking + this.sprites.rough) && this.held.same === same && this.held.on === g.canvas && this.held.dirty.length === dirty.length;
     const now1 = dirty.slice();
     let want: ((x: number, y: number, w: number, h: number) => boolean) | undefined;
     g.save();
