@@ -172,7 +172,8 @@ function one(s: GameState, at: string): void {
   for (const f of s.flags) {
     check(!nodes.has(f.node), `${at}: one thing to a node`);
     nodes.add(f.node);
-    check(!around(m, f.node).some(n => poles.has(n)), `${at}: flags stand apart`);
+    // Where a manor has changed hands, one flag of each house may stand on either side of its bounds.
+    check(!around(m, f.node).some(n => poles.has(n) && (!m.part || m.part[n] === m.part[f.node])), `${at}: flags stand apart`);
   }
   for (const b of s.buildings) {
     check(!nodes.has(b.node), `${at}: a building has its node to itself`);

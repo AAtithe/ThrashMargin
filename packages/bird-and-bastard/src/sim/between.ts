@@ -49,7 +49,7 @@ export const POLICIES: Record<Policy, { label: string; does: string }> = {
  */
 export const RATES = {
   /** Households a sound dale has as each chapter opens and as it closes. Between the two dates it is in proportion. */
-  fit: [[6, 9], [11, 18], [27, 34], [48, 56], [74, 84], [90, 106], [136, 150]] as readonly (readonly [number, number])[],
+  fit: [[6, 9], [11, 18], [27, 34], [48, 58], [74, 92], [97, 110], [136, 150]] as readonly (readonly [number, number])[],
   close: 40,
   /** Increase in a thousand households a year, wherever there is food. */
   natural: 6,
@@ -169,6 +169,18 @@ function layDown(d: GameState): void {
   }
   sweep(d);
   d.terms.unpaid = false;
+}
+/**
+ * Everything in its place for the day the clock starts: the workshops have by them what they work on, and the rest is shared out among the stores. All of it
+ * in the hall, a dale of two hundred households had six hundred loads of corn behind one door, and starved.
+ */
+function putAway(d: GameState): void {
+  for (const b of d.buildings) if (b.up && b.on && !isStore(b)) for (const g of GOODS) {
+    const n = Math.max(0, (RULES[b.kind].takes[g] ?? 0) - b.stock[g]);
+    if (n) b.stock[g] += takeOut(d, g, n);
+  }
+  const stores = d.buildings.filter(isStore);
+  for (const g of GOODS) { const all = inStore(d, g); stores.forEach((b, i) => { b.stock[g] = share(all, i, stores.length); }); }
 }
 /** What was begun is finished, in the first of the years: sites, burnt walls and raisings. */
 function finishAll(d: GameState): void {
@@ -570,7 +582,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
     news(year, extra);
   }
   if (s.realm) during('suits settled', law, { homes: 'land that changed hands', buildings: 'land that changed hands', food: 'land that changed hands', arms: 'land that changed hands' });
-  for (const i of alive) { const d = at(i); sweep(d); during('new building', () => rejoin(d)); woods(d, years); d.idle = []; d.news = []; }
+  for (const i of alive) { const d = at(i); sweep(d); during('new building', () => rejoin(d)); during('what the ovens have by them', () => putAway(d)); woods(d, years); d.idle = []; d.news = []; }
   if (s.realm) for (const h of s.realm.houses) { h.memo = {}; h.courted = 0; }
   const mine = ways[0];
   const end = from + years;
