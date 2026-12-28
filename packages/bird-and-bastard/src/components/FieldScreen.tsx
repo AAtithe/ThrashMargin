@@ -204,7 +204,8 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   // Whoever is chosen from the cards or by a key is brought into the clear, once, and nothing moves the view while an order is being given.
   const one = able.length === 1 ? able[0] : null;
   useEffect(() => {
-    if (!one || lesson.spot) return;
+    // The lesson looks where it speaks of.
+    if (!one || lesson.held) return;
     const raf = window.requestAnimationFrame(() => {
       const w = map.current?.where(one.x, one.y);
       if (w && (w.at[0] < w.clear[0] + 20 || w.at[0] > w.clear[2] - 20 || w.at[1] < w.clear[1] + 30 || w.at[1] > w.clear[3] - 20)) map.current?.look(one.x, one.y);

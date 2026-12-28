@@ -116,7 +116,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
 
   useEffect(() => {
     const c = canvas.current!;
-    const g = c.getContext('2d')!;
+    const g = c.getContext('2d', { alpha: false })!;
     const p = new FieldPicture(live.current.field.id);
     const ease = new Ease();
     let work = 0;
