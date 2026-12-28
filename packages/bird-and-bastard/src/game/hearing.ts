@@ -6,6 +6,7 @@
  * `listen` is asked four times a second. `Tidings` compares one state with the last, for what has happened between.
  */
 import type { Building, Fight, GameState } from '../sim/types';
+import { around as beside } from '../sim/lattice';
 import { RECIPES, SEASON, seasonOf } from '../sim/rules';
 import { cropOf } from '../sim/farm';
 import { dales } from '../sim/realm';
@@ -80,6 +81,13 @@ function from(G: Ground, v: Sight): Place {
 
 /** The beck's nodes, worked out once for a ground. */
 let becks: { of: Ground; at: { x: number; y: number }[] } | null = null;
+/** Where there are many rivers and a sea: the edges of them all, one place in three. */
+let banks: { of: Ground; at: { x: number; y: number }[] } | null = null;
+function banksOf(G: Ground): { x: number; y: number }[] {
+  const m = G.map;
+  if (banks?.of !== G) banks = { of: G, at: m.ground.flatMap((v, n) => { if (v !== 'w' || (n % m.w + Math.floor(n / m.w)) % 3 || !beside(m, n).some(k => m.ground[k] !== 'w')) return []; const [x, y] = G.at(n); return [{ x, y }]; }) };
+  return banks.at;
+}
 function bed(s: GameState, G: Ground, v: Sight, near: number, picture: number): { bed: Bed; where: Heard['where']; woods: number; fell: number } {
   const m = G.map;
   if (becks?.of !== G) { const at: { x: number; y: number }[] = []; for (let n = 0; n < m.beck.length; n++) if (m.beck[n]) { const [x, y] = G.at(n); at.push({ x, y }); } becks = { of: G, at }; }
@@ -90,7 +98,8 @@ function bed(s: GameState, G: Ground, v: Sight, near: number, picture: number): 
   // The river runs from side to side, a row to each column: its nearest bend.
   const c0 = Math.max(0, Math.floor(((v.x * G.w) / TX)));
   const c1 = Math.min(m.w - 1, Math.ceil(((v.x + v.w) * G.w) / TX));
-  for (let c = c0; c <= c1; c += 2) { const [x, y] = G.at(m.river[c] * m.w + c); const d = Math.hypot(x - cx, y - cy); if (d < far) { far = d; to = x - cx; } }
+  if (!m.river.length) for (const q of banksOf(G)) { const d = Math.hypot(q.x - cx, q.y - cy); if (d < far) { far = d; to = q.x - cx; } }
+  else for (let c = c0; c <= c1; c += 2) { const [x, y] = G.at(m.river[c] * m.w + c); const d = Math.hypot(x - cx, y - cy); if (d < far) { far = d; to = x - cx; } }
   let little = 1e9;
   let side = 0;
   for (const b of becks.at) { const d = Math.hypot(b.x - cx, b.y - cy); if (d < little) { little = d; side = b.x - cx; } }

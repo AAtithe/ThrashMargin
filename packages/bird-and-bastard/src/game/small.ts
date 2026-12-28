@@ -14,6 +14,8 @@ export interface LifeAsk extends LandAsk {
   /** Who holds each manor, and which manor each node is in, where land is held by manors. */
   owner: readonly number[] | null;
   of: ArrayLike<number> | null;
+  /** Manors that no chapter has opened yet. */
+  shut?: readonly number[];
   trees: string;
   paths: (readonly number[])[];
   built: { node: number; hall: boolean; up: boolean; house: number }[];
@@ -46,7 +48,10 @@ export function paintLand(G: Ground, { season, w, h }: LandAsk): Pad {
       col = mix(col, P.crag, G.read(G.crag, x, y) * 1.1);
       const wet = G.shore(x, y);
       let light = 1 + G.read(G.shade, x, y) * 0.95 - G.read(G.cast, x, y) * 0.34 + (noise(x * 0.05, y * 0.06) - 0.5) * 0.14;
-      if (wet > -14) { col = mix(P.bank, P.water, (wet + 14) / 16); light = 0.96 + (noise(x * 0.01, y * 0.06) - 0.5) * 0.14; }
+      const sand = G.sand ? Math.min(1, G.read(G.sand, x, y) * 1.8) : 0;
+      if (sand > 0.1) { col = mix(col, P.bank, sand * 1.4); col = mix(col, [208, 190, 148], sand * 0.75); light += (1 - light) * sand * 0.7; }
+      if (wet > -14 && G.sand && G.read(G.salt!, x, y) > 0.2) { col = mix(col, mix(P.water, [P.water[0] * 0.72, P.water[1] * 0.8, P.water[2] * 0.86], G.read(G.deep!, x, y) * 1.6), (wet + 4) / 8); light = 1; }
+      else if (wet > -14 && sand < 0.4) { col = mix(P.bank, P.water, (wet + 14) / 16); light = 0.96 + (noise(x * 0.01, y * 0.06) - 0.5) * 0.14; }
       // The far rows stand in the air between.
       const air = Math.max(0, 0.42 - y / 1300);
       for (let j = row; j < low; j++) {
@@ -81,7 +86,7 @@ export function paintLife(G: Ground, land: Pad, s: LifeAsk): Pad {
   const step = (TX / G.w) * w;
   const deep = (TY / G.h) * h;
   g.drawImage(land, 0, 0);
-  const holder = (n: number) => (of && owner ? owner[of[n]] : -1);
+  const holder = (n: number) => (of && owner ? owner[of[n]] ?? -1 : -1);
   if (of) {
     const m = G.map;
     // Each holding is washed in one go: laid piece by piece, the overlaps showed as a weave on the slopes.
@@ -92,6 +97,13 @@ export function paintLife(G: Ground, land: Pad, s: LifeAsk): Pad {
       const [x, y] = at(n);
       if (!plots.has(o)) plots.set(o, new Path2D());
       plots.get(o)!.rect(x - step / 2, y - deep / 2, step + 0.5, deep + 0.5);
+    }
+    if (s.shut?.length) {
+      const p = new Path2D();
+      for (let n = 0; n < of.length; n++) if (s.shut.includes(of[n])) { const [x, y] = at(n); p.rect(x - step / 2, y - deep / 2, step + 0.5, deep + 0.5); }
+      g.globalAlpha = 0.34;
+      g.fillStyle = `rgb(${RADAR.season[season].air.join()})`;
+      g.fill(p);
     }
     g.globalAlpha = 0.17;
     for (const [o, p] of plots) { g.fillStyle = HOLDER[o]; g.fill(p); }
