@@ -5,7 +5,7 @@
  *   node scripts/look/look.cjs game s_sum out.png --frames 6      a saved dale (s_v3 a small one, s_sum summer, s_big 110 households)
  *
  * Options: --w 1440 --h 860 --dpr 1 --frames N (writes out-0.png ... a --gap of 250 ms apart) --zoom N (presses + or - N times)
- * --dark --still (motion off) --fps (prints the drawing time of 90 frames).
+ * --at 0.3,0.5 (go to that place on the small map, in fractions) --view Land (press that view's button) --dark --still (motion off) --fps (prints the drawing time of 90 frames).
  */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -43,6 +43,15 @@ const opt = (n, d) => (flag(n) ? Number(rest[rest.indexOf(`--${n}`) + 1]) : d);
       }, [save, flag('dark'), flag('still')]);
       await page.goto(`${base}/game/${save.id}`);
       await page.waitForSelector('[data-testid=dale]', { timeout: 30000 });
+      if (flag('view')) await page.getByRole('button', { name: rest[rest.indexOf('--view') + 1], exact: true }).click();
+      if (flag('at')) {
+        const [x, y] = rest[rest.indexOf('--at') + 1].split(',').map(Number);
+        const c = page.locator('[data-testid=radar] canvas');
+        await c.scrollIntoViewIfNeeded();
+        const b = await c.boundingBox();
+        await page.mouse.click(b.x + b.width * x, b.y + b.height * y);
+        await page.waitForTimeout(600);
+      }
       const z = opt('zoom', 0);
       await page.focus('[data-testid=dale]');
       for (let i = 0; i < Math.abs(z); i++) await page.keyboard.press(z > 0 ? '+' : '-');

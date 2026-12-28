@@ -4,7 +4,7 @@
  */
 import { LAKE_MANORS } from './lakes';
 import { around, distance, step } from './lattice';
-import { mapFor, slopeAt, type DaleMap } from './maps';
+import { mapFor, passable, slopeAt, type DaleMap } from './maps';
 import { roll, seedFromString } from './rng';
 import type { GameState } from './types';
 
@@ -137,8 +137,11 @@ function lakeLand(m: DaleMap, seed: number): Land {
     manors: LAKE_MANORS.map((x, id): Manor => {
       const doubt = roll(r, 21);
       r = doubt.seed;
+      // Its name stands at its middle, or as near as anybody can.
       const [a, b] = x.at[0];
-      return { id, name: x.name, at: x.seat === undefined ? b * m.w + a : m.seats[x.seat], nodes: nodes[id], beside: beside[id], worth: worthOf(m, nodes[id]), doubt: doubt.value, seat: x.seat ?? -1, first: x.first === 'waste' ? WASTE : x.first === 'free' ? FREEHOLD : x.first, opens: x.opens };
+      const off = (n: number) => distance(m, n, b * m.w + a);
+      const at = nodes[id].filter(n => passable(m, n) && m.ground[n] !== 'w').reduce((p, n) => (off(n) < off(p) ? n : p));
+      return { id, name: x.name, at: x.seat === undefined ? at : m.seats[x.seat], nodes: nodes[id], beside: beside[id], worth: worthOf(m, nodes[id]), doubt: doubt.value, seat: x.seat ?? -1, first: x.first === 'waste' ? WASTE : x.first === 'free' ? FREEHOLD : x.first, opens: x.opens };
     }),
   };
 }

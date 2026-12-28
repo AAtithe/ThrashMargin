@@ -2,7 +2,7 @@
  * The Western Lakes: one ground, set down by hand, for the seven chapters (dalegarth-design.md §6). Everything here has
  * its own name and lies where it lies in the real country, from Calder and Wasdale Head in the north to Furness in the
  * south. Seven steps go to a kilometre east and west; fewer go north and south, and most of those to Eskdale. A step of
- * height is about sixteen metres.
+ * height is about thirteen metres.
  *
  * Places are [across, down], in steps. Noise only roughens what is set down. Plain arithmetic, as maps.ts requires, so
  * every browser makes the same ground. Any change moves its sum, and no save made on it will open.
@@ -26,12 +26,14 @@ const RIVERS: readonly River[] = [
   { name: 'Annas', way: [[73, 109, 9, 2, 2.6], [66, 115, 4, 5, 2.2], [59, 120, 1, 8, 2], [54, 126, 1, 8, 2], [48, 131, 0, 8, 2]] },
   { name: 'Whicham Beck', way: [[108, 131, 4, 4, 2.6], [101, 137, 2, 6, 2.4], [92, 143, 1, 7, 2.2], [89, 149, 1, 8, 2], [94, 155, 0, 9, 2], [97, 162, 0, 9, 2]] },
   { name: 'Lickle', way: [[153, 100, 9, 2, 2.8], [147, 108, 4, 4, 2.4], [138, 116, 2, 6, 2.2], [127, 123, 1, 6, 2]] },
-  { name: 'Mill Beck', way: [[155, 158, 6, 4, 2], [150, 165, 3, 7, 1.8], [142, 171, 1, 8, 1.8], [137, 178, 1, 9, 1.8], [132, 186, 0, 9, 1.8]] },
+  { name: 'Mill Beck', way: [[155, 158, 6, 3, 3], [150, 165, 3, 5, 3], [142, 171, 1, 8, 1.8], [137, 178, 1, 9, 1.8], [132, 186, 0, 9, 1.8]] },
   { name: 'Crake', way: [[182, 108, 3, 4, 2.4], [178, 118, 2, 5, 2.2], [181, 130, 1, 6, 2.2], [186, 141, 0, 7, 2]] },
 ];
 
+/** Everything that stands up is drawn a quarter higher than it is set down, or from so far above the fells look like downs. */
+const BOLD = 1.25;
 /** High ground: its line, with the height of each top, and how it falls away to each step. */
-interface Fell { name: string; top: readonly [x: number, y: number, h: number][]; fall: number }
+interface Fell { name: string; top: readonly [x: number, y: number, h: number][]; fall: number; /** It stands between two rivers too near each other for their dales to leave it any height, and keeps it all the same. */ spine?: true }
 const FELLS: readonly Fell[] = [
   { name: 'Scafell', top: [[120, 25, 42], [128, 25, 58], [135, 19, 60], [142, 13, 54], [150, 9, 50]], fall: 2.3 },
   { name: 'Slight Side', top: [[128, 30, 48], [124, 39, 34], [121, 47, 22]], fall: 2.4 },
@@ -42,10 +44,10 @@ const FELLS: readonly Fell[] = [
   { name: 'Haycock', top: [[70, 3, 46], [60, 4, 38]], fall: 2 },
   { name: 'Cold Fell', top: [[44, 4, 26], [41, 16, 18]], fall: 1.6 },
   { name: 'Illgill Head', top: [[116, 29, 38], [108, 34, 38], [99, 39, 34], [92, 43, 24]], fall: 2.6 },
-  { name: 'Irton Pike', top: [[84, 49, 23], [76, 55, 17], [71, 59, 12]], fall: 2 },
-  { name: 'Boot Bank', top: [[106, 48, 18], [98, 54, 13]], fall: 1.7 },
-  { name: 'Eskdale Fell', top: [[115, 44, 19], [124, 50, 22]], fall: 1.7 },
-  { name: 'Muncaster Fell', top: [[80, 67, 15], [73, 73, 22], [67, 79, 20], [64, 83, 12]], fall: 2.2 },
+  { name: 'Irton Pike', top: [[86, 47, 26], [78, 53, 22], [72, 57, 17]], fall: 2 },
+  { name: 'Boot Bank', top: [[107, 47, 22], [99, 53, 17]], fall: 1.7 },
+  { name: 'Eskdale Fell', top: [[115, 46, 22], [124, 49, 26]], fall: 1.7 },
+  { name: 'Muncaster Fell', top: [[79, 67, 13], [73, 73, 20], [68, 78, 19], [65, 81, 12]], fall: 3.6, spine: true },
   { name: 'Esk Pike', top: [[150, 17, 54], [148, 28, 48]], fall: 2.6 },
   { name: 'Crinkle Crags', top: [[157, 25, 53], [160, 36, 50], [152, 42, 38]], fall: 2.4 },
   { name: 'Hard Knott', top: [[147, 47, 33], [149, 54, 24]], fall: 2.6 },
@@ -68,7 +70,8 @@ const FELLS: readonly Fell[] = [
   { name: 'Dunnerdale Fells', top: [[140, 103, 19], [135, 109, 15]], fall: 2 },
   { name: 'Woodland Fell', top: [[168, 109, 20], [168, 118, 20], [163, 127, 18]], fall: 1.5 },
   { name: 'Kirkby Moor', top: [[160, 133, 22], [163, 142, 21], [160, 150, 16]], fall: 1.7 },
-  { name: 'High Haume', top: [[150, 156, 10], [146, 162, 9]], fall: 1.4 },
+  { name: 'High Haume', top: [[151, 156, 20], [146, 160, 18]], fall: 2.2 },
+  { name: 'Tarn Flat', top: [[158, 163, 14], [158, 170, 12]], fall: 2 },
   { name: 'Birkrigg', top: [[172, 170, 9], [176, 175, 8]], fall: 1.2 },
   { name: 'Hoad', top: [[178, 152, 9]], fall: 1.6 },
   { name: 'Millom Park', top: [[110, 140, 13], [113, 145, 10]], fall: 2 },
@@ -78,12 +81,12 @@ const FELLS: readonly Fell[] = [
 interface Flat { name: string; way: readonly [number, number][]; half: number; h: number; wet?: 'tarn' }
 const FLATS: readonly Flat[] = [
   { name: 'Wastwater', way: [[89, 38], [101, 30], [111, 22]], half: 2.6, h: 4, wet: 'tarn' },
-  { name: 'Burnmoor Tarn', way: [[109, 40], [111, 38]], half: 1.7, h: 15, wet: 'tarn' },
-  { name: 'Burn Moor', way: [[110, 43], [106, 42]], half: 3, h: 15 },
-  { name: 'Devoke Water', way: [[97, 86], [104, 84]], half: 1.9, h: 14, wet: 'tarn' },
-  { name: 'Birker Moor', way: [[110, 78], [116, 83]], half: 4, h: 16 },
-  { name: 'Eel Tarn', way: [[121, 51], [121, 51]], half: 1.2, h: 15, wet: 'tarn' },
-  { name: 'Seathwaite Tarn', way: [[159, 74], [162, 70]], half: 1.5, h: 23, wet: 'tarn' },
+  { name: 'Burnmoor Tarn', way: [[109, 40], [111, 38]], half: 1.7, h: 18, wet: 'tarn' },
+  { name: 'Burn Moor', way: [[110, 43], [106, 42]], half: 3, h: 18 },
+  { name: 'Devoke Water', way: [[97, 86], [104, 84]], half: 1.9, h: 17, wet: 'tarn' },
+  { name: 'Birker Moor', way: [[110, 78], [116, 83]], half: 4, h: 19 },
+  { name: 'Eel Tarn', way: [[121, 51], [121, 51]], half: 1.2, h: 16, wet: 'tarn' },
+  { name: 'Seathwaite Tarn', way: [[159, 74], [162, 70]], half: 1.5, h: 28, wet: 'tarn' },
   { name: 'Coniston Water', way: [[187, 84], [185, 95], [182, 106]], half: 2.2, h: 3, wet: 'tarn' },
   { name: 'Great Moss', way: [[140, 28], [139, 33]], half: 3, h: 17 },
   { name: 'Wasdale Head', way: [[116, 15], [120, 14]], half: 4, h: 5 },
@@ -101,7 +104,8 @@ const TIDES: readonly (readonly [number, number])[][] = [
 const SANDS: readonly [x: number, y: number, r: number][] = [[125, 130, 9], [129, 139, 13], [130, 149, 13], [127, 158, 11], [122, 166, 8], [120, 176, 7], [121, 187, 7], [44, 91, 11], [58, 92, 9], [189, 145, 9], [190, 160, 9], [190, 177, 12]];
 /** The channels that never dry: their lines, and half their width. */
 const CHANNELS: readonly { way: readonly [number, number][]; half: number }[] = [
-  { way: [[124, 126], [128, 133], [125, 140], [131, 147], [126, 154], [122, 162], [113, 167], [104, 170]], half: 0.9 },
+  { way: [[124, 126], [128, 133], [125, 140], [132, 147], [126, 154], [122, 162], [113, 167], [104, 170]], half: 0.7 },
+  { way: [[133, 131], [135, 138], [131, 143], [133, 152], [128, 159], [121, 164]], half: 0 }, { way: [[122, 134], [121, 142], [124, 150], [125, 155]], half: 0 },
   { way: [[66, 89], [58, 92], [50, 92], [44, 91], [38, 93], [30, 95]], half: 0.9 },
   { way: [[49, 87], [46, 89], [43, 91]], half: 0 }, { way: [[37, 83], [37, 88], [40, 91]], half: 0 },
   { way: [[132, 186], [122, 184], [119, 176], [112, 170]], half: 0.7 },
@@ -145,7 +149,7 @@ const FORDS: readonly [number, number][] = [
   /* Mite */ [88, 55], [77, 63], [58, 74], [50, 84], /* Irt */ [80, 44], [63, 54], [46, 65], [37, 80], /* Wasdale Head */ [119, 16], /* Bleng */ [48, 36], [53, 54], /* Calder */ [21, 27], [12, 38],
   /* Cockley Beck */ [159, 53], /* Birks */ [151, 67], /* Seathwaite */ [149, 81], /* Ulpha */ [130, 99], /* Rawfold */ [138, 93], /* Beckstones */ [125, 111], /* Duddon Bridge */ [126, 121],
   /* Annas */ [61, 118], [52, 128], /* Whicham */ [98, 139], [90, 147], /* Haverigg */ [96, 158], /* Lickle */ [145, 110], [132, 120],
-  /* Mill Beck */ [149, 166], [140, 174], [134, 183], /* Crake */ [179, 121], [184, 137], /* over the Duddon sands, Millom to Ireleth */ [130, 148], [124, 158], /* Foxfield */ [127, 131],
+  /* Mill Beck */ [149, 166], [140, 174], [134, 183], /* Crake */ [179, 121], [184, 137], /* over the Duddon sands, Millom to Ireleth */ [131, 147], [132, 150], [124, 158], [122, 145], [133, 141], /* Foxfield */ [127, 131],
 ];
 
 /** Mosses, and how far each spreads. */
@@ -180,7 +184,7 @@ const OUTCROPS: readonly [number, number][] = [
 ];
 
 /** Where each house has its hall: Austhwaite, Muncaster, Millom, and the abbey by Dalton. */
-const SEATS: readonly [number, number][] = [[103, 65], [57, 83], [105, 149], [142, 168]];
+const SEATS: readonly [number, number][] = [[104, 66], [57, 83], [105, 149], [142, 168]];
 
 /** A manor: the places its people would say it is, whose it is at first, and the chapter from which it can be gained. */
 export interface LakeManor { name: string; at: readonly [number, number][]; first: 'waste' | 'free' | 0 | 1 | 2 | 3; seat?: number; opens: number }
@@ -199,9 +203,9 @@ export const LAKE_MANORS: readonly LakeManor[] = [
   { name: 'Seascale', at: [[18, 52]], first: 'free', opens: 3 },
   { name: 'Drigg', at: [[34, 67], [30, 76]], first: 'free', opens: 3 },
   { name: 'Santon', at: [[58, 48], [62, 36]], first: 'free', opens: 3 },
-  { name: 'Irton', at: [[60, 63], [50, 66]], first: 'free', opens: 3 },
+  { name: 'Irton', at: [[60, 63], [50, 66], [73, 60]], first: 'free', opens: 3 },
   { name: 'Ravenglass', at: [[46, 82], [42, 88]], first: 'free', opens: 4 },
-  { name: 'Miterdale', at: [[78, 58], [90, 49], [98, 42]], first: 'waste', opens: 4 },
+  { name: 'Miterdale', at: [[86, 51], [92, 47], [99, 41]], first: 'waste', opens: 4 },
   { name: 'Muncaster', at: [[57, 84], [64, 77]], first: 1, seat: 1, opens: 4 },
   { name: 'Birkby', at: [[76, 79], [80, 88]], first: 1, opens: 4 },
   { name: 'Waberthwaite', at: [[63, 97], [73, 97]], first: 1, opens: 4 },
@@ -212,7 +216,7 @@ export const LAKE_MANORS: readonly LakeManor[] = [
   { name: 'Dunnerdale', at: [[139, 97], [134, 106]], first: 'free', opens: 5 },
   { name: 'Seathwaite', at: [[150, 82], [160, 76], [136, 82]], first: 'waste', opens: 5 },
   { name: 'Cockley Beck', at: [[159, 53], [160, 36], [174, 50], [152, 65]], first: 'waste', opens: 5 },
-  { name: 'Corney', at: [[64, 109], [82, 104]], first: 'free', opens: 6 },
+  { name: 'Corney', at: [[64, 109], [73, 107], [82, 104]], first: 'free', opens: 6 },
   { name: 'Bootle', at: [[57, 121], [76, 117]], first: 'free', opens: 6 },
   { name: 'Whitbeck', at: [[62, 136], [74, 131]], first: 'waste', opens: 6 },
   { name: 'Whicham', at: [[86, 143], [92, 132], [80, 148]], first: 2, opens: 6 },
@@ -289,11 +293,11 @@ export function lakesMap(): DaleMap {
   const floor = new Float64Array(size);
   for (let k = 0; k < size; k++) { const x = k % w; const y = Math.floor(k / w); up[k] = 1.4 + n1(x * 0.11, y * 0.13) * 2.6 + n2(x * 0.27, y * 0.3) * 1.2; }
   for (const f of FELLS) near(g, f.top, Math.max(...f.top.map(t => t[2])) / f.fall, (k, d, i, t) => {
-    const v = f.top[i][2] + (f.top[i + 1][2] - f.top[i][2]) * t - d * f.fall;
+    const v = Math.min(60, (f.top[i][2] + (f.top[i + 1][2] - f.top[i][2]) * t - d * f.fall) * BOLD);
     if (v > up[k]) up[k] = v;
   });
   // A single top is a round one.
-  for (const f of FELLS) if (f.top.length === 1) near(g, [f.top[0], f.top[0]], f.top[0][2] / f.fall, (k, d) => { up[k] = Math.max(up[k], f.top[0][2] - d * f.fall); });
+  for (const f of FELLS) if (f.top.length === 1) near(g, [f.top[0], f.top[0]], f.top[0][2] / f.fall, (k, d) => { up[k] = Math.max(up[k], (f.top[0][2] - d * f.fall) * BOLD); });
   for (let k = 0; k < size; k++) { const x = k % w; const y = Math.floor(k / w); up[k] += (n1(x * 0.16 + 9, y * 0.19) - 0.5) * Math.min(13, up[k] * 0.55) + (n2(x * 0.42, y * 0.45 + 7) - 0.5) * Math.min(4, up[k] * 0.2); }
 
   // The rivers, set wandering, and the dales they have cut.
@@ -318,9 +322,10 @@ export function lakesMap(): DaleMap {
     const rise = v(2) + 1 + Math.max(0, d - v(3)) * v(4);
     if (rise < low[k]) { low[k] = rise; floor[k] = v(2); }
   });
+  for (let k = 0; k < size; k++) up[k] = Math.min(Math.max(up[k], floor[k] + 1), low[k]);
+  for (const f of FELLS) if (f.spine) near(g, f.top, 6, (k, d, i, t) => { up[k] = Math.max(up[k], (f.top[i][2] + (f.top[i + 1][2] - f.top[i][2]) * t - d * f.fall) * BOLD); });
   // Shelves on the fell and the hollows that hold the tarns.
   const tarn = new Set<number>();
-  for (let k = 0; k < size; k++) up[k] = Math.min(Math.max(up[k], floor[k] + 1), low[k]);
   for (const f of FLATS) near(g, f.way, f.half + 4, (k, d) => {
     const t = Math.max(0, Math.min(1, (d - f.half) / 4));
     up[k] = f.h + (f.wet ? 0.6 : 0) + (up[k] - f.h) * t;
@@ -389,20 +394,24 @@ export function lakesMap(): DaleMap {
     const x = k % w; const y = Math.floor(k / w);
     if (ground[k] !== 'w' && ground[k] !== 'd' && n3(x * 0.55 + 3, y * 0.6) * 100 < bare) ground[k] = 'c';
   });
-  for (const [x, y, r] of MOSSES) near(g, [[x, y], [x, y]], r, k => { if ('gmif'.includes(ground[k]) && slopeAt(m, k) <= 3) ground[k] = 's'; });
+  for (const [x, y, r] of MOSSES) near(g, [[x, y], [x, y]], r + 1.6, (k, d) => { if (d < r - 0.9 + n3((k % w) * 0.37, Math.floor(k / w) * 0.41 + 20) * 2.6 && 'gmif'.includes(ground[k]) && slopeAt(m, k) <= 3) ground[k] = 's'; });
 
   // Becks: down the rows one at a time, always to the nearer of the two nodes below.
   for (const way of BECKS) {
     const down = way[0][1] < way[way.length - 1][1] ? way : [...way].reverse();
     let bx = down[0][0];
     let i = 0;
-    for (let y = down[0][1]; y <= down[down.length - 1][1]; y++) {
+    const foot = down[down.length - 1][1];
+    let head = down[0][1];
+    while (head > 1 && head > down[0][1] - 9 && ground[(head - 1) * w + bx] === 'd') head--;
+    // One that comes out on the sand goes on over it a little way, to the water if that is near.
+    for (let y = head; y <= foot || (y < foot + 9 && y < h && ground[(y - 1) * w + bx] === 'd'); y++) {
       while (i < down.length - 2 && y > down[i + 1][1]) i++;
       const [a, b] = [down[i], down[i + 1]];
       const want = a[0] + ((b[0] - a[0]) * (y - a[1])) / Math.max(1, b[1] - a[1]) + (n2(y * 0.5, a[0] * 0.7) - 0.5) * 2 - (y & 1) / 2;
-      if (y > down[0][1]) { const right = (y - 1) & 1 ? bx + 1 : bx; bx = Math.abs(right - want) < Math.abs(right - 1 - want) ? right : right - 1; }
+      if (y > head) { const right = (y - 1) & 1 ? bx + 1 : bx; bx = Math.abs(right - want) < Math.abs(right - 1 - want) ? right : right - 1; }
       const k = y * w + bx;
-      if (ground[k] === 'w' || ground[k] === 'd') continue;
+      if (ground[k] === 'w') continue;
       if (ground[k] === 'c') ground[k] = height[k] - floor[k] >= 15 ? 'f' : 'i';
       beck[k] = true;
     }
@@ -455,7 +464,7 @@ export function lakesMap(): DaleMap {
     return best;
   });
   m.hall = m.seats[0];
-  for (const seat of m.seats) if (seat >= 0) { const y = Math.floor(seat / w); const x = (seat % w) + (y & 1) / 2; near(g, [[x, y], [x, y]], 3.6, k => { chars[k] = '0'; }); }
+  for (const seat of m.seats) if (seat >= 0) { const y = Math.floor(seat / w); const x = (seat % w) + (y & 1) / 2; near(g, [[x, y], [x, y]], 5.2, k => { chars[k] = '0'; }); }
   m.trees = chars.join('');
   m.sum = checksum(m);
   return m;
