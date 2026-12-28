@@ -49,7 +49,7 @@ export interface View { x: number; y: number; z: number }
 
 /** What a thing on the field is, for the drawing of it. */
 const enum Is { Man, Tree, Bush, Fallen, Horse, Gun, Crowd }
-interface Thing { d: number; is: Is; b: Body | null; i: number }
+interface Thing { d: number; is: Is; b: Body | null; i: number; /** The page he is on, and the piece of the canvas it may touch, shadow and all. */ p: Page | null; x: number; y: number; w: number; h: number }
 /** The most points to a pixel of the world a figure is painted at. Closer than that he is let grow a little soft: a page of him would weigh too much. */
 const FINEST = 2.6;
 /** Below this many pixels of the screen to one of the world, a company that is not at blows is drawn whole, from a picture of it made a few times a second. */
@@ -58,7 +58,9 @@ const FAR = 0.62;
 const NEARER = 1.05;
 /** Milliseconds such a picture lasts while they move. Those who stand keep theirs until something changes. */
 const LASTS = 62;
-interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number }
+interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number; /** Where it was last laid, and whether it is a new picture since. */ lx: number; ly: number; fresh: boolean }
+/** Points along a side of a square of the canvas that is either drawn afresh or let lie. */
+const PATCH = 64;
 /** Points along a side of a square of the shadow layer. A whole number of the screen's at every size, so that no join shows. */
 const BIT = 68;
 
@@ -189,8 +191,6 @@ export class FieldPicture {
     world();
     facing(g.canvas, scale, X, Y);
     g.globalAlpha = 1;
-    g.fillStyle = land.season === 3 ? '#c4cdd1' : '#a9b4ba';
-    g.fillRect(L, T, R - L, B - T);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'low';
     const seen = (x: number, y: number, m = 50) => x > L - m && x < R + m && y > T - m && y < B + m;
@@ -198,50 +198,123 @@ export class FieldPicture {
     this.happen(gone, t, seen);
     const tree = (i: number) => { const r = land.trees[i]; return this.sprites.get(`tree/${r.kind}/${r.v}`, TREE_ROOM, 300 + r.v * 7 + r.kind.length, land.season, { t: 'tree', kind: r.kind, v: r.v, age: 1 }); };
     const bush = (i: number) => { const r = land.hedges[i]; return this.sprites.get(`bush/${r.kind}/${r.v}`, SCRUB_ROOM, 5 + r.v, land.season, { t: 'scrub', kind: r.kind, v: r.v }); };
-    this.sort(now, scale / dpr > 0.95 && !quiet);
-    let ready = 0;
+    this.sort(now, scale / dpr > 0.95 && !quiet && !this.plain);
+    const least = Math.max(0.4, Math.round(scale * 250) / 250);
+    const rough: { x: number; y: number }[] = [];
     const grown = (h: CanvasRenderingContext2D | null, x0: number, y0: number, x1: number, y1: number) => {
       for (const shade of h ? [true, false] : [false]) for (const [list, on, of, m] of [[land.hedges, this.about.hedges, bush, 45], [land.trees, this.about.trees, tree, 92]] as const) list.forEach((r, i) => {
         if (on[i] || r.x < x0 - m || r.x > x1 + m || r.y < y0 - m || r.y > y1 + m) return;
         const p = of(i);
-        if (p && !h) ready += Math.round(p.res * 1000);
+        if (!h && (!p || Math.abs(p.res - least) > 0.003)) rough.push(r);
         if (!p || !h) return;
         if (shade) { h.globalAlpha = SHADE_ALPHA; layShade(h, p, r.x, r.y, r.k); h.globalAlpha = 1; } else lay(h, p, r.x, r.y, r.k);
       });
     };
     grown(null, -1e9, -1e9, 1e9, 1e9);
-    this.still.growth = { ready, draw: grown };
-    this.still.draw(g, scale, X, Y, moving, small, res, big, this.ranks.downs, t);
+    this.still.growth = { draw: grown, rough: (x0, y0, x1, y1) => rough.reduce((k, r) => (r.x > x0 - 92 && r.x < x1 + 92 && r.y > y0 - 92 && r.y < y1 + 92 ? k + 1 : k), 0) };
+    const tiled = this.still.ready(g, scale, X, Y, moving, small, res, big, this.ranks.downs, t);
+    // On a slow machine the wind blows five times a second, and the water stands.
+    const air = this.plain ? Math.floor(seconds * 5) / 5 : seconds;
+    const puffs = wind(air, (L + R) / 2, (T + B) / 2);
+
+    // Which squares of the canvas anything has stirred in.
+    const [W, H] = [g.canvas.width, g.canvas.height];
+    const [across, down] = [Math.ceil(W / PATCH), Math.ceil(H / PATCH)];
+    const dirty = new Uint8Array(across * down);
+    const touch = (x: number, y: number, a: number, b: number) => { for (let j = Math.max(0, Math.floor(y / PATCH)); j < down && j * PATCH < y + b; j++) for (let i = Math.max(0, Math.floor(x / PATCH)); i < across && i * PATCH < x + a; i++) dirty[j * across + i] = 1; };
+    const { part } = this;
+    const q = scale * part;
+    const [ox, oy] = [-X * part, -Y * part];
+    let n = 0;
+    const add = (d: number, is: Is, b: Body | null, i: number) => { const o = (this.things[n] ??= { d: 0, is, b: null, i: 0, p: null, x: 0, y: 0, w: 0, h: 0 }); n++; o.d = d; o.is = is; o.b = b; o.i = i; o.p = null; return o; };
+    const near = scale / dpr > 0.5;
+    const spread = (o: Thing, x: number, y: number, side: number, up: number, low: number) => { o.x = (x - side) * scale - X; o.y = (y - up) * scale - Y; o.w = side * 2 * scale; o.h = (up + low) * scale; };
+    this.about.trees.forEach((on, i) => { const r = land.trees[i]; if (on && seen(r.x, r.y, 90)) spread(add(r.d, Is.Tree, null, i), r.x, r.y, 86, 70, 38); });
+    this.about.hedges.forEach((on, i) => { const r = land.hedges[i]; if (on && seen(r.x, r.y, 45)) spread(add(r.d, Is.Bush, null, i), r.x, r.y, 44, 26, 20); });
+    for (const b of this.ranks.bodies.values()) {
+      if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
+      const whole = scale / dpr < (this.plain ? NEARER : FAR) && !moving && b.c.state !== 'fight' && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
+      if (whole) {
+        const o = add(b.men.reduce((m, q) => Math.max(m, q.y), 0) - 4, Is.Crowd, b, 0);
+        const [x, y] = [Math.round(whole.bx + (b.x - whole.x) * scale - X), Math.round(whole.by + (b.y - whole.y) * scale - Y)];
+        const [u, v] = [Math.round(whole.sx + (b.x - whole.x) * q + ox) / part, Math.round(whole.sy + (b.y - whole.y) * q + oy) / part];
+        o.x = Math.min(x, u); o.y = Math.min(y, v); o.w = Math.max(x + whole.body.width, u + whole.shade.width / part) - o.x; o.h = Math.max(y + whole.body.height, v + whole.shade.height / part) - o.y;
+        if (whole.fresh || whole.lx !== x || whole.ly !== y) touch(o.x - 4 * dpr, o.y - 4 * dpr, o.w + 8 * dpr, o.h + 8 * dpr);
+        whole.fresh = false; whole.lx = x; whole.ly = y;
+      }
+      else for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (!seen(m.x, m.py, 45)) continue;
+        const p = this.figures.get(b.kit, m.act, m.face, res);
+        if (!p) continue;
+        const o = add(m.y, Is.Man, b, i);
+        o.p = p;
+        const at = ((m.id % FACES) * p.frames + Math.min(m.frame, p.frames - 1)) * 4;
+        const [k, e] = [(scale * big) / p.res, (scale * big) / p.dim];
+        const [x, y] = [m.x * scale - X, m.py * scale - Y];
+        const l = Math.min(p.body4[at] * k - p.room.half * scale * big, p.shade4[at] * e - p.room.left * scale * big);
+        const u = Math.min(p.body4[at + 1] * k - p.room.up * scale * big, p.shade4[at + 1] * e - p.room.top * scale * big);
+        o.x = x + l - 2; o.y = y + u - 2;
+        o.w = Math.max(p.body4[at + 2] * k - p.room.half * scale * big, p.shade4[at + 2] * e - p.room.left * scale * big) - l + 5;
+        o.h = Math.max(p.body4[at + 3] * k - p.room.up * scale * big, p.shade4[at + 3] * e - p.room.top * scale * big) - u + 5 + m.deep * scale;
+        touch(o.x, o.y, o.w, o.h);
+      }
+      if (b.kit.arm === 'gun') for (let i = 0; i < Math.ceil(b.men.length / CREW); i++) { const [x, y, d] = this.gunAt(b, i); spread(add(d, Is.Gun, b, i), x, y, 44, 34, 28); }
+    }
+    this.ranks.downs.forEach((d, i) => { if (d.laid) return; const o = add(d.y - 2, Is.Fallen, null, i); spread(o, d.x, land.high(d.x, d.y), 46, 40, 30); touch(o.x, o.y, o.w, o.h); });
+    this.ranks.loose.forEach((d, i) => { if (!seen(d.x, land.high(d.x, d.y))) return; const o = add(d.y, Is.Horse, null, i); spread(o, d.x, land.high(d.x, d.y), 40, 34, 26); touch(o.x, o.y, o.w, o.h); });
+    this.things.length = n;
+    const things = this.things.sort((a, b) => a.d - b.d);
+
+
+    // The banners fly, whoever stands under them.
+    const bearers = this.bearers();
+    const flies = air !== this.flew;
+    this.flew = air;
+    for (const o of things) if (o.is === Is.Man || o.is === Is.Crowd) {
+      const m = o.is === Is.Man ? o.b!.men[o.i] : o.b!.men.find(k => k.id === bearers.get(o.b!.id));
+      if (!m || bearers.get(o.b!.id) !== m.id) continue;
+      const k = 1.36 * clamp(0.62 / (scale / dpr), 1, 2.5);
+      const [x, y, w0, h0] = [(m.x - 6) * scale - X, (m.py - 31 * k - 26) * scale - Y, (30 * k + 14) * scale, (31 * k + 34) * scale];
+      if (o.is === Is.Man || flies) touch(x, y, w0, h0);
+      const [e, z] = [Math.max(o.x + o.w, x + w0), Math.max(o.y + o.h, y + h0)];
+      o.x = Math.min(o.x, x); o.y = Math.min(o.y, y); o.w = e - o.x; o.h = z - o.y;
+    }
+    for (const [x, y, r] of this.air.where(t, puffs)) touch((x - r) * scale - X, (y - r) * scale - Y, r * 2 * scale, r * 2 * scale);
+    for (const o of this.spray) touch((o.x - 12) * scale - X, (o.y - 16) * scale - Y, 24 * scale, 24 * scale);
+    this.markings(f, shown, (x, y, r) => touch((x - r) * scale - X, (land.high(x, y) - r) * scale - Y, r * 2 * scale, r * 2 * scale));
+    if (tiled) for (const [x, y] of this.still.changed()) touch(x, y, 256, 256);
+    this.settle(f, shown, L, T, scale / dpr, w, h, dpr, now, quiet, (x, y, a, b) => touch(x * dpr - 1, y * dpr - 1, a * dpr + 2, b * dpr + 2));
+
+    // Where nothing has changed since the last frame, that is still what is on the canvas; and on a slow machine it is let lie.
+    const same = `${X}/${Y}/${scale}/${W}/${H}/${dpr}/${this.sorted}/${JSON.stringify(shown)}`;
+    const kept = this.plain && tiled && !moving && !(this.still.lacking + this.still.rough + this.sprites.lacking + this.sprites.rough) && this.held.same === same && this.held.on === g.canvas && this.held.dirty.length === dirty.length;
+    const now1 = dirty.slice();
+    let want: ((x: number, y: number, w: number, h: number) => boolean) | undefined;
+    g.save();
+    if (kept) {
+      let k = 0;
+      for (let i = 0; i < dirty.length; i++) if ((dirty[i] |= this.held.dirty[i])) k++;
+      if (k < dirty.length * 0.7) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.beginPath();
+        for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) if (dirty[j * across + i]) { let e = i; while (e < across && dirty[j * across + e]) e++; g.rect(i * PATCH, j * PATCH, (e - i) * PATCH, PATCH); i = e; }
+        g.clip();
+        want = (x, y, a, b) => { for (let j = Math.max(0, Math.floor(y / PATCH)); j < down && j * PATCH < y + b; j++) for (let i = Math.max(0, Math.floor(x / PATCH)); i < across && i * PATCH < x + a; i++) if (dirty[j * across + i]) return true; return false; };
+      }
+    }
+    // If anything goes wrong before the end, nothing of this frame is to be relied on.
+    this.held = { same: '', dirty: now1, on: g.canvas };
+
+    if (tiled) this.still.spread(g, want);
     world();
-    if (land.wet) drawWater(g, land.ground, L, T, R, B, seconds, land.season);
-    this.marked(g, f, shown, scale / dpr, seconds);
+    if (land.wet) drawWater(g, land.ground, L, T, R, B, this.plain ? 40 : seconds, land.season);
+    this.marked(g, f, shown, scale / dpr, this.plain ? 0 : seconds);
 
     // Shadows go on a layer of their own and are laid down together, so that no two make a darker one.
     const s = this.shadow.getContext('2d')!;
-    const { part } = this;
     const [sw, sh] = [Math.ceil(w * dpr * part), Math.ceil(h * dpr * part)];
     if (this.shadow.width !== sw || this.shadow.height !== sh) { this.shadow.width = sw; this.shadow.height = sh; }
     s.setTransform(1, 0, 0, 1, 0, 0);
     s.clearRect(0, 0, sw, sh);
-    const q = scale * part;
-    const [ox, oy] = [-X * part, -Y * part];
-
-    let n = 0;
-    const add = (d: number, is: Is, b: Body | null, i: number) => { const o = (this.things[n] ??= { d: 0, is, b: null, i: 0 }); n++; o.d = d; o.is = is; o.b = b; o.i = i; };
-    const near = scale / dpr > 0.5;
-    this.about.trees.forEach((on, i) => { const r = land.trees[i]; if (on && seen(r.x, r.y, 90)) add(r.d, Is.Tree, null, i); });
-    this.about.hedges.forEach((on, i) => { const r = land.hedges[i]; if (on && seen(r.x, r.y, 45)) add(r.d, Is.Bush, null, i); });
-    for (const b of this.ranks.bodies.values()) {
-      if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
-      const whole = scale / dpr < (this.plain ? NEARER : FAR) && !moving && b.c.state !== 'fight' && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
-      if (whole) add(b.men.reduce((m, o) => Math.max(m, o.y), 0) - 4, Is.Crowd, b, 0);
-      else for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (seen(m.x, m.py, 45)) add(m.y, Is.Man, b, i); }
-      if (b.kit.arm === 'gun') for (let i = 0; i < Math.ceil(b.men.length / CREW); i++) add(this.gunAt(b, i)[2], Is.Gun, b, i);
-    }
-    this.ranks.downs.forEach((d, i) => { if (!d.laid) add(d.y - 2, Is.Fallen, null, i); });
-    this.ranks.loose.forEach((d, i) => { if (seen(d.x, land.high(d.x, d.y))) add(d.y, Is.Horse, null, i); });
-    this.things.length = n;
-    const things = this.things.sort((a, b) => a.d - b.d);
 
     // Only the parts of the layer that have a shadow on them are laid down: rows of squares, of which few are ever wanted.
     const [cols, rows] = [Math.ceil(sw / BIT), Math.ceil(sh / BIT)];
@@ -249,14 +322,12 @@ export class FieldPicture {
     const shaded = (x: number, y: number, w0: number, h0: number) => { for (let j = Math.max(0, Math.floor(y / BIT)); j < rows && j * BIT < y + h0; j++) for (let i = Math.max(0, Math.floor(x / BIT)); i < cols && i * BIT < x + w0; i++) bits[j * cols + i] = 1; };
     const large = (x: number, y: number) => shaded((x - 90) * q + ox, (y - 70) * q + oy, 190 * q, 120 * q);
     // First every shadow. A man's is laid in the measure of the layer itself, so that nothing need be set for each.
-    const pages: (Page | null)[] = [];
     for (let k = 0; k < n; k++) {
       const o = things[k];
-      pages[k] = null;
+      if (want && !want(o.x, o.y, o.w, o.h)) continue;
       if (o.is === Is.Man) {
         const m = o.b!.men[o.i];
-        const p = (pages[k] = this.figures.get(o.b!.kit, m.act, m.face, res));
-        if (!p) continue;
+        const p = o.p!;
         const u = (q * big) / p.dim;
         const [x, y] = [m.x * q + ox - p.room.left * q * big, (m.py + m.deep * 0.4) * q + oy - p.room.top * q * big];
         const col = Math.min(m.frame, p.frames - 1);
@@ -299,12 +370,12 @@ export class FieldPicture {
     g.globalAlpha = 1;
 
     // Then everybody and everything, from the back to the front.
-    const bearers = this.bearers();
     for (let k = 0; k < n; k++) {
       const o = things[k];
+      if (want && !want(o.x, o.y, o.w, o.h)) continue;
       if (o.is === Is.Man) {
         const m = o.b!.men[o.i];
-        const p = pages[k];
+        const { p } = o;
         if (p) {
           const r = p.room;
           const col = Math.min(m.frame, p.frames - 1);
@@ -318,9 +389,9 @@ export class FieldPicture {
           const y = m.py + m.deep;
           if (Math.abs(p.res - scale * big) < 0.0021) g.drawImage(p.body, cx, cy, wide, tall, Math.round(m.x * scale - X) - Math.round(r.half * p.res) + x0, Math.round(y * scale - Y) - Math.round(r.up * p.res) + y0, wide, tall);
           else { const u = (scale * big) / p.res; g.drawImage(p.body, cx, cy, wide, tall, m.x * scale - X - r.half * scale * big + x0 * u, y * scale - Y - r.up * scale * big + y0 * u, wide * u, tall * u); }
-          if (m.deep > 1.5 && near) { world(); this.ripple(g, m, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
+          if (m.deep > 1.5 && near) { world(); this.ripple(g, m, air); g.setTransform(1, 0, 0, 1, 0, 0); }
         }
-        if (bearers.get(o.b!.id) === m.id) { world(); this.banner(g, f, o.b!, m.x, m.py + m.deep, scale / dpr, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
+        if (bearers.get(o.b!.id) === m.id) { world(); this.banner(g, f, o.b!, m.x, m.py + m.deep, scale / dpr, air); g.setTransform(1, 0, 0, 1, 0, 0); }
         continue;
       }
       if (o.is === Is.Crowd) {
@@ -328,11 +399,11 @@ export class FieldPicture {
         const c = this.crowds.get(b.id)!;
         g.drawImage(c.body, Math.round(c.bx + (b.x - c.x) * scale - X), Math.round(c.by + (b.y - c.y) * scale - Y));
         const m = b.men.find(k => k.id === bearers.get(b.id));
-        if (m) { world(); this.banner(g, f, b, m.x, m.py + m.deep, scale / dpr, seconds); g.setTransform(1, 0, 0, 1, 0, 0); }
+        if (m) { world(); this.banner(g, f, b, m.x, m.py + m.deep, scale / dpr, air); g.setTransform(1, 0, 0, 1, 0, 0); }
         continue;
       }
       world();
-      if (o.is === Is.Tree) { const r = land.trees[o.i]; const p = tree(o.i); if (p) { if (near && !quiet) drawSwaying(g, p.body, r.x, r.y, p.bw, p.up, p.bh, r.k, treeLean(r.kind, seconds, r.x, r.y, o.i)); else lay(g, p, r.x, r.y, r.k); } }
+      if (o.is === Is.Tree) { const r = land.trees[o.i]; const p = tree(o.i); if (p) { if (near && !quiet && !this.plain) drawSwaying(g, p.body, r.x, r.y, p.bw, p.up, p.bh, r.k, treeLean(r.kind, seconds, r.x, r.y, o.i)); else lay(g, p, r.x, r.y, r.k); } }
       else if (o.is === Is.Bush) { const r = land.hedges[o.i]; const p = bush(o.i); if (p) lay(g, p, r.x, r.y, r.k); }
       else if (o.is === Is.Gun) { const [x, y] = this.gunAt(o.b!, o.i); const p = this.cannon(o.b!); if (p) lay(g, p, x, y, 1.1); }
       else if (o.is === Is.Horse) this.horse(g, null, o.i);
@@ -340,7 +411,8 @@ export class FieldPicture {
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
     world();
-    this.air.low(g, t, seen, wind(seconds, (L + R) / 2, (T + B) / 2));
+    this.air.most = this.plain ? 34 : 110;
+    this.air.low(g, t, seen, puffs);
     for (let i = this.spray.length - 1; i >= 0; i--) { const p = this.spray[i]; const u = (t - p.at) / 0.7; if (u >= 1 || u < 0) this.spray.splice(i, 1); else if (seen(p.x, p.y)) drawSplash(g, p.x, p.y, u, 0.8, p.id); }
     this.air.high(g, t, seen, scale);
     if (!this.plain) drawCloudShade(g, L, T, R, B, seconds, land.season);
@@ -352,10 +424,14 @@ export class FieldPicture {
       else this.leads(g, b, land.flat(l.x / 10, l.y / 10), !!l.hot, scale / dpr, seconds, false);
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (f.marks.rain) rain(g, w, h, seconds, 0.7);
-    else if (land.season === 3) drawWeather(g, w, h, seconds, 3, 0.35);
-    if (!this.plain) drawLight(g, w, h, land.season, seconds, 0.4, true);
-    this.plates(g, f, shown, L, T, scale / dpr, w, h, dpr, now, quiet);
+    if (!this.plain) {
+      if (f.marks.rain) rain(g, w, h, seconds, 0.7);
+      else if (land.season === 3) drawWeather(g, w, h, seconds, 3, 0.35);
+      drawLight(g, w, h, land.season, seconds, 0.4, true);
+    }
+    this.tags.draw(g, dpr, want && ((x, y, a, b) => want!(x * dpr, y * dpr, a * dpr, b * dpr)));
+    g.restore();
+    this.held.same = same;
     this.hands.turn();
     this.frame++;
     for (const [id, c] of this.crowds) if (c.used < this.frame - 60) { c.body.width = c.shade.width = 0; this.crowds.delete(id); }
@@ -406,7 +482,7 @@ export class FieldPicture {
     if (c && c.key === key && (!stir || now - c.at < (this.plain ? LASTS * 1.8 : LASTS))) return c;
     const pages: Page[] = [];
     for (const m of b.men) { const p = this.figures.get(b.kit, m.act, m.face, res); if (!p || p.res !== res) return c && c.key.startsWith(`${res}/`) ? c : null; pages.push(p); }
-    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame }));
+    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame, lx: 0, ly: 0, fresh: true }));
     const r = pages[0].room;
     const [l, t, e, k] = [b.box[0], b.box[1], b.box[2], b.box[3]];
     c.bx = Math.floor((l - r.half * big) * scale) - 2; c.by = Math.floor((t - r.up * big) * scale) - 2;
@@ -424,6 +500,7 @@ export class FieldPicture {
       const tall = m.deep > 0.3 ? Math.min(p.h, Math.ceil((r.up - m.deep + 1.2) * p.res)) : p.h;
       g.drawImage(p.body, at * p.w, row * p.h, p.w, tall, Math.round(m.x * scale) - Math.round(r.half * p.res) - c.bx, Math.round((m.py + m.deep) * scale) - Math.round(r.up * p.res) - c.by, p.w, tall);
     }
+    c.fresh = true;
     c.key = key; c.at = now + (b.id % 5) * 3; c.x = b.x; c.y = b.y;
     return c;
   }
@@ -437,12 +514,18 @@ export class FieldPicture {
     const boxes = [...this.ranks.bodies.values()].filter(b => b.men.length).map(b => b.box);
     const settle = (list: readonly { x: number; y: number }[], on: boolean[]) => list.forEach((r, i) => {
       const is = all || boxes.some(b => r.x > b[0] - 95 && r.x < b[2] + 95 && r.y > b[1] - 60 && r.y < b[3] + 110);
-      if (is !== on[i]) { if (on[i] !== undefined || is) this.still.change(r.x, r.y); on[i] = is; }
+      if (is !== on[i]) { if (on[i] !== undefined || is) this.still.change(r.x, r.y); on[i] = is; this.sorted++; }
     });
     settle(land.trees, about.trees);
     settle(land.hedges, about.hedges);
   }
   private stirs = false;
+  /** Changed whenever a tree is taken up from the ground, or laid down with it. */
+  private sorted = 0;
+  /** The wind's time at the last frame. */
+  private flew = -1;
+  /** What the canvas has on it: how the view lay, and which squares had something stirring in them. */
+  private held: { same: string; dirty: Uint8Array; on: HTMLCanvasElement | null } = { same: '', dirty: new Uint8Array(0), on: null };
   /** The machine cannot keep up: cloud shadow and the dusk at the edge are left out, which are the whole screen gone over twice for very little, and a company is drawn as one from nearer to. */
   plain = false;
   private gaps: number[] = [];
@@ -550,6 +633,26 @@ export class FieldPicture {
 
   // --------------------------------------------------------------------------------------------------- marks and plates
 
+  /** Whereabouts `marked` and the leads draw, near enough: a place on the flat, and how far about it. */
+  private markings(f: Field, shown: FieldShown, touch: (x: number, y: number, r: number) => void): void {
+    const { bodies } = this.ranks;
+    const line = (b: Body, x: number, y: number) => { const n = Math.ceil(Math.hypot(x - b.x, y - b.y) / 60); for (let i = 0; i <= n; i++) touch(b.x + ((x - b.x) * i) / n, b.y + ((y - b.y) * i) / n, 48); touch(x, y, Math.hypot(...extent(b)) + 34); };
+    for (const b of bodies.values()) {
+      const chosen = shown.chosen.includes(b.id);
+      const who = whose(f, b.c);
+      if (!b.men.length || !(chosen || shown.over === b.id || shown.reach?.includes(b.id) || (shown.aiming && who !== 'yours' && who !== 'friend'))) continue;
+      touch(b.x, b.y, Math.hypot(...extent(b)) + 34);
+      const o = b.c.order;
+      if (!chosen) continue;
+      if (o.do === 'go') line(b, ...this.land.flat(o.x / 10, o.y / 10));
+      else if (o.do === 'at' || o.do === 'charge') { const e = bodies.get(o.foe); if (e) line(b, e.x, e.y); }
+    }
+    for (const l of shown.lead ?? []) {
+      const b = bodies.get(l.id);
+      const e = l.foe !== undefined ? bodies.get(l.foe) : undefined;
+      if (b) { if (e) line(b, e.x, e.y); else line(b, ...this.land.flat(l.x / 10, l.y / 10)); }
+    }
+  }
   /** On the ground, under everybody's feet. */
   private marked(g: CanvasRenderingContext2D, f: Field, shown: FieldShown, scale: number, s: number): void {
     const { bodies } = this.ranks;
@@ -578,7 +681,7 @@ export class FieldPicture {
     way(g, this.land, [b.x, b.y], to, scale, GOLD, hot, s * 14);
     ring(g, this.land, { x: to[0], y: to[1], a: Math.atan2(to[1] - b.y, to[0] - b.x) }, ...extent(b), scale, GOLD, faint ? 1.4 : 2.2, [6, 5]);
   }
-  private plates(g: CanvasRenderingContext2D, f: Field, shown: FieldShown, L: number, T: number, z: number, w: number, h: number, dpr: number, now: number, still: boolean): void {
+  private settle(f: Field, shown: FieldShown, L: number, T: number, z: number, w: number, h: number, dpr: number, now: number, still: boolean, touch: (x: number, y: number, w: number, h: number) => void): void {
     const list: Asked[] = [];
     const reach = new Set(shown.reach ?? []);
     for (const b of this.ranks.bodies.values()) {
@@ -590,6 +693,6 @@ export class FieldPicture {
       list.push({ id: b.id, c: b.c, whose: who, coat: coatOf(f.parties[b.c.party], b.c.party), box: [(x0 - L) * z, (y0 - lift - T) * z - 2, (x1 - L) * z, (y1 + 5 - T) * z], shown: { chosen: shown.chosen.includes(b.id), over, aimed: reach.has(b.id) || (shown.aiming && over && who !== 'yours' && who !== 'friend') } });
     }
     const c = shown.covered;
-    this.tags.draw(g, list, [c?.left ?? 0, c?.top ?? 0, w - (c?.right ?? 0), h - (c?.foot ?? 0)], dpr, z * PX, now, still);
+    this.tags.settle(list, [c?.left ?? 0, c?.top ?? 0, w - (c?.right ?? 0), h - (c?.foot ?? 0)], dpr, z * PX, now, still, touch);
   }
 }

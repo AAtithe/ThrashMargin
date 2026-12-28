@@ -136,8 +136,7 @@ export class RoadPicture {
     const world = () => g.setTransform(scale, 0, 0, scale, -X, -Y);
     world();
     g.globalAlpha = 1;
-    g.fillStyle = '#5c6c3a'; g.fillRect(L, T, R - L, B - T);
-    this.still.draw(g, scale, X, Y, now < this.settled, true, res, 1, [], 0);
+    if (this.still.ready(g, scale, X, Y, now < this.settled, true, res, 1, [], 0)) this.still.spread(g);
     world();
     if (land.wet || leg.sand) drawWater(g, land.ground, L, T, R, B, seconds, leg.season);
 

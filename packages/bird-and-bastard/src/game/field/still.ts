@@ -55,7 +55,7 @@ export class Still {
   /** The machine is slow: worn ground is laid again less often. */
   slow = false;
   /** The trees and hedges that nobody is near, which may be laid down with the ground: whoever has them draws them here. */
-  growth: { ready: number; draw: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void } | null = null;
+  growth: { /** How many of them there are in a piece of the ground whose pictures are not yet at the size they are wanted. */ rough: (x0: number, y0: number, x1: number, y1: number) => number; draw: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void } | null = null;
 
   constructor(private readonly land: Land, private readonly hands: Hands, private readonly figures: Figures) {
     this.seed = `field/${land.plan.id}/${land.plan.title}`;
@@ -113,10 +113,13 @@ export class Still {
     for (const p of prints) { tread.globalAlpha = p.hard ? 0.42 : 0.24; tread.drawImage(this.brush[p.k], p.x, p.y); }
     if (!res) return;
     this.plates.more((h, x0, y0, x1, y1) => {
-      for (const p of prints) { const [x, y] = [p.x * TREAD, p.y * TREAD]; if (x > x0 - 40 && x < x1 && y > y0 - 30 && y < y1) { h.globalAlpha = (p.hard ? 0.42 : 0.24) * SEEN; h.drawImage(this.brush[p.k], x, y, 9 * TREAD, 7 * TREAD); } }
+      let any = false;
+      for (const p of prints) { const [x, y] = [p.x * TREAD, p.y * TREAD]; if (x > x0 - 40 && x < x1 && y > y0 - 30 && y < y1) { any = true; h.globalAlpha = (p.hard ? 0.42 : 0.24) * SEEN; h.drawImage(this.brush[p.k], x, y, 9 * TREAD, 7 * TREAD); } }
       h.globalAlpha = 1;
-      this.arrows(h, x0, y0, x1, y1, scale, fresh);
-      if (lain.length) this.dead(h, x0, y0, x1, y1, res, big, lain);
+      const within = (q: { x: number }, y: number) => q.x > x0 - 60 && q.x < x1 + 60 && y > y0 - 60 && y < y1 + 60;
+      if (fresh.some(a => within(a, a.y))) { any = true; this.arrows(h, x0, y0, x1, y1, scale, fresh); }
+      if (lain.some(d => within(d, this.land.high(d.x, d.y)))) { any = true; this.dead(h, x0, y0, x1, y1, res, big, lain); }
+      return any;
     });
   }
 
@@ -136,8 +139,11 @@ export class Still {
     return null;
   }
 
-  /** Draw it over the canvas, whose top left corner is the point (X, Y) of the ground at this scale. `t` is seconds of the battle. */
-  draw(g: CanvasRenderingContext2D, scale: number, X: number, Y: number, moving: boolean, small: boolean, res: number, big: number, downs: readonly Down[], t: number): void {
+  /**
+   * Have it ready for a canvas whose top left corner is the point (X, Y) of the ground at this scale. `t` is seconds of the
+   * battle. Says whether it is all in tiles, which are then still to be laid; otherwise it has been drawn the long way.
+   */
+  ready(g: CanvasRenderingContext2D, scale: number, X: number, Y: number, moving: boolean, small: boolean, res: number, big: number, downs: readonly Down[], t: number): boolean {
     this.frame++;
     this.lacking = this.rough = 0;
     const [L, T] = [X / scale, Y / scale];
@@ -151,8 +157,9 @@ export class Still {
     };
     this.settle(downs, t, res, big, scale);
     // The fallen are wanted at just this size before the ground is laid with them.
-    const wanting = new Set<string>();
-    for (const d of downs) if (d.laid && d.x > L - 40 && d.x < R + 40) { const p = this.figures.get(d.kit, 'lie', lies(d.face), res); if (p?.res !== res) wanting.add(`${d.key}${lies(d.face)}`); }
+    // Asked of each tile by itself: when one picture comes, only the tiles it is on are painted again.
+    const wanting: { x: number; y: number }[] = [];
+    for (const d of downs) if (d.laid && d.x > L - 40 && d.x < R + 40) { const p = this.figures.get(d.kit, 'lie', lies(d.face), res); if (p?.res !== res) wanting.push({ x: d.x, y: this.land.high(d.x, d.y) }); }
     const winter = this.land.season === 3;
     const over = (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => {
       h.lineCap = 'round';
@@ -177,19 +184,28 @@ export class Still {
     const sign = (x0: number, y0: number, x1: number, y1: number) => {
       let s = `${this.store.sign(x0, y0, x1, y1)}${land(x0, y0, x1, y1, () => undefined)}`;
       for (let j = Math.floor((y0 - 34) / CELL); j * CELL < y1 + 34; j++) for (let i = Math.floor((x0 - 34) / CELL); i * CELL < x1 + 34; i++) { const n = this.cells.get(j * 512 + i); if (n) s += `/${n}`; }
-      return `${s}!${wanting.size}!${this.growth?.ready ?? 0}`;
+      let lack = this.growth?.rough(x0, y0, x1, y1) ?? 0;
+      for (const d of wanting) if (d.x > x0 - 34 && d.x < x1 + 34 && d.y > y0 - 34 && d.y < y1 + 34) lack++;
+      return lack ? `${s}!${lack}` : s;
     };
     const fitted = !moving && g.canvas.width * g.canvas.height < 7e6;
     if (fitted && this.rest && (this.rest = this.store.draw(null, scale, this.land.season, L, T, R, B, moving, small))) {
-      this.plates.draw(g, scale, X, Y, sign, (h, ...q) => { this.store.lay(h, ...q); over(h, ...q); });
-      g.setTransform(scale, 0, 0, scale, -X, -Y);
+      this.plates.ready(g.canvas, scale, X, Y, sign, (h, ...q) => { h.fillStyle = beyond(this.land.season); h.fillRect(q[0] - 1, q[1] - 1, q[2] - q[0] + 2, q[3] - q[1] + 2); this.store.lay(h, ...q); over(h, ...q); });
+      this.rough = this.store.rough;
+      this.lacking += this.store.lacking;
+      return true;
     } else {
+      g.fillStyle = beyond(this.land.season); g.fillRect(L, T, R - L, B - T);
       this.rest = this.store.draw(g, scale, this.land.season, L, T, R, B, moving, small);
       over(g, L, T, R, B);
     }
     this.lacking += this.store.lacking;
     this.rough = this.store.rough;
+    return false;
   }
+  /** Pieces of the canvas with something new on them since they were last laid. */
+  *changed(): Generator<[number, number]> { for (const { t, x, y } of this.plates.now) if (t.fresh) yield [x, y]; }
+  spread(g: CanvasRenderingContext2D, want?: (x: number, y: number, w: number, h: number) => boolean): void { this.plates.lay(g, want); }
   private arrows(h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, scale: number, of: readonly Shaft[]): void {
     if (!of.length || scale < 0.3) return;
     h.lineCap = 'butt';
@@ -212,5 +228,7 @@ export class Still {
     }
   }
 }
+/** What lies past the end of the ground: mist. */
+const beyond = (season: number): string => (season === 3 ? '#c4cdd1' : '#a9b4ba');
 /** Lying down, four ways do for sixteen. */
 export const lies = (face: number): number => (face & 12) + 1;

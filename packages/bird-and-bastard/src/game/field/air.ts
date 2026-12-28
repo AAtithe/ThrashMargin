@@ -17,6 +17,8 @@ export class Air {
   private shafts: Shaft[] = [];
   private puffs: Puff[] = [];
   private n = 0;
+  /** Puffs of dust at once. Fewer where the machine is slow: each is seven soft shapes. */
+  most = 110;
   constructor(private readonly land: Land, private readonly still: Still) {}
   clear(): void { this.shafts = []; this.puffs = []; }
   get flying(): number { return this.shafts.length; }
@@ -27,13 +29,18 @@ export class Air {
     const g = this.land.ground;
     this.shafts.push({ x0: x, y0: y, z0: g.heightAt(x, y) + 19, x1: to[0], y1: to[1], z1: g.heightAt(to[0], to[1]), at: t, long: 1.35 + (this.n % 7) * 0.05, top: Math.min(150, 14 + far * 0.2), id: this.n++ });
   }
-  dust(x: number, y: number, t: number, k = 1, long = 1.5): void { if (this.puffs.length < 110) this.puffs.push({ x, y, at: t, long, k, id: this.n++, kind: 'dust', dx: 0, dy: 0 }); }
+  dust(x: number, y: number, t: number, k = 1, long = 1.5): void { if (this.puffs.length < this.most) this.puffs.push({ x, y, at: t, long, k, id: this.n++, kind: 'dust', dx: 0, dy: 0 }); }
   gun(x: number, y: number, a: number, t: number): void {
     const [dx, dy] = [Math.cos(a), Math.sin(a)];
     this.puffs.push({ x: x + dx * 26, y: y + dy * 26, at: t, long: 0.16, k: 1, id: this.n++, kind: 'flash', dx, dy });
     for (let i = 0; i < 18; i++) this.puffs.push({ x: x + dx * (14 + i * 6), y: y + dy * (14 + i * 6) + (hash(this.n, 9) - 0.5) * 12, at: t + i * 0.02, long: 6 + hash(this.n, 3) * 5, k: 1.1 + hash(this.n, 5) * 0.9, id: this.n++, kind: 'smoke', dx: dx * (1 - i / 10), dy: dy * (1 - i / 10) });
   }
 
+  /** Where there is anything in the air, each with room about it: x, y and how far it reaches. */
+  *where(t: number, wind: number): Generator<[number, number, number]> {
+    for (const p of this.puffs) { const u = (t - p.at) / p.long; if (u >= 0 && u < 1) yield [p.x + u * wind * (p.kind === 'smoke' ? 70 : 14), this.land.high(p.x, p.y) - (p.kind === 'smoke' ? u * 26 + 9 : 4), p.kind === 'smoke' ? 58 * p.k + 14 : 22 * p.k + 4]; }
+    for (const a of this.shafts) { const u = (t - a.at) / a.long; if (u < 0 || u >= 1) continue; const [x, y] = [a.x0 + (a.x1 - a.x0) * u, a.y0 + (a.y1 - a.y0) * u]; const z = a.z0 + (a.z1 - a.z0) * u + 4 * a.top * u * (1 - u); yield [x, TOP + y - z, 14]; const gy = this.land.high(x, y); const h = Math.max(0, (gy - TOP - y + z) * 0.6); yield [x + h, gy + h * 0.3, 9]; }
+  }
   /** What lies low, under the arrows: dust and smoke. */
   low(g: Ctx, t: number, seen: (x: number, y: number, m?: number) => boolean, wind: number): void {
     for (let i = this.puffs.length - 1; i >= 0; i--) {

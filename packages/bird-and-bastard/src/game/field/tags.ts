@@ -46,6 +46,7 @@ const HEAD = 7;
 /** What a company is called on its plate: without its article, and cut short where it is long. */
 const brief = (n: string): string => { const s = n.replace(/^The /, ''); return s.charAt(0).toUpperCase() + s.slice(1); };
 
+interface Laid { id: number; c: HTMLCanvasElement; x: number; y: number; w: number; h: number }
 interface Spot { id: number; x: number; y: number; w: number; h: number; full: boolean; way: number; seen: number; born: number; ax: number; ay: number }
 export interface Asked { id: number; c: Company; whose: Whose; coat: number; /** The company as it shows: left, top, right, foot, in pixels of the screen. */ box: readonly [number, number, number, number]; shown: Shown }
 
@@ -58,7 +59,7 @@ export class Tags {
 
   /** Where each plate is: for whoever points at one. */
   *[Symbol.iterator](): Generator<Spot> { for (const s of this.spots.values()) if (s.seen === this.frame) yield s; }
-  clear(): void { this.faces.clear(); this.spots.clear(); }
+  clear(): void { this.faces.clear(); this.spots.clear(); this.laid = []; this.lines = []; }
 
   private face(a: Asked, full: boolean, dpr: number): Face {
     const { c, shown } = a;
@@ -137,10 +138,10 @@ export class Tags {
   }
 
   /**
-   * Put the plates out and draw them. `keep` is what of the screen is free of other things: left, top, right and foot.
+   * Put the plates out. `keep` is what of the screen is free of other things: left, top, right and foot.
    * `free` runs on the screen's own time, so that they settle into place while the battle is stopped.
    */
-  draw(g: G, list: Asked[], keep: readonly [number, number, number, number], dpr: number, z: number, now: number, still: boolean): void {
+  settle(list: Asked[], keep: readonly [number, number, number, number], dpr: number, z: number, now: number, still: boolean, /** Told of each piece of the screen where one is not as it was. */ touch: (x: number, y: number, w: number, h: number) => void): void {
     this.frame++;
     const order = (a: Asked) => (a.shown.chosen ? 0 : a.shown.over ? 1 : a.whose === 'yours' ? 2 : a.c.state === 'rout' ? 6 : a.whose === 'waits' ? 5 : 3);
     list.sort((a, b) => order(a) - order(b) || a.id - b.id);
@@ -209,16 +210,30 @@ export class Tags {
       taken.push([tx - 3, ty - 3, tx + s.w + 3, ty + s.h + 3]);
       faces.push([a, q, s]);
     }
+    const lines: [number, number, number, number][] = [];
     // A line to whoever it belongs to, where it has had to stand off.
-    g.lineCap = 'round';
     for (const [a, , s] of faces) {
       const [l, t, r, b] = a.box;
       const [cx, cy] = [Math.max(l, Math.min(r, s.x + s.w / 2)), s.y > b ? b : s.y + s.h < t ? t : (t + b) / 2];
       const [ex, ey] = [Math.max(s.x + 4, Math.min(s.x + s.w - 4, cx)), s.y > b ? s.y : s.y + s.h];
       if (Math.hypot(cx - ex, cy - ey) < 15 || (cy > s.y && cy < s.y + s.h)) continue;
-      for (const [c, w] of [['rgba(18,16,10,.75)', 3], ['#f3ead2', 1.3]] as const) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(ex, ey); g.lineTo(cx, cy); g.stroke(); }
+      lines.push([ex, ey, cx, cy]);
     }
-    for (const [, q, s] of faces.reverse()) g.drawImage(q.c, Math.round((s.x - 5) * dpr) / dpr, Math.round((s.y - 5) * dpr) / dpr, q.c.width / dpr, q.c.height / dpr);
+    const out: Laid[] = faces.reverse().map(([a, q, s]) => ({ id: a.id, c: q.c, x: Math.round((s.x - 5) * dpr) / dpr, y: Math.round((s.y - 5) * dpr) / dpr, w: q.w, h: q.h }));
+    const was = new Map(this.laid.map(l => [l.id, l]));
+    for (const l of out) { const o = was.get(l.id); was.delete(l.id); if (o && o.c === l.c && Math.abs(o.x - l.x) < 0.4 && Math.abs(o.y - l.y) < 0.4) { l.x = o.x; l.y = o.y; continue; } touch(l.x, l.y, l.w, l.h); if (o) touch(o.x, o.y, o.w, o.h); }
+    for (const o of was.values()) touch(o.x, o.y, o.w, o.h);
+    for (const all of [lines, this.lines]) for (const [x, y, u, v] of all) touch(Math.min(x, u) - 3, Math.min(y, v) - 3, Math.abs(x - u) + 6, Math.abs(y - v) + 6);
+    this.laid = out;
+    this.lines = lines;
+  }
+  private laid: Laid[] = [];
+  private lines: [number, number, number, number][] = [];
+  /** Draw them, or those that `want` says, in the screen's own pixels. */
+  draw(g: G, dpr: number, want?: (x: number, y: number, w: number, h: number) => boolean): void {
+    g.lineCap = 'round';
+    for (const [c, w] of [['rgba(18,16,10,.75)', 3], ['#f3ead2', 1.3]] as const) for (const [x, y, u, v] of this.lines) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(u, v); g.stroke(); }
+    for (const l of this.laid) if (!want || want(l.x, l.y, l.w, l.h)) g.drawImage(l.c, l.x, l.y, l.c.width / dpr, l.c.height / dpr);
   }
 
   /** Whose plate is under a point of the screen. A finger is given more room than the plate has. */
