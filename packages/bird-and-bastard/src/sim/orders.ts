@@ -11,6 +11,7 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
+import { isFieldOrder, fieldOrder, fieldRefusal } from './bosworth';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
@@ -46,7 +47,9 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
-  if (waits(s)) return 'An answer is waited for.';
+  if (s.saga?.ask) return 'An answer is waited for.';
+  if (isFieldOrder(a)) return fieldRefusal(s, a);
+  if (waits(s)) return 'You are away with your men.';
   if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   const soon = tooSoon(s, a);
@@ -193,6 +196,7 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   d.orders++;
   if (isLandOrder(a)) return landOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
+  if (isFieldOrder(a)) return fieldOrder(d, a);
   switch (a.type) {
     case 'ANSWER': answer(d, a.choice); break;
     case 'TURN': passYears(d, a.policy); break;

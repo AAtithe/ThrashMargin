@@ -464,6 +464,64 @@ happened, and each figure as it was and is with its reason, and the reasons add 
 **Acceptance.** A scripted player finishes all seven at each difficulty, without a bankruptcy or an empty dale, on 20 seeds or more; difficulty in order on the last aims met; each policy the best of the three somewhere; each answer the better one for some dale. Any number of ticks at once is the same as one by one across a chapter's end and a
 question. A save packs under 250 KB at the end of chapter 7. A tick's p99 stays under 8 ms alone on a machine (missed: see the build log), and `TURN` under two seconds. An aim, a question and an opening page each fit a phone.
 
+### D9 as it is to be built: the field, the march and Bosworth
+
+Where this differs from the sketches in §10, this stands. Slots: `Setup.open`; `GameState.field` and `march`; `Saga.ending`; `battle.ts`, `fields.ts`, `captain.ts`, `bosworth.ts`, `lastaccount.ts`. Schema 7. With no chapters nothing of it is reached, and `GOLDEN`, `PEACE` and `GROUND` do not move.
+
+**Three fields**, each harder than the last, so that nobody meets his first battle at Bosworth.
+
+| Field | When | What it teaches | Your men |
+|---|---|---|---|
+| Millom, the rising (recorded, small) | February 1466, chapter 6 | One line, bows before bills, a hill to hold | Yours alone, 3 to 4 companies |
+| Over the Solway (the raid on Dumfries, recorded; yours in it invented) | May 1482, chapter 7 | Marsh and ford, a flank, a reserve, a friend who fights beside you | Yours with Hudleston's |
+| Bosworth | 22 August 1485, chapter 8 | When to move, and for whom | Yours beside Sir William Stanley |
+
+The first two are put as questions (`questions.ts`): lead them yourself, send them under another, or send nobody. Only the first opens a field. Neither can end the story or empty a dale: at most a third of those who go are lost, and it is said beforehand how many go and from where.
+
+**Chapter 8, Bosworth**, runs from Lady Day 1484 to Michaelmas 1485, straight on from the seventh, with no years between. Four aims (men, arms, food for the road, ponies) and three questions before the muster. Henry lands on 7 August 1485; word reaches the dale on the 11th; the muster is called on one page, which shows what each
+company costs the harvest before it is ordered; they set out on the 16th. You may answer the muster with nobody. A story that had closed after seven chapters goes on into the eighth.
+
+**The march** (`GameState.march`): six days, one page to a day. Each day a pace (easy, steady, hard) against the miles left, bread eaten out of what the ponies carry, feet and hearts. Hungry or driven men go home, and are told by township. Three letters, one from King Richard, one from Lord Stanley and one from Henry Tudor, are questions like any other. The dale goes on at home meanwhile, seven
+ticks to a day. Arriving late costs the first choice of ground and some of the men's wind, never the battle.
+
+**The field** (`battle.ts`), one pure engine for all three and for a field handed over. Its own state, ten ticks a second, whole numbers, dice from its own seed. Up to twelve companies a side of up to 60. A company has an arm (bills, bows, horse, men at arms; guns for the king at Bosworth only), men, heart, wind, a place, a front and an order. Ground is open, slope, marsh, wood, hedge or water.
+
+- Orders: go there, hold, loose at, charge, fall back, and hold in reserve or commit it. An order is one tap on a company and one on the ground or on an enemy. Time may be stopped to give them.
+- What decides it: arrows before contact, fewer in the wet and while tired; the line; the flank and the rear, which count double and more; the hill; the marsh, which slows and disorders; wind, spent by charging and marching; heart, lost by the dead, by a neighbour's flight and by being struck in flank, and lifted by a captain near by and by an enemy's flight.
+- Companies break rather than die: usually after a fifth to a third have fallen. Broken men run for their own edge, may rally once if let alone, and horse ride them down.
+- A battle lasts five to nine minutes at Normal. It always ends.
+- **Handed over**, the same engine runs it to its end with the captain (`captain.ts`) giving your orders. Over 150 seeds a field its result, in fields won and in men brought home, is within five points of a competent player's.
+
+**Scale.** The great armies are drawn at one figure for about ten men, and yours man for man; a company of theirs that meets yours is taken as the part of it that can reach you, and fights at the strength it shows. The page says so.
+
+**Bosworth itself.** The king's van under Norfolk, his own household on the rise, Northumberland behind who never stirs; Oxford's van for Henry, and Henry far back with few; Lord Stanley to one side who never commits; Sir William, and you beside him. It runs by its own hours: guns and arrows, the vans meet, Norfolk falls, the king sees Henry's standard and rides for it, and Sir William comes
+in. You command your own companies and nobody else's.
+
+- **Your cause** is yours to declare, once: for Henry, for Richard, or neither. Early, before the vans have met; in the fight; at the king's charge; or never.
+- **Counsel to Sir William**: go in now, wait, or go home. He heeds it according to what Lord Stanley's house thinks of you, and the screen says before you speak how likely he is to listen and why.
+- Lord Strange is the king's hostage. To move early for Henry is to risk him, and is held against you at Lathom. With history as it was, he lives.
+- **History holds** unless `open` is on: Richard falls and Henry is crowned, whatever you do. The screen says so before the muster. What is in play is your house's part, your dead, and what comes of it. With Open history the king's charge is decided by who is there, and either may be left standing.
+
+**Six endings**, by whose side you ended on, when you moved, whom you lost and how the dale stands. All are written against whoever is king that night.
+
+| Key | Name | Reached by |
+|---|---|---|
+| honour | Honour of Dalegarth | For the winner, at the turn of it, most of your men home and the dale thriving |
+| thanks | The King's Thanks | For the winner, early or at the turn, but dearly, or from a poorer dale |
+| late | Counted Among the Friends | For the winner, when it was already won |
+| home | Home for the Harvest | You came and did not strike, or never came |
+| pardon | Fined and Pardoned | For the loser, but few seen to strike a blow, or somebody speaks for you |
+| attainted | Attainted | For the loser, in the thick of it |
+
+**The last account** (`lastaccount.ts`) closes the game at Michaelmas 1485: 1345 against 1485, line by line, every figure from the books; each head of the house in a line; each company, the farm that fed it, the forge that armed it and the road it went out by, and who came home. An attainted house loses its land in law, and the page says what became of the Stanleys of Dalegarth in fact.
+
+**Bosworth, 1484**, a card in the lobby beside The Stanleys: the eighth chapter alone, with a house grown by the scripted player and kept as a file, loaded only when it is chosen.
+
+**Cut**, by the list in §14: gunners of your own. The king's guns are fired by his men.
+
+**Accepted when.** Every ending is reached by a scripted player at each difficulty, and all six with Open history on and off. Handing over is within five points over 150 seeds a field. Difficulty is in order on fields won. No field runs past twelve minutes at Normal, and none stands still for two with nobody able to say why. Any number of ticks at once equals the same ticks one by one, a save
+in the middle of a march or a field plays on the same, and every man and load that goes out is accounted for. A tick of the field takes under 2 ms at p99. The picture holds 30 frames a second with 24 companies on a laptop without a graphics card. Every page and the field itself fit a phone. The whole story still packs under 250 KB.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |

@@ -22,6 +22,8 @@ import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
 import { CHAPTERS, chapterTick, copySaga, judge, reached, tickOf } from './chapters';
+import { copyField } from './battle';
+import { away, copyMarch } from './bosworth';
 import { copyFamily, familyYear, headGives } from './family';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
 import type { Building, Carrier, GameState, Good, Road, Tone, Walker } from './types';
@@ -50,6 +52,8 @@ export function draft(s: GameState): GameState {
     war: s.war && copyWar(s.war),
     saga: s.saga && copySaga(s.saga),
     family: s.family && copyFamily(s.family),
+    field: s.field && copyField(s.field),
+    march: s.march && copyMarch(s.march),
   };
 }
 
@@ -563,7 +567,7 @@ function plague(s: GameState): void {
 }
 
 /** The clock waits on the player's word. */
-export const waits = (s: GameState): boolean => (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.saga?.ask;
+export const waits = (s: GameState): boolean => (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.saga?.ask || away(s);
 
 function endCheck(s: GameState): void {
   if (households(s) === 0) {
