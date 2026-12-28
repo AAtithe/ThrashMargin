@@ -1,3 +1,5 @@
+import { HAVENS_MOST, HAVEN_LOADS, HAVEN_PRICE } from './rules';
+
 /**
  * The words of the chapters: the page each opens with, what it opens, its last aim, and the note on what is recorded,
  * disputed and invented (dalegarth-design.md §16). A page is ninety words at most, for a phone, in paragraphs split by a blank line.
@@ -28,7 +30,7 @@ export const PAGES: readonly { opening: string; without: readonly (readonly [1 |
   {
     opening: 'The sea has always been there. It is only lately that anything of yours has gone out on it. There is a haven at Ravenglass that dries out twice a day, and has never been any the worse for it.\n\nThe king is young, and has been reading about France. He will want archers, and you have some. You also have looms, and one man cannot stand at both.',
     without: [],
-    opens: ['The quay, and trade by sea. It needs the tide, and a market town behind it.', 'Miterdale, and Ravenglass, which is for sale.'],
+    opens: [`The sea trade. Each haven you hold, up to ${HAVENS_MOST}, brings ${HAVEN_LOADS} loads more each way at every visit of the packmen, and ${HAVEN_PRICE} in 100 more for your goods.`, 'The quay, which brings the rest of it, and needs a market town.', 'Miterdale, and Ravenglass, which is for sale.'],
     aim: 'Sell to the world',
     note: 'Recorded: Ravenglass had its market and fair from 1208, and the Penningtons a hand in it. Sir Richard Hudleston of Millom was at Agincourt, where an archer had 6d a day. The Scots burned Penrith in 1415. In 1425 Sir John Pennington gave up all his quarrels with Nicholas Stanley.\n\nInvented: what the quarrel was about, the year Thomas died, men of Eskdale in France, and the trade of the quay, and Ravenglass being for sale. No Stanley of this house has been found on the rolls for 1415, and no figures for the haven.',
   },

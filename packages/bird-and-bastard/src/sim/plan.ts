@@ -22,15 +22,17 @@ const SELL: Partial<Record<Good, number>> = { boards: 24, stone: 24, timber: 24,
 
 const jams = (s: GameState) => s.flags.filter(f => f.goods.length >= FLAG_CAP).length;
 /** How many of each trade so many households want, once its tier is open. */
-export function wanted(s: GameState, wary: boolean, armed: boolean): [Kind, number][] {
+export function wanted(s: GameState, wary: boolean, armed: boolean, /** For whoever would feed his people by his own ploughs, and not by the packmen in a bad year. */ provident = false): [Kind, number][] {
   const h = homesIn(s);
   const t = s.tier;
+  // A small dale can buy its way through a bad harvest. A large one cannot: the packmen do not carry so much.
+  provident &&= h >= 40;
   // A store full of oats wants stones and ovens, not more ploughs.
   const glut = inStore(s, 'oats') > h * 2 + 20;
   return [
     // Of things equally wanted the first is begun first: the stones and the oven, or the dale starves beside its own oats.
-    ['mill', h / 22 + 0.4 + (glut ? 1 : 0)], ['bakehouse', h / 22 + 0.4 + (glut ? 1 : 0)], ['woodcutter', 2 + h / 22], ['sawpit', 1 + h / 45], ['peat', h / 7.5], ['farm', glut ? 0 : h / 8.5 + 0.6], ['chapel', h > 13 ? 1 + h / 90 : 0], ['fishery', 1 + h / 40],
-    ['quarry', s.rocks.length ? 1 + h / 60 : 0], ['coppice', 1 + h / 16], ['store', h / 11 + jams(s) / 5], ['meadow', t ? h / 11 : 0], ['vaccary', t ? h / 24 : 0], ['slate', t ? 1 + h / 18 : 0],
+    ['mill', h / 22 + 0.4 + (glut ? 1 : 0)], ['bakehouse', h / 22 + 0.4 + (glut ? 1 : 0)], ['woodcutter', 2 + h / 22], ['sawpit', 1 + h / 45], ['peat', h / 7.5], ['farm', glut ? 0 : provident ? h / 6.4 + 0.6 : h / 8.5 + 0.6], ['chapel', h > 13 ? 1 + h / 90 : 0], ['fishery', 1 + h / (provident ? 28 : 40)],
+    ['quarry', s.rocks.length ? 1 + h / 60 : 0], ['coppice', 1 + h / 16], ['store', h / 11 + jams(s) / 5], ['meadow', !t ? 0 : !provident ? h / 11 : inStore(s, 'hay') > h ? 0 : h / 18], ['vaccary', t ? h / (provident ? 18 : 24) : 0], ['slate', t ? 1 + h / 18 : 0],
     ['malthouse', t ? 1 + h / 110 : 0], ['brewhouse', t ? 1 + h / 110 : 0], ['bridge', t ? 1 : 0], ['sheepfold', t > 1 ? 1 + h / 45 : 0], ['weaver', t > 1 ? h / 60 : 0], ['fulling', t > 1 ? 1 : 0],
     ['market', t > 1 ? 1 : 0], ['charcoal', t > 1 ? 1 + h / 90 : 0], ['ironpit', t > 1 ? 1 + h / 70 : 0], ['bloomery', t > 1 ? 1 + h / 110 : 0], ['tannery', t > 1 ? 1 : 0], ['stable', t > 1 ? 1 : 0], ['smithy', t > 1 ? 1 : 0], ['quay', t > 2 ? 1 : 0],
     // A house that has been raided, or is at feud, wants somewhere to go, warning in time to go there, and bowmen.
@@ -234,7 +236,7 @@ export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guar
   const raise = wantHomes ? s.buildings.filter(b => b.kind === 'cottage' && refusal(s, { type: 'RAISE', id: b.id }) === null && GOODS.every(g => (raiseCost(b, b.level + 1)[g] ?? 0) <= inStore(s, g))).sort((p, q) => p.level - q.level || p.id - q.id)[0] : undefined;
   if (want) {
     // Only what will feed them is begun, and that not three at a time.
-    if (sites.filter(b => FEEDS.includes(b.kind)).length < 2) for (const [k, n] of wanted(s, false, false)) if (FEEDS.includes(k) && k !== 'watch' && n - count(k) > 0.35 && afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
+    if (sites.filter(b => FEEDS.includes(b.kind)).length < 2) for (const [k, n] of wanted(s, false, false, lean)) if (FEEDS.includes(k) && k !== 'watch' && n - count(k) > 0.35 && afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
     return s;
   }
   if (raise) order({ type: 'RAISE', id: raise.id });
@@ -242,7 +244,7 @@ export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guar
   else if (saving && afford('pele')) s = build(s, 'pele', memo);
   else if (sites.length - homeSites < crews - 1) {
     // What is furthest behind its share comes first; with no hands to spare, only what is far behind.
-    const behind = wanted(s, wary, armed).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || (x[2] < x[1] * 0.7 && (!WAR_BUILDINGS.includes(x[0]) || (armed && x[0] === 'butts'))) || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
+    const behind = wanted(s, wary, armed, lean).map(([k, n]) => [k, n, count(k)] as const).filter(x => x[1] - x[2] > 0.35 && (!short || (x[2] < x[1] * 0.7 && (!WAR_BUILDINGS.includes(x[0]) || (armed && x[0] === 'butts'))) || (x[0] === 'farm' && h < 24)) && !/^That/.test(refusal(s, { type: 'PLACE', kind: x[0], node: -1 }) ?? '')).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
     for (const [k] of behind) if (afford(k)) { const t = build(s, k, memo); if (t !== s) { s = t; break; } }
   }
   if (raising < 1 + s.tier && !saving) {

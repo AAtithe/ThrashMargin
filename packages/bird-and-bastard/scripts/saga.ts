@@ -8,8 +8,9 @@
  *   npx tsx scripts/saga.ts many <seeds> [difficulty] [policy] [answers] [from]
  *       so many stories, and what they came to by chapter
  */
-import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, promised, promisedPrice, questionOf, reached, wayTo } from '../src/sim/chapters';
+import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, promisedPrice, questionOf, reached, wayTo } from '../src/sim/chapters';
 import { keepTo } from '../src/sim/advice';
+import { heirOf } from '../src/sim/family';
 import { homesIn, tierName } from '../src/sim/growth';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';
 import { LORDS, lordOf } from '../src/sim/lords';
@@ -23,7 +24,8 @@ import { FOOD, PRESETS, SEASON, TRACK_TIER, YEAR } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
 import { foodInStore, waits } from '../src/sim/tick';
 import type { GameAction, GameState, Kind, Memo, Policy } from '../src/sim/types';
-import { build } from './bot';
+import { build, joinUp } from './bot';
+import { network } from '../src/sim/route';
 import { follow } from './drive-advice';
 import { landTurn } from './realm';
 import { warTurnOf } from './warplay';
@@ -33,7 +35,7 @@ export interface SagaPlan { policy: Policy | 'turn'; answers: Chooser }
 export const SOUND: SagaPlan = { policy: 'turn', answers: 'sound' };
 /** What a steward would say to each question, best first, when there is silver and there are men for it. */
 const SAYS: Record<string, string[]> = {
-  tofts: ['both', 'one'], terms: ['ease'], sheep: ['plough'], wage: ['law'], ponsonby: ['seal', 'wait'], fellwatch: ['hire', 'men'], ransom: ['pay'], france: ['men', 'silver'], dues: ['share'], france2: ['silver', 'men'],
+  tofts: ['both', 'one'], terms: ['ease'], sheep: ['plough'], wage: ['law'], ponsonby: ['seal', 'wait'], fellwatch: ['old'], ransom: ['pay'], france: ['men', 'silver'], dues: ['share'], france2: ['silver', 'men'],
   egremont: ['egremont', 'none'], abbey: ['serjeant', 'attorney'], guests: ['open', 'plain'], match: ['feast', 'quiet'], badge: ['stanley'], henry: ['shelter'], fee: ['ask'], berwick: ['kept', 'men'], lathom: ['weather'],
 };
 /** Households under which a dale has none to spare for the planner’s way of doing things. */
@@ -75,6 +77,8 @@ function aimTurn(s: GameState): GameState {
   // Barley past what the maltster wants is silver, and so is hay past the winter's.
   if (s.trade.barley.sell !== 16) order({ type: 'TRADE', good: 'barley', sell: 16, buy: 0 });
   if (s.trade.hay.sell !== 40) order({ type: 'TRADE', good: 'hay', sell: 40, buy: 0 });
+  const hay = inStore(s, 'hay') > homesIn(s) + 20;
+  if (hay) for (const b of s.buildings) if (b.kind === 'meadow' && b.up && b.on) order({ type: 'WORK', id: b.id, on: false });
   if (no === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s))) {
     order({ type: 'BUY', manor: promised(s) });
     // Every penny is wanted for it: wages by custom, and only bread of the packmen.
@@ -84,15 +88,22 @@ function aimTurn(s: GameState): GameState {
   if (no === 5 && !s.buildings.some(b => b.kind === 'hall' && b.level > 2)) for (const [good, n] of [['stone', 14], ['slate', 8], ['boards', 12]] as const) if (s.silver > 200) order({ type: 'TRADE', good, sell: Math.max(n, s.trade[good].sell), buy: n });
   if (no === 6 && s.silver > 500) order({ type: 'TRADE', good: 'arms', sell: 12, buy: 10 });
   if (no >= 6 && s.saga!.lords) {
-    const best = LORDS.map(k => [k, lordOf(s, k)!.favour] as const).sort((p, q) => q[1] - p[1])[0];
-    if (s.silver > 1400) for (const k of no === 7 ? LORDS.filter(x => x !== 'crown' && lordOf(s, x)!.favour < 52) : [best[1] < 72 ? best[0] : 'crown'] as const) order({ type: 'GIFT', house: -2 - LORDS.indexOf(k), good: null, n: 960 });
-    if (s.silver > 1400 && s.realm!.standing < 72) order({ type: 'GIFT', house: -1, good: null, n: 960 });
+    // In the sixth chapter the two who like him best, up to what the last aim asks; in the seventh both of those who are at odds.
+    const want = no === 6 ? lastAim(s)[1] + 1 : 52;
+    const all = [[-1, s.realm!.standing] as const, ...LORDS.map((k, i) => [-2 - i, lordOf(s, k)!.favour] as const)].sort((p, q) => q[1] - p[1]);
+    // Percy's good opinion wears back to 70, and is not to be leaned on over that.
+    const court = no === 6 ? all.filter(x => x[0] !== -1 || want <= 70).slice(0, 2) : all.filter(x => x[0] === -2 || x[0] === -3);
+    if (s.silver > 1200) for (const [house, favour] of court) if (favour < want) order({ type: 'GIFT', house, good: null, n: s.silver > 3300 ? 2400 : 960 });
   }
   if (no === 7) {
+    const son = heirOf(s);
+    if (son && s.silver > 1500) order({ type: 'SCHOOL', person: son.id, school: 'arms' });
     const now = s.guard!.kept?.men ?? 0;
     const spare = Math.floor((s.silver - 900) / 240);
     if (spare > 0 && now < 24) for (const n of [Math.min(24, now + spare), 18, 12]) if (n > now && order({ type: 'RETAIN', men: n })) break;
-    if (s.silver > 1200) order({ type: 'TRADE', good: 'arms', sell: 30, buy: 20 });
+    // A bow is no use to a man without a stave: timber is kept for them, and arms bought.
+    if (s.silver > 600) order({ type: 'TRADE', good: 'arms', sell: 40, buy: 30 });
+    if (s.trade.timber.sell !== 60) order({ type: 'TRADE', good: 'timber', sell: 60, buy: s.silver > 300 ? 50 : 0 });
   }
   return s;
 }
@@ -142,6 +153,17 @@ function tidy(s: GameState): GameState {
   return s;
 }
 
+/** A door that no path leads to is no use to anybody: it gets one, or is pulled down. Hay past what the beasts will eat is not mown. */
+function mend(s: GameState): GameState {
+  if (s.tick % 600 !== 100) return s;
+  const to = network(s).to(s.buildings[0].flag);
+  for (const b of s.buildings.filter(x => !to.has(x.flag)).slice(0, 4)) {
+    const t = joinUp(s, b.flag, false);
+    if (t !== s) { s = t; continue; }
+    if (b.kind !== 'cottage' && refusal(s, { type: 'DEMOLISH', id: b.id }) === null) s = processAction(s, { type: 'DEMOLISH', id: b.id });
+  }
+  return s;
+}
 /** Stone underfoot is worth a carrier in three. The busiest path that has none is laid as soon as there is stone, and stone is bought for it while there is silver over. */
 function tracks(s: GameState): GameState {
   if (s.tier < TRACK_TIER || s.guard?.shut) return s;
@@ -159,10 +181,10 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   if (s.status !== 'active') return s;
   if (s.tick % 100) return s;
   if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return adviceTurn(s, memo);
-  s = tracks(tidy(tenures(growTurn(s, memo, 100, true, true))));
+  s = tracks(mend(tidy(tenures(growTurn(s, memo, 100, true, true)))));
   // Land after Ponsonby and not before it.
   const saving = s.saga!.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));
-  if (!saving) s = landTurn(s, false);
+  if (!saving) s = landTurn(s, false, 700);
   s = aimTurn(s);
   return s.guard ? warTurnOf(s, 'ready', memo) : s;
 }

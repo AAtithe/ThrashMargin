@@ -6,7 +6,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import { advise, wayOn } from '../src/sim/advice';
-import { CHAPTERS, DEARER, EARNEST, PONSONBY, aimText, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
+import { CHAPTERS, DEARER, EARNEST, PONSONBY, aimText, havenSays, havens, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
 import { menGone } from '../src/sim/company';
 import { WASTE, manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
@@ -16,7 +16,7 @@ import { processAction, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
 import { QUESTIONS } from '../src/sim/questions';
 import { borders, dales, priceOf } from '../src/sim/realm';
-import { GOODS, PRESETS, SEASON, YEAR, plagueOf } from '../src/sim/rules';
+import { FOOD, GOODS, HAVEN_LOADS, HAVEN_PRICE, PRESETS, QUAY_LOADS, SEASON, YEAR, plagueOf } from '../src/sim/rules';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
 import { draft, waits } from '../src/sim/tick';
 import { INDENTURE, count, keepMost, noMen } from '../src/sim/war';
@@ -25,7 +25,7 @@ import type { GameAction, GameState, Kind } from '../src/sim/types';
 import { COUNSEL_COST, SUIT_COST, oddsOf } from '../src/sim/realm';
 import { goBy } from '../src/sim/between';
 import { money } from '../src/sim/money';
-import { rentOf } from '../src/sim/manor';
+import { loadsAVisit, priceOf as priceOfGood, rentOf } from '../src/sim/manor';
 import { SOUND, playChapter, playSaga, sagaTurn, type Chooser } from './saga';
 
 type Check = (ok: unknown, what: string) => void;
@@ -275,6 +275,37 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     check(t.holds!.includes(id) && aimsOf(t)!.find(a => a.id === 'haven')!.at(t)[0] === 1, 'and when it is bought the aim is met');
     invariants(t, 'Ravenglass bought');
     check(refusal(opened(4, 'gentle', 0), { type: 'BUY', manor: id }) !== null, 'but not for nothing');
+  });
+
+  section('chapters: the sea trade', () => {
+    const own = (s: GameState, ...names: string[]) => { const u = structuredClone(s); for (const x of manorsOf(u).manors) if (names.includes(x.name)) { u.realm!.owner[x.id] = 0; u.holds = [...u.holds!, x.id].sort((p, q) => p - q); } return u; };
+    const three = own(opened(3), 'Ponsonby'); const four = opened(4);
+    const [none, one, two, more] = [four, own(four, 'Ponsonby'), own(four, 'Ponsonby', 'Ravenglass'), own(four, 'Ponsonby', 'Ravenglass', 'Seascale', 'Drigg')];
+    check(havens(three) === 0 && loadsAVisit(three) === loadsAVisit(opened(3)), 'nothing goes by sea before 1415');
+    check([none, one, two, more].map(havens).join() === '0,1,2,2' && loadsAVisit(one) === loadsAVisit(none) + HAVEN_LOADS && loadsAVisit(more) === loadsAVisit(none) + 2 * HAVEN_LOADS, 'each of two havens brings its loads, and a third nothing');
+    const give = (s: GameState) => priceOfGood(s, 'cloth').give;
+    check(give(one) === Math.floor((give(none) * (100 + HAVEN_PRICE)) / 100) && give(two) > give(one) && priceOfGood(two, 'cloth').ask === priceOfGood(none, 'cloth').ask, 'and more for the goods, but nothing on what is bought');
+    const quay = structuredClone(two); const b = quay.buildings.find(x => x.kind !== 'hall' && x.kind !== 'cottage')!; b.kind = 'quay';
+    check(loadsAVisit(quay) === loadsAVisit(none) + QUAY_LOADS && give(quay) === Math.floor((give(none) * 5) / 4), 'a quay brings the whole of it, and not the havens over again');
+    const muncaster = four.realm!.houses[0].dale;
+    check(havens(muncaster) > 0 && loadsAVisit(muncaster) > loadsAVisit(opened(3).realm!.houses[0].dale), 'the neighbours have theirs by the same rule');
+    const says = (s: GameState, name: string) => havenSays(s, manorsOf(s).manors.find(m => m.name === name)!.id);
+    check(says(four, 'Boot') === '' && says(three, 'Ponsonby').includes('1415') && says(one, 'Ponsonby').includes(`${HAVEN_LOADS} loads`) && says(more, 'Drigg').includes('already') && says(quay, 'Ravenglass').includes('quay has all') && CHAPTERS[3].opens.join().includes(`${HAVEN_LOADS} loads`), 'and the panel and the page say so');
+    const heath = createInitialState('x', 'x', { seed: 'x', setup: PRESETS.houses.setup, createdAt: 0 });
+    check(havens(heath) === 0 && havenSays(heath, 0) === '', 'there is no such thing in any other game');
+  });
+
+  section('chapters: a long gap does not starve anybody', () => {
+    // A dale with ploughs too few for it, and one that is full: neither opens the next chapter with bare shelves.
+    for (const no of [3, 4, 6]) {
+      const s = opened(no);
+      for (const b of s.buildings) if (b.kind === 'cottage') { b.level = 3; b.homes = 3; b.adults = 7; }
+      const t = draft(s);
+      goBy(t, 'plant', 20);
+      const h = t.buildings.reduce((n, b) => n + b.homes, 0);
+      check(h >= 12 && FOOD.reduce((n, g) => n + inStore(t, g), 0) + inStore(t, 'oats') >= Math.floor(h / 4), `after ${CHAPTERS[no - 1].title}: ${h} households, and ${FOOD.reduce((n, g) => n + inStore(t, g), 0)} loads of food with ${inStore(t, 'oats')} of oats`);
+      invariants(t, `twenty years after ${no}`);
+    }
   });
 
   section('chapters: what each is judged on', () => {
