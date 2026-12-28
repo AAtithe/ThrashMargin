@@ -63,9 +63,9 @@ export const RATES = {
   /** Pence a year for every four buildings, for keeping up what is kept up. */
   repair: { plant: 1, save: 0, arm: 1 } as Record<Policy, number>,
   /** The family keeps what was in the chest, and lives on so much in a hundred of whatever a year brings over it. */
-  living: { plant: 85, save: 82, arm: 85 } as Record<Policy, number>,
+  living: { plant: 85, save: 83, arm: 85 } as Record<Policy, number>,
   /** Loads of arms that Arm lays in over the gap: one to so many households, and one at the least. */
-  armsTo: 16,
+  armsTo: 17,
   /** Practice with the bow: gained in a year with butts, and by Arm beside; the most it comes to so, and to Arm. Without butts a point is lost every so many years, and under Arm none. */
   practice: { butts: 2, arm: 1, most: 60, more: 15, lost: 3 },
   /** A dale without a mill, a plough or a fish in it still has this many households, and never fewer. */
@@ -312,9 +312,10 @@ function roof(d: GameState): Building | null {
 const THEIRS: readonly Kind[] = ['farm', 'mill', 'bakehouse', 'peat', 'store', 'fishery', 'coppice', 'woodcutter'];
 const count = (d: GameState, k: Kind) => d.buildings.filter(b => b.kind === k).reduce((n, b) => n + (3 + b.level) / 4, 0);
 /** One thing the dale is furthest behind in, if it is behind in anything. */
-function works(d: GameState, all: boolean, failed: Set<Kind>): Building | null {
+function works(d: GameState, all: boolean, failed: Set<Kind>, planting = false): Building | null {
   // Nobody leaves it to the packmen to feed him for sixteen years: ploughs for everybody, however small the dale.
-  const ploughs = homesIn(d) / 6.4 + 0.6;
+  // One who plants has ploughs out ahead of the people, and so has bread for more of them.
+  const ploughs = (homesIn(d) * (planting ? 5 : 4)) / 25.6 + 0.6;
   const behind = wanted(d, all && d.guard !== null, all && d.guard !== null, true).map(([k, n]): [Kind, number] => [k, k === 'farm' && n > 0 ? Math.max(n, ploughs) : n])
     .filter(([k]) => (all || THEIRS.includes(k)) && !failed.has(k) && closed(d, k) === null).map(([k, n]) => [k, n, count(d, k)] as const)
     .filter(([, n, has]) => n - has > 0.35).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
@@ -642,7 +643,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
       during('births and new households', () => grow(d, w, year, years, feeds && !hungry, i > 0), { buildings: 'new building' });
       during('new building', () => {
         const failed = new Set<Kind>();
-        for (let k2 = 0; k2 < 2 + Math.floor(homesIn(d) / 40); k2++) if (!works(d, i > 0, failed)) break;
+        for (let k2 = 0; k2 < (w.policy === 'plant' ? 3 : 2) + Math.floor(homesIn(d) / 40); k2++) if (!works(d, i > 0, failed, w.policy === 'plant')) break;
         if (!i) return;
         const need = d.buildings.find(b => b.kind === 'chapel' && b.up && b.level < 2 && d.tier > 0);
         const b = need ?? d.buildings.filter(x => x.up && !NOT_RAISED.includes(x.kind) && x.level < levelCap(d.tier)).sort((p, q) => p.level - q.level || p.id - q.id)[0];

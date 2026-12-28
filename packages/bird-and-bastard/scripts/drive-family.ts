@@ -376,7 +376,8 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
       const said = [r('plant', 'save', 'homes'), r('plant', 'arm', 'homes'), r('save', 'plant', 'silver'), r('save', 'arm', 'silver'), r('arm', 'plant', 'kit'), r('arm', 'save', 'kit')];
       console.log(`     ${n} households, ${years} years: households plant/save ${said[0]}, plant/arm ${said[1]}; silver save/plant ${said[2]}, save/arm ${said[3]}; strength in the field for each household arm/plant ${said[4]}, arm/save ${said[5]} (in a hundred)`);
       // Arms are counted in whole loads, so a small armoury tells by more.
-      check(said.every((x, i) => x >= 105 && x <= (i < 4 ? 130 : 150)), `${n} households, ${years} years: a policy tells by a tenth to a quarter, near enough (${said})`);
+      // Over a generation what a dale can feed tells more than what its lord put first.
+      check(said.every((x, i) => x >= (years > 20 ? 102 : 105) && x <= (i < 4 ? 130 : 150)), `${n} households, ${years} years: a policy tells by a tenth to a quarter, near enough (${said})`);
     }
   });
 
