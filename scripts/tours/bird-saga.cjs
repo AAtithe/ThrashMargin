@@ -19,6 +19,7 @@
  * you; the page is turned once though the button is pressed three times; the answer and the policy are in the save; no page errors.
  */
 const { chromium } = require('playwright');
+const { audit } = require('../ui-check/audit.cjs');
 const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
@@ -49,7 +50,7 @@ const problems = [];
 
 const TEXT = {
   opening: 'The plague has been back twice since your father shut the road, and a third of the tofts in Eskdale have nettles in the hearth. There is more land than anybody can plough and there are fewer hands to do it, and the hands know it. A man who was grateful for a cottage in 1345 now asks what he will be paid and for how long.\n\nYour neighbours are as short as you are. Whoever finds a way to keep people through the next eight years will have the dale, and whoever does not will have the grass.',
-  opens: ['Raising a building a level, and the trades of a township', 'Eskdale and Boot: land that may be walled in and built on', 'Tracks laid with stone, and ponies to carry on them'],
+  opens: ['Raising a building a level, and the trades of a township.', 'Eskdale and Boot: land that may be walled in and built on.', 'Tracks laid with stone, and ponies to carry on them.'],
   aim: 'Have 24 households on Lady Day, 1370, and nobody hungry that winter',
   note: 'The plague of 1361 and the lesser one of 1369 are recorded in both counties, and so is the king’s attempt to hold wages where they had been. The empty farms are a fair guess from the tax rolls of other dales.\n\nThe family’s part in it, and everything anybody says, is invented.',
   aims: [['homes', 'Bring the dale to 20 households', 13, 20], ['works', 'Have 3 buildings raised to a second level', 1, 3], ['wall', 'Wall in a manor and put a farm on it', 0, 1], ['store', 'Hold 40 loads of food in store at Michaelmas', 40, 40], ['track', 'Lay a stone track from the hall to the mill', 0, 1]],
@@ -101,7 +102,7 @@ const OVER = {
     export const landOpen = (s, id) => !s.saga || s.saga.chapter >= (id % 7) + 1;`,
   between: () => `
     for (const p of ['plant', 'save', 'arm']) R.POLICIES[p].does = T.policies[p];
-    export const passYears = (s, policy) => { R.passYears(s, policy); s.saga.ask = null; Object.assign(s.saga.tale, { lines: T.lines.map(([year, text, tone]) => ({ year, text, tone })), figures: T.figures.map(([name, was, now, pence, why]) => ({ name, was, now, why, ...(pence ? { pence: true } : {}) })) }); };`,
+    export const passYears = (s, policy) => { R.passYears(s, policy); s.saga.ask = null; Object.assign(s.saga.tale, { lines: T.lines.slice(0, s.saga.tale.to - s.saga.tale.from === 1 ? 1 : 12).map(([year, text, tone]) => ({ year, text, tone })), figures: T.figures.map(([name, was, now, pence, why]) => ({ name, was, now, why, ...(pence ? { pence: true } : {}) })) }); };`,
   family: () => `
     export const TRAITS = [...T.traits, ...R.TRAITS];
     export const heirOf = s => s.family?.people.find(p => p.of === s.family.head && !p.died) ?? null;
@@ -145,6 +146,7 @@ async function put(page, kind) {
     if (kind === 'question') { at(2, C.tickOf(1364) + 700); s.saga.ask = { id: 'fixture', at: s.tick }; s.saga.past = past(1); }
     if (kind === 'alarm') { const t = s.tick; at(3, t); s.saga.ask = { id: 'fixture', at: t }; }
     if (kind === 'close') { at(2, C.tickOf(1370)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(2); }
+    if (kind === 'year') { at(5, C.tickOf(C.CHAPTERS[4].to)); s.status = 'ended'; s.result = 'thriving'; s.saga.past = past(5); }
     if (kind === 'last') { at(7, C.tickOf(1484)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(7); s.saga.done = true; }
     if (kind === 'end') { at(1, C.tickOf(1351) - 30); s.chapter.stage = 'over'; }
     if (kind === 'house') {
@@ -192,7 +194,16 @@ async function runOne(browser, run) {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   let n = 0;
-  const shot = async name => { if (SHOTS) await page.screenshot({ path: path.join(OUT, `${label}-${String(++n).padStart(2, '0')}-${name}.png`) }); };
+  /** Every screen is read as `npm run check:ui` reads one: the words' contrast, and on a phone how large what is tapped is. */
+  const shot = async name => {
+    const scope = await page.evaluate(() => { const at = ['[role="dialog"]', '[data-testid="waiting"]', '.bb-build', '[data-testid="side"]'].find(q => document.querySelector(q)); return at ?? null; });
+    if (scope) {
+      const r = await page.evaluate(audit, { minTarget: 40, targets: run.vp !== 'desktop', scope });
+      if (r.contrast.length) await fail(`${name}: contrast: ${r.contrast.slice(0, 2).map(o => JSON.stringify(o)).join(' ')}`);
+      if (r.targets.length) await fail(`${name}: small targets: ${r.targets.slice(0, 2).map(o => `${o.text} ${o.hit}`).join(', ')}`);
+    }
+    if (SHOTS) await page.screenshot({ path: path.join(OUT, `${label}-${String(++n).padStart(2, '0')}-${name}.png`) });
+  };
   const fail = async msg => { problems.push(`${label}: ${msg}`); await page.screenshot({ path: path.join(OUT, `${label}-fail-${problems.length}.png`) }).catch(() => {}); };
   /** This has the screen, alone, and is as a page that has the screen should be. */
   const expect = async (id, buttons) => {
@@ -304,6 +315,15 @@ async function runOne(browser, run) {
     await wait(1500);
     if (!run.real || !(await page.locator('[role="dialog"]').count())) if ((await readDale(page)).tick <= turned.tick) await fail('the clock did not go on after the opening');
     if (run.real) throw null;
+
+    // A single year between two chapters has little in it, and is not called years.
+    if (await page.evaluate(async () => { const { CHAPTERS: c } = await import('/src/sim/chapters.ts'); return c[5].from - c[4].to === 1; })) {
+      await put(page, 'year');
+      await page.click('[data-pick="plant"]');
+      await page.click(T('turn'));
+      await expect('chronicle', ['to-opening']);
+      if (!/^The year between/.test(await page.locator('#tale-title').innerText())) await fail('one year is called years');
+    }
 
     // 5. The family and the lords, and land that is not open yet.
     await put(page, 'house');

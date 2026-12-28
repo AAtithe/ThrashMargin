@@ -418,7 +418,7 @@ function Indentures({ state: s, act }: Order) {
   return (
     <section data-testid="indentures">
       <h3>Men by indenture</h3>
-      <p>{now ? `${many(now, 'billman', 'billmen')} kept, for ${money(now * INDENTURE)} at each Michaelmas.${k!.ready > s.tick ? ' They have been beaten, and will not stand again for a while.' : ''}` : 'You keep nobody.'} <span className="bb-soft">They bring their own bills, take no hand from the dale and do not go home after forty days. They guard your land and never ride out.</span></p>
+      <p>{now ? `${many(now, 'billman', 'billmen')} kept, for ${money(now * INDENTURE)} at each Michaelmas.${k!.ready > s.tick ? ' They are not ready to stand yet.' : ''}` : 'You keep nobody.'} <span className="bb-soft">They bring their own bills, take no hand from the dale and do not go home after forty days. They guard your land and never ride out.</span></p>
       <div className="bb-keep">
         <span className="bb-step" role="group" aria-label="Men to keep">
           <Button size="small" aria-label="Fewer" disabled={want <= 0} onClick={() => setWant(want - 1)}>−</Button>

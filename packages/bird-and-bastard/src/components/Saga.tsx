@@ -13,7 +13,7 @@ import { CHAPTERS, answerRefusal, chapterOf, questionOf, whyJudged } from '../si
 import { POLICIES } from '../sim/between';
 import { headOf, heirOf } from '../sim/family';
 import { money } from '../sim/money';
-import { finalAim, objectives } from '../sim/objectives';
+import { finalAim, objectives, type Objective } from '../sim/objectives';
 import { yearOf } from '../sim/rules';
 import type { Chronicle, GameState, Policy, Result } from '../sim/types';
 
@@ -22,14 +22,16 @@ const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'sevent
 export const JUDGED: Record<Result, string> = { thriving: 'Thriving', held: 'Held', faded: 'Faded', lost: 'Lost' };
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
 
+/** How far an aim has got: in silver where it is of silver, and in no figures where there is only the one thing to do. */
+const farOn = (o: Objective, [now, need]: [number, number]) => { const n = o.text.includes('£') ? money : String; return need === 1 && now === 0 ? 'Not yet' : `${n(now)} of ${n(need)}`; };
+
 /** Every aim of the chapter in hand, and how far each has got. */
 export function AimsList({ state: s, last = true }: { state: GameState; /** With the one it is judged on. */ last?: boolean }) {
   return (
     <ul className="bb-lines" data-testid="aims">
       {objectives(s).map(o => {
         const met = s.chapter.met.includes(o.id);
-        const [now, need] = o.at(s);
-        return <li key={o.id} className="bb-aim"><span>{o.text}</span><b data-tone={met ? 'good' : undefined}>{met ? 'Done' : `${now} of ${need}`}</b></li>;
+        return <li key={o.id} className="bb-aim"><span>{o.text}</span><b data-tone={met ? 'good' : undefined}>{met ? 'Done' : farOn(o, o.at(s))}</b></li>;
       })}
       {last && <li>{finalAim(s)}</li>}
     </ul>
@@ -44,11 +46,10 @@ export function AimsBox({ state: s, open }: { state: GameState; open: () => void
   if (!c || s.saga!.done) return null;
   const [met, all] = aimsMet(s);
   const next = objectives(s).find(o => !s.chapter.met.includes(o.id));
-  const [now, need] = next ? next.at(s) : [0, 0];
   return (
     <button type="button" className="bb-aimsbox" onClick={open} data-testid="aims-open" aria-haspopup="dialog">
       <span className="bb-aimsbox-top"><b>{c.title}</b><span>{met} of {all} aims</span></span>
-      <span className="bb-aim"><span>{next ? next.text : finalAim(s)}</span>{next && <b>{now} of {need}</b>}</span>
+      <span className="bb-aim"><span>{next ? next.text : finalAim(s)}</span>{next && <b>{farOn(next, next.at(s))}</b>}</span>
     </button>
   );
 }
@@ -104,19 +105,19 @@ function Opening({ state: s, on }: { state: GameState; on: ReactNode }) {
     <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="opening-title" data-testid="opening">
       <Vignette no={c.no} />
       <h2 id="opening-title">{c.title}</h2>
-      <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, Lady Day {c.from} to Lady Day {c.to}</p>
+      <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, from Lady Day {c.from} to {c.to}</p>
       <div className="bb-prose">{paragraphs(c.opening)}</div>
       {head && <p className="bb-leaf-house">Head of the house: {nameIn(s.family!, head)}, aged {year - head.born}. {heir ? `Heir: ${heir.name}, aged ${year - heir.born}.` : 'There is no heir yet.'}</p>}
       <div className="bb-leaf-two">
         <section>
           <h3>Your aims</h3>
           <AimsList state={s} last={false} />
-          <p className="bb-last-aim"><b>By the end</b> {finalAim(s)}</p>
+          <p className="bb-last-aim"><b>By the end:</b> {finalAim(s)}</p>
         </section>
         {c.opens.length > 0 && (
           <section>
             <h3>New in this chapter</h3>
-            <ul className="bb-opens">{c.opens.map(o => <li key={o}>{o}</li>)}</ul>
+            <ul className="bb-opens">{c.opens.map(o => <li key={o}>{o} </li>)}</ul>
           </section>
         )}
       </div>
@@ -255,7 +256,7 @@ export function ChapterClose({ state: s, turn, fold }: { state: GameState; turn:
           {all.map(o => { const met = past.met.includes(o.id); return <li key={o.id} data-met={met ? '' : undefined}><Mark met={met} /><span>{o.text}<span className="kit-sr-only">: {met ? 'met' : 'not met'}</span></span></li>; })}
         </ul>
         <h3>What will the house put first until {next.from}?</h3>
-        <p>{next.from - c.to === 1 ? 'One year passes' : `${next.from - c.to} years pass`} before {next.title}. The dale goes on by itself meanwhile, and this is the one order you leave it.</p>
+        <p>{next.from - c.to === 1 ? 'One year passes' : `${next.from - c.to} years pass`} before {next.title}. This is the one order you leave the dale.</p>
         <Picks label="What to put first" at={policy} set={id => !turning && setPolicy(id as Policy)} of={(Object.keys(POLICIES) as Policy[]).map(p => ({ id: p, ...POLICIES[p] }))} />
         <div className="bb-leaf-foot">
           <div className="bb-row">

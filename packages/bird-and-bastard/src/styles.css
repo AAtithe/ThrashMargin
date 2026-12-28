@@ -938,7 +938,6 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-leaf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0 34px; }
 .bb-leaf .bb-lines li { padding: 5px 0; }
 .bb-paper .bb-last-aim { margin: 0; padding: 7px 0 0; border-top: 2px solid var(--paper-ink); line-height: 1.3; }
-.bb-last-aim b { display: block; }
 .bb-opens { list-style: none; margin: 0; padding: 0; }
 .bb-opens li { padding: 5px 0; line-height: 1.3; border-top: 1px solid var(--paper-rule); }
 .bb-opens li:first-child { border-top: 0; }
@@ -1097,3 +1096,17 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-card-foot { margin-top: 9px; padding-top: 8px; padding-bottom: calc(9px + var(--sb)); }
 }
 .bb-waiting .kit-btn { white-space: nowrap; }
+@media (max-width: 520px) {
+  /* A chapter's first page is held to one screen of a phone, or as near as it will go. */
+  .bb-paper .bb-prose p { font-size: 1.02rem; line-height: 1.34; margin-bottom: 6px; }
+  .bb-vignette { height: 78px; margin-bottom: 9px; }
+  .bb-paper .bb-leaf-when { margin: 1px 0 6px; }
+  .bb-paper .bb-leaf-house { padding: 5px 0; line-height: 1.28; }
+  .bb-leaf h3 { margin-top: 8px; font-size: 1.2rem; }
+  .bb-leaf .bb-lines li { padding: 3px 0; }
+  .bb-leaf .bb-lines .bb-aim { padding: 3px 0; }
+  .bb-opens li { display: inline; border: 0; padding: 0; }
+  .bb-paper .bb-last-aim { padding-top: 4px; }
+  .bb-note { margin-top: 2px; }
+  .bb-leaf-foot { margin-top: 6px; padding-top: 7px; padding-bottom: calc(8px + var(--sb)); }
+}

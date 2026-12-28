@@ -54,7 +54,7 @@ const GAMES = [
   { key: 'steady-eddie', dir: 'packages/steady-eddie', port: 5405, begin: /Begin with/ },
   { key: 'fireline', dir: 'packages/fireline', port: 5406, begin: /Begin the battle/ },
   { key: 'mahjong', dir: 'packages/mahjong', port: 5411, begin: 'Begin the game' },
-  { key: 'bird-and-bastard', dir: 'packages/bird-and-bastard', port: 5412, begin: 'Begin the game' },
+  { key: 'bird-and-bastard', dir: 'packages/bird-and-bastard', port: 5412, begin: 'Begin the game', first: '[data-testid="opening-close"]' },
   // No lobby: it opens the account's one ledger directly (as in loading-check's checkLedger).
   { key: 'founders-ledger', dir: 'packages/founders-ledger', port: 5407, ledger: true },
   // No lobby either: it opens the account's one shared plan, a section per #hash.
@@ -420,8 +420,12 @@ async function checkGame(browser, g) {
   };
   // The tour card as the game opens: measured inside the card only, because the rest of the page
   // sits under the tour's dimming backdrop, a separate layer the ancestor chain cannot see.
+  /** A first page to be read before anything else (`first`: the button that puts it away). */
+  const pastFirst = async p => { if (g.first) await p.locator(g.first).click({ timeout: 8000 }).catch(() => {}); };
+  if (g.first) await auditScreen(browser, g, 'first page', async p => { await openGame(p); await p.locator(g.first).waitFor({ timeout: 8000 }); return '[role="dialog"]'; });
   await auditScreen(browser, g, 'tour', async p => {
     await openGame(p);
+    await pastFirst(p);
     // A game that offers its tour rather than starting it (The House of Niccolò's introduction card): accept.
     await p.waitForFunction(() => document.querySelector('[data-tour-step], [data-tour-offer]'), null, { timeout: 3000 }).catch(() => {});
     const offer = p.locator('[data-tour-offer]').first();
@@ -430,6 +434,7 @@ async function checkGame(browser, g) {
   });
   await auditScreen(browser, g, 'game', async p => {
     await openGame(p);
+    await pastFirst(p);
     await dismissTours(p);
   });
   // The House of Niccolò: the Menu (the pause screen) and the House tab, after the clock has run a
