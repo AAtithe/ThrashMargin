@@ -171,8 +171,8 @@ function aimTurn(s: GameState): GameState {
   if (no === 8) {
     // Bills, bread and ponies: the four aims, and a few pounds kept back for the road.
     order({ type: 'TRADE', good: 'arms', sell: 60, buy: s.silver > 1500 && inStore(s, 'arms') < 30 ? 30 : 0 });
-    order({ type: 'TRADE', good: 'bread', sell: 99, buy: s.silver > 300 && s.tick > tickOf(1485) ? 30 : 0 });
-    if (s.tick > tickOf(1485)) for (const g of ['boards', 'stone', 'slate', 'iron'] as const) if (s.trade[g].buy) order({ type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 });
+    order({ type: 'TRADE', good: 'bread', sell: 99, buy: s.silver > 60 && s.tick >= tickOf(1485) ? 30 : 0 });
+    if (s.tick >= tickOf(1485)) for (const g of ['boards', 'stone', 'slate', 'iron', 'timber', 'peat'] as const) if (s.trade[g].buy) order({ type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 });
     if (s.trade.timber.sell !== 60) order({ type: 'TRADE', good: 'timber', sell: 60, buy: s.silver > 300 ? 50 : 0 });
     const spare = Math.floor((s.silver - 4000) / 240);
     const now = s.guard!.kept?.men ?? 0;
@@ -273,10 +273,12 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   if (s.status !== 'active') return s;
   if (s.tick % 100) return s;
   if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return s.saga!.chapter > 1 ? tidy(aimTurn(adviceTurn(s, memo))) : adviceTurn(s, memo);
-  s = tracks(mend(tidy(tenures(growTurn(s, memo, 100, true, true)))));
+  // From Lady Day 1485 what comes in is kept for the road: nothing is begun that is not paid for with something over.
+  const road = s.saga!.chapter === 8 && s.tick >= tickOf(1485) && s.silver < 2400;
+  s = road ? mend(tidy(tenures(s))) : tracks(mend(tidy(tenures(growTurn(s, memo, 100, true, true)))));
   // Land after Ponsonby and not before it.
   const saving = s.saga!.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));
-  if (!saving) s = landTurn(s, false, 700);
+  if (!saving && !road) s = landTurn(s, false, 700);
   s = aimTurn(s);
   return s.guard ? warTurnOf(s, 'ready', memo) : s;
 }

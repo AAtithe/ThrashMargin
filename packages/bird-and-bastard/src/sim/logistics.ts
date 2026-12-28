@@ -183,11 +183,14 @@ export function hasWork(s: GameState, b: Building): boolean {
  * there are fewer in the corn in the same measure: harvest is the whole dale's work, and they are the ones not there.
  */
 export const reapers = (farms: number, all: number, out: number): number => Math.max(1, Math.ceil((farms * 2 * Math.max(0, all - out)) / Math.max(1, all)));
+/** Hands gone from the dale to a field, to Bosworth, or on their way home (host.ts). They are out of their cottages, and still missed in the corn. */
+export const menFar = (s: GameState): number => (!s.saga ? 0 : [...(s.march?.companies ?? []), ...(s.saga.host ?? []), ...(s.saga.homeward ?? [])].reduce((n, c) => n + c.from.reduce((k, r) => k + r[1], 0), 0));
 function farmHands(s: GameState, b: Building): number {
-  const out = s.guard ? count(s.guard.men) + count(s.guard.away) : 0;
+  const far = menFar(s);
+  const out = far + (s.guard ? count(s.guard.men) + count(s.guard.away) : 0);
   if (!out) return RULES.farm.staff;
   const open = s.buildings.filter(x => x.kind === 'farm' && x.up && x.on && hasWork(s, x));
-  const n = reapers(open.length, s.buildings.reduce((k, x) => k + handsOf(x), 0), out);
+  const n = reapers(open.length, far + s.buildings.reduce((k, x) => k + handsOf(x), 0), out);
   const k = open.indexOf(b);
   return Number(k < n) + Number(k + open.length < n);
 }
