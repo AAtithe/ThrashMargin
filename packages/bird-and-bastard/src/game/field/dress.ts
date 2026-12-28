@@ -11,6 +11,7 @@ const NEW: Record<string, Livery> = {
   william: { coat: '#a32a22', sash: '#efe6d2', cloth: ['#a32a22'], mark: '#c8473a' },
   stanley: { coat: '#a7672f', sash: '#4c5c37', cloth: ['#a7672f', '#4c5c37'], mark: '#c58447' },
   king: { coat: '#6c2c46', sash: '#33507f', cloth: ['#6c2c46', '#33507f'], mark: '#a0527a' },
+  watch: { coat: '#7a3a52', sash: '#cfc6ab', cloth: ['#6c2c46', '#cfc6ab'], mark: '#a0527a' },
   norfolk: { coat: '#c9bb95', sash: '#8e2f2b', cloth: ['#e4d9b8', '#8e2f2b'], mark: '#d8c690' },
   northumberland: { coat: '#7d4b2a', sash: '#d0ad4a', cloth: ['#7d4b2a', '#d0ad4a'], mark: '#a9713f' },
   oxford: { coat: '#c07a35', sash: '#2f4877', cloth: ['#c07a35', '#2f4877'], mark: '#d99a50' },
@@ -34,7 +35,7 @@ NAMES.forEach((k, i) => { COAT[5 + i] = NEW[k].coat; SASH[5 + i] = NEW[k].sash; 
 
 /** Other names by which the same people may be called. */
 const ALSO: readonly (readonly [RegExp, number | string])[] = [
-  [/^(you|yours|own|dale)/i, 0], [/william/i, 'william'], [/hudleston/i, 2], [/pennington/i, 1], [/^north$|northumberland|percy/i, 'northumberland'], [/norfolk|howard|surrey/i, 'norfolk'], [/oxford|vere/i, 'oxford'],
+  [/^(you|yours|own|dale)/i, 0], [/^watch/i, 'watch'], [/william/i, 'william'], [/hudleston/i, 2], [/pennington/i, 1], [/^north$|northumberland|percy/i, 'northumberland'], [/norfolk|howard|surrey/i, 'norfolk'], [/oxford|vere/i, 'oxford'],
   [/stanley|lathom|derby/i, 'stanley'], [/henry|tudor|richmond/i, 'henry'], [/king|richard/i, 'king'], [/risen/i, 'rebels'], [/scot|nithsdale|annandale|galloway|dumfries|maxwell|douglas/i, 'scots'], [/rebel|rising|rioter|commons/i, 'rebels'], [/border|graham|armstrong/i, 4],
 ];
 /** The number of a party's coat. */
@@ -49,7 +50,7 @@ export function kitOf(f: Field, c: Company): Armed {
   const p = f.parties[c.party];
   const house = coatOf(p, c.party);
   // Who rides at the head of a great household rides in harness; a dalesman does not.
-  const great = c.arm === 'horse' && /king|richard|william|henry|house/i.test(`${p.key} ${c.name}`) && c.party !== 0;
+  const great = c.arm === 'horse' && /^(king|william|henry)$/i.test(p.key);
   return great ? { arm: 'horse', house, plate: true, late: true } : { arm: c.arm, house, late: true };
 }
 export const kitKey = (a: Armed): string => `${a.arm}${a.house}${a.plate ? 'h' : ''}${a.lead ? 'l' : ''}${a.foot ? 'f' : ''}`;

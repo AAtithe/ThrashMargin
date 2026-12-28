@@ -307,6 +307,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const N = (SIDE / 2) * res;
   const mask = N - 1;
   const L = LOOK[season];
+  const { ebb } = gr;
   const winter = season === 3;
   const span = CHUNK / res;
   const x0 = cx * span;
@@ -606,11 +607,17 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
           // Firm sand, ribbed by the ebb; darker and shining where the water has lately gone or never quite goes.
           const c = SAND[season];
           const rib = T.wide[(((sy * 3.1 + x * 0.5 + at[WY] * 1.4) * res) & mask) * N + (((x * 0.55 - sy * 0.2 + at[WX]) * res) & mask)] / 127;
-          const damp = Math.max(smooth((river2 + 30 + wide * 16) / 26), smooth((at[WILD] - 0.5) * 5 + wide * 0.5) * 0.7) * smooth(sand * 1.5 - 0.4);
-          const g = 1 + soil * 0.09 + rib * (0.04 + damp * 0.09) + wide * 0.06;
+          const damp = Math.max(smooth((river2 + 30 + wide * 16) / 26), smooth((at[WILD] - 0.5) * 5 + wide * 0.5) * 0.7) * smooth(sand * 1.5 - 0.4) * (1 - ebb) + ebb * smooth(sand * 1.5 - 0.4) * (0.72 + wide * 0.4);
+          const g = 1 + soil * 0.09 + rib * (0.04 + damp * 0.09 + ebb * 0.13) + wide * 0.06;
           C[0] += (c[0] * g * (1 - damp * 0.27) - C[0]) * sand; C[1] += (c[1] * g * (1 - damp * 0.25) - C[1]) * sand; C[2] += (c[2] * g * (1 - damp * 0.19) - C[2]) * sand;
           // Water stands between the ribs and gives back the sky.
           tint(148, 164, 164, sand * damp * smooth((rib - 0.12) * 4) * 0.34);
+          if (ebb) {
+            // Wide shallow pools, the ribs coming up through the edges of them, and a dark line where the sand dips under.
+            const deep = (noise(x * 0.0085 + at[WX] * 0.012, sy * 0.021 + 7) * 0.68 + noise(x * 0.034, sy * 0.075 + 31) * 0.32 - 0.57) * 11 + wide * 0.7 + rib * 0.7;
+            const pool = sand > 0.9 ? smooth(deep) * ebb : 0;
+            if (pool > 0) { tint(66, 72, 68, pool * (1 - smooth(deep - 0.55)) * 0.34); tint(158, 176, 184, pool * smooth((deep - 0.35) * 1.6) * (0.62 + rib * 0.12)); }
+          }
           grassy *= 1 - sand;
           light *= 1 - sand * 0.72;
           // Wrack, along the last high water.
