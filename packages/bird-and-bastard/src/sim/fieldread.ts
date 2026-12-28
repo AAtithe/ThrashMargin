@@ -85,6 +85,10 @@ export function outcome(f: Field): Outcome {
   const side = f.parties[0].side;
   const tell = (k: string, text: (n: number) => string) => { const n = mark(f, k); if (n) why.push(text(n)); };
   if (f.id !== 'bosworth' && f.won !== null) why.push(f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
+  if (f.id === 'bosworth' && f.won !== null) {
+    why.push(f.won === 0 ? (mark(f, 'joined') ? 'The king rode at Henry, and Sir William Stanley came in against him.' : 'The king rode at Henry, and did not reach him or did not beat him.') : 'Henry Tudor’s cause was lost with the men about him.');
+    if (mark(f, 'cause') && side !== -1) why.push(mark(f, 'early') ? 'Yours struck before the vans had met.' : mark(f, 'charge') && mark(f, 'cause') >= mark(f, 'charge') ? 'You declared when the king had ridden.' : 'You declared before the king rode.');
+  }
   if (side !== -1) {
     tell('flanked', n => `Yours struck ${n === 1 ? 'a company' : `${n} companies`} in the flank.`);
     tell('turned', n => `${n === 1 ? 'One of yours was' : `${n} of yours were`} struck in the flank.`);

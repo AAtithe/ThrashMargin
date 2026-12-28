@@ -24,7 +24,9 @@ export const SHAKEN = 22;
 export const NEAR = 800;
 export const CAPTAIN_NEAR = 700;
 const BLOW: Record<FieldArm, number> = { bill: 100, arms: 140, horse: 105, bow: 48, gun: 25 };
-const GUARD: Record<FieldArm, number> = { bill: 120, arms: 195, horse: 115, bow: 80, gun: 65 };
+const GUARD: Record<FieldArm, number> = { bill: 120, arms: 165, horse: 115, bow: 80, gun: 65 };
+/** The king rides with picked men, who are men at arms on horses, and bills do not stop them as they stop other horse. */
+const picked = (f: Field, c: Company): boolean => c.arm === 'horse' && f.parties[c.party].key === 'king';
 const SHOCK: Record<FieldArm, number> = { bill: 145, arms: 160, horse: 250, bow: 100, gun: 100 };
 export const SHOCK_FOR = 40;
 
@@ -67,7 +69,7 @@ export function fell(f: Field, c: Company, n: number): void {
   if (down <= 0) return;
   const before = c.men;
   c.men -= down;
-  if (c.state !== 'rout') hearten(c, -Math.round((down * 185) / c.began));
+  if (c.state !== 'rout') hearten(c, -Math.round((down * 165) / c.began));
   if (spared(f, c)) c.heart = Math.max(c.heart, 34);
   const p = f.parties[c.party];
   if (p.captain?.alive && p.captain.company === c.id && !spared(f, c) && dice(f, before * (p.key === 'king' ? 3 : 5)) < down) captainDown(f, c.party);
@@ -96,8 +98,8 @@ export function strike(f: Field, a: Company, A: Body, b: Company, B: Body, lap: 
   const rise = Math.max(-3, Math.min(3, heightAt(plan, a.x, a.y) - heightAt(plan, b.x, b.y)));
   const charging = (a.shock ?? 0) > f.tick;
   // Bills that stand to meet horse are not ridden over.
-  const met = a.arm === 'horse' && side === 'front' && (b.arm === 'bill' || b.arm === 'arms') && b.heart > 30;
-  let n = men * BLOW[a.arm];
+  const met = a.arm === 'horse' && !picked(f, a) && side === 'front' && (b.arm === 'bill' || b.arm === 'arms') && b.heart > 30;
+  let n = men * BLOW[picked(f, a) ? 'arms' : a.arm];
   n = (n * (50 + a.wind / 2)) / 100;
   n = (n * (70 + (a.heart * 3) / 10)) / 100;
   n = (n * (100 + rise * 13)) / 100;
@@ -109,7 +111,7 @@ export function strike(f: Field, a: Company, A: Body, b: Company, B: Body, lap: 
   if (!ahead || lap) n = (n * 40) / 100;
   if (his === 'hedge' && side === 'front') n = (n * 72) / 100;
   if (b.state === 'rout') n = (n * (a.arm === 'horse' ? 170 : 75)) / 100;
-  fell(f, b, some(f, (n * 9) / GUARD[b.arm]));
+  fell(f, b, some(f, (n * 11) / GUARD[picked(f, b) ? 'arms' : b.arm]));
 }
 /** Arrows, or shot, come down on a company. */
 export function volley(f: Field, a: Company, b: Company, far: number): void {
@@ -122,7 +124,7 @@ export function volley(f: Field, a: Company, b: Company, far: number): void {
   n = (n * (60 + (a.wind * 2) / 5)) / 100;
   if (mark(f, 'rain')) n = (n * 60) / 100;
   n = (n * (his === 'wood' ? 35 : his === 'hedge' ? 65 : 100)) / 100;
-  n = (n * (100 + Math.max(-3, Math.min(3, heightAt(plan, a.x, a.y) - heightAt(plan, b.x, b.y))) * 6)) / 100;
+  n = (n * (100 + Math.max(-3, Math.min(3, heightAt(plan, a.x, a.y) - heightAt(plan, b.x, b.y))) * 9)) / 100;
   n = (n * (b.arm === 'arms' ? 45 : b.arm === 'horse' ? 135 : 100)) / 100;
   const down = some(f, n);
   if (a.party === 0 && down) f.marks.shotdown = mark(f, 'shotdown') + Math.min(down, b.men);
@@ -146,8 +148,8 @@ export function breakUp(f: Field, c: Company, why: string, quiet = false): void 
   if (!quiet) say(f, `${calledOf(c)} broke: ${why}.${c.party ? '' : ` ${c.began - c.men} of ${c.began} were down.`}`, toneOf(f, c, true));
   for (const o of f.companies) {
     if (o === c || !up(o) || farFrom(o.x, o.y, c.x, c.y) > NEAR) continue;
-    if (against(f, o, c)) hearten(o, 6);
-    else if (sideOf(f, o) === sideOf(f, c) && sideOf(f, c) !== -1) hearten(o, o.order.do === 'reserve' ? -4 : -9);
+    if (against(f, o, c)) hearten(o, 5);
+    else if (sideOf(f, o) === sideOf(f, c) && sideOf(f, c) !== -1) hearten(o, o.order.do === 'reserve' ? -3 : -7);
   }
 }
 /** What a company has against it as it stands: said when it breaks. */
@@ -166,7 +168,7 @@ export function round(f: Field, c: Company, touching: Company[]): void {
   // The ranks close up, a file at a time.
   const heavy = groundAt(plan, c.x, c.y) === 'marsh';
   if (c.state === 'fight') {
-    if (n % 3) c.wind -= 1;
+    if (n % 2) c.wind -= 1;
     if (heavy && n % 2) c.wind -= 1;
     const B = bodyAt(c);
     const turned = touching.some(o => sideOn(B, bodyAt(o)) !== 'front');
@@ -174,20 +176,20 @@ export function round(f: Field, c: Company, touching: Company[]): void {
     c.turned = turned;
     const foe = touching.find(o => o.id === c.foe);
     if (c.party === 0 && foe && sideOn(bodyAt(foe), B) !== 'front') count(f, `flanked${foe.id}`, 'flanked');
-    if (c.turned) hearten(c, -2);
-    if (touching.length > 1) hearten(c, -1);
+    if (c.turned) hearten(c, -1);
+    if (touching.length > 1 && n % 2) hearten(c, -1);
     if (c.wind < 15) hearten(c, -1);
     for (const o of touching) if (o.id === c.foe || c.foe === -1) { strike(f, c, B, o, bodyAt(o), false); break; }
   } else {
     c.turned = false;
-    if (c.state === 'run') c.wind -= (c.arm === 'horse' ? n % 2 : 2) + (heavy ? 1 : 0);
+    if (c.state === 'run') c.wind -= (c.arm === 'horse' ? (picked(f, c) ? (n % 7 ? 0 : 1) : n % 2) : 2) + (heavy ? 1 : 0);
     else if (c.state === 'walk') c.wind -= (n % 4 === 0 ? 1 : 0) + (heavy && n % 2 ? 1 : 0);
     else if (c.state === 'stand' && (c.order.do === 'reserve' || n % 2)) c.wind += 1;
     const most = c.arm === 'arms' ? 84 : 72;
     if (n % (captainBy(f, c) ? 2 : 4) === 0 && c.heart < Math.floor((most * (40 + (60 * c.men) / c.began)) / 100)) hearten(c, 1);
   }
   c.wind = Math.max(0, Math.min(100, c.wind));
-  if (c.state === 'fight' && n % 2 === 0 && captainBy(f, c)) hearten(c, 1);
+  if (c.state === 'fight' && n % 4 === 0 && c.heart < 84 && captainBy(f, c)) hearten(c, 1);
   if (spared(f, c)) c.heart = Math.max(c.heart, 34);
   if (up(c) && c.heart < SHAKEN && (c.heart <= 0 || dice(f, 100) < (SHAKEN - c.heart) * 3 + 4)) breakUp(f, c, cause(f, c, touching));
 }

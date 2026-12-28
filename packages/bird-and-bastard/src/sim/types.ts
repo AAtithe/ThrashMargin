@@ -561,6 +561,8 @@ export interface Company {
   turned: boolean;
   /** Its charge still tells until this tick. Absent when it has not charged home. */
   shock?: number;
+  /** Going round friends who are in the way: to the right of its road above nought and to the left below, until the tick that is its size. */
+  round?: number;
   /** It has broken once and come back. It will not do so twice. */
   rallied?: true;
 }
