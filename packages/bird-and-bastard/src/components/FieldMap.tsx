@@ -6,6 +6,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Ease } from '../game/ease';
 import { FieldNoise } from '../game/field/noise';
 import { FieldPicture, type FieldShown } from '../game/field/picture';
+import { FIELDS } from '../sim/fields';
 import type { Company, Field } from '../sim/types';
 
 export interface FieldMapHandle {
@@ -16,10 +17,14 @@ export interface FieldMapHandle {
   /** What part of the ground is in sight, in paces. */
   view(): { x: number; y: number; w: number; h: number } | null;
   /** So much of the field that these are all in sight. */
-  fit(of: readonly Company[]): void;
+  fit(of: readonly { x: number; y: number }[]): void;
   /** Where a place shows, in pixels of the canvas, and what of the canvas nothing lies over: left, top, right and foot. */
   where(x: number, y: number): { at: [number, number]; clear: [number, number, number, number] } | null;
 }
+/** Everybody who is still there, and the places that matter: a ford nobody stands at is as much a part of the field. */
+export const everybody = (f: Field): { x: number; y: number }[] => [...f.companies.filter(c => c.men > 0 && c.state !== 'gone'), ...Object.values(FIELDS[f.id].posts).map(([x, y]) => ({ x, y }))];
+/** What the brief speaks of by name and the ground does not say for itself. */
+const NAMED: Record<Field['id'], [string, string][]> = { millom: [['hill', 'The hill']], solway: [['upper', 'Upper ford'], ['lower', 'Lower ford']], bosworth: [] };
 const NEAREST = 9;
 const SLIP = 6;
 interface Cam { x: number; y: number; z: number; set: boolean }
@@ -43,6 +48,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cross = useRef<HTMLDivElement>(null);
   const spot = useRef<HTMLDivElement>(null);
+  const names = useRef(new Map<string, HTMLSpanElement>());
   const picture = useRef<FieldPicture | null>(null);
   const cam = useRef<Cam>({ x: 0, y: 0, z: 2, set: false });
   const keyed = useRef(false);
@@ -81,12 +87,12 @@ const FieldMap = forwardRef<FieldMapHandle, {
     v.x = x - px / v.z; v.y = y - py / v.z;
     held(v);
   };
-  const fit = (of: readonly Company[]) => {
+  const fit = (of: readonly { x: number; y: number }[]) => {
     const c = canvas.current;
     if (!c || !of.length) return;
     const { top, foot, left, right } = live.current.covered();
     const [xs, ys] = [of.map(x => x.x / 10), of.map(x => x.y / 10)];
-    const [x0, x1, y0, y1] = [Math.min(...xs) - 30, Math.max(...xs) + 30, Math.min(...ys) - 30, Math.max(...ys) + 30];
+    const [x0, x1, y0, y1] = [Math.min(...xs) - 30, Math.max(...xs) + 30, Math.min(...ys) - 40, Math.max(...ys) + 30];
     const z = Math.max(least(), Math.min(4, (c.clientWidth - left - right) / (x1 - x0), (c.clientHeight - top - foot) / (y1 - y0)));
     const [mx, my] = middle();
     go((x0 + x1) / 2 - mx / z, (y0 + y1) / 2 - my / z, z);
@@ -139,7 +145,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
       ease.took(now, now - before, work, !fingers.current.size && !trip.current, !p.whole);
       const { dpr } = ease;
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); if (cam.current.set) held(cam.current); }
-      if (!cam.current.set) { const mine = l.field.companies.filter(x => x.party === 0 && x.men > 0 && x.state !== 'gone'); fit(mine.length && !(l.field.id === 'bosworth' && w > 900) ? mine : l.field.companies); cam.current.set = true; }
+      if (!cam.current.set) { const mine = l.field.companies.filter(x => x.party === 0 && x.men > 0 && x.state !== 'gone'); fit(mine.length && w <= 900 ? mine : everybody(l.field)); cam.current.set = true; }
       const j = trip.current;
       if (j) {
         const k = Math.min(1, (now - j.at) / 260);
@@ -151,6 +157,11 @@ const FieldMap = forwardRef<FieldMapHandle, {
         const on = keyed.current && document.activeElement === c;
         cross.current.style.visibility = on ? 'visible' : 'hidden';
         if (on) { const [mx, my] = middle(); cross.current.style.transform = `translate(${mx}px, ${my}px)`; mouse.current = [mx, my]; }
+      }
+      for (const [id, el] of names.current) {
+        const [x, y] = FIELDS[l.field.id].posts[id];
+        const m = p.shows(x, y);
+        el.style.transform = `translate(${Math.round((m.x / 10 - cam.current.x) * cam.current.z)}px, ${Math.round((m.y / 10 - cam.current.y) * cam.current.z)}px) translate(-50%, -50%)`;
       }
       if (spot.current) {
         spot.current.style.visibility = l.marker ? 'visible' : 'hidden';
@@ -241,6 +252,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()} onPointerLeave={() => { mouse.current = null; hover(null); }}
         onKeyDown={key} onFocus={e => { if (e.currentTarget.matches(':focus-visible')) keyed.current = true; }}
       />
+      {NAMED[field.id].map(([id, label]) => <span key={id} ref={el => { if (el) names.current.set(id, el); else names.current.delete(id); }} className="bb-field-name" aria-hidden="true">{label}</span>)}
       <div ref={spot} className="bb-field-spot" data-testid="field-spot" aria-hidden="true" />
       <div ref={cross} className="bb-cross" aria-hidden="true" />
     </>

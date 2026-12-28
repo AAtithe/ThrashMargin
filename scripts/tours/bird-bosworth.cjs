@@ -270,9 +270,8 @@ async function runOne(browser, run) {
       // The muster.
       const days = read('bosworth_days');
       await put(days.muster);
-      // Riders are far off that day. The first word of them is read, and the muster waits folded under the alarm.
+      // Riders are far off that day. The first word of them is read, and the muster says for itself that they are coming.
       await page.click(T('alarm-told'), { timeout: 20000 });
-      await page.click(T('unfold'), { timeout: 5000 });
       await expect('muster', ['muster-go', 'fold']);
       if (!(await page.locator(T('muster-door')).count())) await fail('nothing on the page says that raiders are on their way');
       if (!/^0 of/.test(await page.locator(T('muster-sum')).innerText())) await fail('somebody is chosen beforehand');

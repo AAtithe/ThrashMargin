@@ -1321,3 +1321,6 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-muster-door { margin: 0 0 12px; padding: 4px 14px 6px; background: var(--paper-ask); border-left: 4px solid var(--bad-ink); }
 .bb-road-strip { display: block; width: calc(100% + 2 * var(--leaf-pad)); height: clamp(120px, 21vw, 178px); margin: calc(-1 * clamp(18px, 2.6vw, 30px)) calc(-1 * var(--leaf-pad)) 14px; background: var(--turf); border-bottom: 1px solid var(--paper-soft); }
 @media (max-height: 480px) and (orientation: landscape) { .bb-road-strip { height: 92px; margin-bottom: 8px; } }
+.bb-field-settles { padding: 9px 12px; border-left: 4px solid var(--bad); background: var(--wood-2); }
+/* The name of a place, as it would be written on a map. */
+.bb-field-name { position: absolute; left: 0; top: 0; font-family: var(--fell); font-style: italic; font-size: 1.12rem; line-height: 1; white-space: nowrap; color: #fdf6e2; text-shadow: 0 0 3px #1d1508, 0 0 3px #1d1508, 0 1px 2px #1d1508; pointer-events: none; }

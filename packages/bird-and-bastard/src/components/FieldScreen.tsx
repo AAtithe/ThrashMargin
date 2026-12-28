@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FieldTour, type FieldTourView } from './FieldTour';
-import FieldMap, { type FieldMapHandle } from './FieldMap';
+import FieldMap, { everybody, type FieldMapHandle } from './FieldMap';
 import { NewsBar, NewsList, Pointers } from './FieldNews';
 import { useDialog } from './dialog';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
@@ -16,7 +16,7 @@ import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
-import { clockOf, heartOf, heeds, inReach, outcome, whyNot } from '../sim/battle';
+import { captainWill, clockOf, heartOf, heeds, inReach, outcome, whyNot } from '../sim/battle';
 import { lostMost } from '../sim/bosworth';
 import { FIELDS } from '../sim/fields';
 import { dead } from '../sim/host';
@@ -31,6 +31,7 @@ type Sheet = 'brief' | 'news' | 'cause' | 'counsel' | 'hand' | null;
 
 export default function FieldScreen({ state, dispatch, leave, saveError, tools }: { state: GameState; dispatch: (a: GameAction) => void; leave: () => void; saveError: string | null; tools?: ReactNode }) {
   const f = state.field!;
+  const narrow = useNarrow();
   const plan = FIELDS[f.id];
   const [chosen, setChosen] = useState<number[]>([]);
   const [several, setSeveral] = useState(false);
@@ -40,11 +41,11 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   const [fast, setFast] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(f.tick === 0 ? 'brief' : null);
   const [told, setTold] = useState({ text: '', n: 0 });
-  const narrow = useNarrow();
   const [more, setMore] = useState(false);
   const map = useRef<FieldMapHandle>(null);
   const root = useRef<HTMLDivElement>(null);
-  const wide = useRef(false);
+  /** Everybody is what was last shown: on a wide screen it is what is shown first. */
+  const wide = useRef(!narrow);
   const still = usePace() === 'off';
   const latest = useRef(state);
   latest.current = state;
@@ -104,16 +105,18 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   /** Orders to several companies. Each that is refused is passed over; when all are, the reason is said. */
   const give = (orders: [number, CompanyOrder][], what: string) => {
     let no: string | null = null;
-    let n = 0;
+    const told: number[] = [];
+    const not: number[] = [];
     for (const [id, order] of orders) {
       const a: GameAction = { type: 'FIELD', order: { do: 'company', id, order } };
       const why = refusal(latest.current, a);
-      if (why) { no ??= why; continue; }
+      if (why) { no ??= why; not.push(id); continue; }
       dispatch(a);
-      n++;
+      told.push(id);
     }
     setAim(null);
-    if (n) { const names = orders.map(([id]) => mine.find(c => c.id === id)!.name); tell(`${names.length > 2 ? `${names.length} companies` : listed(names)}: ${what}${going ? '' : '. They start when time runs'}.`); } else if (no) tell(no);
+    const named = (ids: number[]) => (ids.length > 2 ? `${ids.length} companies` : listed(ids.map(id => mine.find(c => c.id === id)!.name)));
+    if (told.length) tell(`${named(told)}: ${what}${going ? '' : '. They start when time runs'}.${not.length ? ` Not ${named(not)}: ${no}` : ''}`); else if (no) tell(no);
   };
   const none = () => { if (f.handed) tell('Your captain has the field.'); else tell(chosen.length ? 'They are running, and hear nothing.' : 'Choose a company of yours first.'); };
   const each = (order: CompanyOrder, what: string) => { if (!able.length) none(); else give(able.map(c => [c.id, order]), what); };
@@ -257,7 +260,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
         <div className="bb-group bb-zoom bb-oak bb-field-zoom">
           {!narrow && <Button aria-label="Zoom in" onClick={() => map.current?.zoom(1.35)}>+</Button>}
           {!narrow && <Button aria-label="Zoom out" onClick={() => map.current?.zoom(1 / 1.35)}>−</Button>}
-          <Button aria-label="Show everybody, or all of yours" title="Show everybody. Again, and it shows all of yours" data-testid="field-fit" onClick={() => { wide.current = !wide.current; map.current?.fit(wide.current ? f.companies.filter(standing) : mine.filter(standing)); }}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></Button>
+          <Button aria-label="Show everybody, or all of yours" title="Show everybody. Again, and it shows all of yours" data-testid="field-fit" onClick={() => { wide.current = !wide.current; map.current?.fit(wide.current ? everybody(f) : mine.filter(standing)); }}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></Button>
         </div>
         <FieldRadar f={f} map={map} />
         {bosworth && !f.handed && !won && (
@@ -313,7 +316,7 @@ const CompanyCard = ({ f, c, n, on, line, press }: { f: Field; c: Company; n: nu
   const d = doing(f, c);
   const heart = <span className="bb-company-bar" data-low={c.heart < 30 ? '' : undefined}><small>Heart</small><i><i style={{ transform: `scaleX(${c.heart / 100})` }} /></i></span>;
   return (
-    <button type="button" className="bb-company" data-line={line ? '' : undefined} aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} onClick={e => press(e.shiftKey || e.ctrlKey || e.metaKey)}>
+    <button type="button" className="bb-company" data-line={line ? '' : undefined} aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} title={line ? undefined : d.text} onClick={e => press(e.shiftKey || e.ctrlKey || e.metaKey)}>
       <span className="bb-company-top"><FieldArmIcon arm={c.arm} size={20} /><b>{c.name}</b>{line ? <em>{c.men}</em> : n < 11 && <kbd aria-hidden="true">{n % 10}</kbd>}</span>
       {line ? heart : <>
         <span className="bb-company-men"><b>{c.men}</b> of {c.began}{c.arm === 'bow' && standing(c) && <em>{c.shafts > 0 ? many(c.shafts, 'volley') : 'no arrows'}</em>}</span>
@@ -372,19 +375,22 @@ function Ask({ title, testid, children, foot }: { title: string; testid: string;
   );
 }
 function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boolean) => void }) {
+  // Handed over without a word, it is settled whose the house was. It is said on the button itself and not only above it.
+  const settles = f.id === 'bosworth' && !f.marks.cause;
   return (
-    <Ask title="Hand it over" testid="field-hand-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="hand-end">Hand it over, and tell me how it ends</Button><Button onClick={() => go(false)} data-testid="hand-watch">Hand it over, and watch</Button><Button tone="quiet" onClick={close}>Keep it</Button></>}>
+    <Ask title="Hand it over" testid="field-hand-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="hand-end">{settles ? 'Be for Henry, and tell me how it ends' : 'Hand it over, and tell me how it ends'}</Button><Button onClick={() => go(false)} data-testid="hand-watch">{settles ? 'Be for Henry, and watch' : 'Hand it over, and watch'}</Button><Button tone="quiet" onClick={close}>Keep it</Button></>}>
       <p>Your captain gives every order to your companies from here to the end. It cannot be taken back.</p>
-      <p>He knows his business, and does about as well as you would. The same men fight the same enemy by the same rules, whether you watch or not.</p>
-      {f.id === 'bosworth' && !f.marks.cause && <p>You have not said whose you are. Once the king has ridden he will say it for you, and he will say Henry.</p>}
+      <p>{captainWill(f).replace(' That is to declare for Henry Tudor.', '')}</p>
+      {settles && <p className="bb-field-settles" data-testid="hand-settles"><b>That is to declare for Henry Tudor.</b> You have not said whose you are, and handing it over says it for you. To be for King Richard, or for nobody, say so yourself first.</p>}
+      <p>The same men fight the same enemy by the same rules, whether you watch or not.</p>
     </Ask>
   );
 }
 const causeWord = (f: Field) => (f.marks.cause ? { '0': 'You are for Henry', '1': 'You are for Richard', '-1': 'You are for neither' }[String(f.parties[0].side)]! : 'Whose are you?');
 const CAUSES: [FieldSide, string, string][] = [
-  [1, 'For King Richard', 'The lawful side. He is the crowned king, and the men of Cumberland were called out for him. It is to be against your own kin. The men he sent to watch you come in beside you, and Oxford turns some of his to meet you.'],
+  [1, 'For King Richard', 'The lawful side. He is the crowned king, and the men of Cumberland were called out for him. It is to be against your own kin. The watch he set on you is called off, its first two companies join you, and Oxford turns Talbot’s men on you.'],
   [0, 'For Henry Tudor', 'The side of your kin, and against the law. Whoever stands with him is a traitor until he wins, as Sir William has been proclaimed already. The king’s watch comes on at you.'],
-  [-1, 'For neither', 'None of yours will strike another blow today, and the king’s watch lets you be. Nobody will thank you for it, whoever wins.'],
+  [-1, 'For neither', 'None of yours will strike another blow today, and the king’s watch is called off. Nobody will thank you for it, whoever wins.'],
 ];
 function Cause({ state, close, declare }: { state: GameState; close: () => void; declare: (s: FieldSide) => void }) {
   const [at, setAt] = useState<FieldSide | null>(null);

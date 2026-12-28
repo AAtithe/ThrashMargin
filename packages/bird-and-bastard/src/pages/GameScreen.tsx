@@ -280,7 +280,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const mine = state.war?.fights.filter(f => f.sideA === 0 || f.sideB === 0) ?? [];
   const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
   // A question put while somebody is at the door waits folded under the alarm, and is not laid over it.
-  useLayoutEffect(() => { if (choice && trouble) setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Away on the road nobody can do anything about it, and the muster says itself who is coming.
+  useLayoutEffect(() => { if (choice && trouble && !state.march && front !== 'muster') setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // The end that was put away was that one: carried on, the dale may yet have another.
   useEffect(() => { if (state.status === 'active') setClosed(false); }, [state.status]);
   // A death waits, as the reeve does, until nobody is at the door.

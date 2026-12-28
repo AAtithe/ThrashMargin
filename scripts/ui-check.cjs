@@ -478,7 +478,6 @@ async function checkGame(browser, g) {
     await auditScreen(browser, g, 'muster', async p => {
       await openDay(p, 'muster');
       await p.locator('[data-testid=alarm-told]').click({ timeout: 10000 });
-      await p.locator('[data-testid=unfold]').click({ timeout: 5000 });
       await p.locator('[data-testid=muster-all]').click({ timeout: 5000 });
       return '[role="dialog"]';
     });

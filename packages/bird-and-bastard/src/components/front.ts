@@ -8,7 +8,7 @@
  *   3. the page a chapter opens with, the years between first. Until it is put away the new chapter has not begun
  *      What Bosworth meant for the house comes here too, once, straight off the field or when it has been heard of
  *   4. the note of the first raid, which is read once, with the alarm above it
- *   5. a question: the pestilence, or one of the chapter's. The clock waits on it. With anybody at the door it waits folded, under the alarm
+ *   5. a question: the pestilence, or one of the chapter's. The clock waits on it. With anybody at the door it waits folded, under the alarm, but not on the road, where nothing can be done about it
  *   6. the muster, which waits as a question does, and can be folded as one can; and then the road, a page to two days. A letter that comes on the road
  *      is a question, and so is read before they walk on
  *   7. the chapter's page asked for again
