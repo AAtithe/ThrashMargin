@@ -61,6 +61,10 @@ export function declared(f: Field, side: FieldSide): void {
   // Said before the first tick it is said at the first: nought is for what has not happened.
   f.marks.cause = Math.max(1, f.tick);
   say(f, side === 0 ? 'You have declared for Henry Tudor.' : side === 1 ? 'You have declared for King Richard.' : 'You have declared for nobody, and will not strike today.', 'plain');
+  if (side === 1 && !mark(f, 'charge') && of(f, 'oxford').filter(up).length > 1) say(f, 'Oxford has seen it, and is turning Talbot’s men to meet you.', 'bad');
+  const watch = f.companies.filter(c => c.party && c.party === party(f, 'watch') && up(c));
+  if (!watch.length || side === 0) return;
+  say(f, side === 1 ? 'The king’s watch have left off, and the first of them are coming in beside you.' : 'The king’s watch have left off, and are letting you be.', 'plain');
 }
 export function counselled(f: Field, word: 'go' | 'wait' | 'home'): void {
   const h = heeds(f, word)!;
@@ -102,10 +106,11 @@ export function hours(f: Field): void {
   }
   const watch = party(f, 'watch');
   if (watch > 0) {
-    if (t === 60) say(f, 'The king has sent a company and bowmen to watch the Stanleys. They are making for the ground below you.', 'plain');
-    if (t === WATCHED[1] && f.parties[0].side !== 1) say(f, 'The king’s outriders are coming round by the wood, on your right hand.', 'plain');
-    if (t === WATCHED[2] && f.parties[0].side !== 1) say(f, 'A second company is coming down from the king to the watch.', 'plain');
-    if (!mark(f, 'drove') && t > 300 && !of(f, 'watch').slice(0, 2).some(up)) { strikes(f, 'drove'); if (mark(f, 'tried') || mark(f, 'struck')) say(f, 'The first of the watch are beaten off, and Sir William has seen who did it.', 'good'); }
+    const after = f.parties[0].side === 0 || !mark(f, 'cause');
+    if (t === WATCHED[0] && after) say(f, 'The king has sent a company and bowmen to watch the Stanleys. They are making for the ground below you.', 'plain');
+    if (t === WATCHED[1] && after) say(f, 'The king’s outriders are coming round by the wood, on your right hand.', 'plain');
+    if (t === WATCHED[2] && after) say(f, 'A second company is coming down from the king to the watch.', 'plain');
+    if (!mark(f, 'drove') && t > 300 && after && !of(f, 'watch').slice(0, 2).some(up)) { strikes(f, 'drove'); if (mark(f, 'tried') || mark(f, 'struck')) say(f, 'The first of the watch are beaten off, and Sir William has seen who did it.', 'good'); }
   }
   const open = !!mark(f, 'open');
   const norfolk = f.parties[party(f, 'norfolk')].captain!;
@@ -130,7 +135,7 @@ export function hours(f: Field): void {
   if (mark(f, 'charge') && mark(f, 'atWilliam') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
     // With the crown in play he may think better of it. What you are to him, and whose, tells.
     const mine = f.parties[0].side;
-    const odds = !open ? 100 : 62 + (mine === 0 ? 14 + Math.floor(mark(f, 'trust') / 10) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0);
+    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0);
     if (dice(f, 100) < odds) comes(f, 0); else { strikes(f, 'stays'); say(f, 'Sir William has not stirred.', 'plain'); }
   }
   // As it was: his horse stuck fast, and he would not leave.
@@ -150,7 +155,8 @@ function crown(f: Field, won: 0 | 1, text: string): void {
   say(f, text, mine === -1 ? 'plain' : mine === won ? 'good' : 'bad');
   decided(f, won);
   for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === (won ? 0 : 1)) { c.heart = 0; breakUp(f, c, '', true); }
-  if (mine === (won ? 0 : 1)) for (const c of f.companies) if (!c.party && up(c)) breakUp(f, c, won ? 'Henry was dead' : 'the king was dead');
+  if (mine === (won ? 0 : 1)) for (const c of f.companies) if (!c.party && up(c)) breakUp(f, c, '', true);
+  if (mine === (won ? 0 : 1) && f.companies.some(c => !c.party && c.state === 'rout')) say(f, 'Yours are running with the rest.', 'bad');
   if (!won && !mark(f, 'lathom')) { strikes(f, 'lathom'); say(f, 'Lord Stanley is coming down the hill, now that it is won.', 'plain'); }
 }
 

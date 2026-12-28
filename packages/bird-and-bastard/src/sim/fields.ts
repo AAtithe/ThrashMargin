@@ -64,7 +64,7 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
     id: 'solway', title: 'Over the Solway', where: 'May 1482',
     brief: 'Dumfries has been burnt. The way home is over a mile of wet sand at low water, with a river running through it, and men of Annandale have reached the far side of the river first. Sir Richard Hudleston’s company is with you, and most of both sides came on horses and have got down to fight. He will go straight at the lower ford as soon as his arrows have told, and he is not likely to get over it alone.\n\nThere is an upper ford, away to the left, with a wood beyond it. Men who cross there come down on the flank of whoever holds the lower one. Men may walk on the sand, but horse cannot gallop on it. Below the lower ford it is moss, and a company in that is slow and out of order. Some of them have stayed in the saddle, and are not in the line. Keep somebody back for when they come.\n\nThe tide will not wait. If the ford is not won by the time it makes, the field is theirs.',
     note: 'Gloucester’s men burned Dumfries in May 1482 and were home within the week; the crossing by Bowness is likely, how much else they burned is disputed, and the fight at the water, Hudleston’s company and yours are invented.',
-    w: 64, h: 44, wet: true, limit: 6000, rain: 20,
+    w: 64, h: 44, wet: true, limit: 6300, rain: 20,
     ground: paint(64, 44, (x, y) => {
       const b = x - burn(y);
       if (b >= 0 && b <= 2) return (y >= 24 && y <= 28) || (y >= 6 && y <= 9) ? 'f' : '~';
@@ -79,8 +79,8 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
   },
   bosworth: {
     id: 'bosworth', title: 'Bosworth', where: '22 August 1485',
-    brief: 'It is flat land on both sides of the Fenn Lane, with a marsh in the middle of it. King Richard’s army is on the right, Norfolk before him with the van. Oxford leads the van that is coming against it from the left, and Henry Tudor is far behind him with few about him. Lord Stanley stands off on the rise to the south and will not say whose he is. Sir William stands nearer, and you stand beside him.\n\nThe king’s is the lawful side: it was in his name that Cumberland was called out, and Sir William has been proclaimed a traitor.\n\nThe great companies are drawn at about one figure for ten men, and yours man for man. A company of theirs that meets yours is taken as the part of it that can reach you, and fights at the strength it shows.\n\nYou command your own companies and nobody else’s. You may say whose you are, once. You may give Sir William a word, and he may heed it.\n\nThe king does not trust anybody called Stanley, and will send men to watch this side of the field. They will not ask whose you are before they try you. The way round the marsh runs below the rise where you stand: whoever holds the ground beside it will be near whatever comes along it.',
-    note: 'The battle by the Fenn Lane, the king’s charge and Sir William Stanley’s 3,000 are recorded; the numbers, where the Stanleys and Northumberland stood and when Norfolk fell are disputed; that anyone from Dalegarth was there is invented.\n\nNorthumberland is put behind the king here, and strikes no blow. The accounts agree on the second and not on the first.',
+    brief: 'It is flat land on both sides of the Fenn Lane, with a marsh in the middle of it. King Richard’s army is on the right, Norfolk before him with the van. Oxford leads the van that is coming against it from the left, and Henry Tudor is far behind him with few about him. Lord Stanley stands off on the rise to the south and will not say whose he is. Sir William stands nearer, and you stand beside him.\n\nThe king’s is the lawful side: it was in his name that Cumberland was called out, and Sir William has been proclaimed a traitor.\n\nThe great companies are drawn at about one figure for ten men, and yours man for man. A company of theirs that meets yours is taken as the part of it that can reach you, and fights at the strength it shows.\n\nYou command your own companies and nobody else’s. You may say whose you are, once. You may give Sir William a word, and he may heed it.\n\nBecause you stand beside a proclaimed traitor the king has sent men against this side of the field, and they are within the law. They will leave off as soon as you say you are the king’s, and the first of them will come in beside you, or if you say you are nobody’s. Until you have said something they will try you. The way round the marsh runs below the rise where you stand: whoever holds the ground beside it will be near whatever comes along it.',
+    note: 'The battle by the Fenn Lane, the king’s charge and Sir William Stanley’s 3,000 are recorded; the numbers, where the Stanleys and Northumberland stood and when Norfolk fell are disputed; that anyone from Dalegarth was there is invented.\n\nNorthumberland is put behind the king here, and strikes no blow. The accounts agree on the second and not on the first. The company sent to watch the Stanleys is invented.',
     w: 80, h: 52, wet: false, limit: 6300, rain: 0,
     ground: paint(80, 52, (x, y) => (oval(x, y, 41, 30, 8, 4) || oval(x, y, 27, 33, 5, 3) ? 'm' : oval(x, y, 70, 46, 7, 4) || oval(x, y, 30, 3, 8, 3) ? 'w' : y === 40 && x >= 33 && x <= 41 ? 'h' : '.')),
     height: paint(80, 52, (x, y) => Math.max(hill(x, y, 47, 49, 19, 9, 4), hill(x, y, 24, 51, 13, 7, 3))),
@@ -109,7 +109,7 @@ export const START: Record<FieldId, { x: number; y: number; face: number }> = {
   bosworth: { x: 5650, y: 4350, face: 12 },
 };
 /** How many of them there are at the two smaller fields, in hundredths, and what is added to their hearts. */
-const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 82, fair: 95, hard: 104 } };
+const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 74, fair: 82, hard: 95 } };
 const STOUT = { gentle: -5, fair: 0, hard: 3 };
 
 /** Everybody but you. The enemy at the two smaller fields is as many as your coming would draw: more of you bring more of them, but not as many more. */
@@ -180,13 +180,13 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
       { party: 'oxford', name: 'Oxford’s own', arm: 'arms', men: 46, heart: 90, x: 2150, y: 1850, face: 0 },
       { party: 'oxford', name: 'Savage’s men', arm: 'bill', men: 50, heart: 80, x: 2150, y: 1350, face: 0 },
       { party: 'oxford', name: 'Talbot’s men', arm: 'bill', men: 50, heart: 78, x: 2150, y: 2350, face: 0 },
-      { party: 'henry', name: 'Henry Tudor and his guard', arm: 'arms', men: 24, heart: 82, x: 1200, y: 2800, face: 0 },
-      { party: 'henry', name: 'Henry’s few foot', arm: 'bill', men: 18, heart: 72, x: 1150, y: 3200, face: 0 },
+      { party: 'henry', name: 'Henry Tudor and his guard', arm: 'arms', men: 22, heart: 77, x: 1200, y: 2800, face: 0 },
+      { party: 'henry', name: 'Henry’s few foot', arm: 'bill', men: 16, heart: 68, x: 1150, y: 3200, face: 0 },
       { party: 'norfolk', name: 'Norfolk’s archers', arm: 'bow', men: 44, heart: 76 + king, x: 5350, y: 1900, face: 8 },
       { party: 'norfolk', name: 'Norfolk’s own', arm: 'arms', men: 38, heart: 82 + king, x: 5650, y: 1950, face: 8 },
       { party: 'norfolk', name: 'The bills of the van', arm: 'bill', men: 50, heart: 76 + king, x: 5650, y: 1400, face: 8 },
       { party: 'norfolk', name: 'The second bills of the van', arm: 'bill', men: 44, heart: 74 + king, x: 5650, y: 2450, face: 8 },
-      { party: 'king', name: 'The king and his riders', arm: 'horse', men: 58, heart: 94 + king, x: 6500, y: 1900, face: 8 },
+      { party: 'king', name: 'The king and his riders', arm: 'horse', men: 60, heart: 96 + king, x: 6500, y: 1900, face: 8 },
       { party: 'king', name: 'The king’s household on foot', arm: 'arms', men: 40, heart: 84 + king, x: 6750, y: 2350, face: 8 },
       { party: 'king', name: 'The king’s guns', arm: 'gun', men: 14, heart: 66, x: 6000, y: 1650, face: 8 },
       { party: 'north', name: 'Northumberland’s bills', arm: 'bill', men: 60, heart: 74, x: 7350, y: 1300, face: 8 },
