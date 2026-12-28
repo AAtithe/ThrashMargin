@@ -4,7 +4,7 @@ import { packState } from '../sim/pack';
 import { API, authHeaders } from '../lib/api';
 import { readJson, serverFailure } from '../lib/apiReply';
 import type { GameAction, GameState, Setup } from '../sim/types';
-import { SPOILT, readSave, type SaveMeta } from './useGameLocal';
+import { SPOILT, readSave, type Made, type SaveMeta } from './useGameLocal';
 import { createSaver, SAVE_ERRORS, SAVE_MESSAGES, type Saver } from '../lib/saveQueue';
 
 export const SESSION_EXPIRED =
@@ -77,7 +77,7 @@ export function useGameCloud() {
   }, [fetchSaves]);
 
   const createGame = useCallback(
-    async (name: string, setup: Setup, seed?: string): Promise<string | null> => {
+    async (name: string, setup: Setup, seed?: string, made?: Made): Promise<string | null> => {
       setError(null);
       try {
         const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, setup, seed }) });
@@ -91,9 +91,12 @@ export function useGameCloud() {
           setError(data.message ?? 'Failed to settle the dale');
           return null;
         }
-        latest.current = data.state;
-        setState(data.state);
+        // The row is there with its id; what is to be played in it is made here, and put in its place at once.
+        const s: GameState = made ? made(data.gameId, Date.now()) : data.state;
+        latest.current = s;
+        setState(s);
         saver.current?.reset(data.gameId, data.version);
+        if (made) saver.current?.save(data.gameId, packState(s));
         await fetchSaves();
         return data.gameId as string;
       } catch {
@@ -143,7 +146,7 @@ export function useGameCloud() {
       }
       if (next === prev) return prev;
       latest.current = next;
-      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) {
+      if ((action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) {
         dirty.current = true;
       } else {
         dirty.current = false;

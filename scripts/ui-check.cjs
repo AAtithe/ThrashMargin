@@ -466,6 +466,30 @@ async function checkGame(browser, g) {
       }
     });
   }
+  // Rise of The Bird and The Bastard: the muster, a field (its brief, and its controls over the canvas) and the last account, on days
+  // the rules played themselves to (packages/bird-and-bastard/scripts/look/make-bosworth.ts). The tour bird-bosworth walks the rest.
+  if (g.key === 'bird-and-bastard') {
+    const days = JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(ROOT, g.dir, 'scripts/look/bosworth_days.json.gz'))));
+    const openDay = async (p, day) => {
+      await serveApi(p, { saves, state: days[day] });
+      await p.goto(`${base}/game/${days[day].id}`);
+      await p.locator('.bb-game').waitFor({ timeout: 30000 });
+    };
+    await auditScreen(browser, g, 'muster', async p => {
+      await openDay(p, 'muster');
+      await p.locator('[data-testid=alarm-told]').click({ timeout: 10000 });
+      await p.locator('[data-testid=muster-all]').click({ timeout: 5000 });
+      return '[role="dialog"]';
+    });
+    await auditScreen(browser, g, 'field brief', async p => { await openDay(p, 'field'); await p.locator('[data-testid=field-begin]').waitFor({ timeout: 15000 }); return '[role="dialog"]'; });
+    await auditScreen(browser, g, 'field', async p => {
+      await openDay(p, 'field');
+      await p.locator('[data-testid=field-begin]').click({ timeout: 15000 });
+      await p.locator('[data-testid=field-offer-no]').click({ timeout: 3000 }).catch(() => {});
+      await p.locator('.bb-company').first().click();
+    });
+    await auditScreen(browser, g, 'last account', async p => { await openDay(p, 'last'); await p.locator('[data-testid=carry-on]').waitFor({ timeout: 15000 }); return '[role="dialog"]'; });
+  }
   // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.
   if (g.key === 'thrash-margin') {

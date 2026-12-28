@@ -12,23 +12,30 @@ import type { Arm } from '../sim/types';
 import { mix, stream, type Ctx, type P2, type P3 } from './kit';
 import { L, RAD, WOOD, burst, clamp, ease, frac, hash, key, mid, oval, path, puff, seg, shaft, stance, walking, type Look, type Person, type Pose, type Put, type Work } from './people';
 
-export type Drill = 'guard' | 'brace' | 'loose' | 'hold' | 'strike' | 'reel' | 'fall' | 'lie' | 'kneel' | 'cheer' | 'flee' | 'torch' | 'bucket' | 'ram' | 'warm' | 'shade';
-export const DRILLS: ReadonlySet<string> = new Set<Drill>(['guard', 'brace', 'loose', 'hold', 'strike', 'reel', 'fall', 'lie', 'kneel', 'cheer', 'flee', 'torch', 'bucket', 'ram', 'warm', 'shade']);
-/** `house` is 0 for yours, 1 to 3 for a neighbour's, 4 for the border clans. */
+export type Drill = 'guard' | 'brace' | 'loose' | 'hold' | 'strike' | 'reel' | 'fall' | 'lie' | 'kneel' | 'cheer' | 'flee' | 'torch' | 'bucket' | 'ram' | 'warm' | 'shade' | 'charge';
+export const DRILLS: ReadonlySet<string> = new Set<Drill>(['guard', 'brace', 'loose', 'hold', 'strike', 'reel', 'fall', 'lie', 'kneel', 'cheer', 'flee', 'torch', 'bucket', 'ram', 'warm', 'shade', 'charge']);
+/** `house` is 0 for yours, 1 to 3 for a neighbour's, 4 for the border clans, and past that the companies of a field battle (field/dress.ts). */
 export interface Armed {
-  arm: Arm;
+  /** `arms` is a man at arms in his harness, and `gun` one of a gun's crew, who has only a rammer or a match. */
+  arm: Arm | 'arms' | 'gun';
   house: number;
   /** He carries the banner, and nothing else. The cloth is drawn by whoever knows the wind. */
   lead?: boolean;
   /** A horseman who has got down. */
   foot?: boolean;
+  /** A horseman in full harness on a great horse, and not a dalesman on his pony. */
+  plate?: boolean;
+  /** A footman of the wars of the roses, in a sallet and not the broad iron hat of a hundred years before. */
+  late?: boolean;
   /** A dalesman shooting on a holy day, in his own clothes. */
   plain?: boolean;
 }
 
-/** The dye of each house's jacks, the band across them, and the border clans' own leather. */
+/** The dye of each house's jacks, the band across them, and the border clans' own leather. field/dress.ts puts others after them. */
 export const COAT = ['#3d6fc0', '#a83c2b', '#c99527', '#d8cfb4', '#6a5138'];
 export const SASH = ['#f0e8d2', '#ecd9a6', '#2e2a26', '#8f2f2c', ''];
+/** Plate, as it is worn and not as it hangs in a hall: oiled, scoured with sand, and grey. */
+const PLATE = '#97a2a8';
 /** Where the top of a banner's pole is above its bearer's feet. */
 export const POLE = 33;
 
@@ -38,12 +45,13 @@ export function harness(l: Look, id: number, a: Armed): Look {
   const q = stream(id * 5309 + a.house * 17 + a.arm.length);
   const wild = a.house === 4;
   const steel = q();
+  const iron = a.arm === 'arms' || !!a.plate;
   return {
     ...l, woman: false, gown: false, apron: false, scapular: false, wimple: false, old: false,
     // A year in the rain takes something out of any dye.
     coat: mix(COAT[a.house], wild ? '#4a3a2c' : '#8b7f6c', q() * (wild ? 0.7 : 0.16)), hood: wild ? mix('#7a6a4e', '#54483c', q()) : mix(COAT[a.house], '#3c352c', 0.42),
-    hose: wild || a.arm === 'horse' ? '#4b3726' : l.hose, jack: true, sash: SASH[a.house] || undefined, bag: a.arm === 'bow',
-    cap: a.arm === 'horse' ? 'steel' : a.lead ? 'kettle' : a.arm === 'bill' ? (steel < 0.72 ? 'kettle' : steel < 0.86 ? 'hood' : 'hair') : steel < 0.3 ? 'kettle' : steel < 0.8 ? 'hood' : 'hair',
+    hose: iron ? PLATE : wild || a.arm === 'horse' ? '#4b3726' : l.hose, jack: true, sash: SASH[a.house] || undefined, bag: a.arm === 'bow', plate: iron,
+    cap: iron || (a.late && steel < (a.arm === 'bill' ? 0.8 : a.arm === 'horse' ? 1 : 0.5)) ? 'sallet' : a.arm === 'horse' ? 'steel' : a.lead ? 'kettle' : a.arm === 'bill' ? (steel < 0.72 ? 'kettle' : steel < 0.86 ? 'hood' : 'hair') : steel < 0.3 ? 'kettle' : steel < 0.8 ? 'hood' : 'hair',
     beard: q() < (wild ? 0.9 : 0.5), stout: l.stout * 1.07, size: 0.99 + q() * 0.06, off: l.off,
   };
 }
@@ -62,6 +70,27 @@ function bill(g: Ctx, P: Put, s: At, butt: number, head: number, side: P3): void
   path(g, [e(head - 0.2, 0.5), e(head + 2.3, 0.9), e(head + 3.5, 2.4), e(head + 2.6, 1.6), e(head - 0.4, 1)], '#c9d0d3');
   seg(g, [e(head + 3, 0.1), e(head + 6.3, 0.2)], '#8d979c', 0.65);
   seg(g, [e(head + 0.8, -0.2), e(head + 1.4, -2)], '#8d979c', 0.55);
+}
+/** A poleaxe: shorter than a bill and heavier, a blade before, a hammer behind and a spike above. */
+function poleaxe(g: Ctx, P: Put, s: At, butt: number, head: number, side: P3): void {
+  const at = to2(P);
+  const e = (n: number, w: number): P2 => { const p = s(n); return at([p[0] + side[0] * w, p[1] + side[1] * w, p[2] + side[2] * w]); };
+  const h = head - 2.4;
+  seg(g, [e(butt, 0), e(h, 0)], '#33281e', 1.2);
+  seg(g, [e(butt, 0), e(h, 0)], L(WOOD, 0.9), 0.55);
+  seg(g, [e(h - 3.6, 0), e(h, 0)], '#aab4b9', 0.7);
+  path(g, [e(h - 0.3, 0), e(h - 1.1, 2.7), e(h + 1.7, 2.7), e(h + 0.9, 0)], '#59636a');
+  path(g, [e(h, 0.4), e(h - 0.7, 2.6), e(h + 1.6, 2.6), e(h + 0.7, 0.4)], '#dfe5e8');
+  seg(g, [e(h + 0.3, -0.2), e(h + 0.3, -1.9)], '#6c777d', 1.25);
+  seg(g, [e(h + 0.8, 0), e(h + 4.4, 0)], '#c5cdd1', 0.65);
+}
+/** Whatever a man on foot holds in both hands: a bill, a poleaxe, or the sponge of a gun. */
+function pole(a: Armed): typeof bill { return a.arm === 'arms' || (a.plate && a.foot) ? poleaxe : a.arm === 'gun' ? sponge : bill; }
+/** A rammer: a staff with a head of wet sheepskin. */
+function sponge(g: Ctx, P: Put, s: At, butt: number, head: number): void {
+  const at = to2(P);
+  seg(g, [at(s(butt)), at(s(head))], '#4e3a26', 1.05); seg(g, [at(s(butt)), at(s(head))], L(WOOD, 1.1), 0.6);
+  seg(g, [at(s(head - 0.4)), at(s(head + 2.6))], '#8d8474', 2); seg(g, [at(s(head)), at(s(head + 2.2))], '#c6bda9', 1);
 }
 /** A lance: eleven feet of ash with a leaf of steel on it. */
 function lance(g: Ctx, P: Put, s: At, butt: number, head: number): void {
@@ -105,7 +134,7 @@ export function bear(o: Person, l: Look, P: Put, pose: Pose): Work {
   }
   const slope = clamp(o.slope ?? 0, -1, 1);
   const s = shaft(2.9 + pose.lean, 2.3, 13.2 - pose.drop, (128 + slope * 6) * RAD, 0.12);
-  return { pose: { ...pose, r: s(0) }, tool: g => bill(g, P, s, -4.6, 10.6, [0.62, 0, 0.78]) };
+  return { pose: { ...pose, r: s(0) }, tool: g => pole(a)(g, P, s, -4.6, 10.6, [0.62, 0, 0.78]) };
 }
 
 /** Every seventh man or so does a thing a little otherwise; each time he does it is told apart by its number. */
@@ -113,6 +142,8 @@ const PACE: Partial<Record<Drill, number>> = { strike: 1.55, loose: 3.4, cheer: 
 /** Seconds from the start of a shot until the string is let go, and how long a whole one takes, for whoever draws the arrow. */
 export const LOOSED = 0.6;
 export const shotTime = (off: number): number => PACE.loose! * (0.94 + off * 0.12);
+/** The moment at which a man is just so far through this, the `n`th time he does it: for whoever keeps pictures of it. */
+export const momentOf = (act: Drill, off: number, n: number, u: number, riding = false): number => (n + u - off * 7) * (riding && act !== 'loose' ? 1.9 : PACE[act] ?? 1) * (0.94 + off * 0.12);
 /** Which shot an archer is at, and how far through it. */
 export function shot(o: Person, off: number): { n: number; u: number; T: number } { const T = shotTime(off); const q = o.t / T + off * 7; return { n: Math.floor(q), u: frac(q), T }; }
 
@@ -139,13 +170,20 @@ export function drill(o: Person, act: Drill, l: Look, P: Put, phase: number): Wo
       if (archer) { const s: P3 = [2.2, -2.8, 9.6]; return { pose: { ...base, l: s, r: [0.7, 2.5, 10.6 + breath * 0.1] }, tool: g => bow(g, P, s, [0.06, 0, 1], [1, 0, -0.06], 0, null) }; }
       const lean = l.stand === 2 ? 82 : 88;
       const s = shaft(2.6, 2.7, 0, lean * RAD, 0);
-      return { pose: { ...base, r: s(12.2 + breath * 0.1), l: l.stand === 2 ? s(10) : [0.8, -2.6, 9.6] }, tool: g => bill(g, P, s, 0, 16.6, [1, 0, 0]) };
+      return { pose: { ...base, r: s(12.2 + breath * 0.1), l: l.stand === 2 ? s(10) : [0.8, -2.6, 9.6] }, tool: g => pole(a)(g, P, s, 0, 16.6, [1, 0, 0]) };
     }
     case 'brace': {
       // Feet apart, knees bent, the point low and forward. An archer behind the line keeps an arrow on the string.
       if (archer) return shoot(o, l, P, 0.12 + 0.02 * breath, false);
       const s = shaft(3.6, 0.6, 9.4 - breath * 0.12, (20 + hash(o.id, 3) * 12 + breath) * RAD, -0.05);
-      return { pose: stance({ hf: 0.5, drop: 1.9, lean: 1.7 + breath * 0.08, twist: 0.7, l: s(4.4), r: s(-1.4), fl: [3.6, -1.7, 0], fr: [-3.3, 1.9, 0], nod: 0.3 }), tool: a.lead ? undefined : g => bill(g, P, s, -5, 11.4, [0.3, 0, 0.95]) };
+      return { pose: stance({ hf: 0.5, drop: 1.9, lean: 1.7 + breath * 0.08, twist: 0.7, l: s(4.4), r: s(-1.4), fl: [3.6, -1.7, 0], fr: [-3.3, 1.9, 0], nod: 0.3 }), tool: a.lead ? undefined : g => pole(a)(g, P, s, -5, 11.4, [0.3, 0, 0.95]) };
+    }
+    case 'charge': {
+      // At a run with the point down. Nobody runs far so: it is heavy work.
+      const pose = walking(phase, 0.15, false, false, o.stretch ?? 1.8, 0, l.step, o.slope);
+      if (a.lead || archer) return bear(o, l, P, { ...pose, lean: pose.lean + 0.8 });
+      const s = shaft(3 + pose.lean, 1, 10.4 - pose.drop, (12 + hash(o.id, 3) * 16) * RAD, -0.08);
+      return { pose: { ...pose, lean: pose.lean + 0.8, l: s(4.4), r: s(-1.6), nod: 0.2 }, tool: g => pole(a)(g, P, s, -5, 11.4, [0.3, 0, 0.95]) };
     }
     case 'loose': { const { u: v } = shot(o, l.off); return shoot(o, l, P, v, true); }
     case 'hold': return shoot(o, l, P, 0.46, false);
@@ -167,7 +205,7 @@ export function drill(o: Person, act: Drill, l: Look, P: Put, phase: number): Wo
       const since = (u - (kind === 2 ? 0.4 : kind ? 0.5 : 0.54)) * T;
       return {
         pose: stance({ hf, drop, lean, twist: lean * 0.2, l: s(4.6), r: s(-1), fl: [3 + hf * 0.4, -1.6, 0], fr: [-2.9 + hf * 0.5, 1.8, 0], nod: 0.3 }),
-        tool: a.lead ? undefined : g => bill(g, P, s, -5, 11.4, [Math.sin(pitch * RAD) * 0.94, 0, -Math.cos(pitch * RAD) * 0.94]),
+        tool: a.lead ? undefined : g => pole(a)(g, P, s, -5, 11.4, [Math.sin(pitch * RAD) * 0.94, 0, -Math.cos(pitch * RAD) * 0.94]),
         // Iron on iron: a few sparks, gone at once, and dust from the heels.
         after: g => { const h = at(s(13)); burst(g, h[0], h[1], since, 0.26, 4, o.id * 31 + n, ['#ffe9a8', '#fff6da', '#f0b45a'], { up: 20, side: 26, r: 0.34, fall: 60 }); if (since > 0 && since < 0.7 && luck > 0.5) puff(g, -2 - since * 3, -0.6 - since * 3, 1.4 + since * 5, '176,156,120', 0.34 - since * 0.45); },
       };
@@ -197,7 +235,7 @@ export function drill(o: Person, act: Drill, l: Look, P: Put, phase: number): Wo
       if (!o.arms) return { pose };
       if (a.lead) return bear(o, l, P, pose);
       if (archer) return { pose, tool: g => bow(g, P, s(0), [0.1, 0, 0.99], [0.99, 0, -0.1], 0, null) };
-      return { pose, tool: g => bill(g, P, s, -7, 9.4, [1, 0, 0]) };
+      return { pose, tool: g => pole(a)(g, P, s, -7, 9.4, [1, 0, 0]) };
     }
     case 'flee': {
       // All he thinks of is his legs; now and then he looks behind him. The banner is thrown down with the rest.
@@ -285,7 +323,7 @@ export function seated(o: Person, act: Drill | null, l: Look, P: Put, phase: num
   const u = frac(o.t / T + l.off * 7);
   const pose = stance({ lean: 0.6 + pace * 0.4 + ((o.stretch ?? 1) - 1) * 1.2 + bob * 0.4, drop: 0.2 - bob, l: [3.2, -0.8, 11 - bob], r: [2.4, 2.7, 11.4], fl: [1.6, -3.7, 3.4], fr: [1.6, 3.7, 3.4], nod: 0.1, look: act === 'guard' || !act ? Math.sin(o.t * 0.5 + l.off * 9) * 0.6 : 0 });
   if (act === 'flee') { pose.lean += 1.8; pose.look = Math.max(0, Math.sin(o.t * 1.3 + l.off * 20)) ** 3 * 2; return { pose }; }
-  if (act === 'strike' || act === 'brace') {
+  if (act === 'strike' || act === 'brace' || act === 'charge') {
     // The lance comes down under his arm, and goes in with the weight of the horse.
     const push = act === 'strike' ? key(u, [[0, 0, 0, 0], [0.36, 0, -1.4, 0], [0.5, 1, 3.4, 1], [0.62, 0, 2.6, 1], [1, 0, 0, 0]]) : [0, 0];
     const s = shaft(2 + push[0], 2.4, 11.6, (4 - push[1] * 7) * RAD, -0.08);

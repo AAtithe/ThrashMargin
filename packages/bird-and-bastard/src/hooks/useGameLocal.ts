@@ -17,6 +17,8 @@ export function readSave(raw: unknown): GameState | null {
   }
 }
 
+/** A dale that is not begun from the beginning: made here, once it has an id, out of what has been fetched beforehand. */
+export type Made = (id: string, createdAt: number) => GameState;
 export interface SaveMeta {
   id: string;
   name: string;
@@ -93,9 +95,9 @@ export function useGameLocal() {
     };
   }, [flush]);
 
-  const createGame = useCallback((name: string, setup: Setup, seed?: string): string | null => {
+  const createGame = useCallback((name: string, setup: Setup, seed?: string, made?: Made): string | null => {
     const id = newId();
-    const s = createInitialState(id, name, { setup, seed, createdAt: Date.now() });
+    const s = made ? made(id, Date.now()) : createInitialState(id, name, { setup, seed, createdAt: Date.now() });
     latest.current = s;
     write(s);
     setState(s);
@@ -120,7 +122,7 @@ export function useGameLocal() {
       const next = processAction(prev, action);
       if (next === prev) return prev;
       latest.current = next;
-      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
+      if ((action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
       else write(next);
       return next;
     });

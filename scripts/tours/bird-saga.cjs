@@ -1,11 +1,11 @@
 /**
- * Rise of The Bird and The Bastard: walks the seven chapters' screens in a real browser.
+ * Rise of The Bird and The Bastard: walks the eight chapters' screens in a real browser.
  *
  *   npm run tours -- bird-saga            # 6 walks: desktop, phone upright and on its side, light and dark; an alarm with a question; and one on the game's own text
  *   npm run tours -- bird-saga --quick    # 2 walks: desktop light, phone dark
  *
  * A walk takes the screens in the order a player meets them: a chapter's opening, a question, the chapter's close and its
- * policy, the years between, the next opening, the family and the lords, land not yet open, and the last page. The dales are
+ * policy, the years between, the next opening, the family and the lords, land not yet open, and the turn into the eighth chapter, which has no years between. (Its own screens, and the last account, are bird-bosworth's.) The dales are
  * put in by the browser-storage path (`tm_user` is set as CLAUDE.md describes for local UI checks and there is no token, so
  * this never talks to the API). The sign-in gate is untouched.
  *
@@ -104,7 +104,7 @@ const OVER = {
     export const landOpen = (s, id) => !s.saga || s.saga.chapter >= (id % 7) + 1;`,
   between: () => `
     later(() => { for (const p of ['plant', 'save', 'arm']) R.POLICIES[p].does = T.policies[p]; });
-    export const passYears = (s, policy) => { R.passYears(s, policy); s.saga.ask = null; Object.assign(s.saga.tale, { lines: T.lines.slice(0, s.saga.tale.to - s.saga.tale.from === 1 ? 1 : 12).map(([year, text, tone]) => ({ year, text, tone })), figures: T.figures.map(([name, was, now, pence, why]) => ({ name, was, now, why, ...(pence ? { pence: true } : {}) })) }); };`,
+    export const passYears = (s, policy) => { R.passYears(s, policy); s.saga.ask = null; if (s.saga.chapter === 8) return; Object.assign(s.saga.tale, { lines: T.lines.slice(0, s.saga.tale.to - s.saga.tale.from === 1 ? 1 : 12).map(([year, text, tone]) => ({ year, text, tone })), figures: T.figures.map(([name, was, now, pence, why]) => ({ name, was, now, why, ...(pence ? { pence: true } : {}) })) }); };`,
   family: () => `
     export const TRAITS = [...T.traits];
     later(() => TRAITS.push(...R.TRAITS));
@@ -166,7 +166,7 @@ async function put(page, kind) {
     if (kind === 'alarm') { const t = s.tick; at(3, t); ask('ransom'); }
     if (kind === 'close') { at(2, C.tickOf(1370)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(2); }
     if (kind === 'year') { at(5, C.tickOf(C.CHAPTERS[4].to)); s.status = 'ended'; s.result = 'thriving'; s.saga.past = past(5); }
-    if (kind === 'last') { at(7, C.tickOf(1484)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(7); s.saga.done = true; }
+    if (kind === 'last') { at(7, C.tickOf(1484)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(7); }
     if (kind === 'death' || kind === 'ward') {
       at(3, C.tickOf(1390) + 30);
       const boy = kind === 'ward';
@@ -286,11 +286,23 @@ async function runOne(browser, run) {
     await wait(1500);
     if (!(await page.locator('[role="dialog"]').count()) && (await readDale(page)).tick <= turned.tick) await fail('the clock did not go on after the opening');
   };
+  /** The seventh closes on the day the eighth begins: nothing is chosen, no years are told, and the page leads straight to its opening. */
+  const intoTheEighth = async () => {
+    await expect('close', ['turn', 'fold']);
+    if (await page.locator('[data-pick]').count()) await fail('a policy is asked for, for no years at all');
+    await page.click(T('turn'));
+    await expect('opening', ['opening-close']);
+    if (await page.locator(T('to-tale')).count()) await fail('there are years between, where there are none');
+    const s = await readDale(page);
+    if (s.chapter !== 8 || s.status !== 'active') await fail(`the eighth chapter has not begun: ${s.chapter}, ${s.status}`);
+    await page.click(T('opening-close'));
+    await gone('opening');
+  };
   try {
     if (!run.real) await putOver(page);
     await page.goto(`${BASE}/`);
 
-    // 1. The lobby begins the seven chapters, and the first page comes before the guided start.
+    // 1. The lobby begins the eight chapters, and the first page comes before the guided start.
     await page.getByRole('button', { name: 'Begin the game' }).waitFor({ timeout: 30000 });
     await shot('lobby');
     await page.getByRole('button', { name: 'Begin the game' }).click();
@@ -339,7 +351,7 @@ async function runOne(browser, run) {
         if (name === '7-mid') { await page.click(T('guard-open')); await page.locator(T('indentures')).scrollIntoViewIfNeeded(); await wait(200); await shot('indentures'); }
       }
       await putStory(page, '7-close');
-      await expect('last-page', ['carry-on']);
+      await intoTheEighth();
       throw null;
     } else {
       // 3. A question. Nothing is chosen for you, and the map can be looked at first.
@@ -432,16 +444,11 @@ async function runOne(browser, run) {
     if (await wide() > 1) await fail('the lords scroll sideways');
     if (await page.locator('[data-testid^="lord-"]').count() !== 4) await fail('there are not four lords');
 
-    // 6. The last page, and carrying on.
+    // 6. The turn into the eighth chapter.
     await put(page, 'last');
-    await expect('last-page', ['carry-on']);
-    await page.click(T('carry-on'));
-    await gone('last-page');
-    await page.click(T('resume'));
+    await intoTheEighth();
     await wait(1200);
-    const on = await readDale(page);
-    if (on.status !== 'active' || !on.done) await fail('the dale did not carry on');
-    if (await page.locator('[role="dialog"]').count()) await fail('something came up after the last page');
+    if (await page.locator('[role="dialog"]').count()) await fail('something came up after the last opening');
 
     // 7. A question with riders at the door waits folded, under the alarm.
     await put(page, 'alarm');

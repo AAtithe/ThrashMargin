@@ -155,14 +155,17 @@ export function companiesOf(s: GameState, send: readonly Sent[], most = MOST): O
   const l = manorsOf(s);
   const net = network(s);
   const seen = new Map<string, number>();
-  return parties(s, send, most).map((p, i) => {
+  const all = parties(s, send, most);
+  return all.map((p, i) => {
     // The same cottage twice, where two townships' men or two parts of one were put together, is one line.
     const from: [number, number][] = [];
     for (const [id, n] of p.from) { const r = from.find(x => x[0] === id); if (r) r[1] += n; else from.push([id, n]); }
     const base = l.manors[p.manor].name;
     const k = (seen.get(`${p.arm}/${base}`) ?? 0) + 1;
     seen.set(`${p.arm}/${base}`, k);
-    return { id: i + 1, name: k > 1 ? `${base}, the ${['', '', 'second', 'third', 'fourth', 'fifth', 'sixth'][k] ?? 'last'}` : base, manor: p.manor, arm: p.arm, men: p.men, went: p.men, from, ...whence(s, net, p.arm, from) };
+    // Two of one township and one arm are told apart by number, on the plate and on the card alike.
+    const twins = all.filter(q => q.arm === p.arm && l.manors[q.manor].name === base).length;
+    return { id: i + 1, name: twins > 1 ? `${base} ${k}` : base, manor: p.manor, arm: p.arm, men: p.men, went: p.men, from, ...whence(s, net, p.arm, from) };
   });
 }
 /**

@@ -407,14 +407,14 @@ const HOSE = ['#4c4238', '#5b4c3b', '#463c3a', '#5a5548', '#3f4348'];
 const SKIN = ['#d3a37c', '#c9966f', '#dcb08c', '#bb8761'];
 const HAIR = ['#4a3423', '#6a4a2b', '#2f241c', '#8a6a3e'];
 
-type Cap = 'hood' | 'coif' | 'straw' | 'veil' | 'hair' | 'felt' | 'tonsure' | 'kettle' | 'steel';
-export interface Look { coat: string; hood: string; hose: string; skin: string; hair: string; cap: Cap; woman: boolean; old: boolean; apron: boolean; beard: boolean; size: number; off: number; stand: number; stout: number; cloak: string; /** Skirts to the ankle. */ gown: boolean; /** Length of step against the common run. */ step: number; patch: boolean; /** Black over the shoulders and down the front, on a monk. */ scapular: boolean; wimple: boolean; /** A quilted jack, the band of his house across it, and a bag of arrows at his back. */ jack?: boolean; sash?: string; bag?: boolean }
+type Cap = 'hood' | 'coif' | 'straw' | 'veil' | 'hair' | 'felt' | 'tonsure' | 'kettle' | 'steel' | 'sallet';
+export interface Look { coat: string; hood: string; hose: string; skin: string; hair: string; cap: Cap; woman: boolean; old: boolean; apron: boolean; beard: boolean; size: number; off: number; stand: number; stout: number; cloak: string; /** Skirts to the ankle. */ gown: boolean; /** Length of step against the common run. */ step: number; patch: boolean; /** Black over the shoulders and down the front, on a monk. */ scapular: boolean; wimple: boolean; /** A quilted jack, the band of his house across it, and a bag of arrows at his back. */ jack?: boolean; sash?: string; bag?: boolean; /** Steel from neck to heel under the coat. */ plate?: boolean }
 const looks = new Map<string, Look>();
 /** The heaviest work was men's, by the custom of the time. */
 const MEN = new Set<Act | Chore | Drill>(['saw', 'chop', 'pick', 'hammer', 'scythe', 'mow', 'plough', 'fish', 'dig']);
 function lookOf(id: number, role: Person['role'], season: Season, act?: Act | Chore | Drill | null, as?: Guise, arms?: Armed): Look {
   const man = !!arms || (!!act && MEN.has(act));
-  const own = `${as ?? role}${season}${man ? 'm' : ''}${arms ? `${arms.arm}${arms.house}${arms.lead ? 'l' : ''}${arms.plain ? 'p' : ''}` : ''}/${id}`;
+  const own = `${as ?? role}${season}${man ? 'm' : ''}${arms ? `${arms.arm}${arms.house}${arms.lead ? 'l' : ''}${arms.plain ? 'p' : ''}${arms.plate ? 'h' : ''}${arms.late ? 't' : ''}` : ''}/${id}`;
   const known = looks.get(own);
   if (known) return known;
   if (looks.size > 3000) looks.clear();
@@ -1076,7 +1076,8 @@ function rider(g: Ctx | null, shade: Ctx | null, o: Person): void {
   const n = Math.hypot(o.dx, o.dy) || 1;
   const dx = n && (o.dx || o.dy) ? o.dx / n : 0.95;
   const dy = o.dx || o.dy ? o.dy / n : 0.31;
-  const k = (o.k ?? 1) * 1.02;
+  const great = !!o.arms?.plate;
+  const k = (o.k ?? 1) * (great ? 1.14 : 1.02);
   const pace = o.pace ?? 0;
   const b: Build = { ...HORSE, coat: BAY[((o.id % 5) + 5) % 5], mane: o.id % 5 === 3 ? '#55504a' : HORSE.mane };
   const phase = o.walk / (b.stride * k) + hash(o.id, 2);
@@ -1103,6 +1104,14 @@ function rider(g: Ctx | null, shade: Ctx | null, o: Person): void {
       // The saddle and its cloth, then the man, his far leg behind the barrel.
       const side = dx >= 0 ? 1 : -1;
       const c = o.arms!.house === 4 ? '#54483c' : l.coat;
+      if (great) {
+        // A great horse goes in cloth to the hocks, front and back.
+        for (const [f0, f1] of [[3.4, 7.4], [-3.4, -7]]) {
+          const z = 4.4 + Math.sin(phase * TAU * 2 + f1) * 0.7 * pace;
+          path(g, [P(f0, side * 3.1, b.back - 0.3 + rise), P(f1, side * 2.4, b.back - 0.8 + rise), P(f1 * 1.04, side * 3, z + 0.8), P(f0 * 0.9, side * 3.9, z)], L(c, side > 0 ? 0.84 : 0.7));
+          seg(g, [P(f1 * 1.04, side * 3, z + 0.8), P(f0 * 0.9, side * 3.9, z)], l.sash ? L(l.sash, 0.95) : '#8a7a5c', 0.7);
+        }
+      }
       const [p, q, r, u] = [P(3, side * 2.4, b.back + 0.2 + rise), P(-3.4, side * 2.4, b.back + 0.1 + rise), P(-3.6, side * (b.chest + 0.3), b.back - 5 + rise), P(3, side * (b.chest + 0.3), b.back - 5 + rise)];
       if (Math.abs(dx) > 0.3) { path(g, [p, q, r, u], L(c, side > 0 ? 0.86 : 0.7)); seg(g, [r, u], l.sash ? L(l.sash, 0.95) : '#8a7a5c', 0.55); }
       seg(g, [P(2.6, 0, b.back + 0.9 + rise), P(-2.8, 0, b.back + 0.9 + rise)], '#4a3222', 3); seg(g, [P(2.4, 0, b.back + 1.5 + rise), P(-2.6, 0, b.back + 1.5 + rise)], '#7a5535', 1.4);
@@ -1151,7 +1160,8 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
     const v = i ? 0.92 : 0.66;
     if (!l.gown) { seg(g, [q.hip, q.knee], L(l.hose, v), 2.4); seg(g, [q.knee, q.foot], L(l.hose, v), 1.75); if (i) seg(g, [[q.knee[0] - 0.45, q.knee[1]], [q.foot[0] - 0.4, q.foot[1] - 0.4]], L(l.hose, 1.25), 0.55); }
     else seg(g, [q.knee, q.foot], L(l.hose, v), 1.6);
-    seg(g, [q.foot, q.toe], L('#3d2c1e', v), 1.5);
+    seg(g, [q.foot, q.toe], L(l.plate ? '#6f7a80' : '#3d2c1e', v), 1.5);
+    if (l.plate) oval(g, q.knee[0], q.knee[1], 1.25, 1.2, L(l.hose, i ? 1.2 : 0.8));
     if (near && !l.gown) {
       // Bands wound up the shin, a patch at the knee, and the turned top of a shoe with its thong.
       const [ux, uy] = [q.foot[0] - q.knee[0], q.foot[1] - q.knee[1]];
@@ -1194,6 +1204,13 @@ function figure(g: Ctx, o: Person, l: Look, dx: number, dy: number, p: Pose, wor
   const fineHands = near;
   const drawArm = (q: ReturnType<typeof arm>, near: boolean) => {
     const v = near ? 0.98 : 0.68;
+    if (l.plate) {
+      // Steel from shoulder to finger, a round plate at the elbow and a gauntlet.
+      seg(g, [q.s, q.e], L(l.hose, v * 0.7), 2.2); seg(g, [q.e, q.h], L(l.hose, v * 0.7), 1.9);
+      seg(g, [[q.s[0] - 0.4, q.s[1] - 0.3], [q.e[0] - 0.4, q.e[1] - 0.3]], L(l.hose, near ? 1.22 : 0.9), 0.9); seg(g, [[q.e[0] - 0.3, q.e[1] - 0.35], [q.h[0] - 0.2, q.h[1] - 0.35]], L(l.hose, near ? 1.18 : 0.88), 0.7);
+      oval(g, q.e[0], q.e[1], 1.15, 1.1, L(l.hose, v * 1.08)); oval(g, q.h[0], q.h[1], 1.05, 0.95, L(l.hose, v * 0.8));
+      return;
+    }
     const bare = work?.sleeves && !winter;
     seg(g, [q.s, q.e], L(l.coat, v * 0.8), 2.05);
     seg(g, [q.e, q.h], bare ? L(l.skin, v * 0.92) : L(l.coat, v * 0.8), bare ? 1.35 : 1.7);
@@ -1473,6 +1490,16 @@ function head(g: Ctx, l: Look, dx: number, dy: number, c: P2, A: P2, wS: number,
     if (near) { seg(g, [[x - 0.1, y - 3 + h], [x + 0.35, y - 1.2 + h]], 'rgba(40,48,54,.7)', 0.24); for (const i of [-1, 0, 1]) oval(g, x + i * 1.05, y - 1.15 + h + Math.abs(i) * -0.12, 0.17, 0.17, '#dfe6e8'); if (seen) seg(g, [[x - 1.2 + fx * 0.6, y - 0.4], [x + fx * 0.9, y + 2], [x + 1.2 + fx * 0.4, y - 0.4]], 'rgba(66,46,28,.8)', 0.24); }
     return;
   }
+  if (l.cap === 'sallet') {
+    // A sallet: a skull of steel that comes down over the brow and out in a tail behind, with one slit to see by.
+    if (seen) face();
+    const tail: P2 = [x - fx * 3.3 - (seen ? 0 : 0.2), y + 1.2 - fy * 0.9];
+    path(g, [[x - 1.75, y - 0.7], [x + 1.75, y - 0.7], [x + 1.2 - fx * 0.8, y + 1.2], tail, [x - 1.2 - fx * 0.8, y + 1.2]], '#5a656c');
+    oval(g, x + 0.05, y - 0.95, 1.95, 1.75, '#4a555c'); oval(g, x - 0.2, y - 1.1, 1.65, 1.5, '#93a0a7'); oval(g, x - 0.62, y - 1.65, 0.75, 0.62, '#eef3f4');
+    if (seen) { seg(g, [[x + fx * 0.8 - 1.3 * Math.max(0.35, Math.abs(fy)), y - 0.15], [x + fx * 1.2 + 1.3 * Math.max(0.35, Math.abs(fy)), y - 0.15]], '#1a2024', 0.5); seg(g, [[x + fx * 0.8 - 1.3, y + 0.3], [x + fx * 1.2 + 1.3, y + 0.3]], '#8d9aa1', 0.5); }
+    if (near) seg(g, [[x - fx * 1.5, y - 2.2], [x + fx * 0.4, y - 2.6], [x + fx * 1.5, y - 1.4]], '#c9d2d6', 0.3);
+    return;
+  }
   if (l.cap === 'tonsure') {
     oval(g, x - fx * 0.2, y - 0.1, 1.75, 1.9, L(l.hair, 0.7)); oval(g, x - 0.3 - fx * 0.2, y - 0.35, 1.4, 1.5, L(l.hair, 1.05));
     if (seen) face();
@@ -1564,11 +1591,14 @@ function beast(g: Ctx, b: Build, m: Going): void {
   // At a trot the legs move in slanting pairs, and all the feet are off the ground for a moment.
   const pull = m.stretch ?? 1;
   const trot = ease((pull - 1.2) / 0.6);
-  const rise = Math.sin(m.phase * TAU * 2) * mid(0.22, 0.6, trot) * m.pace;
+  // At a gallop the two hind feet go together, and then the two before, and he rocks from the one pair to the other.
+  const run = pull > 2.3;
+  const rise = run ? Math.sin((m.phase + 0.08) * TAU) * 1.5 * m.pace : Math.sin(m.phase * TAU * 2) * mid(0.22, 0.6, trot) * m.pace;
   const wide = b.chest * 0.62;
   // Each side's hind foot is followed by its fore foot, so there are always two or three on the ground.
   const legs = ([[-1, -1, 0], [1, -1, 0.25], [-1, 1, 0.5], [1, 1, 0.75]] as const).map(([end, side, off]) => {
-    const [sf, sz] = step(m.phase + mid(off, off > 0.6 ? 1 : off > 0 ? 0.5 : 0, trot), b.stride * pull, mid(0.64, 0.44, trot), b.back * mid(0.11, 0.17, trot));
+    const beat = run ? (end < 0 ? 0 : 0.42) + (side < 0 ? 0 : 0.13) : mid(off, off > 0.6 ? 1 : off > 0 ? 0.5 : 0, trot);
+    const [sf, sz] = step(m.phase + beat, b.stride * Math.min(pull, 1.9), mid(0.64, run ? 0.34 : 0.44, trot), b.back * mid(0.11, run ? 0.24 : 0.17, trot));
     const f = end * b.long + sf * m.pace;
     const hip: P3 = [end * b.long * (end < 0 ? 1.02 : 0.92), side * wide, b.back - b.chest * 1.15 + rise];
     const foot: P3 = [f + (end < 0 && m.pace < 1 ? -0.4 * (1 - m.pace) : 0), side * wide, sz * m.pace + 0.5];

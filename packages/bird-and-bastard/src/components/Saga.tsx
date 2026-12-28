@@ -1,5 +1,5 @@
 /**
- * The seven chapters on the screen: the page a chapter opens with and the years between before it, a question and its
+ * The eight chapters on the screen: the page a chapter opens with and the years between before it, a question and its
  * answers, a chapter's close with the policy for the years to come, the end of what there is, and the aims. What each says
  * is in sim/chapters.ts and sim/between.ts. Which of them has the screen is settled in front.ts.
  */
@@ -9,7 +9,7 @@ import { nameIn } from './Family';
 import { Vignette } from './Vignette';
 import { Button, LiveRegion } from '../lib/Kit';
 import { BusyLabel } from '../lib/Loading';
-import { CHAPTERS, answerRefusal, chapterOf, openingOf, questionOf, whyJudged } from '../sim/chapters';
+import { CHAPTERS, answerRefusal, chapterOf, closesAt, openingOf, questionOf, straightOn, whyJudged } from '../sim/chapters';
 import { POLICIES } from '../sim/between';
 import { headOf, heirOf } from '../sim/family';
 import { money } from '../sim/money';
@@ -17,7 +17,7 @@ import { finalAim, objectives, type Objective } from '../sim/objectives';
 import { yearOf } from '../sim/rules';
 import type { Chronicle, GameState, Policy, Result } from '../sim/types';
 
-const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'];
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
 /** How a chapter went, after its name and by itself. */
 export const JUDGED: Record<Result, string> = { thriving: 'Thriving', held: 'Held', faded: 'Faded', lost: 'Lost' };
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
@@ -124,7 +124,7 @@ function Opening({ state: s, on }: { state: GameState; on: ReactNode }) {
     <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="opening-title" data-testid="opening">
       <Vignette no={c.no} />
       <h2 id="opening-title">{c.title}</h2>
-      <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, from Lady Day {c.from} to {c.to}</p>
+      <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, from Lady Day, {c.from}, to {closesAt(c)}</p>
       <div className="bb-prose">{paragraphs(openingOf(s))}</div>
       {head && <p className="bb-leaf-house">Head of the house: {nameIn(s.family!, head)}, aged {year - head.born}. {heir ? `Heir: ${heir.name}, aged ${year - heir.born}.` : 'There is no heir yet.'}</p>}
       <div className="bb-leaf-two">
@@ -247,13 +247,15 @@ export function ChapterClose({ state: s, turn, fold }: { state: GameState; turn:
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [turning, setTurning] = useState(false);
   const once = useRef(false);
+  /** No years between: the next chapter is tomorrow. */
+  const straight = straightOn(s);
   const go = () => {
-    if (once.current || !policy) return;
+    if (once.current || (!policy && !straight)) return;
     once.current = true;
     setTurning(true);
     // The word that it is under way is on the screen before the work begins, for the work holds up everything else.
     window.requestAnimationFrame(() => window.setTimeout(() => {
-      turn(policy);
+      turn(policy ?? 'plant');
       // Still here a moment after: it was refused, and may be asked for again.
       window.setTimeout(() => { once.current = false; setTurning(false); }, 400);
     }, 60));
@@ -263,7 +265,7 @@ export function ChapterClose({ state: s, turn, fold }: { state: GameState; turn:
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="close-title" aria-busy={turning} data-testid="close">
         <h2 id="close-title">{c.title}: the chapter closes</h2>
-        <p className="bb-leaf-when">Lady Day, {c.to}</p>
+        <p className="bb-leaf-when">{closesAt(c)}</p>
         <p className="bb-verdict" data-result={past.result}><b>{JUDGED[past.result]}</b> <span>{whyJudged(s)}</span></p>
         <dl className="bb-stood">
           {figure('Households', String(past.households), before && String(before.households))}
@@ -274,12 +276,17 @@ export function ChapterClose({ state: s, turn, fold }: { state: GameState; turn:
         <ul className="bb-met">
           {all.map(o => { const met = past.met.includes(o.id); return <li key={o.id} data-met={met ? '' : undefined}><Mark met={met} /><span>{o.text}<span className="kit-sr-only">: {met ? 'met' : 'not met'}</span></span></li>; })}
         </ul>
+        {straight ? <>
+          <h3>{next.title} follows</h3>
+          <p>No years pass this time. {next.title} begins on the same day, with the dale as it stands, and there is no order to leave.</p>
+        </> : <>
         <h3>What will the house put first until {next.from}?</h3>
         <p>{next.from - c.to === 1 ? 'One year passes' : `${next.from - c.to} years pass`} before {next.title}. This is the one order you leave the dale.</p>
         <Picks label="What to put first" at={policy} set={id => !turning && setPolicy(id as Policy)} of={(Object.keys(POLICIES) as Policy[]).map(p => ({ id: p, ...POLICIES[p] }))} />
+        </>}
         <div className="bb-leaf-foot">
           <div className="bb-row">
-            <Button tone="primary" disabled={!policy} aria-disabled={turning || undefined} onClick={go} data-testid="turn">{turning ? <BusyLabel>Turning to {next.from}</BusyLabel> : `Turn to ${next.from}`}</Button>
+            <Button tone="primary" disabled={!policy && !straight} aria-disabled={turning || undefined} onClick={go} data-testid="turn">{turning ? <BusyLabel>Turning to {next.from}</BusyLabel> : straight ? `On to ${next.title}` : `Turn to ${next.from}`}</Button>
             {!turning && <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale</Button>}
           </div>
           <LiveRegion message={turning ? `Going on to ${next.from}.` : ''} nonce={turning ? 1 : 0} politeness="assertive" />
@@ -289,40 +296,8 @@ export function ChapterClose({ state: s, turn, fold }: { state: GameState; turn:
   );
 }
 
-/** After the seventh: what there is has been told, and what there is not is said plainly. */
-export function LastPage({ state: s, on, leave }: { state: GameState; on: () => void; leave: () => void }) {
-  const box = useDialog<HTMLElement>();
-  const g = s.saga!;
-  const c = CHAPTERS[CHAPTERS.length - 1];
-  const past = g.past[g.past.length - 1];
-  return (
-    <div className="bb-over">
-      <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="last-title" data-testid="last-page">
-        <h2 id="last-title">Lady Day, {c.to}</h2>
-        <p className="bb-leaf-when">{c.title}, the last chapter there is, has closed</p>
-        <p className="bb-verdict" data-result={past.result}><b>{JUDGED[past.result]}</b> <span>{whyJudged(s)}</span></p>
-        <div className="bb-scroll">
-          <table className="bb-chapters">
-            <thead><tr><th scope="col">Chapter</th><th scope="col">Closed</th><th scope="col">Judged</th><th scope="col">Households</th><th scope="col" className="wide">Manors</th><th scope="col" className="wide">Silver</th></tr></thead>
-            <tbody>{g.past.map(p => <tr key={p.chapter}><td>{CHAPTERS[p.chapter - 1].title}</td><td>{yearOf(p.tick)}</td><td>{JUDGED[p.result]}</td><td>{p.households}</td><td className="wide">{p.manors}</td><td className="wide">{money(p.silver)}</td></tr>)}</tbody>
-          </table>
-        </div>
-        <h3>The road to Bosworth</h3>
-        <p>What comes next is the summer of 1485, when the king and Henry Tudor both send to the Stanleys for men. That part of the game has not been made yet, so the story stops here, a year short of the battle.</p>
-        <p>The dale does not stop. You may carry on in it for as long as you like, with your family, your neighbours and your land as they are, and no more aims or questions.</p>
-        <div className="bb-leaf-foot">
-          <div className="bb-row">
-            <Button tone="primary" onClick={on} data-testid="carry-on">Carry on in this dale</Button>
-            <Button onClick={leave}>Your dales</Button>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 /** A year, and the chapter it belongs to, for the saves list. */
 export const chapterWord = (s: GameState): string | null => {
   const c = chapterOf(s);
-  return !c ? null : s.saga!.done ? 'All seven chapters' : `Chapter ${c.no}, ${c.title}`;
+  return !c ? null : s.saga!.done ? 'All eight chapters' : `Chapter ${c.no}, ${c.title}`;
 };
