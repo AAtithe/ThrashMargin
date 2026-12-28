@@ -295,6 +295,16 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     check(havens(heath) === 0 && havenSays(heath, 0) === '', 'there is no such thing in any other game');
   });
 
+  section('chapters: nobody starves beside his own corn', () => {
+    const s = opened(4);
+    for (const b of s.buildings) { for (const g of FOOD) { s.book[g].used += b.stock[g]; b.stock[g] = 0; } if (b.kind === 'mill' || b.kind === 'fishery') b.on = false; }
+    for (const q of QUESTIONS) s.saga!.marks[`put:${q.id}`] = 1;
+    let t = s;
+    while (t.tick < s.tick + 900) t = act(t, { type: 'ADVANCE', ticks: 100 });
+    check(t.buildings.every(b => !b.hungry) && t.book.oats.used > s.book.oats.used && t.news.filter(n => /grinding it by hand/.test(n.text)).length === 1, `they grind it by hand, and it is told once (${t.book.oats.used - s.book.oats.used} loads)`);
+    invariants(t, 'on the quern');
+  });
+
   section('chapters: a long gap does not starve anybody', () => {
     // A dale with ploughs too few for it, and one that is full: neither opens the next chapter with bare shelves.
     for (const no of [3, 4, 6]) {

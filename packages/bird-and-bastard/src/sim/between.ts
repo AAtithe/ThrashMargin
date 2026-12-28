@@ -49,7 +49,7 @@ import type { Building, Chronicle, GameState, Good, Kind, Policy, PurseLine, Sto
 export const RATES = {
   /** Households a sound dale has as each chapter opens and as it closes. Between the two dates it is in proportion. */
   fit: [[6, 9], [16, 25], [32, 42], [48, 66], [74, 95], [97, 118], [128, 150]] as readonly (readonly [number, number])[],
-  close: 40,
+  close: 55,
   /** Increase in a thousand households a year, wherever there is food. A dale already a quarter over `fit` has the increase of one that size, and no more. */
   natural: 6,
   /** Households in a thousand that a lord loses each year for every point his terms take off a heart (manor.ts), over whatever they do to it. */

@@ -39,7 +39,7 @@ const SAYS: Record<string, string[]> = {
   egremont: ['egremont', 'none'], abbey: ['serjeant', 'attorney'], guests: ['open', 'plain'], match: ['feast', 'quiet'], badge: ['stanley'], henry: ['shelter'], fee: ['ask'], berwick: ['kept', 'men'], lathom: ['weather'],
 };
 /** Households under which a dale has none to spare for the planner’s way of doing things. */
-const SMALL = 20;
+const SMALL = 12;
 /** The years between, by what the chapter to come will ask for. */
 const TURNS: readonly Policy[] = ['plant', 'plant', 'save', 'plant', 'plant', 'arm'];
 
@@ -182,7 +182,7 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   if (s.saga!.ask) return processAction(s, { type: 'ANSWER', ask: s.saga!.ask.id, choice: answerFor(s, plan.answers) });
   if (s.status !== 'active') return s;
   if (s.tick % 100) return s;
-  if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return adviceTurn(s, memo);
+  if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return s.saga!.chapter > 1 ? tidy(aimTurn(adviceTurn(s, memo))) : adviceTurn(s, memo);
   s = tracks(mend(tidy(tenures(growTurn(s, memo, 100, true, true)))));
   // Land after Ponsonby and not before it.
   const saving = s.saga!.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));

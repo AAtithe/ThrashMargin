@@ -166,6 +166,8 @@ export const ROCK_LOADS = 12;
 export const MEAL_EVERY = 1200;
 export const POTTAGE_EVERY = 800;
 export const HUNGRY_AGAIN = 150;
+/** Loads of oats that go to a meal ground at the hearth, in the story, when a house finds nothing better in store. */
+export const QUERN = 2;
 /** Incomers look for an empty dwelling this often. */
 export const INCOMERS_EVERY = 200;
 

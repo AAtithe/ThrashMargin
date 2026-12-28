@@ -15,7 +15,7 @@ import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
   ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
-  INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, RULES, SEASON, SHUT_SAVES, TREE_GROWS,
+  INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, QUERN, RULES, SEASON, SHUT_SAVES, TREE_GROWS,
   YEAR, plagueOf, seasonOf,
 } from './rules';
 import { roll, seedFromString } from './rng';
@@ -227,9 +227,9 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
   // What it has made goes out before anything more is begun.
   while (b.out.length) {
     if (!setDown(s, net, b, b.out[0])) {
-      // Where there may be war, and in the story, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
+      // Where there may be war, and in the first chapter of the story, corn is got in to the farm's own barn and waits there for the carriers: a harvest is lost
       // for want of reapers and nothing else, and what a levy costs it can be told beforehand.
-      if ((s.guard || s.setup.size === 'lakes') && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
+      if ((s.guard || (s.setup.size === 'lakes' && s.tick < CHAPTER_END)) && b.kind === 'farm' && b.staff > 0 && b.on && hasWork(s, b)) break;
       return again(5);
     }
     b.out.shift();
@@ -360,6 +360,14 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
       b.eat = s.tick + (last === 'meal' ? POTTAGE_EVERY : MEAL_EVERY) * (b.tenure === 'husbandman' ? 2 : 1);
       b.hungry = 0;
       b.health = Math.min(100, b.health + (last === 'meal' ? 8 : 25));
+    } else if (s.setup.size === 'lakes' && stores.reduce((n, st) => n + st.stock.oats, 0) >= b.homes * QUERN) {
+      // Nobody in the story starves beside his own corn. It is ground at the hearth, on a quern, and half of it is lost in the doing.
+      for (let left = b.homes * QUERN; left > 0;) { const from = stores.find(st => st.stock.oats > 0)!; const k = Math.min(left, from.stock.oats); from.stock.oats -= k; left -= k; }
+      s.book.oats.used += b.homes * QUERN;
+      b.eat = s.tick + POTTAGE_EVERY * (b.tenure === 'husbandman' ? 2 : 1);
+      b.hungry = 0;
+      const text = `There is corn in store and nothing made of it. People are grinding it by hand, ${QUERN} loads of oats to a meal.`;
+      if (!s.news.some(n => n.text === text)) tell(s, text, 'bad');
     } else {
       b.hungry++;
       b.eat = s.tick + HUNGRY_AGAIN;

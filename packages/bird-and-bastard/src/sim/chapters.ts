@@ -215,30 +215,30 @@ const people = (want: Last['want'], least: number): Last => ({
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
-  people({ gentle: 19, fair: 20, hard: 21 }, 60),
+  people({ gentle: 17, fair: 18, hard: 19 }, 60),
   {
     want: PONSONBY, at: s => (s.holds?.includes(promised(s)) ? PONSONBY[s.setup.difficulty] : Math.min(PONSONBY[s.setup.difficulty] - 1, s.silver + mark(s, 'paid'))), held: (n, w) => n * 2 >= w,
     text: (w, y) => `Buy Ponsonby before Lady Day, ${y}, for ${money(w)} in all`,
     told: (n, w) => (n >= w ? `Ponsonby is bought and paid for: ${money(w)}.` : `You had ${money(n)} toward the ${money(w)} that Ponsonby cost, and it was not bought.`),
   },
   {
-    want: { gentle: 4080, fair: 4560, hard: 5040 }, at: sold, held: (n, w) => n * 2 >= w,
+    want: { gentle: 3240, fair: 3840, hard: 4680 }, at: sold, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Sell ${money(w)} of goods by Lady Day, ${y}`,
     told: (n, w) => `You sold ${money(n)} of goods in eight years, against the ${money(w)} you set out to sell.`,
   },
   {
     // Households, and below nought when the hall is not what it should be.
-    want: { gentle: 94, fair: 100, hard: 106 }, at: s => (has('hall', 3)(s)[0] ? homesIn(s) : -homesIn(s)), held: (n, w) => n * 100 >= w * 60 || -n >= w,
+    want: { gentle: 90, fair: 98, hard: 106 }, at: s => (has('hall', 3)(s)[0] ? homesIn(s) : -homesIn(s)), held: (n, w) => n * 100 >= w * 60 || -n >= w,
     text: (w, y) => `Have the hall in stone and slate, and ${w} households round it, on Lady Day, ${y}`,
     told: (n, w) => `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the hall was ${n > 0 ? '' : 'not '}in stone and slate.`,
   },
   {
-    want: { gentle: 70, fair: 72, hard: 74 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
+    want: { gentle: 72, fair: 76, hard: 79 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
     text: (w, y) => `Stand at ${w} with two of the great on Lady Day, ${y}: Percy, Warwick, Lord Stanley and the king`,
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 125, fair: 140, hard: 155 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 150, fair: 175, hard: 200 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },
