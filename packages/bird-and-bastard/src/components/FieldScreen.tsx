@@ -9,7 +9,8 @@ import FieldMap, { type FieldMapHandle } from './FieldMap';
 import { useDialog } from './dialog';
 import { ableTo, abreast, near, nearestFoe } from './fieldorders';
 import { FieldArmIcon, armMen, armName, doing, foeOf, mineOf, spoken, standing } from './fieldwords';
-import { sheetOf, SIDE_INK } from './fieldplain';
+import { FieldChart, FieldRadar } from './FieldChart';
+import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
@@ -107,7 +108,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       n++;
     }
     setAim(null);
-    if (n) { const names = orders.map(([id]) => mine.find(c => c.id === id)!.name); tell(`${listed(names.slice(0, 3))}${names.length > 3 ? ` and ${names.length - 3} more` : ''}: ${what}${going ? '' : '. They start when time runs'}.`); } else if (no) tell(no);
+    if (n) { const names = orders.map(([id]) => mine.find(c => c.id === id)!.name); tell(`${names.length > 2 ? `${names.length} companies` : listed(names)}: ${what}${going ? '' : '. They start when time runs'}.`); } else if (no) tell(no);
   };
   const none = () => { if (f.handed) tell('Your captain has the field.'); else tell(chosen.length ? 'They are running, and hear nothing.' : 'Choose a company of yours first.'); };
   const each = (order: CompanyOrder, what: string) => { if (!able.length) none(); else give(able.map(c => [c.id, order]), what); };
@@ -194,7 +195,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     const size = (q: string, k: 'offsetHeight' | 'offsetWidth') => el?.querySelector<HTMLElement>(q)?.[k] ?? 0;
     const card = '.bb-field-lesson, .bb-field-offer';
     if (side) return { top: 6, foot: size('.bb-field-strip', 'offsetHeight') + 12, left: size(card, 'offsetWidth'), right: size('.bb-field-orders', 'offsetWidth') + 12 };
-    return { top: (narrow ? 34 + size(card, 'offsetHeight') : 46), foot: size('.bb-field-foot', 'offsetHeight') + 6, left: 0, right: 0 };
+    return { top: (narrow ? 34 + size(card, 'offsetHeight') : 46), foot: size('.bb-field-foot', 'offsetHeight') + 6, left: 0, right: narrow ? 0 : 70 };
   }, []);
   const news = f.said[f.said.length - 1];
   const hover = over === null ? null : f.companies.find(c => c.id === over && c.party !== 0) ?? null;
@@ -221,6 +222,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       </header>
       <div className="bb-field-ground">
         <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null, reach }} lead={lead} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
+        <FieldRadar f={f} map={map} />
         {bosworth && <Hours f={f} />}
         {f.said.length > 0 && (
           <ol className="bb-field-said" aria-label="What has happened" data-testid="field-said">
@@ -300,19 +302,6 @@ const CompanyCard = ({ f, c, n, on, press }: { f: Field; c: Company; n: number; 
 // ---------------------------------------------------------------------------------------------
 // Before it.
 
-/** The ground and who stands where, as somebody would draw it with a stick. */
-function Chart({ f }: { f: Field }) {
-  const at = useRef<HTMLCanvasElement>(null);
-  const p = FIELDS[f.id];
-  useEffect(() => {
-    const c = at.current!;
-    const g = c.getContext('2d')!;
-    g.drawImage(sheetOf(f.id), 0, 0, c.width, c.height);
-    const k = c.width / (p.w * 100);
-    for (const x of f.companies) { if (!standing(x)) continue; const r = 3.5 + Math.sqrt(x.men) * 0.7; g.fillStyle = SIDE_INK(f, x); g.strokeStyle = '#fbf3df'; g.lineWidth = 1.5; g.beginPath(); g.rect(x.x * k - r, x.y * k - r, r * 2, r * 2); g.fill(); g.stroke(); }
-  }, [f, p]);
-  return <canvas ref={at} className="bb-field-chart" width={p.w * 10} height={p.h * 10} role="img" aria-label={`The ground at ${p.title}. What matters of it is told below.`} />;
-}
 const LEANS: Record<string, string> = { '0': 'For Henry', '1': 'For King Richard', '-1': 'For neither yet' };
 function Brief({ state, close, again }: { state: GameState; close: () => void; again: boolean }) {
   const f = state.field!;
@@ -325,7 +314,7 @@ function Brief({ state, close, again }: { state: GameState; close: () => void; a
         <p className="bb-leaf-when">{p.where}</p>
         <div className="bb-brief-two">
           <div className="bb-prose">{paragraphs(p.brief)}</div>
-          <Chart f={f} />
+          <FieldChart f={f} />
         </div>
         <h3>Who is on it</h3>
         <ul className="bb-parties">

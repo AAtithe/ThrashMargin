@@ -4,6 +4,7 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Ease } from '../game/ease';
+import { FieldNoise } from '../game/field/noise';
 import { FieldPicture, type FieldShown } from '../game/field/picture';
 import type { Company, Field } from '../sim/types';
 
@@ -12,6 +13,8 @@ export interface FieldMapHandle {
   /** Bring a place to the middle of what can be seen of it, in tenths of a pace. The mark goes there too. */
   look(x: number, y: number): void;
   focus(): void;
+  /** What part of the ground is in sight, in paces. */
+  view(): { x: number; y: number; w: number; h: number } | null;
   /** So much of the field that these are all in sight. */
   fit(of: readonly Company[]): void;
 }
@@ -96,6 +99,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
     zoom: k => { const [mx, my] = middle(); zoomAt(k, mx, my); },
     look: (x0, y0) => { const { x, y } = picture.current?.shows(x0, y0) ?? { x: x0, y: y0 }; const [mx, my] = middle(); const v = trip.current ? { z: trip.current.z1 } : cam.current; go(x / 10 - mx / v.z, y / 10 - my / v.z, v.z); },
     focus: () => canvas.current?.focus({ preventScroll: true }),
+    view: () => { const c = canvas.current; const v = cam.current; return c && v.set ? { x: v.x, y: v.y, w: c.clientWidth / v.z, h: c.clientHeight / v.z } : null; },
     fit,
   }));
 
@@ -107,6 +111,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
     let work = 0;
     let from = -1;
     picture.current = p;
+    const noise = new FieldNoise(p);
     let raf = 0;
     let seconds = 0;
     let faults = 0;
@@ -123,7 +128,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
       ease.took(now, now - before, work, !fingers.current.size && !trip.current, !p.whole);
       const { dpr } = ease;
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); if (cam.current.set) held(cam.current); }
-      if (!cam.current.set) { const mine = l.field.companies.filter(x => x.party === 0 && x.men > 0 && x.state !== 'gone'); fit(mine.length ? mine : l.field.companies); cam.current.set = true; }
+      if (!cam.current.set) { const mine = l.field.companies.filter(x => x.party === 0 && x.men > 0 && x.state !== 'gone'); fit(mine.length && !(l.field.id === 'bosworth' && w > 900) ? mine : l.field.companies); cam.current.set = true; }
       const j = trip.current;
       if (j) {
         const k = Math.min(1, (now - j.at) / 260);
@@ -163,7 +168,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
     const restored = () => p.afresh();
     c.addEventListener('contextrestored', restored);
     if (import.meta.env.DEV) (window as unknown as { __field?: unknown }).__field = { at: (x: number, y: number) => { const q = p.shows(x, y); return [(q.x / 10 - cam.current.x) * cam.current.z, (q.y / 10 - cam.current.y) * cam.current.z]; }, picture: p };
-    return () => { cancelAnimationFrame(raf); c.removeEventListener('wheel', wheel); c.removeEventListener('contextrestored', restored); p.close(); picture.current = null; };
+    return () => { cancelAnimationFrame(raf); c.removeEventListener('wheel', wheel); c.removeEventListener('contextrestored', restored); noise.close(); p.close(); picture.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [field.id]);
 

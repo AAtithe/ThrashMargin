@@ -1309,3 +1309,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 @media (max-height: 480px) and (orientation: landscape) {
   .bb-field-side { bottom: calc(var(--foot, 180px) + 4px); top: 50px; flex-direction: column; bottom: auto; }
 }
+.bb-field-radar { position: absolute; right: calc(10px + var(--sr)); bottom: calc(8px + var(--sb)); width: 214px; border: 1px solid var(--oak-edge); border-radius: 5px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); cursor: pointer; z-index: 4; touch-action: none; }
+@media (max-width: 1320px) { .bb-field-radar { bottom: calc(var(--foot, 220px) + 6px + var(--sb)); width: 180px; } }
+@media (max-width: 900px), (max-height: 480px) { .bb-field-radar { width: 116px; bottom: calc(var(--foot, 220px) + 6px); right: calc(8px + var(--sr)); } .bb-field-ground .bb-field-side { right: auto; left: calc(8px + var(--sl)); } }
+@media (max-height: 480px) and (orientation: landscape) { .bb-field-radar { bottom: auto; top: 54px; width: 128px; } .bb-field-ground .bb-field-side { left: auto; right: 146px; top: 6px; flex-direction: row; } }
