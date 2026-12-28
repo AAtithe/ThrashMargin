@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>wait</title>
+<!-- The six strips of the road, one under another. ?t=40 (seconds) &h=170 &only=2 &live=1 &men=bow:30,bill:36,horse:12,arms:14 -->
+<body style="margin:0;background:#2b2620"><script type="module">
+import { LEGS, RoadPicture } from '/src/game/field/road.ts';
+const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d, h = +get('h', 170), dpr = devicePixelRatio, w = innerWidth;
+const men = get('men', 'bow:30,bill:36,horse:12,arms:14').split(',').map(s => { const [arm, n] = s.split(':'); return { arm, men: +n }; });
+const all = LEGS.map((_, i) => i).filter(i => !q.get('only') || +q.get('only') === i).map(i => { const c = document.createElement('canvas'); c.width = w * dpr; c.height = h * dpr; c.style = `display:block;width:${w}px;height:${h}px;margin-bottom:6px`; document.body.append(c); return [new RoadPicture(i), c.getContext('2d')]; });
+let t = +get('t', 0), last = performance.now(), n = 0;
+(function frame(now) { requestAnimationFrame(frame); const a = performance.now(); if (get('live')) t += (a - last) / 1000; last = a; all.forEach(([p, g]) => p.draw(g, w, h, dpr, t, men, 4)); if (all.every(([p]) => p.whole) && ++n > 20) document.title = 'ok'; })();
+</script>
