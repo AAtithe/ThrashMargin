@@ -4,7 +4,7 @@
  * open to the neighbours, who live on the same ground by the same calendar. The words are in chaptertext.ts.
  */
 import { homesIn } from './growth';
-import { FREEHOLD, manorsOf, type Manor } from './land';
+import { FREEHOLD, manorsOf, tidal, type Manor } from './land';
 import { inStore } from './logistics';
 import { meanHeart, pay } from './manor';
 import { money } from './money';
@@ -13,7 +13,7 @@ import { LORDS, lordOf, lordsYear, newLords, pleased } from './lords';
 import { QUESTIONS } from './questions';
 import { PAGES } from './chaptertext';
 import { deed, draftRealm, priceOf } from './realm';
-import { DIFFICULTY, FIRST_YEAR, SEASON, YEAR, yearOf } from './rules';
+import { DIFFICULTY, FIRST_YEAR, HAVENS_MOST, HAVEN_LOADS, HAVEN_PRICE, SEASON, YEAR, yearOf } from './rules';
 import { seedFromString } from './rng';
 import { draft, foodInStore, tell } from './tick';
 import { canCall, underArms } from './warmen';
@@ -52,12 +52,20 @@ export interface Chapter {
 const DATES: readonly [string, number, number][] = [
   ['The Heiress', 1345, 1351], ['Empty Tofts', 1362, 1370], ['Ponsonby', 1386, 1394], ['The Sea Gate', 1415, 1423], ['Dalegarth', 1452, 1460], ['The King on the Fell', 1461, 1467], ['Gloucester’s North', 1478, 1484],
 ];
-export const CHAPTERS: readonly Chapter[] = DATES.map(([title, from, to], i) => ({ no: i + 1, title, from, to, ...PAGES[i] }));
+export const CHAPTERS: readonly Chapter[] = DATES.map(([title, from, to], i) => ({ no: i + 1, title, from, to, opening: PAGES[i].opening, opens: PAGES[i].opens, aim: PAGES[i].aim, note: PAGES[i].note }));
 export const tickOf = (year: number) => (year - FIRST_YEAR) * YEAR;
 export const chapterOf = (s: GameState): Chapter | null => (s.saga ? CHAPTERS[s.saga.chapter - 1] : null);
 /** The chapter a day of the story belongs to: for the neighbours, who have no saga of their own. */
 const chapterAt = (tick: number): number => { let n = 1; for (const [i, d] of DATES.entries()) if (tick >= tickOf(d[1])) n = i + 1; return n; };
 
+/** The page a chapter opens with, as it is true of this valley: what it says of a house whose people are gone is left out or put otherwise. */
+export function openingOf(s: GameState): string {
+  const c = chapterOf(s);
+  if (!c) return '';
+  const p = PAGES[c.no - 1];
+  const gone = s.realm?.houses.map(h => h.failed) ?? [];
+  return p.without.reduce((t, [house, say, instead]) => (gone[house - 1] ? t.replace(say, instead) : t), p.opening).replace(/ {2,}/g, ' ').trim();
+}
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
   ...g, answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
@@ -102,13 +110,15 @@ export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).mano
 // Ponsonby.
 
 /** What Ponsonby costs in all, by difficulty. */
-export const PONSONBY: Record<Difficulty, number> = { gentle: 3840, fair: 4320, hard: 4800 };
+export const PONSONBY: Record<Difficulty, number> = { gentle: 2880, fair: 3360, hard: 3840 };
 export const EARNEST = 480;
 export const DEARER = 720;
 /** The manor kept for you in this chapter, or -1: Ponsonby in the third, and Ravenglass, with the tide at its door, in the fourth. Nobody else may have it, and it need not border your land. */
 export const promised = (s: GameState): number => mark(s, 'kept') - 1;
 /** What you would pay for a manor kept for you, or -1 for any other. */
 export const promisedPrice = (s: GameState, id: number): number => (s.saga?.chapter === 3 && promised(s) === id ? PONSONBY[s.setup.difficulty] - mark(s, 'paid') + mark(s, 'dearer') : -1);
+/** What bare Ponsonby fetches from anybody once it has been offered and not bought: never less than was asked for it. 0 for any other land. */
+export const askedOnce = (s: GameState, id: number): number => (s.saga && s.saga.chapter > 2 && s.realm!.owner[id] < 0 && manorsOf(s).manors[id].name === 'Ponsonby' ? PONSONBY[s.setup.difficulty] : 0);
 
 // ---------------------------------------------------------------------------------------------
 // Aims.
@@ -155,7 +165,7 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'iron', text: 'Smelt 12 loads of iron', at: made('iron', 12) },
     { id: 'hall', text: 'Raise the hall to stone and slate', at: has('hall', 3) },
     { id: 'kin', text: 'Be joined by marriage with another house', at: s => [Number(!!s.realm?.houses.some(h => h.wed)), 1] },
-    { id: 'law', text: 'Come out of the abbey’s suit, or any other', at: s => [Number(mark(s, 'suit') > 0 && !s.realm!.suits.length), 1] },
+    { id: 'law', text: 'See a suit at law to its end, whoever brought it', at: s => [Math.min(1, mark(s, 'suits')), 1] },
     { id: 'homes', text: 'Bring the dale to 75 households', at: homes(75) },
   ],
   [
@@ -296,6 +306,7 @@ export function chapterTick(s: GameState): void {
   if (s.tick % 10 || g.chapter < 2) return;
   if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
   if (s.tick === CROWNED && g.lords) crowned(s);
+  if (g.chapter === 3 && s.tick === tickOf(c.to) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
   if (g.done || g.ask || s.tick >= tickOf(c.to) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
   const q = QUESTIONS.find(x => x.chapter === g.chapter && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
@@ -321,7 +332,7 @@ const CROWNED = tickOf(1483) + SEASON;
 function crowned(s: GameState): void {
   const [duke, king] = [lordOf(s, 'gloucester')!, lordOf(s, 'crown')!];
   pleased(s, 'crown', Math.trunc((duke.favour - king.favour) / 2), 'Gloucester is king', 1483);
-  tell(s, 'King Edward is dead, and Gloucester has taken the crown. Half of what the king thinks of you now is what Gloucester thought.');
+  tell(s, 'King Edward is dead, his sons are in the Tower, and Gloucester has taken the crown. Half of what the king thinks of you now is what Gloucester thought.');
 }
 
 /** Indentured men have their fee at Michaelmas. As many are kept as there is silver for. */
@@ -367,10 +378,26 @@ export function openChapter(s: GameState, no: number): void {
 }
 /** Whether the great raid of 1388 comes to your door: in the story it does, once there is anything there to come for. */
 export const raidIsYours = (s: GameState): boolean => !!s.saga && s.tier >= WAR_TIER;
-/** Its strength: less where riders were hired to keep the fell. */
-export const greatRaid = (s: GameState): number => (mark(s, 'fellwatch') ? 100 : 150);
+/** The strength of riders who come to your door, against what it would have been: two thirds in 1388, where men were hired to keep the fell. */
+export const kept = (s: GameState, by: number): number => (mark(s, 'fellwatch') === 1 && yearOf(s.tick) === 1388 ? Math.floor((by * 2) / 3) : by);
+/** Whether men of yours lie out on the fell in 1388, and see riders there as a beacon would. */
+export const lookouts = (s: GameState): boolean => mark(s, 'fellwatch') === 2 && mark(s, 'gone') > 0;
+/**
+ * Manors of this house's where boats can lie, once the sea is open, as far as they count. Each brings a share of a quay's trade by packhorse,
+ * and a quay brings the rest (manor.ts). It holds for the neighbours as it does for you.
+ */
+export const havens = (s: GameState): number => (s.setup.size !== 'lakes' || !s.holds || (s.saga ? s.saga.chapter : chapterAt(s.tick)) < 4 ? 0 : Math.min(HAVENS_MOST, tidal(s).filter(id => s.holds!.includes(id)).length));
+/** What a manor with the tide in it does for whoever holds it, in a sentence for the screen, or '' for one without. */
+export function havenSays(s: GameState, manor: number): string {
+  if (!s.saga || !tidal(s).includes(manor)) return '';
+  const n = tidal(s).filter(id => s.holds!.includes(id) && id !== manor).length;
+  if (s.saga.chapter < 4) return `Boats can lie here. From ${CHAPTERS[3].from} that will be worth something in trade.`;
+  if (s.buildings.some(b => b.kind === 'quay' && b.up)) return 'Boats can lie here. Your quay has all the trade by sea there is.';
+  if (n >= HAVENS_MOST) return `Boats can lie here, but you have ${n} havens already, and that is as much as can be carried to the boats without a quay.`;
+  return `Boats can lie here. Whoever holds it sells and buys ${HAVEN_LOADS} loads more at every visit of the packmen, and is given ${HAVEN_PRICE} in 100 more for his goods. A quay would bring the rest.`;
+}
 /** Pence a load of wool fetches over its price, while the clothiers' promise holds. */
-export const woolOver = (s: GameState): number => mark(s, 'clothiers');
+export const woolOver = (s: GameState): number => (s.tick < tickOf(1370) ? mark(s, 'clothiers') : 0);
 /** Who your overlord is, as a sentence names him: Percy, but not in the first two chapters. */
 export const overlord = (s: GameState): string => (s.saga && s.saga.chapter < 3 ? 'your overlord' : 'Percy');
 /** How much likelier trouble is than it was, in hundredths, for what was said to Lord Egremont. */

@@ -13,7 +13,7 @@ import { draftRealm, passTo, placeName, the, The } from './realm';
 import { roll } from './rng';
 import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
-import { landOpen } from './chapters';
+import { landOpen, lookouts } from './chapters';
 import { mapFor } from './maps';
 import { headGives } from './family';
 import { abroadIn, burnDown, bury, canCall, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
@@ -760,7 +760,7 @@ export function warTurn(s: GameState): void {
     else if (b.stage === 'out' && s.tick - b.since > RAID_MOST) goHome(t, b);
     step(t, b);
   }
-  for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && (b.side === RIDERS && b.i === 0 ? skyline : sees)(t.peek(b.against), nodeOf(b))) spotted(t, b);
+  for (const b of w.bands) if (!b.seen && b.stage !== 'gather' && b.against >= 0 && ((b.side === RIDERS && b.i === 0 ? skyline : sees)(t.peek(b.against), nodeOf(b)) || (b.against === 0 && b.side === RIDERS && lookouts(s)))) spotted(t, b);
   for (const b of w.bands.slice()) if (b.seen > 0 && b.stage === 'out' && s.tick - b.seen === LOOKED_FOR) thinkAgain(t, b);
   meet(t);
   sieges(t);
@@ -797,5 +797,5 @@ function spotted(t: Turn, b: Band): void {
   const above = b.side === RIDERS && b.i === 0;
   const own = !above && s.holds!.includes(manorsOf(s).of[nodeOf(b)]);
   const x = s.buildings.find(k => k.id === b.target);
-  report(s, nodeOf(b), `${own ? '' : 'The beacon is lit. '}${bandName(s, b)}, about ${heads(s, count(b.men))}, are ${own ? 'on your land at' : above ? 'on the fell above' : 'at'} ${placeName(s, nodeOf(b))}${x ? `, making for the ${kindName(x)}` : ''}.`, 'bad');
+  report(s, nodeOf(b), `${own ? '' : s.buildings.some(k => k.kind === 'watch' && k.up) ? 'The beacon is lit. ' : 'Your men on the fell have seen them. '}${bandName(s, b)}, about ${heads(s, count(b.men))}, are ${own ? 'on your land at' : above ? 'on the fell above' : 'at'} ${placeName(s, nodeOf(b))}${x ? `, making for the ${kindName(x)}` : ''}.`, 'bad');
 }

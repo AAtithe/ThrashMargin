@@ -11,7 +11,7 @@ import { pay } from './manor';
 import { money } from './money';
 import { deed, draftRealm } from './realm';
 import { roll } from './rng';
-import { yearOf } from './rules';
+import { YEAR, yearOf } from './rules';
 import { draft, tell } from './tick';
 import type { Family, GameState, HouseKey, Person, School, Setup } from './types';
 
@@ -30,7 +30,7 @@ export const TRAITS: readonly Trait[] = [
   { id: 'courteous', name: 'Courteous', does: 'Every neighbour thinks 1 better of you each Michaelmas.', what: 'favour', by: 1 },
   { id: 'proud', name: 'Proud', does: 'Every neighbour thinks 1 worse of you each Michaelmas.', what: 'favour', by: -1 },
   { id: 'devout', name: 'Devout', does: 'Your standing with Percy rises by 1 more each Michaelmas.', what: 'standing', by: 1 },
-  { id: 'builder', name: 'A builder', does: 'Builders and masons work 15 in 100 faster.', what: 'build', by: 15 },
+  { id: 'builder', name: 'A builder', does: 'Builders and masons take 15 in 100 less time.', what: 'build', by: 15 },
   { id: 'exacting', name: 'Exacting', does: 'Tenants pay a tenth more silver at Michaelmas.', what: 'rents', by: 10 },
 ];
 const TRAIT = new Map(TRAITS.map(t => [t.id, t]));
@@ -38,10 +38,12 @@ export const traitOf = (id: string): Trait | undefined => TRAIT.get(id);
 /** No head is both. */
 const AGAINST: readonly (readonly [string, string])[] = [['hardy', 'sickly'], ['courteous', 'proud']];
 
-export const SCHOOLS: Record<School, { label: string; does: string; cost: number; what: Gift; by: number }> = {
-  land: { label: 'Land', does: 'As head, has a tenth more silver of the tenants at Michaelmas.', cost: 360, what: 'rents', by: 10 },
-  law: { label: 'Law', does: 'As head, has 10 in 100 more chance in every suit.', cost: 480, what: 'law', by: 10 },
-  arms: { label: 'Arms', does: 'As head, leads men who are worth 6 in 100 more in a fight.', cost: 360, what: 'arms', by: 6 },
+/** Years he is away at it. */
+export const SCHOOL_YEARS = 1;
+export const SCHOOLS: Record<School, { label: string; does: string; /** What he gives as heir, while he waits. */ waits: string; cost: number; what: Gift; by: number }> = {
+  land: { label: 'Land', does: 'As head, has 10 in 100 more silver of the tenants at Michaelmas.', waits: 'While he is the heir, from a year after he is sent, half of that: 5 in 100.', cost: 360, what: 'rents', by: 10 },
+  law: { label: 'Law', does: 'As head, has 10 in 100 more chance in every suit.', waits: 'While he is the heir, from a year after he is sent, half of that: 5 in 100.', cost: 480, what: 'law', by: 10 },
+  arms: { label: 'Arms', does: 'As head, leads men who are worth 6 in 100 more in a fight.', waits: 'While he is the heir, from a year after he is sent, half of that: 3 in 100.', cost: 360, what: 'arms', by: 6 },
 };
 export const SCHOOL_FROM = 12;
 export const SCHOOL_TO = 20;
@@ -96,12 +98,12 @@ interface Kin {
  * corrected at will but only added at the end. Whoever is eldest and living succeeds: a head's son, then his daughter, then his brother.
  */
 export const STORY: readonly Kin[] = [
-  // Nicholas Stanlawe and Constance: settlement of 1354 (1345 by the family's own tradition); in the deeds to 1392. Birth and death invented.
-  { name: 'Nicholas', sex: 'm', born: 1323, died: 1397, end: 'of age', of: 0, wed: [1345, 'Constance of Austhwaite'], traits: ['careful', 'builder'] },
+  // Nicholas Stanlawe and Constance: settlement of 1354 (1345 by the family's own tradition); alive in a deed of 1392. Birth, and the year of death, invented.
+  { name: 'Nicholas', sex: 'm', born: 1323, died: 1393, end: 'of age', of: 0, wed: [1345, 'Constance of Austhwaite'], traits: ['careful', 'builder'] },
   // Thomas and Margaret: land settled on them about 1387; dead by 1425. Birth, and the year of death, invented.
-  { name: 'Thomas', sex: 'm', born: 1361, died: 1424, end: 'of a fever', of: 1, wed: [1387, 'Margaret'], traits: ['shrewd', 'proud'] },
-  // Nicholas and Alice: head by 1425, with Alice in 1438, alive in 1444. Birth, wedding and death invented; he is thought to have lived to see the match.
-  { name: 'Nicholas', sex: 'm', born: 1389, died: 1461, end: 'of age', of: 2, wed: [1410, 'Alice'], traits: ['litigious', 'hardy'] },
+  { name: 'Thomas', sex: 'm', born: 1350, died: 1421, end: 'of age', of: 1, wed: [1387, 'Margaret'], traits: ['shrewd', 'proud'] },
+  // Nicholas and Alice: head by 1425, with Alice in 1438, alive in 1444; Thomas is called his son and heir in April 1459. Birth, wedding, and the year of death, invented.
+  { name: 'Nicholas', sex: 'm', born: 1389, died: 1457, end: 'of age', of: 2, wed: [1410, 'Alice'], traits: ['litigious', 'hardy'] },
   // Richard, the eldest, dead by August 1428, leaving a widow, Elizabeth. Birth and wedding invented.
   { name: 'Richard', sex: 'm', born: 1411, died: 1428, end: '', of: 3, wed: [1427, 'Elizabeth'], traits: ['openhanded', 'martial'] },
   // Alison, married into Kendale by 1441. Birth and death invented.
@@ -167,6 +169,7 @@ export function heirOf(s: GameState): Person | null {
   }
   return f.people.filter(p => !p.died && p.of === 0 && p.id !== f.head).sort((a, b) => Number(a.sex === 'f') - Number(b.sex === 'f') || a.born - b.born || a.id - b.id)[0] ?? null;
 }
+const WAITS: ReadonlySet<Gift> = new Set(Object.values(SCHOOLS).map(x => x.what));
 /** How much of something the head's traits and schooling add: 0 without a family, so that every reader is what it was, and 0 while he is under age. */
 export function headGives(s: GameState, what: Gift): number {
   const f = s.family;
@@ -176,6 +179,11 @@ export function headGives(s: GameState, what: Gift): number {
   let n = 0;
   for (const id of h.traits) { const t = TRAIT.get(id); if (t?.what === what) n += t.by; }
   if (h.school && SCHOOLS[h.school].what === what) n += SCHOOLS[h.school].by;
+  // The heir is about the place, and has half of what he learned to give, from the day he is home.
+  if (WAITS.has(what) && f.people.some(p => p.school && !p.died && p.id !== f.head)) {
+    const x = heirOf(s);
+    if (x?.school && SCHOOLS[x.school].what === what && s.tick >= (x.home ?? 0)) n += SCHOOLS[x.school].by >> 1;
+  }
   return n;
 }
 /** A sum with the head's share put on it, or taken off, in whole pence or ticks. */
@@ -201,7 +209,8 @@ export function sendToSchool(s: GameState, person: number, school: School): void
   const p = s.family!.people.find(x => x.id === person)!;
   pay(s, 'gifts', SCHOOLS[school].cost);
   p.school = school;
-  tell(s, `${p.name} is sent to be schooled in ${SCHOOLS[school].label.toLowerCase()}, for ${money(SCHOOLS[school].cost)}.`, 'good');
+  p.home = s.tick + SCHOOL_YEARS * YEAR;
+  tell(s, `${p.name} is sent to be schooled in ${SCHOOLS[school].label.toLowerCase()}, for ${money(SCHOOLS[school].cost)}. ${them(p).He} will be home in ${yearOf(p.home)}.`, 'good');
 }
 
 /** Who would be married if a match were made today: the head, then a son, a brother, a daughter, of an age and not married already. */
@@ -242,7 +251,8 @@ export function ageTakes(age: number, health: number): number {
 export function familyYear(s: GameState): void {
   const f = s.family!;
   const year = yearOf(s.tick);
-  if (s.setup.chapters) storyYear(s, f, year); else freeYear(s, f, year);
+  // Past the end of the table the family goes by the dice, as in any other game.
+  if (s.setup.chapters && f.head <= STORY.length) storyYear(s, f, year); else freeYear(s, f, year);
   // Those long dead who were never head, and have nobody living of theirs, are forgotten.
   const heads = new Set(f.heads.map(h => h.id));
   const kept = (p: Person): boolean => !p.died || heads.has(p.id) || f.people.some(c => c.of === p.id && kept(c));
@@ -253,12 +263,15 @@ export function familyYear(s: GameState): void {
     tell(s, `${h.name} is of age. ${them(h).He} has all ${them(h).his} rents again, and rules for ${h.sex === 'm' ? 'himself' : 'herself'}.${natureSays(h)}`, 'good');
   }
   // It is always told a year or more before it can matter.
+  // In the story nobody is told of a danger that is not there: while the next head is still to be born, the line will not fail.
+  const coming = s.setup.chapters && f.head <= STORY.length && STORY.some(k => k.born > year && k.of === f.head);
   if (heirOf(s)) f.bare = 0;
-  else if (!f.bare) {
+  else if (!f.bare && !coming) {
     f.bare = year;
     tell(s, `There is no heir. If ${headOf(s)!.name} died the house would pass to a cousin, with a fine of ${money(cousinFine(s))} to pay${s.realm ? `, and ${COUSIN_COSTS} lost of your standing and of every neighbour’s favour` : ''}.`, 'bad');
   }
 }
+const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 export const natureSays = (p: Person): string => { const t = p.traits.map(id => TRAIT.get(id)!).filter(Boolean); return t.map(x => ` ${x.name}: ${x.does.charAt(0).toLowerCase()}${x.does.slice(1)}`).join(''); };
 
 function wane(s: GameState, f: Family, year: number): void {
@@ -349,20 +362,22 @@ function succeed(s: GameState, f: Family, year: number, end: string): void {
   h.end = end || (year - old.born >= 60 ? 'of age' : 'of a sickness');
   old.died = year;
   let next = heirOf(s);
+  let fine = 0;
   tell(s, `${old.name} is dead ${h.end}, at ${year - old.born}.`, 'bad');
   if (next) {
     const kin = next.of === old.id ? (next.sex === 'm' ? 'son' : 'daughter') : f.people.find(p => p.id === next!.of)?.of === old.id ? (next.sex === 'm' ? 'grandson' : 'granddaughter') : next.of === old.of ? (next.sex === 'm' ? 'brother' : 'sister') : 'nearest kin';
-    tell(s, `${next.name}, ${them(old).his} ${kin}, is head of the house.${year - next.born < OF_AGE ? '' : natureSays(next)}`);
-  } else next = cousin(s, f, year);
+    tell(s, `${next.name}, ${them(old).his} ${kin}, is head of the house.${year - next.born < OF_AGE ? '' : natureSays(next)}${next.school ? ` Schooled in ${SCHOOLS[next.school].label.toLowerCase()}: ${lower(SCHOOLS[next.school].does)}` : ''}`);
+  } else { const was = s.purse.gifts; next = cousin(s, f, year); fine = s.purse.gifts - was; }
   f.head = next.id;
   f.bare = 0;
   f.health = Math.max(40, Math.min(90, 95 - Math.max(0, year - next.born - 30)));
-  f.heads.push({ id: next.id, from: year, to: 0, end: '' });
+  f.heads.push({ id: next.id, from: year, to: 0, end: '', ...(fine ? { cost: fine } : {}) });
   f.ward = null;
   if (year - next.born < OF_AGE) {
     const paid = Math.min(s.silver, wardFee(s));
     toOverlord(s, paid);
     f.ward = { until: next.born + OF_AGE, paid };
+    f.heads[f.heads.length - 1].cost = fine + paid;
     tell(s, `${next.name} is ${year - next.born}, and a ward until ${f.ward.until}. The wardship costs ${money(paid)}, and one penny in ${WARD_TAKES} of the silver rents goes to Hudleston of Millom, his overlord, until then.`, 'bad');
   }
 }

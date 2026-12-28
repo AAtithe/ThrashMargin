@@ -256,5 +256,9 @@ export const LEVEL_NAME = ['', 'Turf and timber', 'Stone footings', 'Stone and s
 /** The market's and the quay's shares of trade, in loads each way at a visit. */
 export const MARKET_LOADS = 8;
 export const QUAY_LOADS = 16;
+/** On the Western Lakes, once the sea is open: what a haven of your own brings before there is a quay, by packhorse to the boats: loads each way at a visit, out of the quay's 16, and hundredths on what is given for goods, out of its 25. A second haven brings as much again, and a third nothing. */
+export const HAVEN_LOADS = 4;
+export const HAVEN_PRICE = 6;
+export const HAVENS_MOST = 2;
 /** Households to a load of ale at each quarter day's feast. */
 export const ALE_SHARE = 5;

@@ -12,7 +12,7 @@ import { callOff, die, passBySword, prizes, report, sendBand, sendRiders, type T
 import { pickMen } from './warmind';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
-import { greatRaid, raidIsYours, unrest } from './chapters';
+import { kept, raidIsYours, unrest } from './chapters';
 import { BIGGEST, FAVOUR, FEUD_FAVOUR, GRUDGE, HEAT, NEVER_BURNT, ONE_IN, PRICE_BURNT, PRICE_DEAD, PRICE_LIFTED, RAID_HEAT, SIEGE_HEAT, STANDING, STRONG, TORCHES, TROUBLE, TRUCE, WAR_FROM, WAR_TIER, count, isTower } from './warrules';
 import type { BandAim, Feud, GameState, Side, Tally } from './types';
 
@@ -163,7 +163,7 @@ function trouble(t: Turn): void {
   // The year Otterburn was fought, the riders came down on whoever was richest and worst guarded.
   if (yearOf(s.tick) === 1388 && s.tick % YEAR === 2 * SEASON + 150) {
     const to = raidIsYours(s) && !w.bands.some(b => b.against === 0) ? 0 : [0, 1, 2, 3].filter(i => t.peek(i).status === 'active' && t.peek(i).tier >= WAR_TIER && !w.bands.some(b => b.against === i)).sort((p, q) => richness(t.peek(q)) - richness(t.peek(p)) || p - q)[0];
-    if (to !== undefined) { riders(t, to, to === 0 ? greatRaid(s) : 150); return; }
+    if (to !== undefined) { riders(t, to, to === 0 ? kept(s, 150) : 150); return; }
   }
   const feuds = w.feuds.filter(f => f.truce <= s.tick && !r.houses[f.house - 1].wed && f.heat >= RAID_HEAT);
   const hottest = Math.max(0, ...feuds.map(f => f.heat));
@@ -181,7 +181,7 @@ function trouble(t: Turn): void {
     });
     let k = die(w, from.reduce((n, x) => n + x[1], 0));
     const [who] = from.find(x => (k -= x[1]) < 0)!;
-    if (who < 0 || !sally(t, who, 0, feuds.find(f => f.house === who)?.heat ?? 0)) riders(t, 0, STRONG[s.setup.difficulty]);
+    if (who < 0 || !sally(t, who, 0, feuds.find(f => f.house === who)?.heat ?? 0)) riders(t, 0, kept(s, STRONG[s.setup.difficulty]));
     return;
   }
   // The neighbours have quarrels of their own, and are robbed like anybody else.

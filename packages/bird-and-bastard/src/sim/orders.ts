@@ -9,7 +9,7 @@ import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
-import { CHAPTERS, answer, answerRefusal, kindSoon, tooSoon } from './chapters';
+import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
@@ -97,7 +97,8 @@ export function refusal(s: GameState, a: GameAction): string | null {
     case 'TERMS':
       if (!s.setup.manor) return 'There are no wages or rents in this game.';
       if (!Object.prototype.hasOwnProperty.call(WAGES, a.wage) || !Object.prototype.hasOwnProperty.call(RENTS, a.rent)) return 'Those are not terms.';
-      if (s.saga?.marks.rents && RENTS[a.rent].share > RENTS.low.share) return 'You gave your word that rents would stay low until 1370.';
+      if (s.saga?.marks.rents && s.tick < tickOf(1370) && RENTS[a.rent].share > RENTS.low.share) return 'You gave your word that rents would stay low until 1370.';
+      if (s.saga?.marks.statute && a.wage === 'good' && s.tick < tickOf(1370)) return 'You have told the justices that you pay what the Statute allows. That holds until 1370.';
       return s.terms.wage === a.wage && s.terms.rent === a.rent ? 'Those are the terms already.' : null;
     case 'TRADE': {
       if (!s.setup.manor) return 'No packmen come in this game.';

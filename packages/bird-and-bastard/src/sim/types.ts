@@ -415,6 +415,8 @@ export interface Person {
   wed: { at: number; to: string } | null;
   traits: string[];
   school: School | null;
+  /** The tick he is home from it. Left out by saves from before anybody had to come home. */
+  home?: number;
 }
 export interface Family {
   /** The living, and every head there has been. */
@@ -429,7 +431,7 @@ export interface Family {
   /** The year it was first told that there is no heir, or 0 while there is one. */
   bare: number;
   /** The heads in order: who, from what year, and how it ended ('' while he lives). */
-  heads: { id: number; from: number; to: number; end: string }[];
+  heads: { id: number; from: number; to: number; end: string; /** What his coming to it cost the house at once: a ward's fee, or a cousin's fine. */ cost?: number }[];
 }
 
 export interface GameState {
@@ -677,6 +679,8 @@ export interface Suit {
   counsel: boolean;
   /** Quarter days it has been heard at, of four. */
   heard: number;
+  /** Of those, how many the serjeant spoke at. Counted only in the story. */
+  spoke?: number;
 }
 export interface Walling {
   manor: number;

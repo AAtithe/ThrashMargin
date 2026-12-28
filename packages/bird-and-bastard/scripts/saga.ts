@@ -11,15 +11,15 @@
 import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, promised, promisedPrice, questionOf, reached, wayTo } from '../src/sim/chapters';
 import { keepTo } from '../src/sim/advice';
 import { homesIn, tierName } from '../src/sim/growth';
-import { inStore } from '../src/sim/logistics';
+import { busyHands, inStore, totalHands } from '../src/sim/logistics';
 import { LORDS, lordOf } from '../src/sim/lords';
 import { manorsOf } from '../src/sim/land';
 import { borders } from '../src/sim/realm';
 import { money } from '../src/sim/money';
 import { objectives } from '../src/sim/objectives';
-import { processAction, refusal } from '../src/sim/orders';
+import { processAction, refusal, trackCost } from '../src/sim/orders';
 import { growTurn } from '../src/sim/plan';
-import { FOOD, PRESETS, SEASON, YEAR } from '../src/sim/rules';
+import { FOOD, PRESETS, SEASON, TRACK_TIER, YEAR } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
 import { foodInStore, waits } from '../src/sim/tick';
 import type { GameAction, GameState, Kind, Memo, Policy } from '../src/sim/types';
@@ -40,6 +40,9 @@ const SAYS: Record<string, string[]> = {
 const SMALL = 20;
 /** The years between, by what the chapter to come will ask for. */
 const TURNS: readonly Policy[] = ['plant', 'plant', 'save', 'plant', 'plant', 'arm'];
+
+/** What this player puts first in the years to come. */
+export const turnFor = (s: GameState, plan: SagaPlan = SOUND): Policy => (plan.policy === 'turn' ? TURNS[s.saga!.chapter - 1] : plan.policy);
 
 export function answerFor(s: GameState, how: Chooser): string {
   const ask = s.saga!.ask!.id;
@@ -72,9 +75,6 @@ function aimTurn(s: GameState): GameState {
   // Barley past what the maltster wants is silver, and so is hay past the winter's.
   if (s.trade.barley.sell !== 16) order({ type: 'TRADE', good: 'barley', sell: 16, buy: 0 });
   if (s.trade.hay.sell !== 40) order({ type: 'TRADE', good: 'hay', sell: 40, buy: 0 });
-  // Silver comes of tenants: half the households hold by custom, those with a hand to spare for it first.
-  const held = s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
-  if (fed && s.tick % 600 === 0 && held * 2 < homesIn(s)) for (const b of s.buildings.filter(x => x.kind === 'cottage' && x.tenure === 'cottar' && x.adults > x.homes).sort((p, q) => q.adults - q.homes - p.adults + p.homes || p.id - q.id)) if (order({ type: 'TENURE', id: b.id, tenure: 'customary' })) break;
   if (no === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s))) {
     order({ type: 'BUY', manor: promised(s) });
     // Every penny is wanted for it: wages by custom, and only bread of the packmen.
@@ -109,6 +109,49 @@ function adviceTurn(s: GameState, memo: Memo): GameState {
   return s;
 }
 
+/** Terms. Silver comes of tenants and work of cottars: a third hold by custom, while there are hands to spare for it, and a few go back to the lord's work when every hand is wanted. */
+function tenures(s: GameState): GameState {
+  if (s.tick % 300) return s;
+  const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
+  const h = homesIn(s);
+  const held = (t: string) => s.buildings.reduce((n, b) => n + (b.tenure === t ? b.homes : 0), 0);
+  const free = totalHands(s) - busyHands(s);
+  // While Ponsonby is to be paid for it is silver first, and half of them.
+  const most = s.saga!.chapter < 4 && !s.holds!.includes(promised(s)) ? 50 : TENANTS;
+  // A word given holds until 1370, and no longer.
+  if (s.terms.rent === 'low' && !s.saga!.marks.rents) order({ type: 'TERMS', wage: s.terms.wage, rent: 'custom' });
+  const homes = s.buildings.filter(b => b.kind === 'cottage' && b.homes > 0);
+  if (free > -1 && held('customary') * 100 < h * most) { const b = homes.filter(x => x.tenure === 'cottar' && x.adults > x.homes).sort((p, q) => q.adults - q.homes - p.adults + p.homes || p.id - q.id)[0]; if (b) order({ type: 'TENURE', id: b.id, tenure: 'customary' }); }
+  for (const [t, n] of [['husbandman', 10], ['customary', most + 6]] as const) if (held(t) * 100 > h * n) { const b = homes.filter(x => x.tenure === t && x.heart > 60).sort((p, q) => q.homes - p.homes || p.id - q.id)[0]; if (b) order({ type: 'TENURE', id: b.id, tenure: 'cottar' }); }
+  return s;
+}
+const TENANTS = 34;
+/** Paths. Where every hand is wanted and too many of them are walking, a flag that does nothing but hand a load from one quiet path to the next is taken up. */
+function tidy(s: GameState): GameState {
+  if (s.tick % 200 || totalHands(s) > busyHands(s) || s.roads.filter(r => r.c).length * 100 < totalHands(s) * 40) return s;
+  const doors = new Set(s.buildings.map(b => b.flag));
+  let n = 0;
+  for (const f of s.flags) {
+    if (n > 2) break;
+    if (doors.has(f.id) || f.goods.length > 1) continue;
+    const by = s.roads.filter(r => r.a === f.id || r.b === f.id);
+    if (by.length !== 2 || by.some(r => (r.w0 + r.w1) * 5 > SEASON) || by[0].len + by[1].len > 160) continue;
+    const t = processAction(s, { type: 'REMOVE_FLAG', flag: f.id });
+    if (t !== s) { s = t; n++; }
+  }
+  return s;
+}
+
+/** Stone underfoot is worth a carrier in three. The busiest path that has none is laid as soon as there is stone, and stone is bought for it while there is silver over. */
+function tracks(s: GameState): GameState {
+  if (s.tier < TRACK_TIER || s.guard?.shut) return s;
+  const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
+  const bare = s.roads.filter(r => !r.track && r.c && r.w0 + r.w1 > 200).sort((p, q) => q.w0 + q.w1 - p.w0 - p.w1 || p.id - q.id);
+  for (const r of bare.slice(0, 2)) if (inStore(s, 'stone') >= trackCost(r) + 6) order({ type: 'TRACK', road: r.id });
+  if (s.saga!.chapter !== 3 && bare.length > 6 && s.silver > 700 && inStore(s, 'stone') < 24) order({ type: 'TRADE', good: 'stone', sell: 30, buy: 24 });
+  return s;
+}
+
 /** One look at anything that waits, and then at the dale. Returns the same object only when there is nothing to be done but let time pass. */
 export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): GameState {
   if (s.chapter.stage === 'warned' && s.chapter.choice === null) return processAction(s, { type: 'CHOOSE', choice: 'shut' });
@@ -116,10 +159,10 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   if (s.status !== 'active') return s;
   if (s.tick % 100) return s;
   if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return adviceTurn(s, memo);
-  s = growTurn(s, memo, 100, true);
+  s = tracks(tidy(tenures(growTurn(s, memo, 100, true, true))));
   // Land after Ponsonby and not before it.
   const saving = s.saga!.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));
-  if (!saving) s = landTurn(s);
+  if (!saving) s = landTurn(s, false);
   s = aimTurn(s);
   return s.guard ? warTurnOf(s, 'ready', memo) : s;
 }
@@ -153,7 +196,7 @@ export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = S
     });
     if (s.result === 'lost' || s.saga!.done) return { s, lines };
     const t1 = performance.now();
-    const next = processAction(s, { type: 'TURN', policy: plan.policy === 'turn' ? TURNS[s.saga!.chapter - 1] : plan.policy });
+    const next = processAction(s, { type: 'TURN', policy: turnFor(s, plan) });
     if (next === s) throw new Error('the page would not turn');
     s = next;
     turn = Math.round(performance.now() - t1);
