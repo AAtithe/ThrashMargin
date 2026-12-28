@@ -298,9 +298,13 @@ export function playChapter(s: GameState, memo: Memo = {}, plan: SagaPlan = SOUN
 export interface Line { chapter: number; opened: number; households: number; silver: number; manors: number; tier: number; aims: number; of: number; missed: string[]; reached: number; result: string; ms: number; turn: number }
 /** The whole story, or as much of it as there is before the dale is empty. */
 export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = CHAPTERS.length): { s: GameState; lines: Line[] } {
-  let s = createInitialState('saga', 'The Stanleys', { seed, setup: { ...PRESETS.saga.setup, difficulty, open: plan.open ?? false }, createdAt: 0 });
+  return playOn(createInitialState('saga', 'The Stanleys', { seed, setup: { ...PRESETS.saga.setup, difficulty, open: plan.open ?? false }, createdAt: 0 }), plan, each, last);
+}
+/** The same from wherever a story stands: at the opening of a chapter, or at the close of one. */
+export function playOn(s: GameState, plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = CHAPTERS.length): { s: GameState; lines: Line[] } {
   const lines: Line[] = [];
   let turn = 0;
+  if (s.status === 'ended') s = processAction(s, { type: 'TURN', policy: turnFor(s, plan) });
   for (;;) {
     const opened = homesIn(s);
     const t0 = performance.now();

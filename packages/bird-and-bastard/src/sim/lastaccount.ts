@@ -36,12 +36,12 @@ const LINES: readonly { name: string; pence?: boolean; at: (s: GameState) => num
   { name: 'Silver in the strongbox', pence: true, at: s => s.silver, why: () => 'As the reeve counted it, twice.' },
 ];
 /** The dale as it was on Lady Day 1345, at this difficulty: worked out afresh, and kept for as long as the page is looked at. */
-let founded: { key: string; s: GameState } | null = null;
+const founded = new Map<string, GameState>();
 function first(s: GameState): GameState {
   const setup = { ...PRESETS.saga.setup, difficulty: s.setup.difficulty };
   const key = `${s.seed}/${setup.difficulty}`;
-  if (founded?.key !== key) founded = { key, s: settleDale({ id: '', name: '', createdAt: 0, seed: s.seed, setup }, 0, null) };
-  return founded.s;
+  if (!founded.has(key)) { founded.clear(); founded.set(key, settleDale({ id: '', name: '', createdAt: 0, seed: s.seed, setup }, 0, null)); }
+  return founded.get(key)!;
 }
 
 const at = (s: GameState, id: number): string => { const b = s.buildings.find(x => x.id === id); return b ? `the ${b.kind === 'hall' ? 'hall' : RULES[b.kind].name.toLowerCase()} at ${manorsOf(s).manors[manorsOf(s).of[b.node]].name}` : ''; };
