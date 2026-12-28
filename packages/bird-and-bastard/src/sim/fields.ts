@@ -180,7 +180,7 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
       { party: 'oxford', name: 'Oxford’s own', arm: 'arms', men: 46, heart: 90, x: 2150, y: 1850, face: 0 },
       { party: 'oxford', name: 'Savage’s men', arm: 'bill', men: 50, heart: 80, x: 2150, y: 1350, face: 0 },
       { party: 'oxford', name: 'Talbot’s men', arm: 'bill', men: 50, heart: 78, x: 2150, y: 2350, face: 0 },
-      { party: 'henry', name: 'Henry Tudor and his guard', arm: 'arms', men: 22, heart: 77, x: 1200, y: 2800, face: 0 },
+      { party: 'henry', name: 'Henry Tudor and his guard', arm: 'arms', men: { gentle: 25, fair: 22, hard: 20 }[h.difficulty], heart: 77, x: 1200, y: 2800, face: 0 },
       { party: 'henry', name: 'Henry’s few foot', arm: 'bill', men: 16, heart: 68, x: 1150, y: 3200, face: 0 },
       { party: 'norfolk', name: 'Norfolk’s archers', arm: 'bow', men: 44, heart: 76 + king, x: 5350, y: 1900, face: 8 },
       { party: 'norfolk', name: 'Norfolk’s own', arm: 'arms', men: 38, heart: 82 + king, x: 5650, y: 1950, face: 8 },
