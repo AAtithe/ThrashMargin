@@ -233,7 +233,7 @@ const people = (want: Last['want'], least: number): Last => ({
 });
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
 /** Households the eighth chapter asks for, which are those a house needs to be called thriving in its ending (bosworth.ts). */
-export const THRIVES_AT: Last['want'] = { gentle: 110, fair: 145, hard: 156 };
+export const THRIVES_AT: Last['want'] = { gentle: 110, fair: 145, hard: 160 };
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
   people({ gentle: 16, fair: 17, hard: 18 }, 60),
@@ -259,13 +259,13 @@ const LAST: readonly Last[] = [
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 125, fair: 160, hard: 200 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 125, fair: 160, hard: 205 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },
   {
     // Households, below nought for a house the king has no cause to thank, and nothing for one that is excepted from his pardon.
-    want: THRIVES_AT, at: s => { const k = s.saga?.ending?.key; return k === 'attainted' ? 0 : k === 'honour' || k === 'thanks' || k === 'late' ? homesIn(s) : -homesIn(s); }, held: (n, w) => n * 100 >= w * 60 || -n >= w,
+    want: THRIVES_AT, at: s => { const k = s.saga?.ending?.key; return k === 'attainted' ? 0 : k === 'honour' || k === 'thanks' || k === 'late' ? homesIn(s) : -homesIn(s); }, held: (n, w) => n * 100 >= w * 60 || -n * 100 >= w * 80,
     text: (w, y) => `Be thanked by whoever is king, and have ${w} households, at Michaelmas, ${y}`,
     told: (n, w, s) => (s.saga?.ending?.key === 'attainted' ? 'The king has your name on a list, and it is not a list of his friends. No number of households makes up for that.' : `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the king had ${n > 0 ? '' : 'not '}thanked you.`),
   },

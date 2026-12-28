@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { CALLED, ENDINGS, GIVEN, HOME, KNOWN, LETTERS, MARCH_DAYS, MILES, OUT, PACES, STAGE, THE_DAY, endingText, musterForecast, musterOf, partyFor, roadOf, strays } from '../src/sim/bosworth';
+import { CALLED, ENDINGS, GIVEN, HOME, KNOWN, LETTERS, MARCH_DAYS, MILES, OUT, PACES, STAGE, THE_DAY, endingText, musterForecast, musterOf, partyFor, roadOf, strays, thrives } from '../src/sim/bosworth';
 import { CHAPTERS, closesAt, endOf, judge, straightOn, tickOf } from '../src/sim/chapters';
 import { fromEve } from '../src/sim/eve';
 import { homesIn } from '../src/sim/growth';
@@ -35,9 +35,9 @@ const saved = (s: GameState): GameState => migrateState(JSON.parse(JSON.stringif
 const goOn = (s: GameState, ticks = 100): GameState => act(s, { type: 'ADVANCE', ticks });
 
 const RAW: unknown = JSON.parse(readFileSync(new URL('../src/data/eve.json', import.meta.url), 'utf8'));
-const eve = (difficulty: Difficulty = 'fair', open = false, seed = 'eve'): GameState => fromEve(RAW, { id: 'eve', name: 'Bosworth', difficulty, open, seed, createdAt: 5 });
+export const eve = (difficulty: Difficulty = 'fair', open = false, seed = 'eve'): GameState => fromEve(RAW, { id: 'eve', name: 'Bosworth', difficulty, open, seed, createdAt: 5 });
 /** The kept house on the day of the call, as if the year and a half had only been waited through, with something laid by. */
-function atMuster(difficulty: Difficulty, open: boolean, seed: string): GameState {
+export function atMuster(difficulty: Difficulty, open: boolean, seed: string): GameState {
   const s = structuredClone(eve(difficulty, open, seed));
   later(s, CALLED - s.tick);
   for (const x of QUESTIONS) if (!x.road) s.saga!.marks[`put:${x.id}`] = 1;
@@ -46,12 +46,14 @@ function atMuster(difficulty: Difficulty, open: boolean, seed: string): GameStat
   give('bread', 30); give('arms', 24);
   // The spring was waited through as well, and the seed is in.
   for (const b of s.buildings) if (b.kind === 'farm' && b.up) b.sown = b.fields.length;
+  // A year and a half of building is waited through too: as many more households as make the dale a thriving one.
+  for (const b of s.buildings) if (b.kind === 'cottage' && b.homes > 0 && b.homes < 4 && homesIn(s) < thrives(s)) { b.level = Math.max(b.level, b.homes + 1); b.homes++; b.adults += 2; }
   // Nobody comes over the fell in the middle of a measurement.
   s.war!.bands = []; s.war!.fights = []; s.war!.sieges = [];
   return s;
 }
 /** From the muster to the ending, by a plan. `each` sees every state on the way. */
-function toEnding(s: GameState, road: RoadPlan, each?: (s: GameState) => void): GameState {
+export function toEnding(s: GameState, road: RoadPlan, each?: (s: GameState) => void): GameState {
   for (let k = 0; !s.saga!.ending; k++) {
     if (k > 2000) throw new Error('it does not end');
     // Only what waits is dealt with: the dale is left to itself, so that nothing in it moves but by the rules.
