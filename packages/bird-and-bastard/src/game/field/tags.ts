@@ -171,7 +171,7 @@ export class Tags {
             [mid - w / 2, t - h * 2 - 12], [l - w * 0.7, t - h * 1.6 - 10], [r - w * 0.3, t - h * 1.6 - 10], [mid - w / 2, b + h + 14], [l - w * 0.8, b + 9], [r - w * 0.2, b + 9],
           ];
           const tries = ways.map((_, i) => i);
-          let least = full && !prime ? 900 : 1e9;
+          let least = full && !prime ? (a.whose === 'yours' ? 3200 : 900) : 1e9;
           for (const i of tries) {
             const x = Math.max(keep[0] + 3, Math.min(keep[2] - w - 3, ways[i][0]));
             const y = Math.max(keep[1] + 3, Math.min(keep[3] - h - 3, ways[i][1]));
