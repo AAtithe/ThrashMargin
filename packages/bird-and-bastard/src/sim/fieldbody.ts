@@ -13,9 +13,10 @@ export const DY: readonly number[] = X.map((_, i) => X[(i + 12) % 16]);
 export const FILE: Record<FieldArm, number> = { bill: 20, bow: 22, arms: 20, horse: 28, gun: 40 };
 export const RANK: Record<FieldArm, number> = { bill: 20, bow: 26, arms: 20, horse: 40, gun: 30 };
 /** Ranks a company stands in when nothing makes it do otherwise. */
-export const RANKS: Record<FieldArm, number> = { bill: 3, bow: 2, arms: 3, horse: 2, gun: 2 };
+export const RANKS: Record<FieldArm, number> = { bill: 3, bow: 2, arms: 3, horse: 3, gun: 2 };
 export const NARROW = 4;
-export const filesFor = (arm: FieldArm, men: number): number => Math.max(Math.min(men, 4), Math.ceil(men / RANKS[arm]));
+/** A big company stands a rank deeper, or its line is a wall and not a company. */
+export const filesFor = (arm: FieldArm, men: number): number => Math.max(Math.min(men, 4), Math.ceil(men / (RANKS[arm] + (men > 36 ? 1 : 0))));
 export const ranksOf = (c: Company): number => Math.max(1, Math.ceil(c.men / c.files));
 
 /** A company as an oblong: its middle, the way it faces, and half its breadth and depth. */
@@ -68,7 +69,7 @@ export const turnBy = (from: number, to: number): number => ((to - from + 24) % 
 export const farFrom = (ax: number, ay: number, bx: number, by: number): number => Math.floor(Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)));
 
 /** Hundredths of a full pace that each ground lets a company go at. */
-export const GOING: Record<Ground, number> = { open: 100, marsh: 42, wood: 62, hedge: 45, ford: 55, water: 0 };
+export const GOING: Record<Ground, number> = { open: 100, marsh: 42, wood: 62, hedge: 45, ford: 55, water: 0, sand: 90 };
 export const inField = (p: FieldPlan, x: number, y: number): boolean => x >= 0 && y >= 0 && x < p.w * SQUARE && y < p.h * SQUARE;
 export const dry = (p: FieldPlan, x: number, y: number): boolean => inField(p, x, y) && groundAt(p, x, y) !== 'water';
 /** No deep water on the straight way. */
@@ -86,7 +87,7 @@ function roomy(p: FieldPlan, ax: number, ay: number, bx: number, by: number): bo
   const oy = (x * 40) / far;
   return straight(p, ax, ay, bx, by) && straight(p, ax + ox, ay + oy, bx + ox, by + oy) && straight(p, ax - ox, ay - oy, bx - ox, by - oy);
 }
-const COST: Record<Ground, number> = { open: 2, marsh: 5, wood: 3, hedge: 4, ford: 3, water: 0 };
+const COST: Record<Ground, number> = { open: 2, marsh: 5, wood: 3, hedge: 4, ford: 3, water: 0, sand: 2 };
 /** Costs to a square from everywhere, by field and square. Worked out again when wanted: a memory, not a part of the game. */
 const ways = new Map<string, Uint16Array>();
 function waysTo(p: FieldPlan, to: number): Uint16Array {
