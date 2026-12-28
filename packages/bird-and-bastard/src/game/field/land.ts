@@ -33,7 +33,8 @@ export const SCRUB_SEED = 11;
  */
 const ROADS: Partial<Record<FieldId, { at: readonly (readonly [number, number])[]; wear: number; track: boolean }[]>> = {
   bosworth: [{ at: [[-7, 25.6], [14, 25.1], [30, 24.2], [47, 23.7], [63, 22.6], [88, 21.8]], wear: 2.4, track: true }],
-  solway: [{ at: [[-7, 24], [10, 25], [24, 26.2], [31, 26.5], [38, 26.6], [47, 28.5], [71, 29.5]], wear: 2, track: false }],
+  // Down to the sands on either hand. On the sand itself no road lasts a tide.
+  solway: [{ at: [[-7, 24], [4, 24.6], [11, 25.2], [17.5, 25.8]], wear: 1.8, track: false }, { at: [[41.5, 27], [47, 28.5], [58, 29], [71, 29.5]], wear: 1.8, track: false }],
   millom: [{ at: [[-7, 21], [8, 21.5], [17, 24.5], [30, 22], [40, 19], [55, 17]], wear: 1.2, track: false }],
 };
 
@@ -75,7 +76,7 @@ export class Land {
     const height: number[] = [];
     const ford: boolean[] = [];
     const trees: string[] = [];
-    const TO: Record<Under, Letter> = { open: 'g', marsh: 's', wood: 'g', hedge: 'g', water: 'w', ford: 'w' };
+    const TO: Record<Under, Letter> = { open: 'g', marsh: 's', wood: 'g', hedge: 'g', water: 'w', ford: 'w', sand: 'd' };
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const [x, y] = this.paces((i + (j & 1) / 2 + 0.5) * TX, (j + 0.5) * TY);
       const u = this.beyond(x, y);
@@ -93,7 +94,7 @@ export class Land {
     // The rules' heights go up by steps; a hill does not.
     let soft = height;
     for (let b = 0; b < 3; b++) soft = soft.map((v, n) => { const i = n % w; const j = Math.floor(n / w); const of = (x: number, y: number) => soft[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))]; return (v * 2 + of(i - 1, j) + of(i + 1, j) + of(i, j - 1) + of(i, j + 1)) / 6; });
-    const map: DaleMap = { w, h, height: soft, ground: letters, ford, beck: letters.map(() => false), river: [], salt: this.wet || how.sand ? letters.map(l => !!how.sand && l === 'w') : undefined, trees: trees.join(''), rocks: [], hall: 0, seats: [], sum: 0 };
+    const map: DaleMap = { w, h, height: soft, ground: letters, ford, beck: letters.map(() => false), river: [], salt: this.wet || letters.includes('d') ? letters.map(l => l === 'w' && letters.includes('d')) : undefined, trees: trees.join(''), rocks: [], hall: 0, seats: [], sum: 0 };
     this.ground = new Ground(map);
     // These are low hills, and all depends on them: the sun is let make more of their slopes than it would.
     const { shade } = this.ground;
@@ -104,6 +105,7 @@ export class Land {
       shade[i] = shade[i] * 3.4 + Math.min(0.12, up * 0.0011);
     }
     this.ground.swells = 0.42;
+    if (letters.includes('d')) this.ground.ebb = 1;
     for (const r of how.roads ?? ROADS[plan.id] ?? []) this.roads.push({ r: { path: [7, 11], wear: r.wear, track: r.track }, l: this.line(r.at) });
     this.plant(plan);
   }
@@ -131,6 +133,7 @@ export class Land {
     const off = Math.max(-x, -y, x - p.w * CELL, y - p.h * CELL) / CELL;
     if (off <= 0) return u;
     if (u === 'water' || u === 'ford') return 'water';
+    if (u === 'sand') return u;
     return (u === 'wood' || u === 'marsh') && off < 4 && noise(x * 0.31, y * 0.31) > 0.25 + off * 0.17 ? u : 'open';
   }
 

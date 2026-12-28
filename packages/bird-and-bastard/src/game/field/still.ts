@@ -86,7 +86,8 @@ export class Still {
   /** Feet have been here: a point of the picture. */
   trod(x: number, y: number, id: number, hard: boolean): void {
     const k = Math.floor(y / BARE) * this.across + Math.floor(x / BARE);
-    if (this.worn[k] >= MOST) return;
+    // No two squares wear alike, or a company would leave a carpet behind it.
+    if (this.worn[k] >= MOST * (0.4 + hash(k, 7) * 1.1)) return;
     this.worn[k] += hard ? 2 : 1;
     this.prints.push({ x: Math.round(x / TREAD - 4.5 + ((id >> 3) % 3) - 1), y: Math.round(y / TREAD - 3.5), k: id % 6, hard });
   }
@@ -169,6 +170,8 @@ export class Still {
       if (w > 0 && k > 0) { h.globalAlpha = SEEN; h.drawImage(c, a, b, w, k, a * TREAD, b * TREAD, w * TREAD, k * TREAD); h.globalAlpha = 1; }
       this.arrows(h, x0, y0, x1, y1, scale, this.litter);
       this.dead(h, x0, y0, x1, y1, res, big, downs);
+      // Early in the morning or late, over the sands: a low sun, and warm.
+      if (this.land.ground.ebb) { h.globalCompositeOperation = 'multiply'; h.fillStyle = '#f4e0c3'; h.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2); h.globalCompositeOperation = 'source-over'; }
       this.growth?.draw(h, x0, y0, x1, y1);
     };
     const sign = (x0: number, y0: number, x1: number, y1: number) => {
