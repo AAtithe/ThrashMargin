@@ -64,7 +64,7 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
     id: 'solway', title: 'Over the Solway', where: 'May 1482',
     brief: 'Dumfries has been burnt. The way home is over a mile of wet sand at low water, with a river running through it, and men of Annandale have reached the far side of the river first. Sir Richard Hudleston’s company is with you, and most of both sides came on horses and have got down to fight. He will go straight at the lower ford as soon as his arrows have told, and he is not likely to get over it alone.\n\nThere is an upper ford, away to the left, with a wood beyond it. Men who cross there come down on the flank of whoever holds the lower one. Men may walk on the sand, but horse cannot gallop on it. Below the lower ford it is moss, and a company in that is slow and out of order. Some of them have stayed in the saddle, and are not in the line. Keep somebody back for when they come.\n\nThe tide will not wait. If the ford is not won by the time it makes, the field is theirs.',
     note: 'Gloucester’s men burned Dumfries in May 1482 and were home within the week; the crossing by Bowness is likely, how much else they burned is disputed, and the fight at the water, Hudleston’s company and yours are invented.',
-    w: 64, h: 44, wet: true, limit: 6300, rain: 20,
+    w: 64, h: 44, wet: true, limit: 6600, rain: 20,
     ground: paint(64, 44, (x, y) => {
       const b = x - burn(y);
       if (b >= 0 && b <= 2) return (y >= 24 && y <= 28) || (y >= 6 && y <= 9) ? 'f' : '~';
