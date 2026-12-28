@@ -333,6 +333,8 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
   });
 
   section('chapters: in any steps, and through a save', () => {
+    // Only over real years between, on the real ground.
+    if (!manorsOf(begin()).manors.some(x => x.opens)) return;
     // From the last season of the first chapter, over its end and the years between, to the first question of the next.
     let a = playChapter(begin(), {}, SOUND, undefined, tickOf(1351) - 110);
     a = structuredClone(a);
@@ -348,16 +350,16 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
       go();
       const ask = s.saga!.ask;
       check(!!ask, 'and a question is put');
-      if (!ask) return '';
+      if (!ask) return s;
       if (save) { const t = migrateState(JSON.parse(JSON.stringify(packState(s)))); check(isDeepStrictEqual(t, s), 'a save with a question waiting comes back as it was'); s = t; }
       s = act(s, { type: 'ANSWER', ask: ask.id, choice: questionOf(s)!.choices.find(c => answerRefusal(s, ask.id, c.id) === null)!.id });
       const till = s.tick + 220 - ((s.tick + 220) % 20);
       while (s.tick < till) s = act(s, { type: 'ADVANCE', ticks: Math.min(step, till - s.tick) });
-      return JSON.stringify(s);
+      return s;
     };
     const whole = over(100, false);
-    check(whole === over(1, false), 'a hundred ticks at once or one at a time are the same, across a chapter’s end and a question');
-    check(whole === over(37, true), 'and through a save');
+    check(isDeepStrictEqual(whole, over(1, false)), 'a hundred ticks at once or one at a time are the same, across a chapter’s end and a question');
+    check(isDeepStrictEqual(whole, over(37, true)), 'and through a save');
   });
 
   section('chapters: advice that is never refused', () => {
