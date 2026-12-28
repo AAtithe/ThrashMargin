@@ -13,6 +13,8 @@ import type { Company, CompanyOrder, Field } from './types';
 /** Ticks between one look and the next: the enemy's by difficulty (a slower eye was no kinder: they stood together instead of coming on by ones), and for friends and for your own captain. */
 const LOOK = [45, 45, 30];
 const FRIEND = 30;
+/** A little slower than a player who is awake, so that handing a field over is never the better bet. */
+const YOURS = 60;
 
 const same = (a: CompanyOrder, b: CompanyOrder): boolean =>
   a.do === b.do && (a.do !== 'go' || (b.do === 'go' && farFrom(a.x, a.y, b.x, b.y) < 60 && a.fast === b.fast)) && ((a.do !== 'at' && a.do !== 'charge') || ((b.do === 'at' || b.do === 'charge') && a.foe === b.foe));
@@ -159,7 +161,7 @@ export function captainsLook(f: Field): void {
     const key = f.parties[p].key;
     if (p === 0 && !f.handed) continue;
     const enemy = f.id !== 'bosworth' && f.parties[p].side === 1;
-    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : FRIEND)) continue;
+    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : p ? FRIEND : YOURS)) continue;
     const mine = ours(f, p);
     if (!mine.length) continue;
     if (p === 0) yours(f, mine); else (SCRIPT[key] ?? (() => {}))(f, mine, hard);
@@ -278,8 +280,13 @@ const SCRIPT: Record<string, (f: Field, mine: Company[], hard: number) => void> 
       bid(f, c, near(c, lair) > 200 && c.wind < 60 ? { do: 'go', ...lair } : { do: 'reserve' });
     }
   },
-  oxford(f, mine) {
+  oxford(f, all) {
     if (f.tick < 150) return;
+    // Yours are on his open hand. When you are the king's, Talbot is turned to meet you.
+    const talbot = f.parties[0].side === 1 && !mark(f, 'charge') ? all.filter(c => isFoot(c)).sort((a, b) => b.id - a.id)[0] : null;
+    const you = talbot && closest(talbot, f.companies.filter(c => up(c) && (c.party === 0 || f.parties[c.party].key === 'watch')));
+    if (talbot && you && all.length > 1 && talbot.state !== 'fight') bid(f, talbot, near(talbot, you) < 480 ? { do: 'charge', foe: you.id } : { do: 'at', foe: you.id });
+    const mine = talbot && you && all.length > 1 ? all.filter(c => c !== talbot) : all;
     if (!mark(f, 'vans') && f.tick < 900) {
       mine.filter(isFoot).forEach((c, i) => { const to = { x: 3350, y: [1820, 1370, 2250][i % 3] }; bid(f, c, near(c, to) > 70 ? { do: 'go', ...to } : { do: 'hold' }); });
       mine.filter(shoots).forEach(c => bid(f, c, near(c, { x: 3650, y: 1850 }) > 70 && c.state !== 'loose' ? { do: 'go', x: 3650, y: 1850 } : { do: 'hold' }));
@@ -319,6 +326,14 @@ const SCRIPT: Record<string, (f: Field, mine: Company[], hard: number) => void> 
     }
   },
   watch(f, mine, hard) {
+    // The first of them go in with you when you are the king's, and the rest keep the road for him until he rides.
+    if (f.parties[0].side === 1) {
+      const first = Math.min(...f.companies.filter(c => c.party === mine[0].party).map(c => c.id));
+      const by = mine.filter(c => mark(f, 'charge') || c.id < first + 2);
+      if (by.length) press(f, by, { wait: 200, keep: false, round: true });
+      mine = mine.filter(c => !by.includes(c));
+      if (!mine.length) return;
+    }
     const you = f.companies.filter(c => c.party === 0 && up(c) && against(f, mine[0], c));
     const post = FIELDS.bosworth.posts.road;
     const rides = mark(f, 'charge');

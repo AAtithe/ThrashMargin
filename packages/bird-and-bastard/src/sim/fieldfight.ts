@@ -115,7 +115,7 @@ export function strike(f: Field, a: Company, A: Body, b: Company, B: Body, lap: 
   if (!ahead || lap) n = (n * 40) / 100;
   if (his === 'hedge' && side === 'front') n = (n * 72) / 100;
   if (b.state === 'rout') n = (n * (a.arm === 'horse' ? 170 : 75)) / 100;
-  fell(f, b, some(f, (n * 11) / GUARD[picked(f, b) ? 'arms' : b.arm]));
+  fell(f, b, some(f, (n * 12) / GUARD[picked(f, b) ? 'arms' : b.arm]));
 }
 /** Arrows, or shot, come down on a company. */
 export function volley(f: Field, a: Company, b: Company, far: number): void {
