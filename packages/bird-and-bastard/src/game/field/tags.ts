@@ -8,6 +8,7 @@
  * whose he is has a broken edge.
  */
 import type { Company, Field, FieldArm } from '../../sim/types';
+import { against } from '../../sim/fieldfight';
 import { LIVERY, coatOf } from './dress';
 
 /** `one` and `two` are the two that are at odds, before you have said whose you are: round and square, and neither of them yet your enemy. */
@@ -15,6 +16,9 @@ export type Whose = 'yours' | 'friend' | 'foe' | 'waits' | 'one' | 'two';
 export function whose(f: Field, c: Company): Whose {
   if (c.party === 0) return 'yours';
   const [a, b] = [f.parties[0].side, f.parties[c.party].side];
+  // The king's watch at Bosworth is at odds with yours before yours have said whose they are.
+  const mine = f.companies.find(x => x.party === 0);
+  if (mine && against(f, mine, c)) return 'foe';
   return b === -1 ? 'waits' : a === -1 ? (b === 0 ? 'one' : 'two') : a === b ? 'friend' : 'foe';
 }
 const FONT = '"Alegreya Sans", "Segoe UI", system-ui, sans-serif';

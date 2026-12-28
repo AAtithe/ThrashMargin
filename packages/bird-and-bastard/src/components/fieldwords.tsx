@@ -1,6 +1,7 @@
 /** Words and marks the field's screens share (FieldScreen.tsx, FieldTour.tsx, March.tsx). Everything said here is read from the state. */
 import { ArmIcon, many, upper } from './warwords';
 import { doing as doingNow, heartOf, whyNot, windOf } from '../sim/battle';
+import { against } from '../sim/fieldfight';
 import type { Company, Field, FieldArm, FieldSide } from '../sim/types';
 
 const ARM: Record<FieldArm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['horseman', 'horse'], arms: ['man at arms', 'men at arms'], gun: ['gunner', 'gunners'] };
@@ -12,8 +13,8 @@ export const standing = (c: Company) => c.men > 0 && c.state !== 'gone';
 /** Able to be told anything: there, and not running for its life. */
 export const ordered = (c: Company) => standing(c) && c.state !== 'rout';
 export const sideOf = (f: Field, c: Company): FieldSide => f.parties[c.party]?.side ?? -1;
-/** At odds with you as things stand. Before you have said whose you are nobody is, and nobody is not. */
-export const foeOf = (f: Field, c: Company): boolean => { const [a, b] = [f.parties[0].side, sideOf(f, c)]; return c.party !== 0 && a !== -1 && b !== -1 && a !== b; };
+/** Whom yours may strike as things stand, by the rules: those at odds with you, and the king's watch at Bosworth before you have said whose you are. */
+export const foeOf = (f: Field, c: Company): boolean => { const mine = f.companies.find(x => x.party === 0); return !!mine && c.party !== 0 && against(f, mine, c); };
 
 /** What a company is doing, or why it is not doing what it was told, in the rules' own words. `bad` where it wants looking at. */
 export function doing(f: Field, c: Company): { text: string; bad: boolean } {

@@ -391,7 +391,7 @@ function Cause({ state, close, declare }: { state: GameState; close: () => void;
   if (said) return <Ask title={causeWord(state.field!)} testid="field-cause-sheet" foot={<Button tone="primary" onClick={close}>Back to the field</Button>}><p>You said so at {clockOf({ ...state.field!, tick: state.field!.marks.cause })}, and it cannot be unsaid.</p></Ask>;
   return (
     <Ask title="Whose are you?" testid="field-cause-sheet" foot={<><Button tone="primary" disabled={at === null} onClick={() => at !== null && declare(at)} data-testid="cause-say">Say so</Button><Button tone="quiet" onClick={close}>Not yet</Button></>}>
-      <p>It is said once, and cannot be unsaid. Until it is, yours can be moved but will go at nobody. It costs nothing to wait and see, but whoever is late is thanked with the others.</p>
+      <p>It is said once, and cannot be unsaid. Until it is, yours may fight whoever the king sends to watch them, and defending yourself is not yet taking a side. They will go at nobody else. It costs nothing to wait and see, but whoever is late is thanked with the others.</p>
       <div className="bb-answers" role="group" aria-label="Whose are you">
         {CAUSES.map(([s, label, does]) => <button key={s} type="button" data-pick={s} aria-pressed={at === s} onClick={() => setAt(s)}><b>{label}</b><span>{does}</span></button>)}
       </div>

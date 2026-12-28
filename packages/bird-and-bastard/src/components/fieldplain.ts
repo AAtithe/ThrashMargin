@@ -3,7 +3,7 @@ import { CELL, FIELDS, groundAt, heightAt, type Ground } from '../sim/fields';
 import { LIVERY, coatOf } from '../game/field/dress';
 import type { Company, Field, FieldId } from '../sim/types';
 
-const TURF: Record<Ground, string> = { open: '#8a9a5b', marsh: '#5f7d6a', wood: '#3f5a35', hedge: '#4c6238', water: '#5b86a3', ford: '#8fb0bb' };
+const TURF: Record<Ground, string> = { open: '#8a9a5b', marsh: '#5f7d6a', wood: '#3f5a35', hedge: '#4c6238', water: '#5b86a3', ford: '#8fb0bb', sand: '#c9b88b' };
 /** The colour a company goes by, on the picture and beside its name. */
 export const SIDE_INK = (f: Field, c: Company) => LIVERY[coatOf(f.parties[c.party], c.party)].mark;
 

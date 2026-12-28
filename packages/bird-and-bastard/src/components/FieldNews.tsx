@@ -8,7 +8,7 @@ import type { Company, Field } from '../sim/types';
 
 /** The hours of Bosworth by their marks: what is said on the button that shows one, how it is put down afterwards, and whose companies are in it. */
 const HOURS: [string, string, string, string[]][] = [
-  ['cause', '', 'You declared', []], ['vans', 'The vans have met', 'The vans met', ['oxford', 'norfolk']], ['norfolk', 'Norfolk is down', 'Norfolk fell', ['norfolk', 'oxford']], ['charge', 'The king rides', 'The king rode', ['king', 'henry']],
+  ['cause', '', 'You declared', []], ['vans', 'The vans have met', 'The vans met', ['oxford', 'norfolk']], ['drove', '', 'The watch was beaten off', []], ['norfolk', 'Norfolk is down', 'Norfolk fell', ['norfolk', 'oxford']], ['charge', 'The king rides', 'The king rode', ['king', 'henry']],
   ['joined', 'Sir William comes in', 'Sir William came in', ['william', 'king']], ['gone', 'Sir William is leaving', 'Sir William left', ['william']], ['turn', 'It is decided', 'It was decided', ['king', 'henry']],
 ];
 /** How long an hour that has struck is offered to be looked at, in ticks. */
