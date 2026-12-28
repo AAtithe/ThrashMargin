@@ -36,7 +36,7 @@ export function takeRows(l: Rows, n: number): Rows {
   return out;
 }
 
-function fromStores(s: GameState, g: Good, n: number): void {
+export function fromStores(s: GameState, g: Good, n: number): void {
   for (const b of s.buildings) if (isStore(b)) { const k = Math.min(n, b.stock[g]); b.stock[g] -= k; n -= k; }
 }
 /** After men are called, sent home or killed: the difference in what they hold comes out of the stores, goes back, or is used up. */
@@ -99,7 +99,7 @@ export function callUp(s: GameState, m: Men, manors: readonly number[] | null): 
   downTools(s, busyHands(s) - totalHands(s));
 }
 /** Ponies ridden are ponies off the paths, the quietest path's first. */
-function offThePaths(s: GameState): void {
+export function offThePaths(s: GameState): void {
   const on = s.roads.filter(r => r.pony).sort((p, q) => p.w0 + p.w1 - q.w0 - q.w1 || q.id - p.id);
   for (let k = on.length - s.ponies; k > 0; k--) on[on.length - s.ponies - k].pony = false;
 }

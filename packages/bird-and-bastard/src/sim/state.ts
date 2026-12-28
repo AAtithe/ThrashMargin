@@ -1,6 +1,6 @@
 /** A new dale, and the check a loaded one must pass. */
 import { fieldShape } from './battle';
-import { marchShape } from './bosworth';
+import { awayShape, marchShape } from './bosworth';
 import { unpackState } from './pack';
 import { distance, within } from './lattice';
 import { mapFor } from './maps';
@@ -158,6 +158,7 @@ function storyShape(s: GameState): boolean {
     if (!r.houses.every((h, k) => h && h.key === HOUSES[k].key && whole(h.favour) && Array.isArray(h.deeds) && h.memo && isCurrentShape(h.dale)) || (setup.conflict && !s.war)) return false;
   }
   if ((s.field && (!g || !fieldShape(s.field))) || (s.march && (!g || !marchShape(s.march)))) return false;
+  if (g && !awayShape(s)) return false;
   if (g) {
     if (!whole(g.chapter) || g.chapter < 1 || g.chapter > CHAPTERS.length || typeof g.done !== 'boolean') return false;
     if (g.ask !== null && !(g.ask && whole(g.ask.at) && QUESTIONS.some(q => q.id === g.ask!.id && q.chapter === g.chapter))) return false;

@@ -11,7 +11,7 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
-import { isFieldOrder, fieldOrder, fieldRefusal } from './bosworth';
+import { isFieldOrder, fieldOrder, fieldRefusal, onField } from './bosworth';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
@@ -183,6 +183,8 @@ export function roadProblem(s: GameState, m: DaleMap, p: readonly number[]): str
 export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
   if (a.type === 'ADVANCE') return advanceAll(s, a.ticks);
+  const f = onField(s, a);
+  if (f) return f;
   const d = draft(s);
   keepBook(d);
   carryOut(d, a);

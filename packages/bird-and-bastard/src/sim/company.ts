@@ -12,7 +12,7 @@ import type { Building, GameState } from './types';
 
 const KEY = 'away:';
 /** Cottages with a man to spare: one who can be called, and leaves somebody behind him in every household. */
-const spare = (s: GameState): [Building, number][] => (s.guard ? callable(s, null) : s.buildings.filter(b => b.kind === 'cottage' && b.adults > 0).map((b): [Building, number] => [b, handsOf(b)]))
+export const spare = (s: GameState): [Building, number][] => (s.guard ? callable(s, null) : s.buildings.filter(b => b.kind === 'cottage' && b.adults > 0).map((b): [Building, number] => [b, handsOf(b)]))
   .map(([b, n]): [Building, number] => [b, Math.min(n, b.adults - b.homes)]).filter(x => x[1] > 0);
 export const menToSpare = (s: GameState): number => spare(s).reduce((n, x) => n + x[1], 0);
 export const menGone = (s: GameState): number => (s.saga ? s.saga.marks['gone'] ?? 0 : 0);

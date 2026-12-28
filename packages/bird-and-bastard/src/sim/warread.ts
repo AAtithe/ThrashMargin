@@ -82,6 +82,14 @@ export function harvestCost(s: GameState, n: number, unraised: readonly number[]
   const out = count(allOut(s.guard!));
   return Math.max(0, reaped(s, all, out, []) - reaped(s, all, out + n, unraised));
 }
+/** The same for any number of hands, with the dale as it would be without them reckoned once: the muster asks it of every township (host.ts). */
+export function harvestLost(s: GameState): (n: number) => number {
+  const all = s.buildings.reduce((k, b) => k + handsOf(b), 0) + (seasonOf(s.tick) === 2 ? 0 : 1);
+  const out = count(allOut(s.guard!));
+  const whole = reaped(s, all, out, []);
+  const by = new Map<number, number>();
+  return n => { if (!by.has(n)) by.set(n, Math.max(0, whole - reaped(s, all, out + n, []))); return by.get(n)!; };
+}
 /** Ticks before a hand is found and sets out, and the grain of the reckoning. */
 const CALLED = 5;
 const TURN = 5;

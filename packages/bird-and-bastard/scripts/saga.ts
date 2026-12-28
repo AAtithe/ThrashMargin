@@ -211,7 +211,7 @@ export function playChapter(s: GameState, memo: Memo = {}, plan: SagaPlan = SOUN
 }
 export interface Line { chapter: number; opened: number; households: number; silver: number; manors: number; tier: number; aims: number; of: number; missed: string[]; reached: number; result: string; ms: number; turn: number }
 /** The whole story, or as much of it as there is before the dale is empty. */
-export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = SOUND, each?: (s: GameState) => void): { s: GameState; lines: Line[] } {
+export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = CHAPTERS.length): { s: GameState; lines: Line[] } {
   let s = createInitialState('saga', 'The Stanleys', { seed, setup: { ...PRESETS.saga.setup, difficulty }, createdAt: 0 });
   const lines: Line[] = [];
   let turn = 0;
@@ -224,7 +224,7 @@ export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = S
       chapter: s.saga!.chapter, opened, households: homesIn(s), silver: s.silver, manors: s.holds!.length, tier: s.tier, aims: s.chapter.met.length, of: all.length, missed: all.filter(o => !s.chapter.met.includes(o.id)).map(o => o.id),
       reached: reached(s), result: s.result!, ms: Math.round(performance.now() - t0), turn,
     });
-    if (s.result === 'lost' || s.saga!.done) return { s, lines };
+    if (s.result === 'lost' || s.saga!.done || s.saga!.chapter >= last) return { s, lines };
     const t1 = performance.now();
     const next = processAction(s, { type: 'TURN', policy: turnFor(s, plan) });
     if (next === s) throw new Error('the page would not turn');
