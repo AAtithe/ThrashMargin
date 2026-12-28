@@ -1123,3 +1123,6 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-gifts b { display: block; }
 .bb-gifts span { color: var(--paper-soft); }
 .bb-paper .bb-death h3 { margin-bottom: 5px; }
+/* A late dale has three hundred hands, and they are told on one line. */
+.bb-box:last-child { flex-basis: 134px; }
+.bb-box [data-testid="hands"] { white-space: nowrap; font-size: 0.95rem; }
