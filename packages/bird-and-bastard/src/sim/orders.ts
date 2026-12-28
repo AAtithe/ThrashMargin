@@ -46,6 +46,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
   if (waits(s)) return 'An answer is waited for.';
   if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
+  if (a.type === 'RETAIN') return 'That comes with indentures.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   if (isLandOrder(a)) return landRefusal(s, a);
   if (isWarOrder(a)) return warRefusal(s, a);

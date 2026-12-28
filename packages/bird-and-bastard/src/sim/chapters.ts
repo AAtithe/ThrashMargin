@@ -30,9 +30,11 @@ export interface Chapter {
   opens: readonly string[];
   /** The last aim, on which it is judged. */
   aim: string;
+  /** What of it is recorded and what is invented. */
+  note: string;
 }
 
-const BLANK = { opening: '', opens: [], aim: '' } as const;
+const BLANK = { opening: '', opens: [], aim: '', note: '' } as const;
 export const CHAPTERS: readonly Chapter[] = [
   { no: 1, title: 'The Heiress', from: 1345, to: 1351, ...BLANK },
   { no: 2, title: 'Empty Tofts', from: 1362, to: 1370, ...BLANK },
@@ -58,6 +60,15 @@ export function judge(s: GameState): Result {
   const n = homesIn(s);
   return n >= DIFFICULTY[s.setup.difficulty].goal ? 'thriving' : n >= 5 ? 'held' : 'faded';
 }
+
+/** Who your overlord is said to be: Percy is not named before the third chapter. */
+export const overlord = (s: GameState): string => (s.saga && s.saga.chapter < 3 ? 'your overlord' : 'Percy');
+
+/** Why the chapter that has just closed was judged as it was, in a sentence. */
+export const whyJudged = (s: GameState): string => {
+  const c = s.saga?.past[s.saga.past.length - 1];
+  return c ? `${c.households} ${c.households === 1 ? 'household' : 'households'} on Lady Day, against the ${DIFFICULTY[s.setup.difficulty].goal} set at the beginning.` : '';
+};
 
 /** What is put to the head of the house, as the screen shows it. */
 export const questionOf = (_s: GameState): Question | null => null;

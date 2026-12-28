@@ -207,3 +207,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
     }
   }
 }
+
+/** What an indentured man costs, on sealing and at each Michaelmas, and how many could be kept. */
+export const INDENTURE = 120;
+export const keepMost = (_s: GameState): number => 0;

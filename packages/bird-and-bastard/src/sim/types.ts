@@ -530,6 +530,8 @@ export interface Guard {
   shy?: number;
   /** Loads taken, lost and won. Left out until there are any. */
   raid?: RaidBook;
+  /** Billmen kept by indenture for a yearly fee: hands of nobody's cottage. `ready`: the tick they will stand again after a beating. Left out when there are none. */
+  kept?: { men: number; ready: number };
 }
 
 /** Whose band it is: a house by number (0 is yours), or RIDERS, who belong to nobody (war.ts). */
@@ -726,6 +728,8 @@ export type GameAction =
   /** Call up so many men so armed. They come from the cottages of the manors named, or from all. */
   | { type: 'LEVY'; men: Men; manors: number[] | null }
   | { type: 'STAND_DOWN' }
+  /** Keep so many men by indenture, no more and no fewer. */
+  | { type: 'RETAIN'; men: number }
   /** Send the men at home to stand at a node, or -1 for the hall. */
   | { type: 'POST'; node: number }
   | { type: 'POSTURE'; posture: Posture }
