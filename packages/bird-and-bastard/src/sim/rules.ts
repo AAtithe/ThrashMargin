@@ -169,11 +169,12 @@ export const HUNGRY_AGAIN = 150;
 /** Incomers look for an empty dwelling this often. */
 export const INCOMERS_EVERY = 200;
 
-export const MAP_DIMS: Record<MapSize, { w: number; h: number; label: string }> = {
+export const MAP_DIMS: Record<MapSize, { w: number; h: number; label: string; seats?: true }> = {
   hamlet: { w: 64, h: 48, label: 'One valley floor (64 by 48)' },
   dale: { w: 96, h: 60, label: 'A dale (96 by 60)' },
   wide: { w: 128, h: 72, label: 'A long dale (128 by 72)' },
-  houses: { w: 256, h: 80, label: 'The land of four houses (256 by 80)' },
+  houses: { w: 256, h: 80, label: 'The land of four houses (256 by 80)', seats: true },
+  lakes: { w: 256, h: 80, label: 'The Western Lakes', seats: true },
 };
 
 export const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; start: Partial<Stock>; silver: number; death: number; goal: number }> = {
@@ -186,13 +187,14 @@ export const SHUT_SAVES = 14;
 /** What the packmen leave if the road stays open. */
 export const OPEN_GIFT: Partial<Stock> = { bread: 8, boards: 8 };
 
-export type PresetId = 'story' | 'long' | 'houses' | 'plain';
+export type PresetId = 'saga' | 'story' | 'long' | 'houses' | 'plain';
 /** Every preset states every rule (CLAUDE.md, invariant 3); scripts/drive.ts compares the key sets. */
 export const PRESETS: Record<PresetId, { label: string; blurb: string; setup: Setup }> = {
-  story: { label: 'The Heiress, 1345', blurb: 'Six households, six years, and the pestilence in the fourth. The best way to learn.', setup: { mode: 'story', size: 'hamlet', difficulty: 'gentle', pestilence: true, weather: true, manor: true, growth: false, neighbours: 0, conflict: false } },
-  plain: { label: 'Plain', blurb: 'Roads, goods and households on a dale of your own. No pestilence, no silver, no bad years, no end.', setup: { mode: 'plain', size: 'dale', difficulty: 'fair', pestilence: false, weather: false, manor: false, growth: false, neighbours: 0, conflict: false } },
-  long: { label: 'The Long Dale', blurb: 'From hamlet to honour on a wide dale: iron, cloth, ponies, bridges and silver, with no pestilence and no end.', setup: { mode: 'plain', size: 'wide', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 0, conflict: false } },
-  houses: { label: 'Four Houses', blurb: 'Your house and three neighbours on one valley: manors to wall in, buy, lease, marry into or go to law for.', setup: { mode: 'plain', size: 'houses', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 3, conflict: true } },
+  saga: { label: 'The Stanleys, 1345 to 1484', blurb: 'Seven chapters on the Western Lakes, from six households to the eve of Bosworth. The family dies and is succeeded, and what you build carries over.', setup: { mode: 'story', size: 'lakes', difficulty: 'gentle', pestilence: true, weather: true, manor: true, growth: false, neighbours: 3, conflict: false, chapters: true, family: true, lords: true } },
+  story: { label: 'The Heiress, 1345', blurb: 'Six households, six years, and the pestilence in the fourth. The best way to learn.', setup: { mode: 'story', size: 'hamlet', difficulty: 'gentle', pestilence: true, weather: true, manor: true, growth: false, neighbours: 0, conflict: false, chapters: false, family: false, lords: false } },
+  plain: { label: 'Plain', blurb: 'Roads, goods and households on a dale of your own. No pestilence, no silver, no bad years, no end.', setup: { mode: 'plain', size: 'dale', difficulty: 'fair', pestilence: false, weather: false, manor: false, growth: false, neighbours: 0, conflict: false, chapters: false, family: false, lords: false } },
+  long: { label: 'The Long Dale', blurb: 'From hamlet to honour on a wide dale: iron, cloth, ponies, bridges and silver, with no pestilence and no end.', setup: { mode: 'plain', size: 'wide', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 0, conflict: false, chapters: false, family: false, lords: false } },
+  houses: { label: 'Four Houses', blurb: 'Your house and three neighbours on one valley: manors to wall in, buy, lease, marry into or go to law for.', setup: { mode: 'plain', size: 'houses', difficulty: 'gentle', pestilence: false, weather: true, manor: true, growth: true, neighbours: 3, conflict: true, chapters: false, family: false, lords: false } },
 };
 
 /**

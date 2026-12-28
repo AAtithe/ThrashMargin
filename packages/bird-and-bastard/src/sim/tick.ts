@@ -21,6 +21,8 @@ import {
 import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
+import { CHAPTERS, chapterTick, copySaga, judge, tickOf } from './chapters';
+import { copyFamily, familyYear } from './family';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
 import type { Building, Carrier, GameState, Good, Road, Tone, Walker } from './types';
 
@@ -46,6 +48,8 @@ export function draft(s: GameState): GameState {
     accounts: s.accounts.slice(),
     guard: s.guard && copyGuard(s.guard),
     war: s.war && copyWar(s.war),
+    saga: s.saga && copySaga(s.saga),
+    family: s.family && copyFamily(s.family),
   };
 }
 
@@ -478,6 +482,7 @@ function newSeason(s: GameState): void {
   for (const b of s.buildings) { b.w0 = b.w1; b.w1 = 0; }
   if (season === 0) {
     guardYear(s);
+    if (s.family) familyYear(s);
     // Where there may be war the weather is the year's own, the same for the whole valley, and no order can change it.
     s.harvest = s.guard ? weatherOf(s, Math.floor(s.tick / YEAR)) : s.setup.weather ? [3, 4, 4, 4, 5][dice(s, 5)] : 4;
     for (const b of s.buildings) if (b.kind === 'farm' && b.up) { b.sown = 0; b.reaped = 0; }
@@ -542,11 +547,25 @@ function plague(s: GameState): void {
   }
 }
 
+/** The clock waits on the player's word. */
+export const waits = (s: GameState): boolean => (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.saga?.ask;
+
 function endCheck(s: GameState): void {
   if (households(s) === 0) {
     s.status = 'ended';
     s.result = 'lost';
     tell(s, 'The last household has gone. The dale is empty.', 'bad');
+    return;
+  }
+  if (s.saga) {
+    const g = s.saga;
+    const c = CHAPTERS[g.chapter - 1];
+    if (g.done || s.tick < tickOf(c.to)) return;
+    s.status = 'ended';
+    s.result = judge(s);
+    g.past.push({ chapter: c.no, result: s.result, tick: s.tick, households: households(s), silver: s.silver, manors: s.holds?.length ?? 0, met: s.chapter.met.slice() });
+    if (c.no === CHAPTERS.length) g.done = true;
+    tell(s, `Lady Day, ${c.to}. ${c.title}: the chapter closes.`, 'good');
     return;
   }
   if (s.setup.mode === 'story' && s.result === null && s.tick >= CHAPTER_END) {
@@ -604,8 +623,9 @@ export function run(before: GameState, ticks: number): GameState {
     }
     if (s.tick % SEASON === PACKMEN_AT) packmen(s);
     if (s.tick % INCOMERS_EVERY === 0) { homeless(s); incomers(s); }
+    if (s.saga) chapterTick(s);
     endCheck(s);
-    if (s.status !== 'active' || (s.chapter.stage === 'warned' && s.chapter.choice === null)) break;
+    if (s.status !== 'active' || waits(s)) break;
   }
   return s;
 }

@@ -423,6 +423,47 @@ that does not at every difficulty, and one that raids does not outgrow both.
 - A house in want, with less than a quarter of a load of food for each household and until there is half a load, buys only bread, stops what feeds nobody, sows no barley and begins nothing that will not feed it (`inWant`, `plan.ts`). Only where there may be war: neighbours at peace are planned for as before.
 - Goods taken, lost and won are kept apart in the books (`taken`, `lost`, `won` on a stock line), so theft is never shown as a sale.
 
+### D8 as it is to be built: seven chapters and the family
+
+A new preset, The Stanleys, 1345 to 1484 (`saga`). The Heiress stays beside it as one short chapter, and every save there is plays on as it was. The slots are laid: `setup.chapters`, `family`, `lords`;
+`GameState.saga` and `family`; `chapters.ts`, `between.ts`, `family.ts`, `lords.ts`, `lakes.ts`. All are nothing where their setting is off, and `GOLDEN`, `PEACE` and `GROUND` do not move.
+
+**Dates.** A chapter runs from one Lady Day to another: 1345-51, 1362-70, 1386-94, 1415-23, 1437-45, 1461-67, 1478-84. That is 50 years, 200 minutes at Normal. The tick is the date everywhere, so the years between are a jump of whole years in the tick.
+
+**The ground** is one hand-made Western Lakes (`lakes.ts`), 256 by 192 nodes at most, the same for everybody; the seed sets the dice only. The sea to the west; the Esk, Mite, Irt and Duddon; Wastwater and Devoke Water; Hardknott and Black Combe. Its manors have
+their true names in their true places, compressed. Each manor opens with a chapter (`landOpen`): Austhwaite 1; Eskdale and Boot 2; the coast plain and Ponsonby 3; Ravenglass and Miterdale 4; Wasdale and the Duddon 5; Millom and the Furness border 6. Until then nobody gains it, walls it or builds on it, and
+the view says when it opens. Pennington, Hudleston and Furness Abbey hold their own seats from the first day and live by the same rules from the first day.
+
+**What each chapter opens**, by turning on what is already built: 2 growth. 3 raids and feuds, walling, buying. 4 the sea trade. 5 marriage, leases and the law. 6 the lords. 7 indentures. A thing not yet open is refused with the year it comes. What a tier asks for is unchanged.
+
+**Aims.** Each chapter has four or five aims in the order a sound plan meets them, and one last aim on which it is judged: thriving, held or faded. Difficulty moves the last aim's figure and nothing else that is new. No chapter is failed into an end: only an empty dale ends the story.
+
+**Questions.** Two to four in a chapter are put to the head of the house (`Saga.ask`), and the clock waits. Each has two or three answers, each with its effects stated in figures. None has an answer that is best at every stage of the dale. Where history is silent the chapter's note says so.
+
+| # | The strain | Put to the player |
+|---|---|---|
+| 2 | Land plentiful, hands scarce; the plague comes back in 1369 | Tenants ask lighter terms; plough or sheep; the wage the law allows or the wage they ask |
+| 3 | A price to be raised by 1394 while the Scots are out (1388) | Ponsonby is offered; who stands watch; ransom of a man taken |
+| 4 | Selling to the world while the king takes archers | Archers for France, 1415 and again; the quay's dues shared with Pennington |
+| 5 | A hall fit for a Hudleston bride, and the abbey at law | The match; the suit for a pasture; the guests' cost |
+| 6 | Towton's losers in the fells | Henry VI at the door (told as rumour): shelter, report, see nothing; whose badge your men wear |
+| 7 | The best lord the north has had is your cousins' rival | Gloucester's fee; men for Berwick, 1482; what is written to Lathom |
+
+**Lords.** Percy is `Realm.standing`. From chapter 6 there are three more, each 0 to 100 with its last eight causes: the lord of Penrith (Warwick, then Gloucester), Lord Stanley of Lathom, and the king. They are separate, and a player can stand well with all until chapter 7 makes that dear. They
+are what D9 reads: how far Sir William heeds you, and who writes to you. Each gives something while it is high and asks something: a fee, a word in court, men.
+
+**Indentures** (chapter 7): men kept under arms by contract for a yearly fee, who are not hands of the dale and do not end with forty days' service.
+
+**The family.** Twelve traits, two to a head, each worth one stated figure. Health falls with age. In the story heads are born, wed and die at their dates; in free play by the dice of `family.rng`. An heir may be schooled in land, law or arms, once, between 12 and 20, at a price. A head under 21 is a ward: a fee,
+and an overlord who takes a share until he is of age. No heir: a cousin comes, with standing and favour lost and a fine to pay. It is always told a year or more beforehand that there is no heir, and it never ends the game. A marriage (`MARRY`) is of somebody: the head or a child of the house.
+
+**The years between** (`TURN`, `between.ts`). One policy: Plant, Save or Arm. A pure function of the closing state, the policy and the dice in it. Men go home, bands and sieges disperse, suits are settled, loads on the road come into store. Then year by year: households grow, wane and die (the plague years by name), what nobody mended goes
+down a level or falls, silver comes and goes, neighbours do the same by a policy of their own, land may change hands, heads succeed. Every load goes through the book and every penny through the purse. The policy tells by a tenth to a quarter in what it favours, and none is best for every chapter to follow. The chronicle has one page: a line for each year in which something
+happened, and each figure as it was and is with its reason, and the reasons add up. The books begin afresh at the opening.
+
+**Acceptance.** A scripted player finishes all seven at each difficulty, without a bankruptcy or an empty dale, on 20 seeds or more; difficulty in order on the last aims met; each policy the best of the three somewhere; each answer taken by some sound plan. Any number of ticks at once is the same as one by one across a chapter's end and a
+question. A save packs under 250 KB at the end of chapter 7. A tick's p99 stays under 8 ms alone on a machine, and `TURN` under two seconds. An aim, a question and an opening page each fit a phone.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |

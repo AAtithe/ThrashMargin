@@ -17,7 +17,7 @@ import { settleDale } from './state';
 import { WAR_FROM, WAR_LOOK, newWar } from './warrules';
 import { abroad, afield, callOff, landPasses, warTurn } from './warfare';
 import { seedFromString } from './rng';
-import { draft, foodInStore, run, tell } from './tick';
+import { draft, foodInStore, run, tell, waits } from './tick';
 import type { GameAction, GameState, Good, House, HouseKey, Lease, Realm, Suit, Way } from './types';
 
 /** How often anybody looks beyond his own dale. */
@@ -54,7 +54,7 @@ const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 export function foundRealm(s: GameState): void {
   const l = manorsOf(s);
   // They begin alike whatever you chose: difficulty is how much less you begin with than they do.
-  const setup = { ...s.setup, neighbours: 0 as const, difficulty: 'gentle' as const };
+  const setup = { ...s.setup, neighbours: 0 as const, difficulty: 'gentle' as const, ...(s.setup.chapters ? { mode: 'plain' as const, pestilence: false, growth: true, chapters: false, lords: false } : {}), family: false };
   s.realm = {
     owner: l.manors.map(x => x.first), sale: [], leases: [], suits: [], walling: [], standing: 40, courted: 0,
     gained: { walled: 0, bought: 0, leased: 0, married: 0, won: 0, taken: 0 },
@@ -438,6 +438,7 @@ export function advanceAll(before: GameState, ticks: number): GameState {
     s = { ...mine, realm: { ...s.realm!, houses: s.realm!.houses.map(h => (h.failed || h.dale.status !== 'active' ? h : { ...h, dale: run(h.dale, gone) })) } };
     if (s.tick % COURT === 0) { s.realm = draftRealm(s.realm!); court(s); }
     if (s.war && s.tick % WAR_LOOK === 0 && s.status === 'active') warTurn(s);
+    if (waits(s)) break;
   }
   return s;
 }

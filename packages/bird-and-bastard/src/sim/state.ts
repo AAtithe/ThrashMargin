@@ -12,6 +12,8 @@ import { settle } from './tick';
 import { openingSilver } from './manor';
 import { money } from './money';
 import { newGuard } from './warrules';
+import { newSaga } from './chapters';
+import { newFamily } from './family';
 import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
 import { seedFromString } from './rng';
 import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
@@ -33,10 +35,15 @@ export function setupFrom(raw: unknown): Setup {
     growth: mode === 'plain' && (typeof r.growth === 'boolean' ? r.growth : base.growth),
     neighbours: 0,
     conflict: false,
+    chapters: false,
+    family: mode === 'plain' && r.family === true && (r.manor === true || r.neighbours === 3),
+    lords: false,
   };
+  // The seven chapters are played on their own ground, with their own neighbours, and turn the rest on as they come to it.
+  if (mode === 'story' && r.chapters === true) return { ...setup, size: 'lakes', neighbours: 3, chapters: true, family: true, lords: true };
   // Neighbours need the ground of four houses, and everything a house can do; that ground is of no use without them.
   if (mode === 'plain' && r.neighbours === 3) return { ...setup, size: 'houses', manor: true, growth: true, neighbours: 3, conflict: typeof r.conflict === 'boolean' ? r.conflict : true };
-  return setup.size === 'houses' ? { ...setup, size: base.size } : setup;
+  return setup.size === 'houses' || setup.size === 'lakes' ? { ...setup, size: base.size } : setup;
 }
 
 export interface NewGameOptions {
@@ -56,19 +63,21 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   const seed = (opts.seed ?? '').trim().slice(0, 64) || (setup.mode === 'story' ? STORY_SEED : id);
   const s = settleDale({ id, name, createdAt: opts.createdAt, seed, setup }, 0, null);
   if (setup.neighbours) foundRealm(s);
+  if (setup.chapters) s.saga = newSaga();
+  if (setup.family) s.family = newFamily(seedFromString(`${seed}/family`));
   return s;
 }
 
 /** One house's dale at its beginning: yours, or a neighbour's on the same ground at another of its seats. */
 export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState, 'id' | 'name' | 'createdAt' | 'seed' | 'setup'>, seat: number, holds: number[] | null): GameState {
   const base = mapFor(seed, setup.size);
-  if (!holds && setup.size === 'houses') holds = manorsOf({ seed, setup }).manors.filter(x => x.first === seat).map(x => x.id);
+  if (!holds && MAP_DIMS[setup.size].seats) holds = manorsOf({ seed, setup }).manors.filter(x => x.first === seat).map(x => x.id);
   const start = DIFFICULTY[setup.difficulty].start;
   const book = {} as Record<Good, BookLine>;
   for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, in: 0, used: 0, sold: 0 };
   const silver = openingSilver({ setup });
   const s: GameState = {
-    schema: 5, id, name, createdAt, seed, setup, mapSum: base.sum,
+    schema: 6, id, name, createdAt, seed, setup, mapSum: base.sum,
     tick: 0, rng: seedFromString(seat ? `${seed}/dice/${seat}` : `${seed}/dice`), nextId: 1, status: 'active', result: null,
     trees: base.trees, saplings: [], rocks: base.rocks.map(r => [r[0], r[1]]),
     flags: [], roads: [], buildings: [], walkers: [], book, harvest: 4,
@@ -78,7 +87,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
     since: { tick: 0, silver, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
     tier: 0, ponies: 0, ale: false,
     orders: 0,
-    holds, seat, realm: null, guard: setup.conflict ? newGuard() : null, war: null,
+    holds, seat, realm: null, guard: setup.conflict ? newGuard() : null, war: null, saga: null, family: null,
   };
   const m = landOf(s);
   // The hamlet as the marriage found it: raised by the player's own rules, then finished at once.
@@ -128,7 +137,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
 /** Whether a stored object is a game this build can play: right shape, and the ground it was made on. */
 export function isCurrentShape(raw: unknown): raw is GameState {
   const s = raw as Partial<GameState> | null;
-  if (!s || typeof s !== 'object' || s.schema !== 5 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
+  if (!s || typeof s !== 'object' || s.schema !== 6 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
   if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
   const m = mapFor(s.seed, s.setup.size);
@@ -148,6 +157,7 @@ export function migrateState(raw: unknown): GameState {
   if (s.schema === 2) s = withGrowth(s);
   if (s.schema === 3) s = withRealm(s);
   if (s.schema === 4) s = withoutWar(s);
+  if (s.schema === 5) s = withoutSaga(s);
   return s as GameState;
 }
 /** Before the neighbours: nothing to add but the word that there are none, and the purse's new lines. */
@@ -165,6 +175,13 @@ function withoutWar(old: Old): Old {
     ...old, schema: 5, setup: { ...old.setup, conflict: false }, purse: lines(old.purse), since: { ...old.since, purse: lines(old.since.purse) },
     accounts: old.accounts.map(a => ({ ...a, purse: lines(a.purse) })), guard: null, war: null,
     realm: old.realm && { ...old.realm, gained: { ...old.realm.gained, taken: 0 }, houses: old.realm.houses.map(h => ({ ...h, dale: withoutWar(h.dale as Old) as GameState })) },
+  };
+}
+/** Before the chapters and the family: one dale, one lifetime, as it was. */
+function withoutSaga(old: Old): Old {
+  return {
+    ...old, schema: 6, setup: { ...old.setup, chapters: false, family: false, lords: false }, saga: null, family: null,
+    realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: withoutSaga(h.dale as Old) as GameState })) },
   };
 }
 function withManor(old: Old): Old {

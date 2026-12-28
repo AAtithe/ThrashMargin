@@ -5,6 +5,7 @@
  * and the maker tries the next one until it finds a dale that can be played.
  */
 import { around, distance, within, type Grid } from './lattice';
+import { lakesMap } from './lakes';
 import { roll, seedFromString } from './rng';
 import { MAP_DIMS, ROCK_LOADS } from './rules';
 import type { MapSize } from './types';
@@ -232,7 +233,7 @@ export function buildMap(seed: string, size: MapSize): DaleMap {
   const { w, h } = MAP_DIMS[size];
   const first = seedFromString(`${seed}/${size}`);
   let last: DaleMap | null = null;
-  const four = size === 'houses';
+  const four = !!MAP_DIMS[size].seats;
   for (let i = 0; i < 60; i++) {
     last = make((first + Math.imul(i, 7919)) | 0, w, h, four);
     const at = last;
@@ -244,10 +245,11 @@ export function buildMap(seed: string, size: MapSize): DaleMap {
 const made = new Map<string, DaleMap>();
 /** The same, kept: a map depends on nothing but its name, so remembering it changes no result. */
 export function mapFor(seed: string, size: MapSize): DaleMap {
-  const key = `${seed}/${size}`;
+  // There is one Western Lakes, whatever dice are thrown on it.
+  const key = size === 'lakes' ? 'lakes' : `${seed}/${size}`;
   let m = made.get(key);
   if (!m) {
-    m = buildMap(seed, size);
+    m = size === 'lakes' ? lakesMap() : buildMap(seed, size);
     if (made.size > 6) made.clear();
     made.set(key, m);
   }

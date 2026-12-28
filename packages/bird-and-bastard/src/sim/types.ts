@@ -17,7 +17,7 @@ export type Kind =
 
 export type Mode = 'story' | 'plain';
 export type Difficulty = 'gentle' | 'fair' | 'hard';
-export type MapSize = 'hamlet' | 'dale' | 'wide' | 'houses';
+export type MapSize = 'hamlet' | 'dale' | 'wide' | 'houses' | 'lakes';
 
 /** Every rule a game can switch, stated by every preset (rules.ts, PRESETS). */
 export interface Setup {
@@ -36,6 +36,12 @@ export interface Setup {
   neighbours: 0 | 3;
   /** Levies, raids, feuds and sieges (war.ts). Needs growth. */
   conflict: boolean;
+  /** Seven chapters with the years between them passed over (chapters.ts, between.ts). Only on the Western Lakes. */
+  chapters: boolean;
+  /** The head of the house, his kin and his heirs (family.ts). */
+  family: boolean;
+  /** Great lords beside Percy, and what each thinks of you (lords.ts). */
+  lords: boolean;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
@@ -342,8 +348,88 @@ export interface Chapter {
 
 export type Result = 'thriving' | 'held' | 'faded' | 'lost';
 
+/** What a house puts first in the years nobody plays. */
+export type Policy = 'plant' | 'save' | 'arm';
+/** Something put to the head of the house that waits for his word. What it says and what each answer does is in chapters.ts, by id. */
+export interface Ask {
+  id: string;
+  /** The tick it was put. The clock waits on it. */
+  at: number;
+}
+/** A chapter as it closed. */
+export interface Closed {
+  chapter: number;
+  result: Result;
+  tick: number;
+  households: number;
+  silver: number;
+  manors: number;
+  met: string[];
+}
+/** The years between two chapters, line by line: what changed, and why. */
+export interface Chronicle {
+  from: number;
+  to: number;
+  policy: Policy;
+  lines: { year: number; text: string; tone: Tone }[];
+  /** Figures as they were and as they are, each with its reason. */
+  figures: { name: string; was: number; now: number; pence?: boolean; why: string }[];
+}
+export type LordKey = 'gloucester' | 'stanley' | 'crown';
+/** A great lord's opinion of your house, 0 to 100, and his last eight reasons. Percy's is Realm.standing. */
+export interface Lord {
+  key: LordKey;
+  favour: number;
+  deeds: Deed[];
+}
+export interface Saga {
+  /** 1 to 7. Its dates, aims and events are in chapters.ts. */
+  chapter: number;
+  ask: Ask | null;
+  /** Every answer given, oldest first: [ask, choice]. */
+  answers: [string, string][];
+  /** Small counts a chapter keeps, by name. */
+  marks: Record<string, number>;
+  past: Closed[];
+  /** The last years passed over. Shown when a chapter opens. */
+  tale: Chronicle | null;
+  /** Null until lords matter. */
+  lords: Lord[] | null;
+  /** The last chapter there is has closed. */
+  done: boolean;
+}
+
+export type School = 'land' | 'law' | 'arms';
+export interface Person {
+  id: number;
+  name: string;
+  sex: 'm' | 'f';
+  born: number;
+  /** The year of death, or 0. */
+  died: number;
+  /** The parent of this house, or 0. */
+  of: number;
+  /** The tick of the marriage, and to whom. */
+  wed: { at: number; to: string } | null;
+  traits: string[];
+  school: School | null;
+}
+export interface Family {
+  /** The living, and every head there has been. */
+  people: Person[];
+  next: number;
+  rng: number;
+  head: number;
+  /** Health of the head, 0 to 100. */
+  health: number;
+  /** While the head is under age: until what year, and what it cost. */
+  ward: { until: number; paid: number } | null;
+  /** The heads in order: who, from what year, and how it ended ('' while he lives). */
+  heads: { id: number; from: number; to: number; end: string }[];
+}
+
 export interface GameState {
-  schema: 5;
+  schema: 6;
   id: string;
   name: string;
   createdAt: number;
@@ -399,6 +485,10 @@ export interface GameState {
   guard: Guard | null;
   /** Bands abroad and feuds alive, whoever's they are. Held by your state only, and null where conflict is off. */
   war: War | null;
+  /** The chapters, in your own dale only. Null where the game has none. */
+  saga: Saga | null;
+  /** Your family. Null where the game has none, and in a neighbour's dale. */
+  family: Family | null;
 }
 
 /** How a man is armed. Billmen hold, archers break a line before it meets, horse are quick and ride down whoever runs. */
@@ -653,4 +743,9 @@ export type GameAction =
   /** Put it to Percy. */
   | { type: 'ARBITRATE'; house: number }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
+  /** An answer to what is asked (Saga.ask). */
+  | { type: 'ANSWER'; ask: string; choice: string }
+  /** The years between: from a closed chapter to the opening of the next. */
+  | { type: 'TURN'; policy: Policy }
+  | { type: 'SCHOOL'; person: number; school: School }
   | { type: 'CONTINUE' };

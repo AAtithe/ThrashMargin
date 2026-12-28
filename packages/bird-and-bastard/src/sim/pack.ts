@@ -86,7 +86,7 @@ function woodsBack(runs: string, was: string): string {
 }
 
 export function packState(s: GameState): GameState | Record<string, unknown> {
-  if (!s.setup.growth) return s;
+  if (!s.setup.growth && !s.realm) return s;
   const m = mapFor(s.seed, s.setup.size);
   const now = s.tick;
   let last = 0;
