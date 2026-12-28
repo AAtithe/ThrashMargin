@@ -14,6 +14,8 @@ const party = (f: Field, key: string) => f.parties.findIndex(p => p.key === key)
 const of = (f: Field, key: string): Company[] => { const p = party(f, key); return f.companies.filter(c => c.party === p); };
 const strength = (f: Field, key: string): number => of(f, key).filter(up).reduce((n, c) => n + c.men, 0);
 const strikes = (f: Field, k: string): void => { f.marks[k] = f.tick; };
+/** When the three parts of the king's watch set out: the first company with its bowmen, the riders, and the second company. */
+export const WATCHED = [60, 850, 1500] as const;
 /** A word that is not heeded is not said again for so long. */
 export const PATIENCE = 400;
 const sirWilliam = (f: Field): boolean => { const p = f.parties[party(f, 'william')]; return !!p.captain?.alive && of(f, 'william').some(up); };
@@ -24,6 +26,7 @@ export function heeds(f: Field, word: 'go' | 'wait' | 'home'): { odds: number; w
   const trust = mark(f, 'trust');
   const open = !!mark(f, 'open');
   const tired = mark(f, 'refused') * 12;
+  const drove = mark(f, 'drove') ? 10 : 0;
   const say = (odds: number, why: string) => ({ odds: Math.max(0, Math.min(100, Math.round(odds))), why });
   const rides = mark(f, 'charge');
   const liked = trust >= 60 ? 'Lathom thinks well of you' : trust >= 30 ? 'Lathom has nothing against you' : 'Lathom thinks little of you';
@@ -40,8 +43,8 @@ export function heeds(f: Field, word: 'go' | 'wait' | 'home'): { odds: number; w
     return say((rides ? 0 : 5) + trust / 4 - tired, `He has been proclaimed a traitor, and going home will not mend that. ${liked}.`);
   }
   if (rides) return say(70 + trust / 3 - tired, 'The king has come out into the open with few about him, and he sees it as well as you do.');
-  const base = mark(f, 'norfolk') ? 25 : mark(f, 'vans') ? 10 : 0;
-  return say(base + (trust * 45) / 100 - (f.parties[0].side === 0 ? 0 : 10) - tired, `${mark(f, 'norfolk') ? 'Norfolk is down, and it may be nearly time' : mark(f, 'vans') ? 'Nobody can say yet how it will go, and the king has his nephew' : 'It is not begun, and the king has his nephew'}. ${liked}${f.parties[0].side === 0 ? '' : ', and you have not said whose you are'}.`);
+  const base = drove + (mark(f, 'norfolk') ? 25 : mark(f, 'vans') ? 10 : 0);
+  return say(base + (trust * 45) / 100 - (f.parties[0].side === 0 ? 0 : 10) - tired, `${mark(f, 'norfolk') ? 'Norfolk is down, and it may be nearly time' : mark(f, 'vans') ? 'Nobody can say yet how it will go, and the king has his nephew' : 'It is not begun, and the king has his nephew'}. ${drove ? 'He has seen you drive the king’s men off. ' : ''}${liked}${f.parties[0].side === 0 ? '' : ', and you have not said whose you are'}.`);
 }
 export function orderAtBosworth(f: Field, o: Extract<FieldOrder, { do: 'cause' | 'counsel' }>): string | null {
   if (f.id !== 'bosworth') return 'There is no question here of whose you are.';
@@ -96,6 +99,13 @@ export function hours(f: Field): void {
     strikes(f, 'wedge');
     say(f, 'Oxford has drawn his men in about their standards, and comes on again in a wedge.', 'plain');
     for (const c of of(f, 'oxford')) if (up(c)) { c.heart = Math.min(100, c.heart + 8); if (c.state === 'fight') c.shock = t + 60; }
+  }
+  const watch = party(f, 'watch');
+  if (watch > 0) {
+    if (t === 60) say(f, 'The king has sent a company and bowmen to watch the Stanleys. They are making for the ground below you.', 'plain');
+    if (t === WATCHED[1] && f.parties[0].side !== 1) say(f, 'The king’s outriders are coming round by the wood, on your right hand.', 'plain');
+    if (t === WATCHED[2] && f.parties[0].side !== 1) say(f, 'A second company is coming down from the king to the watch.', 'plain');
+    if (!mark(f, 'drove') && t > 300 && !of(f, 'watch').slice(0, 2).some(up)) { strikes(f, 'drove'); if (mark(f, 'tried') || mark(f, 'struck')) say(f, 'The first of the watch are beaten off, and Sir William has seen who did it.', 'good'); }
   }
   const open = !!mark(f, 'open');
   const norfolk = f.parties[party(f, 'norfolk')].captain!;
