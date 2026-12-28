@@ -254,7 +254,8 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
     const was = dales(s).map(homesIn);
     const t = playRealm({ ...s, saga: null }, s.tick + YEAR, {}, x => { if (deep || x.tick % SEASON === 0) invariants(x, `${at}, played on`); });
     check(t.status === 'active' && t.accounts.length === 1 && (s.tick % YEAR > 0 || !t.accounts[0].whole) && t.accounts[0].opened === s.silver, `${at}: a year is played after it, and accounted for`);
-    dales(t).forEach((d, i) => check(homesIn(d) * 100 >= was[i] * (i ? 80 : least), `${at}: house ${i} does not fall apart in the year after (${was[i]} to ${homesIn(d)})`));
+    // One that has lost a manor at law has lost its people with it.
+    dales(t).forEach((d, i) => check(d.holds!.length < dales(s)[i].holds!.length || homesIn(d) * 100 >= was[i] * (i ? 80 : least), `${at}: house ${i} does not fall apart in the year after (${was[i]} to ${homesIn(d)})`));
     return t;
   };
   /** Dales of the sizes the chapters meet, each made once. */

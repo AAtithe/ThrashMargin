@@ -279,8 +279,8 @@ function habitOf(d: GameState): Habit[] {
     return { good: l.good, sold: Math.floor((Math.min(out, l.made) * RATES.trade) / 100), used: Math.floor((Math.min(l.used - (l.lost ?? 0), l.made) * RATES.trade) / 100) };
   });
 }
-/** Corn is cut, ground and baked, fish are caught, and everybody eats. Returns how many households there was nothing for. */
-function harvestAndTable(d: GameState): number {
+/** Corn is cut, ground and baked, fish are caught, and everybody eats. Returns how many households there was nothing for, and whether the dale could feed them all and more by its own work. */
+function harvestAndTable(d: GameState): { hungry: number; feeds: boolean } {
   const h = homesIn(d);
   // Two hands to a farm get it all in. With fewer there is less.
   const farms = d.buildings.filter(b => b.kind === 'farm' && b.up && b.on);
@@ -300,6 +300,8 @@ function harvestAndTable(d: GameState): number {
   const stones = yieldOf(d, 'mill');
   const ovens = Math.min(stones, yieldOf(d, 'bakehouse'));
   const lack = Math.max(0, eats + h + 8 - foodInStore(d));
+  // Bread bought keeps a dale alive, but nobody founds a household on it.
+  const feeds = Math.min(stones, inStore(d, 'oats')) + yieldOf(d, 'fishery') + yieldOf(d, 'vaccary') > eats;
   const loaves = used(d, 'oats', Math.min(ovens, lack));
   d.book.meal.made += loaves; d.book.meal.used += loaves;
   made(d, 'bread', loaves);
@@ -319,7 +321,7 @@ function harvestAndTable(d: GameState): number {
   let left = eats;
   for (const g of FOOD) left -= used(d, g, left);
   for (const b of d.buildings) if (b.homes > 0) { b.hungry = 0; b.cold = false; b.health = left > 0 ? 50 : Math.min(100, Math.max(80, b.health)); }
-  return Math.ceil(left / 2);
+  return { hungry: Math.ceil(left / 2), feeds };
 }
 /** Rents, wages and the king; what the packmen carry off; and what the house lives on. */
 function purseYear(d: GameState, w: Years, i: number, years: number, hungry: number): void {
@@ -376,12 +378,12 @@ function depart(d: GameState, n: number): number {
 }
 /** What one dale carries from year to year of the gap, and nobody saves. */
 interface Years { policy: Policy; habit: Habit[]; due: number; built: number; fell: number; worn: number; full: boolean; keep: number }
-function grow(d: GameState, y: Years, year: number, years: number, hungry: number, theirs: boolean): void {
+function grow(d: GameState, y: Years, year: number, years: number, fed: boolean, theirs: boolean): void {
   // Children grow up: a widow's house has a man in it again.
   for (const b of d.buildings) if (b.homes > 0 && b.adults < b.homes * 2 && dice(d, 3) === 0) b.adults++;
   const h = homesIn(d);
   const fewest = Math.max(0, RATES.fewest - h);
-  if (!hungry && (!d.setup.manor || meanHeart(d) >= 40 || h < 8)) y.due += Math.max(0, Math.min(h, Math.floor((fitOf(year) * 5) / 4)) * (RATES.natural + Math.trunc(RATES.grow[y.policy] / Math.max(years, RATES.whole))) + Math.max(0, fitOf(year) - h) * RATES.close);
+  if (fed && (!d.setup.manor || meanHeart(d) >= 40 || h < 8)) y.due += Math.max(0, Math.min(h, Math.floor((fitOf(year) * 5) / 4)) * (RATES.natural + Math.trunc(RATES.grow[y.policy] / Math.max(years, RATES.whole))) + Math.max(0, fitOf(year) - h) * RATES.close);
   let come = Math.max(fewest, Math.floor(y.due / 1000));
   y.due = Math.max(0, y.due - come * 1000);
   for (; come > 0; come--) {
@@ -528,14 +530,13 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
       // Asked for afresh each time: a dale is copied whenever land passes.
       const d = at(i);
       if (!y) during('what was begun being finished', () => finishAll(d));
-      let hungry = 0;
       let gone = 0;
       const food = d.book;
       const cooked = FOOD.reduce((t, g) => t + food[g].used, 0) - food.meal.made;
       const store = foodInStore(d);
       const bought = food.bread.in;
       // The corn is last summer's, and the weather of the year that begins is settled today.
-      hungry = harvestAndTable(d);
+      const { hungry, feeds } = harvestAndTable(d);
       d.harvest = d.guard ? weatherOf(d, Math.floor(d.tick / YEAR)) : d.setup.weather ? [3, 4, 4, 4, 5][dice(d, 5)] : 4;
       // Eaten, and got: the two halves of the same change.
       const ate = FOOD.reduce((t, g) => t + d.book[g].used, 0) - d.book.meal.made - cooked;
@@ -550,7 +551,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
       if (gone && !i) extra.push([`There was not bread for everybody, and ${some(gone, 'household')} left.`, 'bad']);
       during('what fell down unmended', () => wear(d, w));
       const stood = d.buildings.length;
-      during('births and new households', () => grow(d, w, year, years, hungry, i > 0), { buildings: 'new building' });
+      during('births and new households', () => grow(d, w, year, years, feeds && !hungry, i > 0), { buildings: 'new building' });
       during('new building', () => {
         const failed = new Set<Kind>();
         for (let k2 = 0; k2 < 2 + Math.floor(homesIn(d) / 40); k2++) if (!works(d, i > 0, failed)) break;
