@@ -31,7 +31,7 @@ const plain = (t: string) => () => t;
 const alive = (s: GameState, house: number) => !!s.realm && !s.realm.houses[house - 1].failed;
 
 /** Fine for an empty manor. */
-const TOFT = 180;
+const TOFT = 120;
 const COTTARS = 4;
 const SEED = 12;
 const CLOTHIERS = 4;
@@ -69,7 +69,7 @@ function france(s: GameState, which: 0 | 1, home: number): Answer[] {
 export const QUESTIONS: readonly Put[] = [
   // ---- 2. Empty Tofts. ----
   {
-    id: 'tofts', chapter: 2, at: on(1362, 0), when: s => lyingEmpty(s).length > 0,
+    id: 'tofts', chapter: 2, at: on(1362, 0), when: s => lyingEmpty(s).length > 0 && (s.silver >= TOFT * 2 || s.tick >= on(1364, 3)),
     title: s => (lyingEmpty(s).length > 1 ? 'Land for the asking' : `${lyingEmpty(s)[0].name} lies empty`),
     text: s => `The people of ${lyingEmpty(s).map(x => x.name).join(' and ')} are dead, or gone where wages are better, and rushes grow in the ploughland. Your overlord’s steward would sooner have a fine from you than nettles from them. What will you take up?`,
     choices: s => {

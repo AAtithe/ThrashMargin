@@ -102,7 +102,7 @@ export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).mano
 // Ponsonby.
 
 /** What Ponsonby costs in all, by difficulty. */
-export const PONSONBY: Record<Difficulty, number> = { gentle: 4800, fair: 6000, hard: 7200 };
+export const PONSONBY: Record<Difficulty, number> = { gentle: 4320, fair: 4800, hard: 5280 };
 export const EARNEST = 480;
 export const DEARER = 720;
 /** Its number, from the opening of the third chapter, or -1: nobody else may have it while it is kept for you. */
@@ -169,7 +169,7 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'kept', text: 'Keep 6 indentured men', at: s => [Math.min(6, s.guard?.kept?.men ?? 0), 6] },
     { id: 'bows', text: 'Bring your archers to a practice of 50', at: s => [Math.min(50, s.guard?.practice ?? 0), 50] },
     { id: 'two', text: 'Stand at 50 with both Gloucester and Lord Stanley', at: s => [Math.min(50, lordOf(s, 'gloucester')?.favour ?? 0, lordOf(s, 'stanley')?.favour ?? 0), 50] },
-    { id: 'purse', text: 'Have £20 in the strongbox', at: s => [Math.min(4800, s.silver), 4800] },
+    { id: 'purse', text: 'Have £10 in the strongbox', at: s => [Math.min(2400, s.silver), 2400] },
     { id: 'homes', text: 'Bring the dale to 110 households', at: homes(110) },
   ],
 ];
@@ -212,7 +212,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => (n >= w ? `Ponsonby is bought and paid for: ${money(w)}.` : `You had ${money(n)} toward the ${money(w)} that Ponsonby cost, and it was not bought.`),
   },
   {
-    want: { gentle: 4800, fair: 7200, hard: 9600 }, at: sold, held: (n, w) => n * 2 >= w,
+    want: { gentle: 2400, fair: 2880, hard: 3360 }, at: sold, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Sell ${money(w)} of goods by Lady Day, ${y}`,
     told: (n, w) => `You sold ${money(n)} of goods in eight years, against the ${money(w)} you set out to sell.`,
   },
@@ -228,7 +228,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 24, fair: 32, hard: 42 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 60, fair: 80, hard: 100 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },
