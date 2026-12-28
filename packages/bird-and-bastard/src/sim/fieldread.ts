@@ -1,8 +1,8 @@
 /** What the screens and the picture ask of a field. Nothing here changes it. */
 import { heightAt } from './fields';
-import { FILE, RANK, bodyAt, gap, planOf, ranksOf } from './fieldbody';
+import { FILE, RANK, bodyAt, planOf, ranksOf } from './fieldbody';
 import { FLIGHT, LOOSE, RELEASE, calledOf, captainBy, foesTouching, mark, shoots, up } from './fieldfight';
-import { BLOWN, foeOf, meant, rangeOf } from './fieldstep';
+import { BLOWN, foeOf, meant, rangeOf, shotTo } from './fieldstep';
 import type { Company, Field, FieldSide } from './types';
 
 export { captainBy };
@@ -41,10 +41,9 @@ export const windOf = (c: Company): string => (c.wind >= 70 ? 'fresh' : c.wind >
 /** Whom a company can hurt as it stands: whoever it is at blows with, and whoever it can shoot at. */
 export function inReach(f: Field, c: Company): number[] {
   if (!up(c)) return [];
-  const B = bodyAt(c);
   const at = foesTouching(f, c, 44);
   if (at.length || !shoots(c) || !c.shafts) return at.map(o => o.id);
-  return foesTouching(f, c, 4000).filter(o => o.state !== 'fight' && gap(B, bodyAt(o)) <= rangeOf(f, c, o)).map(o => o.id);
+  return foesTouching(f, c, 4000).filter(o => o.state !== 'fight' && shotTo(c, bodyAt(o)) <= rangeOf(f, c, o)).map(o => o.id);
 }
 /** How far a company shoots from where it stands on the level, in tenths of a pace, or 0. */
 export const reachOf = (f: Field, c: Company): number => (shoots(c) ? rangeOf(f, c, c) : 0);

@@ -197,6 +197,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       const m = f.marks;
       check(m.vans > 0 && m.charge > m.vans && m.joined > 0 && m.turn > m.charge && m.turn < TICKS_MOST, `and by its hours: ${plan} ${i}`);
       check(captain('north').alive && f.companies.every(c => !['north', 'lathom'].includes(f.parties[c.party].key) || c.men === c.began), `Northumberland and Lord Stanley strike no blow and take none: ${i}`);
+      check(['oxford', 'william', 'lathom'].every(k => captain(k).alive), `nor does anybody fall who lived through it: ${i}`);
       if (m.norfolk) { both++; if (m.norfolk < m.charge) norfolkFirst++; }
     }
     if (deep && parts === 1) check(norfolkFirst > 0 && norfolkFirst < both, `Norfolk falls before the king rides, or after (${norfolkFirst} of ${both})`);
