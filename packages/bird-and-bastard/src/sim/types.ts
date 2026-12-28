@@ -387,7 +387,7 @@ export interface Lord {
   deeds: Deed[];
 }
 export interface Saga {
-  /** 1 to 7. Its dates, aims and events are in chapters.ts. */
+  /** 1 to 8. Its dates, aims and events are in chapters.ts. */
   chapter: number;
   ask: Ask | null;
   /** Every answer given, oldest first: [ask, choice]. */
@@ -403,6 +403,10 @@ export interface Saga {
   done: boolean;
   /** How the story ended, once it has (bosworth.ts). Left out until then. */
   ending?: Ending;
+  /** Your companies on one of the smaller fields. Left out when there is no such field. */
+  host?: Own[];
+  /** Men on their way home from a field or the road, party by party. Left out when nobody is. */
+  homeward?: Homeward[];
 }
 
 export type School = 'land' | 'law' | 'arms';
@@ -607,15 +611,38 @@ export interface Own {
   /** The building nearest to where its road leaves your land. */
   gate: number;
 }
+/** So many men walking home, and what they bring with them. Each load here is out of the stores and in nobody's until they come. */
+export interface Homeward {
+  /** The tick they are home. */
+  at: number;
+  /** Which field they are from, or 'road' for men who left it. */
+  of: FieldId | 'road';
+  /** [cottage, men]. */
+  from: [number, number][];
+  /** Indentured men, who are of no cottage. */
+  kept: number;
+  arms: number;
+  timber: number;
+  bread: number;
+  ponies: number;
+  /** How many are not coming: they are told of when the rest are home. */
+  lost: number;
+}
 export type Pace = 'easy' | 'steady' | 'hard';
 export interface March {
-  /** 0 before the first day is walked, 6 when they have come. */
+  /** Stages walked: 0 before the first, 6 when they have come. A stage is a page, and two days of the road. */
   day: number;
   /** Miles still to go. */
   miles: number;
   companies: Own[];
+  /** Loads of it left, on the ponies. */
   bread: number;
+  /** Beasts with them: those that are ridden, and those that carry. */
   ponies: number;
+  /** Half bread is given out from here on. */
+  half: boolean;
+  /** Men who have gone home from the road. */
+  strayed: number;
   /** 0 to 100 each. */
   feet: number;
   heart: number;
@@ -635,6 +662,9 @@ export interface Ending {
   /** Men killed on the field, and those who went home from the road. */
   dead: number;
   strayed: number;
+  /** What came of it: pence given, or taken when below nought, and the manors granted or forfeited. 0 and none until the men are home and it is known. */
+  pence: number;
+  land: number[];
 }
 
 /** How a man is armed. Billmen hold, archers break a line before it meets, horse are quick and ride down whoever runs. */

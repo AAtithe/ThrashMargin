@@ -21,7 +21,7 @@ import {
 import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
-import { CHAPTERS, chapterTick, copySaga, judge, reached, tickOf } from './chapters';
+import { CHAPTERS, chapterTick, closesAt, copySaga, endOf, judge, reached } from './chapters';
 import { copyField } from './battle';
 import { away, copyMarch } from './bosworth';
 import { copyFamily, familyYear, headGives } from './family';
@@ -579,12 +579,12 @@ function endCheck(s: GameState): void {
   if (s.saga) {
     const g = s.saga;
     const c = CHAPTERS[g.chapter - 1];
-    if (g.done || s.tick < tickOf(c.to)) return;
+    if (g.done || s.tick < endOf(c)) return;
     s.status = 'ended';
     s.result = judge(s);
     g.past.push({ chapter: c.no, result: s.result, tick: s.tick, households: households(s), silver: s.silver, manors: s.holds?.length ?? 0, met: s.chapter.met.slice(), reached: reached(s) });
     if (c.no === CHAPTERS.length) g.done = true;
-    tell(s, `Lady Day, ${c.to}. ${c.title}: the chapter closes.`, 'good');
+    tell(s, `${closesAt(c)}. ${c.title}: the chapter closes.`, 'good');
     return;
   }
   if (s.setup.mode === 'story' && s.result === null && s.tick >= CHAPTER_END) {

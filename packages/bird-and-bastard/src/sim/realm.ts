@@ -18,6 +18,7 @@ import { askedOnce, chapterCourt, landMoves, landOpen, landSoon, lawSits, promis
 import { LORDS, courts, lordName, wordInCourt } from './lords';
 import { WAR_FROM, WAR_LOOK, newWar } from './warrules';
 import { abroad, afield, callOff, landPasses, warTurn } from './warfare';
+import { reckoning } from './bosworth';
 import { seedFromString } from './rng';
 import { MARRIES, headGives, joinHouses, matchOf, nextMatch } from './family';
 import { draft, foodInStore, run, tell, waits } from './tick';
@@ -518,6 +519,7 @@ function court(s: GameState): void {
     }
   });
   wallsClose(s);
+  reckoning(s);
   if (s.tick % SEASON !== 0) return;
   chapterCourt(s, seasonOf(s.tick) === 2);
   hear(s);
