@@ -77,6 +77,8 @@ function aimTurn(s: GameState): GameState {
   // Barley past what the maltster wants is silver, and so is hay past the winter's.
   if (s.trade.barley.sell !== 16) order({ type: 'TRADE', good: 'barley', sell: 16, buy: 0 });
   if (s.trade.hay.sell !== 40) order({ type: 'TRADE', good: 'hay', sell: 40, buy: 0 });
+  // More corn than two years' bread is no use to anybody: half the ploughs stand until the stones have caught up, and their hands with them.
+  if (inStore(s, 'oats') > homesIn(s) * 3) for (const [k, b] of s.buildings.filter(x => x.kind === 'farm' && x.up).entries()) if (k % 2 && b.on) order({ type: 'WORK', id: b.id, on: false });
   const hay = inStore(s, 'hay') > homesIn(s) + 20;
   if (hay) for (const b of s.buildings) if (b.kind === 'meadow' && b.up && b.on) order({ type: 'WORK', id: b.id, on: false });
   if (no === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s))) {
