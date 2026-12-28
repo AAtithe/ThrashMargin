@@ -7,7 +7,8 @@ import { Button } from '../lib/Kit';
 import { EATS, MARCH_DAYS, PACES, endingOf, endingText, ENDINGS, musterForecast, musterOf, roadOf, type Muster } from '../sim/bosworth';
 import { LEAST, OWN_ARMS, sentRefusal, type OwnArm, type Sent } from '../sim/host';
 import { manorsOf } from '../sim/land';
-import type { GameAction, GameState, Own, Pace } from '../sim/types';
+import { alarms } from '../sim/war';
+import type { GameAction, GameState, Own, Pace, Posture } from '../sim/types';
 
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
 const keyOf = (r: { manor: number; arm: OwnArm }) => `${r.manor}/${r.arm}`;
@@ -44,6 +45,12 @@ function everybody(s: GameState, m: Muster): Sent[] {
   return list;
 }
 
+/** What is done about raiders when nobody gives an order: the Guard's standing order, as it bears on men who are going away. */
+const STANDING: Record<Posture, string> = {
+  hide: 'Your standing order is to shut up in the tower.',
+  stand: 'Your standing order is to call up men and meet them, if enough can be found and armed.',
+  none: 'Your standing order is to do nothing, and let them take what they like.',
+};
 export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a: GameAction) => boolean | void; fold: () => void }) {
   const m = useMemo(() => musterOf(s), [s.tick, s.orders]); // eslint-disable-line react-hooks/exhaustive-deps
   const [send, setSend] = useState<Record<string, number>>({});
@@ -55,6 +62,8 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
   const f = men ? musterForecast(s, list) : null;
   const no = men ? sentRefusal(s, list) : null;
   const choose = (l: readonly Sent[]) => { setSure(false); setSend(Object.fromEntries(l.map(x => [keyOf(x), x.men]))); };
+  /** Raiders who will be here while the men are not. */
+  const door = alarms(s).find(a => a.band.against === 0 && a.band.stage !== 'home') ?? null;
   const go = () => { if (!men && !sure) { setSure(true); return; } act({ type: 'MUSTER', send: men ? list : null }); };
   /** The most a counter goes to: what the township has left, and what there is to arm them with. */
   const most = (p: Place, r: Place['arms'][number]) => { const now = send[keyOf(r)] ?? 0; const here = list.filter(x => x.manor === p.id && x.arm !== 'arms').reduce((n, x) => n + x.men, 0); return r.arm === 'arms' ? r.most : Math.max(now, Math.min(r.most, now + p.men - here, now + m.most[r.arm] - total(list, r.arm), now + m.men - (men - total(list, 'arms')))); };
@@ -63,6 +72,11 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
       <section ref={box} className="bb-paper bb-leaf bb-muster" role="dialog" aria-modal="true" aria-labelledby="muster-title" data-testid="muster">
         <h2 id="muster-title">Who is to go?</h2>
         <div className="bb-prose">{paragraphs(m.says)}</div>
+        {door && (
+          <div className="bb-muster-door" data-testid="muster-door">
+            <p><b>{upper(door.who)}, about {door.about}, {door.ticks > 0 ? `are on their way to ${door.toward}` : `are at ${door.toward}`}.</b> The dale goes on while you are away, and nobody waits for you to come back and tell them what to do. {STANDING[s.guard!.posture]} Whoever you send south is not here to help.</p>
+          </div>
+        )}
         <div className="bb-muster-all">
           <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button><Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
           <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'The harvest keeps every hand.' : no ? <span data-tone="bad">{no}</span> : f!.loads ? <>If they are not home by harvest it loses <b>{many(f!.loads, 'load')}</b>.</> : 'The harvest would not miss them.'}</p>

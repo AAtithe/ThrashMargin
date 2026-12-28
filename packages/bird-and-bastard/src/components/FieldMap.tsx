@@ -17,6 +17,8 @@ export interface FieldMapHandle {
   view(): { x: number; y: number; w: number; h: number } | null;
   /** So much of the field that these are all in sight. */
   fit(of: readonly Company[]): void;
+  /** Where a place shows, in pixels of the canvas, and what of the canvas nothing lies over: left, top, right and foot. */
+  where(x: number, y: number): { at: [number, number]; clear: [number, number, number, number] } | null;
 }
 const NEAREST = 9;
 const SLIP = 6;
@@ -28,8 +30,6 @@ const FieldMap = forwardRef<FieldMapHandle, {
   /** The tick with its fraction. */
   /** Where an order given there would lead, for whoever is chosen: drawn while a mouse or the mark is over it. */
   lead: (at: { x: number; y: number }, hit: Company | null) => FieldShown['lead'];
-  /** Companies on the move that are to be kept in sight, unless a hand has been on the map lately. */
-  follow: readonly number[];
   clock: () => number;
   still: boolean;
   /** Pixels of it covered along each edge, as things stand. */
@@ -39,18 +39,16 @@ const FieldMap = forwardRef<FieldMapHandle, {
   onTap: (at: { x: number; y: number }, hit: Company | null, more: boolean) => void;
   /** What the mark or the pointer is over. */
   onHover: (hit: Company | null) => void;
-}>(function FieldMap({ field, shown, lead, follow, marker, clock, still, covered, onTap, onHover }, handle) {
+}>(function FieldMap({ field, shown, lead, marker, clock, still, covered, onTap, onHover }, handle) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cross = useRef<HTMLDivElement>(null);
   const spot = useRef<HTMLDivElement>(null);
   const picture = useRef<FieldPicture | null>(null);
   const cam = useRef<Cam>({ x: 0, y: 0, z: 2, set: false });
   const keyed = useRef(false);
-  /** When a hand was last on the map. */
-  const handled = useRef(-1e9);
   const trip = useRef<{ x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; at: number } | null>(null);
-  const live = useRef({ field, shown, lead, follow, marker, clock, still, covered, onTap, onHover });
-  live.current = { field, shown, lead, follow, marker, clock, still, covered, onTap, onHover };
+  const live = useRef({ field, shown, lead, marker, clock, still, covered, onTap, onHover });
+  live.current = { field, shown, lead, marker, clock, still, covered, onTap, onHover };
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean; pinch: number; mx: number; my: number } | null>(null);
   const over = useRef<number | null>(null);
@@ -105,6 +103,15 @@ const FieldMap = forwardRef<FieldMapHandle, {
     focus: () => canvas.current?.focus({ preventScroll: true }),
     view: () => { const c = canvas.current; const v = cam.current; return c && v.set ? { x: v.x, y: v.y, w: c.clientWidth / v.z, h: c.clientHeight / v.z } : null; },
     fit,
+    where: (x0, y0) => {
+      const c = canvas.current;
+      const p = picture.current;
+      const v = cam.current;
+      if (!c || !p || !v.set) return null;
+      const { x, y } = p.shows(x0, y0);
+      const { top, foot, left, right } = live.current.covered();
+      return { at: [(x / 10 - v.x) * v.z, (y / 10 - v.y) * v.z], clear: [left, top, c.clientWidth - right, c.clientHeight - foot] };
+    },
   }));
 
   useEffect(() => {
@@ -140,17 +147,6 @@ const FieldMap = forwardRef<FieldMapHandle, {
         Object.assign(cam.current, { x: j.x0 + (j.x1 - j.x0) * e, y: j.y0 + (j.y1 - j.y0) * e, z: j.z0 + (j.z1 - j.z0) * e });
         if (k >= 1) trip.current = null;
       }
-      if (l.follow.length && !j && !drag.current && !keyed.current && now - handled.current > 5000) {
-        // Those who have gone out of the middle of what is seen are brought back to it, one step at a time and not every frame.
-        const who = l.field.companies.filter(x => l.follow.includes(x.id) && x.state !== 'stand' && x.state !== 'loose');
-        if (who.length) {
-          const at = p.shows(who.reduce((n, x) => n + x.x, 0) / who.length, who.reduce((n, x) => n + x.y, 0) / who.length);
-          const { top, foot, left, right } = l.covered();
-          const [mx, my] = middle();
-          const [px, py] = [(at.x / 10 - cam.current.x) * cam.current.z, (at.y / 10 - cam.current.y) * cam.current.z];
-          if (Math.abs(px - mx) > (w - left - right) * 0.3 || Math.abs(py - my) > (h - top - foot) * 0.3) go(at.x / 10 - mx / cam.current.z, at.y / 10 - my / cam.current.z);
-        }
-      }
       if (cross.current) {
         const on = keyed.current && document.activeElement === c;
         cross.current.style.visibility = on ? 'visible' : 'hidden';
@@ -178,7 +174,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
       work = performance.now() - began;
     };
     raf = requestAnimationFrame(frame);
-    const wheel = (e: WheelEvent) => { e.preventDefault(); handled.current = performance.now(); const r = c.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); const r = c.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); };
     c.addEventListener('wheel', wheel, { passive: false });
     const restored = () => p.afresh();
     c.addEventListener('contextrestored', restored);
@@ -189,7 +185,6 @@ const FieldMap = forwardRef<FieldMapHandle, {
 
   const local = (e: { clientX: number; clientY: number }): [number, number] => { const r = canvas.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const down = (e: React.PointerEvent) => {
-    handled.current = performance.now();
     keyed.current = false;
     trip.current = null;
     canvas.current!.setPointerCapture(e.pointerId);
@@ -218,8 +213,6 @@ const FieldMap = forwardRef<FieldMapHandle, {
     fingers.current.delete(e.pointerId);
     const d = drag.current;
     drag.current = null;
-    // A tap is an order, and whoever has it may go out of sight; a drag is somebody looking at something.
-    handled.current = d?.moved ? performance.now() : -1e9;
     const [left] = fingers.current.values();
     if (left) { drag.current = { x: left.x, y: left.y, cx: cam.current.x, cy: cam.current.y, moved: true, pinch: 0, mx: 0, my: 0 }; return; }
     if (e.type === 'pointercancel' || !d || d.moved) return;

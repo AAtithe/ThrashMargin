@@ -6,9 +6,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FieldTour, type FieldTourView } from './FieldTour';
 import FieldMap, { type FieldMapHandle } from './FieldMap';
+import { NewsBar, NewsList, Pointers } from './FieldNews';
 import { useDialog } from './dialog';
+import { NARROW, useNarrow } from '../hooks/useNarrow';
 import { ableTo, abreast, near, nearestFoe } from './fieldorders';
-import { FieldArmIcon, armMen, armName, doing, foeOf, mineOf, shortName, spoken, standing } from './fieldwords';
+import { FieldArmIcon, armMen, armName, doing, foeOf, mineOf, spoken, standing } from './fieldwords';
 import { FieldChart, FieldRadar } from './FieldChart';
 import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
@@ -25,7 +27,7 @@ import type { Company, CompanyOrder, Field, FieldSide, GameAction, GameState } f
 
 const FAST = 3;
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
-type Sheet = 'brief' | 'cause' | 'counsel' | 'hand' | null;
+type Sheet = 'brief' | 'news' | 'cause' | 'counsel' | 'hand' | null;
 
 export default function FieldScreen({ state, dispatch, leave, saveError, tools }: { state: GameState; dispatch: (a: GameAction) => void; leave: () => void; saveError: string | null; tools?: ReactNode }) {
   const f = state.field!;
@@ -38,6 +40,8 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   const [fast, setFast] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(f.tick === 0 ? 'brief' : null);
   const [told, setTold] = useState({ text: '', n: 0 });
+  const narrow = useNarrow();
+  const [more, setMore] = useState(false);
   const map = useRef<FieldMapHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const wide = useRef(false);
@@ -90,6 +94,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     return () => window.clearTimeout(t);
   }, [told]);
 
+  const news = f.said[f.said.length - 1];
   const mine = mineOf(f);
   const able = ableTo(f, chosen);
   // Whoever has broken or fallen is not chosen any longer.
@@ -176,10 +181,6 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     return () => window.removeEventListener('keydown', key);
   });
 
-  /** Run or stop the clock. While the lesson holds it, it says so and waits. */
-  const go = (on: boolean, quick = fast) => { if (on && lesson.held) { tell('The clock waits for the lesson.'); return; } setRun(on); setFast(quick); };
-  useEffect(() => { if (lesson.held) setRun(false); }, [lesson.held]);
-  useEffect(() => { if (lesson.look && lesson.spot) map.current?.look(lesson.spot.x, lesson.spot.y); }, [lesson.look]); // eslint-disable-line react-hooks/exhaustive-deps
   // How tall the foot is, for whatever stands on it (styles.css).
   useEffect(() => {
     const el = root.current?.querySelector<HTMLElement>('.bb-field-foot');
@@ -188,23 +189,50 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  /** Run or stop the clock. While the lesson holds it, it says so and waits. */
+  const go = (on: boolean, quick = fast) => { if (on && lesson.held) { tell('The clock waits for the lesson.'); return; } setRun(on); setFast(quick); };
+  useEffect(() => { if (lesson.held) setRun(false); }, [lesson.held]);
+  useEffect(() => { if (lesson.look && lesson.spot) map.current?.look(lesson.spot.x, lesson.spot.y); }, [lesson.look]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** What of the ground lies under other things, for the picture and the view. */
   const covered = useCallback(() => {
-    const el = root.current;
-    const narrow = window.matchMedia('(max-width: 900px), (max-height: 480px)').matches;
+    const size = (q: string, k: 'offsetHeight' | 'offsetWidth') => root.current?.querySelector<HTMLElement>(q)?.[k] ?? 0;
+    const small = window.matchMedia(NARROW).matches;
     const side = window.matchMedia('(max-height: 480px) and (orientation: landscape)').matches;
-    const size = (q: string, k: 'offsetHeight' | 'offsetWidth') => el?.querySelector<HTMLElement>(q)?.[k] ?? 0;
     const card = '.bb-field-lesson, .bb-field-offer';
-    if (side) return { top: 6, foot: size('.bb-field-strip', 'offsetHeight') + 12, left: size(card, 'offsetWidth'), right: size('.bb-field-orders', 'offsetWidth') + 12 };
-    return { top: (narrow ? 34 + size(card, 'offsetHeight') : 46), foot: size('.bb-field-foot', 'offsetHeight') + 6, left: 0, right: narrow ? 0 : 70 };
+    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side ? size(card, 'offsetWidth') : 0, right: small ? 0 : 62 };
   }, []);
-  const news = f.said[f.said.length - 1];
+  // Whoever is chosen from the cards or by a key is brought into the clear, once, and nothing moves the view while an order is being given.
+  const one = able.length === 1 ? able[0] : null;
+  useEffect(() => {
+    if (!one || lesson.spot) return;
+    const raf = window.requestAnimationFrame(() => {
+      const w = map.current?.where(one.x, one.y);
+      if (w && (w.at[0] < w.clear[0] + 20 || w.at[0] > w.clear[2] - 20 || w.at[1] < w.clear[1] + 30 || w.at[1] > w.clear[3] - 20)) map.current?.look(one.x, one.y);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [one?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const hover = over === null ? null : f.companies.find(c => c.id === over && c.party !== 0) ?? null;
-  const hint = f.handed ? null
-    : aim ? aim === 'charge' ? 'Charge whom? Tap one of the enemy, or press again for the nearest. Tap ground, and they go there at a run.' : 'At whom? Tap one of the enemy, or press again for the nearest.'
-      : hover ? null : !chosen.length ? 'Tap a company of yours.' : able.length === 1 && whyNot(f, able[0]) ? whyNot(f, able[0]) : 'Now tap where to go, or one of the enemy.';
   const men = (test: (c: Company) => boolean) => f.companies.filter(c => standing(c) && c.state !== 'rout' && test(c)).reduce((n, c) => n + c.men, 0);
   const yours = men(c => c.party === 0);
   const bosworth = f.id === 'bosworth';
+  const why = one && whyNot(f, one);
+  /** One line, and the most pressing of what there is to say in it. */
+  const line: ReactNode = told.text ? told.text
+    : f.handed || won ? null
+      : aim ? (aim === 'charge' ? 'Charge whom? Tap one of the enemy, or press again for the nearest. Tap ground, and they go there at a run.' : 'At whom? Tap one of the enemy, or press again for the nearest.')
+        : hover ? <>{hover.name}, {f.parties[hover.party].name}. {armMen(hover.arm, hover.men)}, {heartOf(hover)}. {doing(f, hover).text}</>
+          : !chosen.length ? (narrow ? 'Tap a company, on the field or below.' : 'Tap a company of yours.')
+            : why ? why
+              : narrow && one ? <span className="bb-field-one"><b>{one.men}</b> of {one.began}. Heart <i data-low={one.heart < 30 ? '' : undefined}><i style={{ width: `${one.heart}%` }} /></i> Wind <i data-wind="" data-low={one.wind < 20 ? '' : undefined}><i style={{ width: `${one.wind}%` }} /></i> {doing(f, one).text}</span>
+                : 'Now tap where to go, or one of the enemy.';
+  const wholes = (
+    <>
+      <Button size="small" onClick={() => { all(); setMore(false); }} data-testid="field-all" title="A">All</Button>
+      <Button size="small" aria-pressed={several} onClick={() => { setSeveral(x => !x); setMore(false); }} data-testid="field-several" title="Choose more than one. On a keyboard, hold Shift">Several</Button>
+    </>
+  );
+  const hand = <Button size="small" onClick={() => { setSheet('hand'); setMore(false); }} disabled={won} data-testid="field-hand" title="Leave the rest of it to your captain">Hand over</Button>;
 
   return (
     <div ref={root} className="bb-game bb-field" data-testid="field" data-aiming={aim ? '' : undefined} data-running={going ? '' : undefined}>
@@ -220,23 +248,17 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
           ))}
         </div>
       </header>
+      {/* What happens is told over the field and not on it: there is always somebody under a message that is laid on the ground. */}
+      <NewsBar f={f} map={map} open={() => setSheet('news')} />
       <div className="bb-field-ground">
-        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null, reach }} lead={lead} follow={going && !f.handed ? able.map(c => c.id) : []} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
-        <FieldRadar f={f} map={map} />
-        {bosworth && <Hours f={f} />}
-        <div className="bb-field-words">
-        {(hint || hover || told.text) && <p className="bb-field-hint bb-oak" data-testid="field-hint" aria-hidden="true">{told.text || (hover ? <>{hover.name}, {f.parties[hover.party].name}. {armMen(hover.arm, hover.men)}, {heartOf(hover)}. {doing(f, hover).text}</> : hint)}</p>}
-        {f.said.length > 0 && (
-          <ol className="bb-field-said" aria-label="What has happened" data-testid="field-said">
-            {f.said.slice(-4).map((x, i, l) => <li key={`${x.t}/${x.text}`} data-tone={x.tone} data-old={i < l.length - 2 ? '' : undefined}>{x.text}</li>)}
-          </ol>
-        )}
-        </div>
+        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null, reach }} lead={lead} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
+        <Pointers f={f} map={map} />
         <div className="bb-group bb-zoom bb-oak bb-field-zoom">
-          <Button aria-label="Zoom in" onClick={() => map.current?.zoom(1.35)}>+</Button>
-          <Button aria-label="Zoom out" onClick={() => map.current?.zoom(1 / 1.35)}>−</Button>
-          <Button aria-label="Show everybody, or all of yours" title="Show everybody. Again, and it shows all of yours" onClick={() => { wide.current = !wide.current; map.current?.fit(wide.current ? f.companies.filter(standing) : mine.filter(standing)); }}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></Button>
+          {!narrow && <Button aria-label="Zoom in" onClick={() => map.current?.zoom(1.35)}>+</Button>}
+          {!narrow && <Button aria-label="Zoom out" onClick={() => map.current?.zoom(1 / 1.35)}>−</Button>}
+          <Button aria-label="Show everybody, or all of yours" title="Show everybody. Again, and it shows all of yours" data-testid="field-fit" onClick={() => { wide.current = !wide.current; map.current?.fit(wide.current ? f.companies.filter(standing) : mine.filter(standing)); }}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></Button>
         </div>
+        <FieldRadar f={f} map={map} />
         {bosworth && !f.handed && !won && (
           <div className="bb-field-side bb-oak" data-testid="field-side">
             <Button size="small" onClick={() => setSheet('cause')} data-testid="field-cause">{causeWord(f)}</Button>
@@ -244,23 +266,27 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
           </div>
         )}
         <div className="bb-field-foot">
-          {f.handed ? <p className="bb-field-handed bb-oak">Your captain gives the orders now. You can watch, or let it run fast.{!won && <Button size="small" tone="primary" onClick={() => finish(latest.current, dispatch)} data-testid="field-finish">Go to the end</Button>}</p> : (
-            <div className="bb-field-orders bb-oak" role="group" aria-label="Orders to whoever is chosen" data-testid="field-orders">
-              <Button size="small" onClick={all} data-testid="field-all" title="A">All</Button>
-              <Button size="small" aria-pressed={several} onClick={() => setSeveral(x => !x)} data-testid="field-several" title="Choose more than one. On a keyboard, hold Shift">Several</Button>
-              <i aria-hidden="true" />
-              <Button size="small" disabled={!able.length} onClick={() => each({ do: 'hold' }, 'hold')} data-testid="field-hold" title="Stand where they are (H)">Hold</Button>
-              <Button size="small" disabled={!able.length} aria-pressed={aim === 'at'} onClick={() => press('at')} data-testid="field-at" title="Archers shoot, and anybody else goes at them at a walk (L)">{able.some(c => c.arm === 'bow') ? 'Loose' : 'Go at'}</Button>
-              <Button size="small" disabled={!able.length} aria-pressed={aim === 'charge'} onClick={() => press('charge')} data-testid="field-charge" title="At a run, at one of the enemy or to a place. It costs wind (C)">Charge</Button>
-              <Button size="small" disabled={!able.length} onClick={() => each({ do: 'back' }, 'fall back')} data-testid="field-back" title="Back toward your own edge, facing them. Told again when they can go no farther, they leave the field (B)">Fall back</Button>
-              <Button size="small" disabled={!able.length} onClick={reserve} data-testid="field-reserve" title={held ? 'Send them at the nearest of the enemy (R)' : 'Keep them out of it until you send them (R)'}>{held ? 'Commit' : 'Reserve'}</Button>
-              <i aria-hidden="true" />
-              <Button size="small" onClick={() => setSheet('hand')} disabled={won} data-testid="field-hand" title="Leave the rest of it to your captain">Hand over</Button>
-            </div>
-          )}
-          <ul className="bb-field-strip" aria-label="Your companies" data-testid="field-strip">
-            {mine.map((c, i) => <li key={c.id}><CompanyCard f={f} c={c} n={i + 1} on={chosen.includes(c.id)} press={more => { if (f.handed || won || !standing(c)) map.current?.look(c.x, c.y); else choose(c.id, several || more); }} /></li>)}
-          </ul>
+          {f.handed ? <p className="bb-field-handed bb-oak">Your captain gives the orders now.{!won && <Button size="small" tone="primary" onClick={() => finish(latest.current, dispatch)} data-testid="field-finish">Go to the end</Button>}</p> : <>
+            {line && <p className="bb-field-hint bb-oak" data-testid="field-hint" data-bad={!told.text && why ? '' : undefined} aria-hidden="true">{line}</p>}
+            {(!narrow || able.length > 0) && (
+              <div className="bb-field-orders bb-oak" role="group" aria-label="Orders to whoever is chosen" data-testid="field-orders">
+                {!narrow && <>{wholes}<i aria-hidden="true" /></>}
+                <Button size="small" disabled={!able.length} onClick={() => each({ do: 'hold' }, 'hold')} data-testid="field-hold" title="Stand where they are (H)">Hold</Button>
+                <Button size="small" disabled={!able.length} aria-pressed={aim === 'at'} onClick={() => press('at')} data-testid="field-at" title="Archers shoot, and anybody else goes at them at a walk (L)">{able.some(c => c.arm === 'bow') ? 'Loose' : 'Go at'}</Button>
+                <Button size="small" disabled={!able.length} aria-pressed={aim === 'charge'} onClick={() => press('charge')} data-testid="field-charge" title="At a run, at one of the enemy or to a place. It costs wind (C)">Charge</Button>
+                <Button size="small" disabled={!able.length} onClick={() => each({ do: 'back' }, 'fall back')} data-testid="field-back" title="Back toward your own edge, facing them. Told again when they can go no farther, they leave the field (B)">{narrow ? 'Back' : 'Fall back'}</Button>
+                <Button size="small" disabled={!able.length} onClick={reserve} data-testid="field-reserve" title={held ? 'Send them at the nearest of the enemy (R)' : 'Keep them out of it until you send them (R)'}>{held ? 'Commit' : 'Reserve'}</Button>
+                {!narrow && <><i aria-hidden="true" />{hand}</>}
+              </div>
+            )}
+          </>}
+          <div className="bb-field-cards">
+            <ul className="bb-field-strip" aria-label="Your companies" data-testid="field-strip">
+              {mine.map((c, i) => <li key={c.id}><CompanyCard f={f} c={c} n={i + 1} line={narrow} on={chosen.includes(c.id)} press={also => { if (f.handed || won || !standing(c)) map.current?.look(c.x, c.y); else choose(c.id, several || also); }} /></li>)}
+            </ul>
+            {narrow && !f.handed && <Button size="small" className="bb-field-more" aria-label="More: choose all or several, or hand it over" aria-expanded={more} onClick={() => setMore(x => !x)} data-testid="field-more"><svg viewBox="0 0 18 4" width="18" height="4" aria-hidden="true" fill="currentColor"><circle cx="2" cy="2" r="2" /><circle cx="9" cy="2" r="2" /><circle cx="16" cy="2" r="2" /></svg></Button>}
+          </div>
+          {narrow && more && !f.handed && <div className="bb-field-menu bb-oak" role="group" aria-label="More">{wholes}{hand}</div>}
         </div>
         {saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
       </div>
@@ -268,6 +294,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       <LiveRegion message={news?.text ?? ''} nonce={f.said.length} politeness="polite" />
       <FieldTour f={f} chosen={chosen} run={run} hidden={!!sheet || won || f.handed} change={setLesson} />
       {sheet === 'brief' && <Brief state={state} close={() => setSheet(null)} again={f.tick > 0} />}
+      {sheet === 'news' && <Ask title="What has happened" testid="field-news-sheet" foot={<Button tone="primary" onClick={() => setSheet(null)} data-testid="news-close">Back to the field</Button>}><NewsList f={f} /></Ask>}
       {sheet === 'hand' && <HandOver f={f} close={() => setSheet(null)} go={end => { dispatch({ type: 'HAND_OVER' }); setSheet(null); setChosen([]); if (end) finish(latest.current, dispatch); else setRun(true); }} />}
       {sheet === 'cause' && <Cause state={state} close={() => setSheet(null)} declare={side => { dispatch({ type: 'FIELD', order: { do: 'cause', side } }); setSheet(null); }} />}
       {sheet === 'counsel' && <Counsel state={state} close={() => setSheet(null)} say={say => { dispatch({ type: 'FIELD', order: { do: 'counsel', say } }); setSheet(null); }} />}
@@ -281,22 +308,18 @@ function finish(s: GameState, dispatch: (a: GameAction) => void): void {
   for (let t = s.field!.tick; t < 7800; t += 600) dispatch({ type: 'FIGHT', ticks: 600 });
 }
 
-const HOURS: [string, string][] = [['cause', 'You declared'], ['vans', 'The vans met'], ['norfolk', 'Norfolk fell'], ['charge', 'The king rode'], ['joined', 'Sir William came in'], ['gone', 'Sir William left'], ['turn', 'It was decided']];
-/** The hours of Bosworth, as they strike. */
-function Hours({ f }: { f: Field }) {
-  const l = HOURS.filter(([k]) => f.marks[k]).sort((a, b) => f.marks[a[0]] - f.marks[b[0]]);
-  return l.length ? <ol className="bb-field-hours bb-oak" aria-label="The hours that have struck" data-testid="field-hours">{l.map(([k, label]) => <li key={k}><b>{clockOf({ ...f, tick: f.marks[k] })}</b> {label}</li>)}</ol> : null;
-}
-
-const CompanyCard = ({ f, c, n, on, press }: { f: Field; c: Company; n: number; on: boolean; press: (more: boolean) => void }) => {
+const CompanyCard = ({ f, c, n, on, line, press }: { f: Field; c: Company; n: number; on: boolean; /** One line high, on a phone. */ line: boolean; press: (also: boolean) => void }) => {
   const d = doing(f, c);
+  const heart = <span className="bb-company-bar" data-low={c.heart < 30 ? '' : undefined}><small>Heart</small><i><i style={{ transform: `scaleX(${c.heart / 100})` }} /></i></span>;
   return (
-    <button type="button" className="bb-company" aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} onClick={e => press(e.shiftKey || e.ctrlKey || e.metaKey)}>
-      <span className="bb-company-top"><FieldArmIcon arm={c.arm} size={20} /><b>{shortName(c)}</b>{n < 11 && <kbd aria-hidden="true">{n % 10}</kbd>}</span>
-      <span className="bb-company-men"><b>{c.men}</b> of {c.began}{c.arm === 'bow' && standing(c) && <em>{c.shafts > 0 ? many(c.shafts, 'volley') : 'no arrows'}</em>}</span>
-      <span className="bb-company-bar" data-low={c.heart < 30 ? '' : undefined}><small>Heart</small><i><i style={{ transform: `scaleX(${c.heart / 100})` }} /></i></span>
-      <span className="bb-company-bar" data-wind="" data-low={c.wind < 20 ? '' : undefined}><small>Wind</small><i><i style={{ transform: `scaleX(${c.wind / 100})` }} /></i></span>
-      <span className="bb-company-doing">{d.text}</span>
+    <button type="button" className="bb-company" data-line={line ? '' : undefined} aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} onClick={e => press(e.shiftKey || e.ctrlKey || e.metaKey)}>
+      <span className="bb-company-top"><FieldArmIcon arm={c.arm} size={20} /><b>{c.name}</b>{line ? <em>{c.men}</em> : n < 11 && <kbd aria-hidden="true">{n % 10}</kbd>}</span>
+      {line ? heart : <>
+        <span className="bb-company-men"><b>{c.men}</b> of {c.began}{c.arm === 'bow' && standing(c) && <em>{c.shafts > 0 ? many(c.shafts, 'volley') : 'no arrows'}</em>}</span>
+        {heart}
+        <span className="bb-company-bar" data-wind="" data-low={c.wind < 20 ? '' : undefined}><small>Wind</small><i><i style={{ transform: `scaleX(${c.wind / 100})` }} /></i></span>
+        <span className="bb-company-doing">{d.text}</span>
+      </>}
     </button>
   );
 };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useNavigate, useParams } from 'react-router-dom';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
 import { SPOILT } from '../hooks/useGameLocal';
+import { NARROW, useNarrow } from '../hooks/useNarrow';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { clearToken, getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
@@ -44,19 +45,6 @@ import { busyHands, totalHands } from '../sim/logistics';
 import { households } from '../sim/tick';
 import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, plagueOf, TICKS_PER_SECOND } from '../sim/rules';
 import type { GameAction, GameState, Kind } from '../sim/types';
-
-/** The narrow screen's layout: the rail along the foot, and the console a sheet over the map. As in styles.css. */
-const NARROW = '(max-width: 900px), (max-height: 480px)';
-function useNarrow(): boolean {
-  const [narrow, set] = useState(() => window.matchMedia(NARROW).matches);
-  useEffect(() => {
-    const q = window.matchMedia(NARROW);
-    const on = () => set(q.matches);
-    q.addEventListener('change', on);
-    return () => q.removeEventListener('change', on);
-  }, []);
-  return narrow;
-}
 
 const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
 

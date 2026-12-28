@@ -45,7 +45,7 @@ const orderOf = (n: Now, id: number) => JSON.stringify(n.f.companies.find(c => c
 export const FIELD_STEPS: Step[] = [
   {
     id: 'yours', title: 'These are yours', manual: true, target: () => '[data-testid="field-strip"]',
-    body: () => <p>A card for each company: how many are standing, their heart, and their wind. Wind goes in running and fighting. When heart goes, they do. Time stands still until you let it run.</p>,
+    body: () => <p>A card for each company: how many are standing, and in what heart. Running and fighting cost them wind as well. When heart goes, they do. Time stands still until you let it run.</p>,
   },
   {
     id: 'choose', title: 'Choose a company', moot: n => only(n, footOf(n.f)), target: n => card(footOf(n.f)), done: n => only(n, footOf(n.f)),
@@ -67,7 +67,7 @@ export const FIELD_STEPS: Step[] = [
     body: n => (n.run ? <p>They are on their way. Stop whenever you want to think. Do it now.</p> : <p>Press Normal, and they will go where they were sent.</p>),
   },
   {
-    id: 'know', title: 'Three things to know', manual: true, target: () => '[data-testid="field-orders"]',
+    id: 'know', title: 'Three things to know', manual: true, target: () => (document.querySelector('[data-testid="field-orders"]') ? '[data-testid="field-orders"]' : '[data-testid="field-strip"]'),
     body: () => (
       <ul className="bb-lines">
         <li>Whoever has had no order stands where he is. Orders can be given while time is stopped.</li>

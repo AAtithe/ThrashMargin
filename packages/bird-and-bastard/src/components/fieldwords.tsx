@@ -21,8 +21,6 @@ export function doing(f: Field, c: Company): { text: string; bad: boolean } {
   const no = c.state === 'fight' ? null : whyNot(f, c);
   return { text: no ?? doingNow(f, c), bad: !!no || c.turned || (c.men <= 0 && c.began > 0) };
 }
-/** A company's name in a small space: a township's second company is its 2. */
-export const shortName = (c: Company) => c.name.replace(/, the (second|third|fourth|fifth)$/, (_, n: string) => ` ${['second', 'third', 'fourth', 'fifth'].indexOf(n) + 2}`);
 /** The whole state of a company in a sentence or two, for whoever cannot see the bars. */
 export function spoken(f: Field, c: Company): string {
   const no = whyNot(f, c);

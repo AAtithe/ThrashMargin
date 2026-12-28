@@ -126,6 +126,8 @@ async function runOne(browser, run) {
     for (let v = 0.24; v < 0.8; v += 0.07) for (let u = 0.3; u < 0.8; u += 0.06) { const [x, y] = [r.width * u, r.height * v]; if (document.elementFromPoint(r.left + x, r.top + y) === c && window.__field.hit(x, y) === null) return [r.left + x, r.top + y]; }
     return null;
   });
+  /** All, Several and Hand over are behind one button on a phone. */
+  const press = async id => { if (!(await page.locator(T(id)).count())) await page.click(T('field-more')); await page.click(T(id)); };
   const clock = () => page.locator(T('field-clock')).innerText();
 
   /** The guided run, step by step. */
@@ -187,8 +189,17 @@ async function runOne(browser, run) {
     let s = await saved();
     if (s.field.mine[0].order.do !== 'go') await fail(`a tap on the ground gave ${JSON.stringify(s.field.mine[0].order)}`);
     await shot('field', T('field'));
+    // How much of the window is left for the field when there is somebody to give orders to.
+    if (run.vp === 'phone') { const left = await page.evaluate(() => (document.querySelector('.bb-field-foot').getBoundingClientRect().top - document.querySelector('.bb-field-news').getBoundingClientRect().bottom) / innerHeight); if (left < 0.55) await fail(`only ${Math.round(left * 100)} in 100 of the window is the field`); }
+    // Dragged away, there is a mark at the edge that leads back; and the small chart leads anywhere.
+    await page.locator(T('field-radar')).click({ position: { x: 6, y: 6 } });
+    await wait(700);
+    const lost = page.locator(T('field-pointer')).first();
+    if (!(await lost.waitFor({ timeout: 2000 }).then(() => true, () => false))) await fail('nothing at the edge says where his men are');
+    else { await shot('edge', T('field')); await lost.click(); await wait(800); const n = await page.locator(`${T('field-pointer')}:not([data-fight])`).count(); if (n) await fail('the mark at the edge does not lead to them'); }
+    await page.keyboard.press('Escape');
     // Several at once, by the button and by the key.
-    await page.click(T('field-all'));
+    await press('field-all');
     if (await page.locator('.bb-company[aria-pressed="true"]').count() !== s.field.mine.length) await fail('All does not choose them all');
     await page.click(T('field-reserve'));
     await wait(300);
@@ -198,10 +209,11 @@ async function runOne(browser, run) {
     await wait(300);
     s = await saved();
     if (!s.field.mine.every(c => c.order.do === 'hold')) await fail('H does not hold them');
-    await page.click(T('field-several'));
-    await page.click(T('field-several'));
+    await press('field-several');
+    await press('field-several');
     await page.keyboard.press('Escape');
     if (await page.locator('.bb-company[aria-pressed="true"]').count()) await fail('Escape chooses nobody');
+    await page.keyboard.press('Escape');
     // It runs and it stops.
     const was = s.field.tick;
     await page.click(T('field-fast'));
@@ -219,7 +231,7 @@ async function runOne(browser, run) {
     if (await page.locator(T('field-stop')).getAttribute('aria-pressed') !== 'true') await fail('nobody is looking, and it goes on');
   };
   const handOver = async () => {
-    await page.click(T('field-hand'));
+    await press('field-hand');
     await expect('field-hand-sheet', ['hand-end', 'hand-watch']);
     await page.click(T('hand-end'));
     await expect('field-reckoned', ['field-leave']);
@@ -262,6 +274,7 @@ async function runOne(browser, run) {
       await page.click(T('alarm-told'), { timeout: 20000 });
       await page.click(T('unfold'), { timeout: 5000 });
       await expect('muster', ['muster-go', 'fold']);
+      if (!(await page.locator(T('muster-door')).count())) await fail('nothing on the page says that raiders are on their way');
       if (!/^0 of/.test(await page.locator(T('muster-sum')).innerText())) await fail('somebody is chosen beforehand');
       await page.click(T('muster-go'));
       await wait(200);
@@ -306,6 +319,10 @@ async function runOne(browser, run) {
       await page.click('[data-pick="0"]');
       await page.click(T('cause-say'));
       await wait(300);
+      await page.click(T('field-log'));
+      await expect('field-news-sheet', ['news-close']);
+      await page.click(T('news-close'));
+      await gone('field-news-sheet');
       const s = await saved();
       if (s.field.side !== 0 || !s.field.cause) await fail('the cause is not in the save');
       await handOver();
