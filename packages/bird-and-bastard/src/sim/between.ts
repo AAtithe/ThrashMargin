@@ -46,7 +46,7 @@ import type { Building, Chronicle, GameState, Good, Kind, Policy, PurseLine, Sto
  */
 export const RATES = {
   /** Households a sound dale has as each chapter opens and as it closes. Between the two dates it is in proportion. */
-  fit: [[6, 9], [11, 18], [27, 34], [48, 58], [74, 92], [97, 110], [136, 150]] as readonly (readonly [number, number])[],
+  fit: [[6, 9], [16, 25], [32, 42], [48, 66], [74, 95], [97, 118], [128, 150]] as readonly (readonly [number, number])[],
   close: 40,
   /** Increase in a thousand households a year, wherever there is food. A dale already a quarter over `fit` has the increase of one that size, and no more. */
   natural: 6,
@@ -61,7 +61,7 @@ export const RATES = {
   /** Pence a year for every four buildings, for keeping up what is kept up. */
   repair: { plant: 1, save: 0, arm: 1 } as Record<Policy, number>,
   /** The family keeps what was in the chest, and lives on so much in a hundred of whatever a year brings over it. */
-  living: 85,
+  living: { plant: 85, save: 82, arm: 85 } as Record<Policy, number>,
   /** Loads of arms that Arm lays in over the gap: one to so many households, and one at the least. */
   armsTo: 30,
   /** Practice with the bow: gained in a year with butts, and by Arm beside; the most it comes to so, and to Arm. Without butts a point is lost every so many years, and under Arm none. */
@@ -80,7 +80,7 @@ export const RATES = {
 /** What each puts first, in figures out of the table above. A gap shorter than `whole` years has its part of them. */
 export const POLICIES: Record<Policy, { label: string; does: string }> = {
   plant: { label: 'Plant', does: `Over ten years or more, about ${RATES.grow.plant / 10} households more in every 100. It costs ${RATES.spend.plant} in 100 of the chest, and a little for repairs.` },
-  save: { label: 'Save', does: `Nothing is spent out of the chest. Nobody mends anything either: one building in ${RATES.decay.save} goes down or falls each year.` },
+  save: { label: 'Save', does: `The family lives on ${RATES.living.save} in 100 of what comes in, and not ${RATES.living.plant}, and the chest is left alone. One building in ${RATES.decay.save} goes down or falls each year.` },
   arm: { label: 'Arm', does: `A load of arms for every ${RATES.armsTo} households, and better bowmen. It costs ${RATES.spend.arm} in 100 of the chest, and rather fewer people come.` },
 };
 /**
@@ -294,7 +294,7 @@ const THEIRS: readonly Kind[] = ['farm', 'mill', 'bakehouse', 'peat', 'store', '
 const count = (d: GameState, k: Kind) => d.buildings.filter(b => b.kind === k).reduce((n, b) => n + (3 + b.level) / 4, 0);
 /** One thing the dale is furthest behind in, if it is behind in anything. */
 function works(d: GameState, all: boolean, failed: Set<Kind>): Building | null {
-  const behind = wanted(d, all && d.guard !== null, all && d.guard !== null)
+  const behind = wanted(d, all && d.guard !== null, all && d.guard !== null, true)
     .filter(([k]) => (all || THEIRS.includes(k)) && !failed.has(k) && closed(d, k) === null).map(([k, n]) => [k, n, count(d, k)] as const)
     .filter(([, n, has]) => n - has > 0.35).sort((p, q) => p[2] / p[1] - q[2] / q[1]);
   for (const [k] of behind) { const b = raiseNew(d, k); if (b) return b; failed.add(k); }
@@ -359,7 +359,8 @@ function harvestAndTable(d: GameState): { hungry: number; feeds: boolean } {
   let left = eats;
   for (const g of FOOD) left -= used(d, g, left);
   for (const b of d.buildings) if (b.homes > 0) { b.hungry = 0; b.cold = false; b.health = left > 0 ? 50 : Math.min(100, Math.max(80, b.health)); }
-  return { hungry: Math.ceil(left / 2), feeds };
+  // And nobody founds one in a year that has eaten the store bare.
+  return { hungry: Math.ceil(left / 2), feeds: feeds && (foodInStore(d) + inStore(d, 'oats')) * 2 >= h };
 }
 /** Rents, wages and the king; what the packmen carry off; and what the house lives on. */
 function purseYear(d: GameState, w: Years, i: number, years: number, hungry: number): void {
@@ -384,7 +385,7 @@ function purseYear(d: GameState, w: Years, i: number, years: number, hungry: num
   if (RATES.repair[policy]) pay(d, 'tools', Math.min(d.silver, (d.buildings.length >> 2) * RATES.repair[policy]));
   // Rent for leased land is set aside before anything is lived on.
   const over = d.silver - w.keep - (d.realm?.leases.reduce((n, x) => n + x.rent, 0) ?? 0);
-  if (over > 0) { const lives = Math.floor((over * RATES.living) / 100); pay(d, 'gifts', lives); w.keep += over - lives; }
+  if (over > 0) { const lives = Math.floor((over * RATES.living[policy]) / 100); pay(d, 'gifts', lives); w.keep += over - lives; }
   // A policy costs a share of the chest, a little every year.
   const part = Math.floor((d.silver * RATES.spend[policy]) / (100 * Math.max(years, RATES.whole)));
   if (part) { pay(d, policy === 'arm' ? 'war' : 'tools', part); w.keep -= part; }
@@ -642,7 +643,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
   const mine = ways[0];
   const end = from + years;
   const these = years > 1 ? 'In these years' : 'In the year';
-  if (begun) lines.push({ year: from + 1, text: `Of the ${some(begun, 'thing')} begun when the chapter closed, ${ended ? `${ended} ${ended === 1 ? 'was' : 'were'} finished, out of the stores and the strongbox` : 'none was finished'}${dropped ? `, and ${dropped} ${dropped === 1 ? 'was' : 'were'} given up for want of stuff, silver or hands` : ''}.`, tone: dropped ? 'bad' : 'good' });
+  if (begun) lines.push({ year: from + 1, text: ended >= begun && !dropped ? `${begun === 1 ? 'The one thing' : `The ${begun} things`} begun when the chapter closed ${begun === 1 ? 'was' : 'were all'} finished, out of the stores and the strongbox.` : `Of the ${some(begun, 'thing')} begun when the chapter closed, ${ended ? `${ended} ${ended === 1 ? 'was' : 'were'} finished, out of the stores and the strongbox` : 'none was finished'}${dropped ? `, and ${dropped} ${dropped === 1 ? 'was' : 'were'} given up for want of stuff, silver or hands` : ''}.`, tone: dropped ? 'bad' : 'good' });
   if (mine.left) lines.push({ year: end, text: `${some(mine.left, 'household')} left for a lord with better terms.`, tone: 'bad' });
   if (mine.built || mine.worn || mine.fell) lines.push({ year: end, text: [mine.built ? `${these} ${some(mine.built, 'building')} went up.` : '', mine.worn ? `${some(mine.worn, 'building')} went down a level for want of mending.` : '', mine.fell ? `${some(mine.fell, 'building')} fell.` : ''].filter(Boolean).join(' '), tone: mine.worn + mine.fell > mine.built ? 'bad' : 'plain' });
   if (mine.full) lines.push({ year: end, text: 'More would have come, but there was no more ground of yours to house them on.', tone: 'bad' });

@@ -238,6 +238,15 @@ function cases(l: Look): Case[] {
     const b = s.buildings.find(x => x.kind === k && !x.first && !(x.up && x.staff) && (!x.up || x.stock[k === 'mill' ? 'oats' : 'meal'] < 2));
     if (b) add({ id: `first:${b.id}`, grade: 'danger', title: `Serve the ${nameOf(k)} first`, cause: `Food runs out ${lasts < 60 ? 'now' : seasons(lasts)}, and the ${nameOf(k)} waits its turn behind other work.`, called: `the ${nameOf(k)} kept waiting`, brings: `Whatever it lacks is sent there before anywhere else. ${loads(corn)} of corn and meal are in hand.`, worth: corn * PRICE.meal, want: { how: 'order', order: { type: 'FIRST', id: b.id, first: true }, label: 'Serve it first', cost: 'Nothing but the wait of others.' }, more: at(b) });
   }
+  // Corn that nobody cuts before the winter is lost, and the farms do not go before other work unless they are told to.
+  if (season === 2 || (season === 1 && year > 1.7 * SEASON)) {
+    const left = (b: Building) => (season === 2 ? cropOf(b, s.harvest) - b.reaped : b.fields.length * 2);
+    const slow = farms.filter(b => b.up && b.on && !b.first && b.staff < 2 && left(b) > 3).sort((p, q) => left(q) - left(p) || p.id - q.id)[0];
+    if (slow && l.free < 1) add({
+      id: `first:${slow.id}`, grade: bare ? 'danger' : 'held', title: 'Put the harvest first', cause: `${season === 2 ? `There ${left(slow) === 1 ? 'is' : 'are'} ${loads(left(slow))} of corn standing at the farm, and` : 'Harvest is near, and'} every hand is at other work. What is not cut before winter rots.`, called: 'the corn standing uncut', brings: 'Two hands to the farm before anything else gets them, and the corn in the barn.', worth: left(slow) * PRICE.oats,
+      want: { how: 'order', order: { type: 'FIRST', id: slow.id, first: true }, label: 'Serve the farm first', cost: 'Whatever else those two hands were doing.' }, more: { type: 'building', id: slow.id },
+    });
+  }
   if (gap > 0 && s.setup.manor) {
     // The cheapest thing there is to eat. Meal goes two thirds as far.
     const best = FOOD.filter(g => s.setup.growth || g === 'bread' || g === 'fish' || g === 'meal').map(g => ({ g, ask: priceOf(s, g).ask * (g === 'meal' ? 1.5 : 1) })).sort((p, q) => p.ask - q.ask || FOOD.indexOf(p.g) - FOOD.indexOf(q.g))[0].g;

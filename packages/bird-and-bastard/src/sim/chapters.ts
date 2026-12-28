@@ -110,7 +110,7 @@ export const lyingEmpty = (s: GameState): Manor[] => (s.realm ? manorsOf(s).mano
 // Ponsonby.
 
 /** What Ponsonby costs in all, by difficulty. */
-export const PONSONBY: Record<Difficulty, number> = { gentle: 2880, fair: 3360, hard: 3840 };
+export const PONSONBY: Record<Difficulty, number> = { gentle: 2880, fair: 3120, hard: 3360 };
 export const EARNEST = 480;
 export const DEARER = 720;
 /** The manor kept for you in this chapter, or -1: Ponsonby in the third, and Ravenglass, with the tide at its door, in the fourth. Nobody else may have it, and it need not border your land. */
@@ -151,14 +151,14 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'watch', text: 'Build a beacon', at: has('watch') },
     { id: 'pele', text: 'Build a pele tower', at: has('pele') },
     { id: 'church', text: 'Raise the chapel to a church', at: has('chapel', 2) },
-    { id: 'homes', text: 'Bring the dale to 35 households', at: homes(35) },
+    { id: 'homes', text: 'Bring the dale to 38 households', at: homes(38) },
     { id: 'half', text: 'Lay by half the price of Ponsonby, or buy it', at: s => (s.holds?.includes(promised(s)) ? [1, 1] : [Number(promised(s) >= 0 && (mark(s, 'paid') + s.silver) * 2 >= PONSONBY[s.setup.difficulty]), 1]) },
   ],
   [
     { id: 'ale', text: 'Brew 12 loads of ale', at: made('ale', 12) },
     { id: 'market', text: 'Win a charter for a market', at: has('market') },
     { id: 'haven', text: 'Buy Ravenglass, where a quay can stand', at: s => [Number(s.holds?.includes(promised(s)) ?? false), 1] },
-    { id: 'homes', text: 'Bring the dale to 55 households', at: homes(55) },
+    { id: 'homes', text: 'Bring the dale to 60 households', at: homes(60) },
     { id: 'cloth', text: 'Make 6 loads of cloth', at: made('cloth', 6) },
   ],
   [
@@ -166,21 +166,21 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'hall', text: 'Raise the hall to stone and slate', at: has('hall', 3) },
     { id: 'kin', text: 'Be joined by marriage with another house', at: s => [Number(!!s.realm?.houses.some(h => h.wed)), 1] },
     { id: 'law', text: 'See a suit at law to its end, whoever brought it', at: s => [Math.min(1, mark(s, 'suits')), 1] },
-    { id: 'homes', text: 'Bring the dale to 75 households', at: homes(75) },
+    { id: 'homes', text: 'Bring the dale to 88 households', at: homes(88) },
   ],
   [
     { id: 'arms', text: 'Hold 8 loads of arms in store', at: s => [Math.min(8, inStore(s, 'arms')), 8] },
     { id: 'bows', text: 'Bring your archers to a practice of 30', at: s => [Math.min(30, s.guard?.practice ?? 0), 30] },
     { id: 'lord', text: 'Stand at 60 with a great lord', at: s => [Math.min(60, great(s)[0]), 60] },
     { id: 'food', text: 'Hold a load of food for every household', at: s => [Math.min(homesIn(s), foodInStore(s)), Math.max(1, homesIn(s))] },
-    { id: 'homes', text: 'Bring the dale to 90 households', at: homes(90) },
+    { id: 'homes', text: 'Bring the dale to 110 households', at: homes(110) },
   ],
   [
     { id: 'kept', text: 'Keep 6 indentured men', at: s => [Math.min(6, s.guard?.kept?.men ?? 0), 6] },
     { id: 'bows', text: 'Bring your archers to a practice of 50', at: s => [Math.min(50, s.guard?.practice ?? 0), 50] },
     { id: 'two', text: 'Stand at 50 with both Gloucester and Lord Stanley', at: s => [Math.min(50, lordOf(s, 'gloucester')?.favour ?? 0, lordOf(s, 'stanley')?.favour ?? 0), 50] },
     { id: 'purse', text: 'Have £10 in the strongbox', at: s => [Math.min(2400, s.silver), 2400] },
-    { id: 'homes', text: 'Bring the dale to 110 households', at: homes(110) },
+    { id: 'homes', text: 'Bring the dale to 135 households', at: homes(135) },
   ],
 ];
 /** What an aim wants doing next, for whoever advises (advice.ts): a building, one to be raised, or an order as it stands. Null where it is only time, or trade, or people. */
@@ -215,30 +215,30 @@ const people = (want: Last['want'], least: number): Last => ({
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
-  people({ gentle: 16, fair: 19, hard: 22 }, 60),
+  people({ gentle: 22, fair: 23, hard: 24 }, 60),
   {
     want: PONSONBY, at: s => (s.holds?.includes(promised(s)) ? PONSONBY[s.setup.difficulty] : Math.min(PONSONBY[s.setup.difficulty] - 1, s.silver + mark(s, 'paid'))), held: (n, w) => n * 2 >= w,
     text: (w, y) => `Buy Ponsonby before Lady Day, ${y}, for ${money(w)} in all`,
     told: (n, w) => (n >= w ? `Ponsonby is bought and paid for: ${money(w)}.` : `You had ${money(n)} toward the ${money(w)} that Ponsonby cost, and it was not bought.`),
   },
   {
-    want: { gentle: 2400, fair: 2880, hard: 3360 }, at: sold, held: (n, w) => n * 2 >= w,
+    want: { gentle: 4080, fair: 4560, hard: 5040 }, at: sold, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Sell ${money(w)} of goods by Lady Day, ${y}`,
     told: (n, w) => `You sold ${money(n)} of goods in eight years, against the ${money(w)} you set out to sell.`,
   },
   {
     // Households, and below nought when the hall is not what it should be.
-    want: { gentle: 60, fair: 70, hard: 80 }, at: s => (has('hall', 3)(s)[0] ? homesIn(s) : -homesIn(s)), held: (n, w) => n * 100 >= w * 60 || -n >= w,
+    want: { gentle: 94, fair: 100, hard: 106 }, at: s => (has('hall', 3)(s)[0] ? homesIn(s) : -homesIn(s)), held: (n, w) => n * 100 >= w * 60 || -n >= w,
     text: (w, y) => `Have the hall in stone and slate, and ${w} households round it, on Lady Day, ${y}`,
     told: (n, w) => `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the hall was ${n > 0 ? '' : 'not '}in stone and slate.`,
   },
   {
-    want: { gentle: 55, fair: 62, hard: 70 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
+    want: { gentle: 68, fair: 72, hard: 76 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
     text: (w, y) => `Stand at ${w} with two of the great on Lady Day, ${y}: Percy, Warwick, Lord Stanley and the king`,
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 60, fair: 80, hard: 100 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 125, fair: 140, hard: 155 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },

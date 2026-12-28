@@ -15,13 +15,12 @@ import { PRESETS, YEAR } from '../src/sim/rules';
 import type { GameAction, GameState, Memo } from '../src/sim/types';
 
 /** What your steward does about land: whatever he can afford, by every way there is. */
-export function landTurn(s: GameState, /** Whether he courts his neighbours with silver. */ courting = true): GameState {
+export function landTurn(s: GameState, /** Whether he courts his neighbours with silver, and pays rent for land of theirs. */ courting = true, /** What he keeps in the box. */ keep = 240): GameState {
   if (!s.realm || s.status !== 'active') return s;
   const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
   const l = manorsOf(s);
   const mine = s.holds!;
   const near = l.manors.filter(x => !mine.includes(x.id) && borders(l, mine, x.id));
-  const keep = 240;
   for (const x of s.realm.suits) if (s.silver > 1500 && !x.counsel) order({ type: 'COUNSEL', manor: x.manor, on: true });
   // Land follows people: a dale that is not full wants no more.
   const full = homesIn(s) > mine.length * 5;
@@ -29,7 +28,7 @@ export function landTurn(s: GameState, /** Whether he courts his neighbours with
     if (s.silver < keep) break;
     if (order({ type: 'WALL', manor: x.id }) || order({ type: 'BUY', manor: x.id })) return s;
     // Rent comes round every year: no more of it than the box can bear.
-    if (s.realm!.leases.length < 3 && s.silver > 700 && order({ type: 'LEASE', manor: x.id })) return s;
+    if (courting && s.realm!.leases.length < 3 && s.silver > 700 && order({ type: 'LEASE', manor: x.id })) return s;
   }
   for (const [k, h] of s.realm.houses.entries()) {
     if (order({ type: 'MARRY', house: k + 1 })) return s;
