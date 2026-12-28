@@ -43,6 +43,7 @@ import { playWar } from './warplay';
 import { adviceSections } from './drive-advice';
 import { driveReview } from './drive-review';
 import { driveChapters } from './drive-chapters';
+import { driveBosworth } from './drive-bosworth';
 import { driveFamily } from './drive-family';
 import { lakesSections } from './drive-lakes';
 import { handsOf } from '../src/sim/manor';
@@ -1599,6 +1600,7 @@ section('the Michaelmas account', () => {
 driveReview(section, check);
 adviceSections(section, check);
 driveChapters(section, check, invariants, deep, part, parts);
+driveBosworth(section, check, invariants, deep, part, parts);
 lakesSections(section, check, deep, part, parts);
 
 section('a save from before the manor', () => {

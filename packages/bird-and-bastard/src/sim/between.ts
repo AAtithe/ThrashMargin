@@ -154,7 +154,7 @@ export function fitOf(year: number): number {
 // Everything in hand is put down.
 
 /** Every load that is not in a building goes to the hall, and everybody at work or on the way to it goes home. */
-function sweep(d: GameState): void {
+export function sweep(d: GameState): void {
   const stock = hall(d).stock;
   for (const f of d.flags) { for (const l of f.goods) stock[l.g]++; f.goods = []; }
   for (const r of d.roads) { for (const l of [r.c?.load, r.c?.second]) if (l) stock[l.g]++; r.c = null; r.w1 = 0; }

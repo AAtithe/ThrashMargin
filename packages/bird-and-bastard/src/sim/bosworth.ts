@@ -185,8 +185,8 @@ export interface Muster {
   /** What the call says and when, and when they are looked for home. */
   says: string;
 }
-/** Bread that can go: all there is, but that a load of food is left for every four households. */
-const breadToGo = (s: GameState): number => Math.max(0, Math.min(inStore(s, 'bread'), foodInStore(s) - Math.ceil(homesIn(s) / 4)));
+/** Bread that can go: all there is, but that a load of food is left for every eight households. The ovens do not stop for a war. */
+const breadToGo = (s: GameState): number => Math.max(0, Math.min(inStore(s, 'bread'), foodInStore(s) - Math.ceil(homesIn(s) / 8)));
 export function musterOf(s: GameState): Muster {
   const r = reach(s);
   return {
@@ -356,10 +356,12 @@ function arrive(s: GameState): void {
 // ---------------------------------------------------------------------------------------------
 // Off the field.
 
-/** All that is read of a field when it is over. The marks are battle.ts's, each a tick, but `struck`: how many of yours have been in it. */
-export function readField(f: Field): { side: Ending['side']; at: number; charge: number; turn: number; struck: number; left: Map<number, number> } {
+/** Ticks after Sir William has made up his mind in which there is still something to be decided. Whoever speaks up later than that is speaking to the winner. */
+export const TOO_LATE = 150;
+/** All that is read of a field when it is over. The marks are battle.ts's, each a tick, but `struck`: how many of yours have been in it. `sure`: from when it was a safe bet. */
+export function readField(f: Field): { side: Ending['side']; at: number; charge: number; sure: number; struck: number; left: Map<number, number> } {
   const mark = (k: string, or: number) => f.marks[k] ?? or;
-  return { side: f.parties[0].side, at: mark('cause', -1), charge: mark('charge', Infinity), turn: mark('turn', Infinity), struck: mark('struck', 0), left: new Map(f.companies.filter(c => c.party === 0).map(c => [c.id, c.men])) };
+  return { side: f.parties[0].side, at: mark('cause', -1), charge: mark('charge', Infinity), sure: Math.min(mark('turn', Infinity), mark('joined', Infinity) > mark('charge', Infinity) ? mark('joined', Infinity) + TOO_LATE : Infinity, mark('stays', Infinity) + TOO_LATE), struck: mark('struck', 0), left: new Map(f.companies.filter(c => c.party === 0).map(c => [c.id, c.men])) };
 }
 function leave(s: GameState): void {
   const f = s.field!;
@@ -400,7 +402,7 @@ export const thrives = (s: GameState): number => THRIVES_AT[s.setup.difficulty];
 function endingKey(s: GameState, king: Ending['king'], r: ReturnType<typeof readField>, went: number, lost: number): EndingKey {
   if (r.side === -1) return 'home';
   if ((r.side === 0) === (king === 'henry')) {
-    if (r.at >= r.turn || !r.struck) return 'late';
+    if (r.at >= r.sure || !r.struck) return 'late';
     return r.at >= r.charge && (went - lost) * 100 >= went * MOST_HOME && homesIn(s) >= thrives(s) ? 'honour' : 'thanks';
   }
   return r.struck * 4 < went || spoken(s, king) ? 'pardon' : 'attainted';
