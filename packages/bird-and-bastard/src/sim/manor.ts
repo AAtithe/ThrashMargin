@@ -7,6 +7,7 @@ import { distance } from './lattice';
 import { landOf } from './growth';
 import { money } from './money';
 import { SERVICE } from './warrules';
+import { WARD_TAKES, headGives, toOverlord, withHead } from './family';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
 export const TENURES: Record<Tenure, { name: string; many: string; terms: string }> = {
@@ -30,7 +31,7 @@ export const IN: readonly PurseLine[] = ['rents', 'sales', 'fines', 'received'];
 export const OUT: readonly PurseLine[] = ['wages', 'tools', 'bought', 'tax', 'land', 'law', 'gifts', 'war'];
 export const LINE_NAME: Record<PurseLine, string> = {
   rents: 'Rents of tenants', sales: 'Sold to the packmen', fines: 'Fines of new tenants', wages: 'Wages', tools: 'Tools, stones and gear', bought: 'Bought of the packmen', tax: 'The king’s tax',
-  received: 'Land, gifts and settlements, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts', war: 'Men and war',
+  received: 'Land, gifts and settlements, from other houses', land: 'Land walled, bought and leased', law: 'The law', gifts: 'Gifts, weddings and the family', war: 'Men and war',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -62,6 +63,7 @@ export function reasons(s: GameState, b: Building): Reason[] {
   }
   if (s.guard && s.buildings.some(x => x.kind === 'pele' && x.up)) add('A tower to go to in time of trouble', 4);
   if (s.guard && s.guard.served > SERVICE) add('Its men were kept too long at the levy', s.guard.served > SERVICE * 2 ? -20 : -12);
+  add('An open-handed lord', headGives(s, 'heart'));
   if (b.tenure === 'cottar' && s.chapter.stage === 'after') add('Hands are scarce now, and he knows it', -12);
   return out;
 }
@@ -102,13 +104,14 @@ export function payWages(s: GameState): number {
   return due - paid;
 }
 
-export const rentOf = (s: GameState) => Math.floor((SILVER_RENT * RENTS[s.terms.rent].share) / 4);
+export const rentOf = (s: GameState) => withHead(s, 'rents', Math.floor((SILVER_RENT * RENTS[s.terms.rent].share) / 4));
 export const kindRentOf = (s: GameState) => Math.floor((KIND_RENT * RENTS[s.terms.rent].share) / 4);
 
 /** Michaelmas: rents come in, in silver and in oats, and the king's tax goes out. */
 export function michaelmasDues(s: GameState): void {
   const hall = s.buildings.find(b => b.kind === 'hall')!;
   let homes = 0;
+  const had = s.purse.rents;
   for (const b of s.buildings) {
     if (!home(b)) continue;
     homes += b.homes;
@@ -117,6 +120,8 @@ export function michaelmasDues(s: GameState): void {
     if (b.tenure === 'customary') pay(s, 'rents', rentOf(s) * b.homes);
     else { const n = kindRentOf(s) * b.homes; hall.stock.oats += n; s.book.oats.in += n; }
   }
+  // While the head is under age his overlord has a share of them.
+  if (s.family?.ward) toOverlord(s, Math.floor((s.purse.rents - had) / WARD_TAKES));
   const tax = s.owed + homes * TAX_EACH;
   const paid = Math.min(tax, s.silver);
   pay(s, 'tax', paid);
@@ -138,7 +143,8 @@ export function priceOf(s: GameState, g: Good): { give: number; ask: number } {
   const corn = g === 'oats' || g === 'meal' || g === 'bread';
   const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g];
   const give = stands(s, 'quay') ? Math.floor((inland * 5) / 4) : inland;
-  return { give, ask: Math.floor((give * 3) / 2) + 1 };
+  // What they ask is the same whoever is asking.
+  return { give: withHead(s, 'trade', give), ask: Math.floor((give * 3) / 2) + 1 };
 }
 /** The next day they are due, supposing the road is open then. */
 export function nextPackmen(tick: number): number {

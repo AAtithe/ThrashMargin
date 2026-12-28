@@ -11,7 +11,7 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { CHAPTERS, answer, answerRefusal } from './chapters';
 import { POLICIES, passYears } from './between';
-import { schoolRefusal, sendToSchool } from './family';
+import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
 import { isWarOrder, warOrder, warRefusal } from './war';
@@ -24,7 +24,7 @@ import type { Building, Flag, GameAction, GameState, Kind, Road } from './types'
 export const MAX_ADVANCE = 2400;
 
 /** What must be bought in to begin a building, in pence. */
-export const toolsFor = (s: GameState, k: Kind) => (s.setup.manor && !ownTools(s, k) ? TOOLS[k] ?? 0 : 0);
+export const toolsFor = (s: GameState, k: Kind) => (s.setup.manor && !ownTools(s, k) ? withHead(s, 'tools', TOOLS[k] ?? 0) : 0);
 /** A dale with a smithy uses its own tools instead of the packmen's. A market's charter is still bought. */
 export const ownTools = (s: GameState, k: Kind) => s.setup.growth && (TOOLS[k] ?? 0) > 0 && k !== 'market' && inStore(s, 'tools') > 0;
 /** Whether this dale knows a building, and its tier opens it. */
@@ -103,18 +103,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
     }
     case 'FLAG':
       return node(a.node) ? flagProblem(m, occupied(s), a.node) : 'Off the edge of the dale.';
-    case 'ROAD': {
-      const p = a.path;
-      if (!Array.isArray(p) || !p.every(node)) return 'That is not a path.';
-      if (p.length < 3) return 'A path is at least two steps long.';
-      if (new Set(p).size !== p.length) return 'A path cannot cross itself.';
-      const o = occupied(s);
-      for (let i = 1; i < p.length; i++) if (!adjacent(m, p[i - 1], p[i])) return 'A path goes one step at a time.';
-      for (const end of [p[0], p[p.length - 1]]) if (!roadCanEnd(m, o, end)) return flagProblem(m, o, end) ?? 'No flag can stand at its end.';
-      for (let i = 1; i < p.length - 1; i++) if (!roadCanPass(m, o, p[i])) return 'Something is in the way.';
-      if (adjacent(m, p[0], p[p.length - 1])) return 'Its two flags would stand too close together.';
-      return null;
-    }
+    case 'ROAD': return roadProblem(s, m, a.path);
     case 'SPACE': {
       const r = s.roads.find(x => x.id === a.road);
       if (!r) return 'There is no such path.';
@@ -164,6 +153,20 @@ export function refusal(s: GameState, a: GameAction): string | null {
     default:
       return 'That is not an order.';
   }
+}
+
+/** Why a path cannot be laid so, or null. */
+export function roadProblem(s: GameState, m: DaleMap, p: readonly number[]): string | null {
+  const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
+  if (!Array.isArray(p) || !p.every(node)) return 'That is not a path.';
+  if (p.length < 3) return 'A path is at least two steps long.';
+  if (new Set(p).size !== p.length) return 'A path cannot cross itself.';
+  const o = occupied(s);
+  for (let i = 1; i < p.length; i++) if (!adjacent(m, p[i - 1], p[i])) return 'A path goes one step at a time.';
+  for (const end of [p[0], p[p.length - 1]]) if (!roadCanEnd(m, o, end)) return flagProblem(m, o, end) ?? 'No flag can stand at its end.';
+  for (let i = 1; i < p.length - 1; i++) if (!roadCanPass(m, o, p[i])) return 'Something is in the way.';
+  if (adjacent(m, p[0], p[p.length - 1])) return 'Its two flags would stand too close together.';
+  return null;
 }
 
 /** Order and clock alike: the next state, or the same object when the order is refused. */
@@ -338,7 +341,7 @@ function liftFlag(d: GameState, m: DaleMap, f: Flag): void {
   d.flags = d.flags.filter(x => x.id !== f.id);
 }
 
-function clear(d: GameState, b: Building): void {
+export function clear(d: GameState, b: Building): void {
   // Whatever lay inside goes out to the flag, and finds its way to a store.
   const f = d.flags.find(x => x.id === b.flag)!;
   for (const g of GOODS) for (let i = 0; i < b.stock[g] + (b.pile?.[g] ?? 0); i++) f.goods.push({ g, to: 0 });

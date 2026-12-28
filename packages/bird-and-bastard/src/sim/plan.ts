@@ -22,7 +22,7 @@ const SELL: Partial<Record<Good, number>> = { boards: 24, stone: 24, timber: 24,
 
 const jams = (s: GameState) => s.flags.filter(f => f.goods.length >= FLAG_CAP).length;
 /** How many of each trade so many households want, once its tier is open. */
-function wanted(s: GameState, wary: boolean, armed: boolean): [Kind, number][] {
+export function wanted(s: GameState, wary: boolean, armed: boolean): [Kind, number][] {
   const h = homesIn(s);
   const t = s.tier;
   // A store full of oats wants stones and ovens, not more ploughs.
@@ -56,7 +56,7 @@ function secondPath(s: GameState, memo: Memo): GameState {
 }
 
 /** A place for it: near the store with the most room round it that is not too far from the hall. */
-function placeFor(s: GameState, kind: Kind): number {
+export function placeFor(s: GameState, kind: Kind): number {
   const m = landOf(s);
   const o = occupied(s);
   if (kind === 'store') {

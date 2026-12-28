@@ -64,7 +64,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
   const s = settleDale({ id, name, createdAt: opts.createdAt, seed, setup }, 0, null);
   if (setup.neighbours) foundRealm(s);
   if (setup.chapters) s.saga = newSaga();
-  if (setup.family) s.family = newFamily(seedFromString(`${seed}/family`));
+  if (setup.family) s.family = newFamily(seedFromString(`${seed}/family`), setup);
   return s;
 }
 

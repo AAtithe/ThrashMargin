@@ -424,6 +424,8 @@ export interface Family {
   health: number;
   /** While the head is under age: until what year, and what it cost. */
   ward: { until: number; paid: number } | null;
+  /** The year it was first told that there is no heir, or 0 while there is one. */
+  bare: number;
   /** The heads in order: who, from what year, and how it ended ('' while he lives). */
   heads: { id: number; from: number; to: number; end: string }[];
 }

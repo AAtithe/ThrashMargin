@@ -23,6 +23,8 @@ import { STEADY, playBot } from './bot';
 import { growTurn } from '../src/sim/plan';
 import { playWar } from './warplay';
 
+/** Without a family: what is held here was measured before there were any. */
+const HOUSES = { ...PRESETS.houses.setup, family: false };
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
 const json = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -201,7 +203,7 @@ export function driveReview(section: Section, check: Check): void {
     const war = {};
     for (const [name, conflict, way] of [['four houses', false, 'ready'], ['four houses at war', true, 'raider']] as const) {
       const m = conflict ? war : {};
-      const s = watch(name, fresh('h1', { ...PRESETS.houses.setup, conflict }), (x, each) => playWar(x, (conflict ? 7.6 : 2.6) * YEAR, way, m, each, 50));
+      const s = watch(name, fresh('h1', { ...HOUSES, conflict }), (x, each) => playWar(x, (conflict ? 7.6 : 2.6) * YEAR, way, m, each, 50));
       for (const a of s.accounts) check(a.review && a.ask.endsWith('?'), `${name}: every year has its review and its question`);
     }
     const odd = [...kinds].filter(k => k.startsWith('?'));
@@ -252,7 +254,7 @@ export function driveReview(section: Section, check: Check): void {
     a = playBot(t, YEAR + 1100);
     a = processAction({ ...a, accounts: Array.from({ length: ACCOUNTS_KEPT }, () => a.accounts[0]) }, { type: 'ADVANCE', ticks: 200 });
     check(a.accounts.length === ACCOUNTS_KEPT && a.accounts[ACCOUNTS_KEPT - 1].year === 1346, 'ten years are kept, and no more');
-    s = playWar(fresh('h2', PRESETS.houses.setup), 2.4 * YEAR, 'ready');
+    s = playWar(fresh('h2', HOUSES), 2.4 * YEAR, 'ready');
     const back = migrateState(json(packState(s)));
     check(isDeepStrictEqual(back, json(s)) && isDeepStrictEqual(json(processAction(back, { type: 'ADVANCE', ticks: 700 })), json(processAction(s, { type: 'ADVANCE', ticks: 700 }))), 'a valley and its notes go through a save');
   });
@@ -291,7 +293,7 @@ export function driveReview(section: Section, check: Check): void {
   }
 
   section('the review: what raiders cost reads as sense, whatever it was', () => {
-    const s = playWar(fresh('h1', PRESETS.houses.setup), 2.6 * YEAR, 'ready');
+    const s = playWar(fresh('h1', HOUSES), 2.6 * YEAR, 'ready');
     const last = s.accounts[s.accounts.length - 1];
     const year = (dead: number, burnt: number, n: number, whole = true): Account => ({ ...last, whole, review: { ...last.review!, dead, burnt }, stock: last.stock.map((l, i) => { const { taken: _t, lost: _l, ...r } = l; return i || !n ? r : { ...r, taken: n }; }) });
     const all = [0, 1, 2].flatMap(d => [0, 1, 2].flatMap(b => [0, 1, 3].map(n => [d, b, n] as const)));

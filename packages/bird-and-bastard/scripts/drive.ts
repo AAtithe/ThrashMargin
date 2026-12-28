@@ -42,6 +42,7 @@ import { draft, run } from '../src/sim/tick';
 import { playWar } from './warplay';
 import { adviceSections } from './drive-advice';
 import { driveReview } from './drive-review';
+import { driveFamily } from './drive-family';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
@@ -56,6 +57,9 @@ const HONOURS = ['q0', 'q1'];
 
 /** The sums of a few grounds. If these move, every save there is becomes unopenable. */
 const GROUND: Record<string, number[]> = { hamlet: [-852144624, 1552014690, -1217448758], dale: [-2058861274, 236148843, -1732139757], wide: [1189376471, -574947022, -1289696267] };
+
+/** Four houses without a family, as they were before there were any: what was measured or recorded then is measured so still. */
+const HOUSES = { ...PRESETS.houses.setup, family: false };
 
 let assertions = 0;
 let failures = 0;
@@ -224,7 +228,7 @@ function wealthy(seed: string, tier: number): GameState {
 
 /** Four houses three years in, yours rich and well thought of, for trying out what may pass between them. */
 function valley(seed: string): GameState {
-  const s = structuredClone(playRealm(fresh(seed, PRESETS.houses.setup), 3 * YEAR, {}));
+  const s = structuredClone(playRealm(fresh(seed, HOUSES), 3 * YEAR, {}));
   for (const g of GOODS) { s.buildings[0].stock[g] += 80; s.book[g].open += 80; s.since.book[g].open += 80; }
   s.tier = 2;
   s.silver += 90000;
@@ -514,7 +518,7 @@ section('growth: anything done to the roads loses no load', () => {
 
 section('the manors of the valley', () => {
   for (let i = 0; i < 25; i++) {
-    const s = { seed: `g${i}`, setup: PRESETS.houses.setup };
+    const s = { seed: `g${i}`, setup: HOUSES };
     const m = mapFor(s.seed, 'houses');
     const l = manorsOf(s);
     check(l.manors.length === 36 && new Set(l.manors.map(x => x.name)).size === 36, `g${i}: thirty-six manors, each its own name`);
@@ -716,7 +720,7 @@ function armed(seed: string): GameState {
   return made;
 }
 function arm(seed: string): GameState {
-  const s = structuredClone(playWar(fresh(seed, PRESETS.houses.setup), 7 * YEAR, 'careless'));
+  const s = structuredClone(playWar(fresh(seed, HOUSES), 7 * YEAR, 'careless'));
   for (const d of dales(s)) {
     d.tier = Math.max(1, d.tier);
     const hall = d.buildings[0];
@@ -768,7 +772,7 @@ section('war: a refusal and a legal case for every order', () => {
     check(wholeNumbers(t, 'state'), `${what}: whole numbers`);
     return t;
   };
-  const quiet = freeze(processAction(fresh('quiet', { ...PRESETS.houses.setup, conflict: false }), { type: 'ADVANCE', ticks: 10 }));
+  const quiet = freeze(processAction(fresh('quiet', { ...HOUSES, conflict: false }), { type: 'ADVANCE', ticks: 10 }));
   const all: GameAction[] = [{ type: 'LEVY', men: TWELVE, manors: null }, { type: 'STAND_DOWN' }, { type: 'POST', node: -1 }, { type: 'POSTURE', posture: 'none' }, { type: 'SHUT', shut: true }, { type: 'RAID', house: 1, target: 1, men: TWELVE, aim: 'lift' }, { type: 'CHASE', band: 1, men: TWELVE }, { type: 'RELIEVE', siege: 0, men: TWELVE }, { type: 'RECALL', band: 1 }, { type: 'SETTLE', house: 1 }, { type: 'ARBITRATE', house: 1 }];
   for (const a of all) same(a, `${a.type} where there is no war`, quiet);
   for (const k of WAR_BUILDINGS) { same({ type: 'PLACE', kind: k, node: spotFor(quiet, 'cottage') }, `${k} where there is no war`, quiet); const n = spotFor(s, k, 60); if (n >= 0) legal({ type: 'PLACE', kind: k, node: n }, `place ${k}`); }
@@ -1442,7 +1446,7 @@ section('war: the saves the pictures are looked at with', () => {
 });
 
 section('war: a save from before it stays at peace', () => {
-  const now = playRealm(fresh('old4', { ...PRESETS.houses.setup, conflict: false }), 3 * YEAR, {});
+  const now = playRealm(fresh('old4', { ...HOUSES, conflict: false }), 3 * YEAR, {});
   const lines = (p: Record<string, number>) => { const { war: _, ...q } = p; return q; };
   const older = (d: GameState): unknown => {
     const { guard: _g, war: _w, ...rest } = d;
@@ -1468,7 +1472,7 @@ if (deep) section('four houses: a generation, and every way to land', () => {
   let kb = 0;
   let last: GameState | null = null;
   for (const seed of ['n4', 'n7', 'n1', 'n3'].filter((_, i) => i % parts === part - 1)) {
-    const s = playRealm(fresh(seed, PRESETS.houses.setup), 36 * YEAR, {});
+    const s = playRealm(fresh(seed, HOUSES), 36 * YEAR, {});
     invariants(s, `${seed} at 36 years`);
     for (const [k, v] of Object.entries(s.realm!.gained)) gained[k] = (gained[k] ?? 0) + v;
     kb = Math.max(kb, JSON.stringify(packState(s)).length / 1024);
@@ -1764,6 +1768,8 @@ section('the clock is quick', () => {
   console.log(`     ${s.buildings.length} buildings, ${s.roads.length} roads: four ticks, median ${times[200].toFixed(2)} ms, p99 ${p99.toFixed(2)} ms`);
   check(p99 < 25, `four ticks (a frame at the fastest speed) under 25 ms at p99 (${p99.toFixed(1)})`);
 });
+
+driveFamily(section, check, invariants, shuffle, deep);
 
 
 console.log(`\n${assertions.toLocaleString('en-GB')} assertions, ${failures} failed`);
