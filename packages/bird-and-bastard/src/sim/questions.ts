@@ -14,6 +14,7 @@ import { roll } from './rng';
 import { tell } from './tick';
 import { handsOf } from './manor';
 import { menOut } from './warmen';
+import { joinHouses, matchOf } from './family';
 import { warOrder, warRefusal } from './war';
 import { RANSOM } from './warrules';
 import type { Building, GameState, Men } from './types';
@@ -195,13 +196,13 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'match', chapter: 5, at: on(1459, 2), when: s => alive(s, 2) && !s.realm!.houses[1].wed && !s.realm!.suits.some(x => x.by === 2 || x.against === 2), title: plain('A bride from Millom'),
+    id: 'match', chapter: 5, at: on(1459, 2), when: s => alive(s, 2) && (!s.family || !!matchOf(s)) && !s.realm!.houses[1].wed && !s.realm!.suits.some(x => x.by === 2 || x.against === 2), title: plain('A bride from Millom'),
     text: plain('John Hudleston has a daughter, Anne, and thinks that Thomas Stanley would do. He has ridden over from Millom to say so, and looked at your roof on his way in. The wedding would be before Lady Day.'),
     choices: s => {
       const gives = (n: number) => Math.min(n, s.realm!.houses[1].dale.silver);
       return [
-        { id: 'feast', label: 'Feast half the county', does: `${money(FEAST)} for the feast. ${money(gives(DOWRY))} comes with the bride. Hudleston thinks 15 better of you, and neither house raids the other.`, cost: FEAST, act: d => { pay(d, 'gifts', FEAST); wedHouses(d, 2, 15, DOWRY); } },
-        { id: 'quiet', label: 'Marry them quietly', does: `${money(FEAST / 4)}. ${money(gives(DOWRY / 2))} comes with the bride. Hudleston thinks 5 the worse of you, but neither house raids the other.`, cost: FEAST / 4, act: d => { pay(d, 'gifts', FEAST / 4); wedHouses(d, 2, -5, DOWRY / 2); } },
+        { id: 'feast', label: 'Feast half the county', does: `${money(FEAST)} for the feast. ${money(gives(DOWRY))} comes with the bride. Hudleston thinks 15 better of you, and neither house raids the other.`, cost: FEAST, act: d => { pay(d, 'gifts', FEAST); wedHouses(d, 2, 15, DOWRY); if (matchOf(d)) joinHouses(d, 'hudleston', 'Hudleston'); } },
+        { id: 'quiet', label: 'Marry them quietly', does: `${money(FEAST / 4)}. ${money(gives(DOWRY / 2))} comes with the bride. Hudleston thinks 5 the worse of you, but neither house raids the other.`, cost: FEAST / 4, act: d => { pay(d, 'gifts', FEAST / 4); wedHouses(d, 2, -5, DOWRY / 2); if (matchOf(d)) joinHouses(d, 'hudleston', 'Hudleston'); } },
         { id: 'no', label: 'Thank him, and say no', does: 'Hudleston thinks 15 the worse of you.', act: d => { deed(d, 2, -15, 'You would not have his daughter'); tell(d, 'Hudleston has gone home to Millom, by the shortest way.', 'bad'); } },
       ];
     },

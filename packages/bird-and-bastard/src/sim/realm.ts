@@ -19,6 +19,7 @@ import { LORDS, courts, lordName, wordInCourt } from './lords';
 import { WAR_FROM, WAR_LOOK, newWar } from './warrules';
 import { abroad, afield, callOff, landPasses, warTurn } from './warfare';
 import { seedFromString } from './rng';
+import { MARRIES, headGives, joinHouses, matchOf, nextMatch } from './family';
 import { draft, foodInStore, run, tell, waits } from './tick';
 import type { GameAction, GameState, Good, House, HouseKey, Lease, Realm, Suit, Way } from './types';
 
@@ -136,7 +137,7 @@ export const MARRY_FAVOUR = 60;
 export function oddsOf(s: GameState, x: Pick<Suit, 'manor' | 'by' | 'against' | 'counsel'>): number {
   const r = s.realm!;
   const abbey = (i: number) => i > 0 && r.houses[i - 1].key === 'furness';
-  const yours = Math.floor((r.standing - 40) / 2) + (x.counsel ? 15 : 0) + wordInCourt(s);
+  const yours = Math.floor((r.standing - 40) / 2) + (x.counsel ? 15 : 0) + wordInCourt(s) + headGives(s, 'law');
   return clamp(30 + manorsOf(s).manors[x.manor].doubt + (x.by === 0 ? yours : -yours) + (abbey(x.by) ? 8 : 0) - (abbey(x.against) ? 8 : 0), 5, 90);
 }
 export const suitCost = (x: Pick<Suit, 'by' | 'counsel'>) => (x.by === 0 ? SUIT_COST : 0) + (x.counsel ? COUNSEL_COST : 0);
@@ -177,7 +178,10 @@ export function landRefusal(s: GameState, a: LandOrder): string | null {
     if (a.type === 'MARRY') {
       if (!ofHouse(s, a.house).lay) return 'Monks do not marry.';
       const last = Math.max(0, ...r.houses.map(x => x.wed));
-      if (last && s.tick - last < WEDDING_EVERY) return `Nobody in your house is of an age to marry until ${yearOf(last + WEDDING_EVERY)}.`;
+      if (s.family) {
+        if (last && s.tick - last < WEDDING_EVERY) return `One great match is enough for fifteen years. There can be another in ${yearOf(last + WEDDING_EVERY)}.`;
+        if (!matchOf(s)) return `There is nobody in your house to marry who is ${MARRIES} and single.${nextMatch(s) ? ` There will be in ${nextMatch(s)}.` : ''}`;
+      } else if (last && s.tick - last < WEDDING_EVERY) return `Nobody in your house is of an age to marry until ${yearOf(last + WEDDING_EVERY)}.`;
       if (s.tier < 1) return 'They will not look at a hamlet. Be a township first.';
       if (h!.favour < MARRY_FAVOUR) return `${The(s, a.house)} would need to think better of you: ${h!.favour} of ${MARRY_FAVOUR}.`;
       if (r.suits.some(x => x.by === a.house || x.against === a.house)) return 'Not while the two houses are at law.';
@@ -349,13 +353,16 @@ export function landOrder(s: GameState, a: LandOrder): void {
       h.wed = s.tick;
       deed(s, a.house, 15, 'The two houses were joined in marriage');
       kin(s, a.house);
-      if (id >= 0) { gain(s, id, 'married'); tell(s, `You are joined with ${the(s, a.house)}, and ${l.manors[id].name} comes with the bride.`, 'good'); }
+      // With a family it is somebody's wedding.
+      const pair = s.family ? joinHouses(s, h.key, houseName(s, a.house)) : null;
+      const joined = pair ? `${pair.who.name} is married to ${pair.to}` : `You are joined with ${the(s, a.house)}`;
+      if (id >= 0) { gain(s, id, 'married'); tell(s, `${joined}, and ${l.manors[id].name} comes ${pair?.who.sex === 'f' ? 'to you in the settlement' : 'with the bride'}.`, 'good'); }
       else {
         const d = open(s, a.house);
         const n = Math.min(d.silver, 1920);
         pay(d, 'land', n);
         pay(s, 'received', n);
-        tell(s, `You are joined with ${the(s, a.house)}. No land of theirs borders yours, so the dowry is ${money(n)}.`, 'good');
+        tell(s, `${joined}. No land of theirs borders yours, so the dowry is ${money(n)}.`, 'good');
       }
       return;
     }
@@ -478,7 +485,7 @@ export function advanceAll(before: GameState, ticks: number): GameState {
     const mine = run(s, n);
     const gone = mine.tick - s.tick;
     left -= n;
-    s = { ...mine, realm: { ...s.realm!, houses: s.realm!.houses.map(h => (h.failed || h.dale.status !== 'active' ? h : { ...h, dale: run(h.dale, gone) })) } };
+    s = { ...mine, realm: { ...mine.realm!, houses: mine.realm!.houses.map(h => (h.failed || h.dale.status !== 'active' ? h : { ...h, dale: run(h.dale, gone) })) } };
     if (s.tick % COURT === 0) { s.realm = draftRealm(s.realm!); court(s); }
     if (s.war && s.tick % WAR_LOOK === 0 && s.status === 'active') warTurn(s);
     if (waits(s)) break;
@@ -508,19 +515,25 @@ function court(s: GameState): void {
       for (const m of Object.keys(h.memo)) if (h.memo[m] < s.tick - 4800) delete h.memo[m];
     }
   });
-  for (const w of r.walling.filter(x => x.until <= s.tick)) {
-    if (w.by === 0) { r.gained.walled++; tell(s, `The walls round ${manorOf(s, w.manor)!.name} are closed. It is yours.`, 'good'); }
-    passTo(s, w.manor, w.by);
-  }
-  r.walling = r.walling.filter(x => x.until > s.tick);
+  wallsClose(s);
   if (s.tick % SEASON !== 0) return;
   chapterCourt(s, seasonOf(s.tick) === 2);
   hear(s);
   if (seasonOf(s.tick) === 2) michaelmas(s);
 }
 
+/** Land whose walls are done is whoever's walled it. */
+export function wallsClose(s: GameState): void {
+  const r = s.realm!;
+  for (const w of r.walling.filter(x => x.until <= s.tick)) {
+    if (w.by === 0) { r.gained.walled++; tell(s, `The walls round ${manorOf(s, w.manor)!.name} are closed. It is yours.`, 'good'); }
+    passTo(s, w.manor, w.by);
+  }
+  r.walling = r.walling.filter(x => x.until > s.tick);
+}
+
 /** A quarter day in Percy's court. */
-function hear(s: GameState): void {
+export function hear(s: GameState): void {
   const r = s.realm!;
   for (const x of r.suits.slice()) {
     const name = manorOf(s, x.manor)!.name;
@@ -543,12 +556,12 @@ function hear(s: GameState): void {
   }
 }
 
-function michaelmas(s: GameState): void {
+export function michaelmas(s: GameState): void {
   const r = s.realm!;
   const l = manorsOf(s);
   // What Percy sees: taxes paid, a fine church, and how far your land runs.
   const church = s.buildings.reduce((n, b) => Math.max(n, b.kind === 'chapel' && b.up ? b.level : 0), 0);
-  r.standing = clamp(r.standing + (s.owed > 0 ? -4 : 1) + (church > 2 ? 1 : 0));
+  r.standing = clamp(r.standing + (s.owed > 0 ? -4 : 1) + (church > 2 ? 1 : 0) + headGives(s, 'standing'));
   r.courted = 0;
   for (const x of r.leases.slice()) {
     const h = r.houses[x.of - 1];
@@ -569,7 +582,7 @@ function michaelmas(s: GameState): void {
     const i = k + 1;
     h.courted = 0;
     // Time heals, slowly; kinship warms; and nobody likes a neighbour who swallows the valley.
-    h.favour = clamp(h.favour + Math.sign(50 - h.favour) + (h.wed ? 2 : 0) - (s.holds!.length > h.dale.holds!.length + 4 ? 2 : 0), 0, favourMost(s, i));
+    h.favour = clamp(h.favour + Math.sign(50 - h.favour) + (h.wed ? 2 : 0) + headGives(s, 'favour') - (s.holds!.length > h.dale.holds!.length + 4 ? 2 : 0), 0, favourMost(s, i));
     landHungry(s, i, l);
   });
   // Freeholders die, marry and fall into debt: some of them sell each year.

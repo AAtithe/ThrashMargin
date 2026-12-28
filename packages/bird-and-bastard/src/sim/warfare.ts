@@ -15,6 +15,7 @@ import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE,
 import { draft, foodInStore, tell } from './tick';
 import { landOpen } from './chapters';
 import { mapFor } from './maps';
+import { headGives } from './family';
 import { abroadIn, burnDown, bury, canCall, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
 import { mind, pickMen } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
@@ -33,7 +34,7 @@ export function turnOf(s: GameState): Turn {
   return asTurn(s);
 }
 /** The same over a state that is a draft already, its realm and its war with it. */
-function asTurn(s: GameState): Turn {
+export function asTurn(s: GameState): Turn {
   const open = new Set<Side>();
   const peek = (i: Side) => (i === 0 ? s : i < 0 ? (undefined as unknown as GameState) : s.realm!.houses[i - 1].dale);
   return {
@@ -99,7 +100,7 @@ export function strengthOf(s: GameState, side: Side, men: Men, node: number): nu
   const bow = WORTH.bow + Math.floor((d?.guard?.practice ?? 0) / BOW_PRACTICE);
   const n = men.bill * WORTH.bill + men.bow * bow + men.horse * WORTH.horse;
   if (!s.realm) return n;
-  let by = 100;
+  let by = 100 + (side === 0 ? headGives(s, 'arms') : 0);
   const m = mapFor(s.seed, s.setup.size);
   if (d && s.realm.owner[manorsOf(s).of[node]] === side) {
     // Ground that falls away on some side of them, and the nearest wall at their backs.
@@ -218,6 +219,27 @@ function reachHome(t: Turn, b: Band): void {
   // Nobody else is standing to arms, so neither need they.
   if (!others && count(d.guard!.men) && !t.w.bands.some(x => x.against === b.side && x.seen > 0 && x.stage !== 'home') && (b.side !== 0 || d.guard!.posture !== 'none')) sendHome(d);
   remove(t, b);
+}
+
+/**
+ * The years go over them: sieges are given up, fights broken off, and every band is at its own door with what it has. Riders are
+ * gone over the fell. Everybody called is at home, and every gate is open. On a draft, its realm and its war with it.
+ */
+export function disperse(s: GameState): void {
+  if (!s.war) return;
+  const t = asTurn(s);
+  for (const x of t.w.sieges.slice()) rise(t, x);
+  t.w.fights = [];
+  for (const b of t.w.bands) if (b.stage === 'fight' || b.stage === 'sit') b.stage = 'home';
+  t.w.bands = t.w.bands.filter(b => b.side !== RIDERS);
+  for (const b of t.w.bands.slice()) if (t.w.bands.includes(b)) reachHome(t, b);
+  for (const i of [0, ...s.realm!.houses.map((_, k) => k + 1)]) {
+    if (!t.peek(i).guard) continue;
+    const d = t.dale(i);
+    sendHome(d);
+    Object.assign(d.guard!, { pent: 0, alert: 0, shut: false, served: 0 });
+  }
+  t.w.reports = [];
 }
 
 /** What they were driving off comes back to whoever it was taken from. */

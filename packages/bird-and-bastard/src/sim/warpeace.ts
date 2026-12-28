@@ -82,7 +82,7 @@ export function settleUp(t: Turn, house: number, pence: number): number {
 /** The next quarter day but one. */
 export const judgedAt = (tick: number): number => (Math.floor(tick / SEASON) + 2) * SEASON;
 
-function judge(t: Turn, f: Feud): void {
+export function judge(t: Turn, f: Feud): void {
   const { s, w } = t;
   const award = percyAward(s, f);
   const name = the(s, f.house);

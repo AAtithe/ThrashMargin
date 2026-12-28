@@ -22,7 +22,7 @@ import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
 import { CHAPTERS, chapterTick, copySaga, judge, reached, tickOf } from './chapters';
-import { copyFamily, familyYear } from './family';
+import { copyFamily, familyYear, headGives } from './family';
 import { guardQuarter, guardYear, hasMenOut, homeless } from './warmen';
 import type { Building, Carrier, GameState, Good, Road, Tone, Walker } from './types';
 
@@ -63,6 +63,9 @@ const dice = (s: GameState, n: number): number => {
   s.rng = r.seed;
   return r.value;
 };
+
+/** Ticks to build in one load: fewer under a head who knows the work. */
+const buildTicks = (s: GameState) => Math.floor((BUILD_TICKS * (100 - headGives(s, 'build'))) / 100);
 
 export { inStore };
 export const isHome = (b: Building) => b.kind === 'cottage' && b.up && b.adults > 0;
@@ -163,7 +166,7 @@ function arrive(s: GameState, m: DaleMap, net: Net, w: Walker): void {
     gone();
     if (b?.up && b.pile && w.role === 'builder') {
       b.mason = 1;
-      b.masonAt = s.tick + BUILD_TICKS * GOODS.reduce((n, g) => n + (raiseCost(b, b.level + 1)[g] ?? 0), 0);
+      b.masonAt = s.tick + buildTicks(s) * GOODS.reduce((n, g) => n + (raiseCost(b, b.level + 1)[g] ?? 0), 0);
       return;
     }
     if (b && b.up === (w.role === 'worker')) { b.staff++; if (b.staff === 1) b.due = s.tick + 1; }
@@ -216,9 +219,9 @@ function buildingDue(s: GameState, m: DaleMap, net: Net, occ: () => Occupied, b:
     const cost = RULES[b.kind].cost;
     const total = GOODS.reduce((n, g) => n + (cost[g] ?? 0), 0);
     const here = GOODS.reduce((n, g) => n + b.stock[g], 0);
-    if (b.due > 0 && b.sown === 1) { b.done++; b.sown = 0; b.w1 += BUILD_TICKS; }
+    if (b.due > 0 && b.sown === 1) { b.done++; b.sown = 0; b.w1 += buildTicks(s); }
     if (b.done >= total) return finish(s, b);
-    if (b.done < here) { b.sown = 1; return again(BUILD_TICKS); }
+    if (b.done < here) { b.sown = 1; return again(buildTicks(s)); }
     return again(10);
   }
   // What it has made goes out before anything more is begun.
