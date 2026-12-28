@@ -11,7 +11,7 @@
  */
 import { captainsLook } from './captain';
 import { FIELDS, SQUARE, START, others } from './fields';
-import { FILE, bodyAt, dry, farFrom, filesFor, gap, inField, sideOn, type Body } from './fieldbody';
+import { FILE, bodyAt, dry, faceTo, farFrom, filesFor, gap, inField, sideOn, turnBy, type Body } from './fieldbody';
 import { APART, FLIGHT, LOOSE, REACH, RELEASE, ROUND, SHAFTS, against, breakUp, count, dice, foesTouching, mark, rideDown, round, say, shoots, sideOf, up, volley } from './fieldfight';
 import { counselled, declared, heeds, hours, orderAtBosworth } from './fieldhours';
 import { BRINK, chargesHome, filesWanted, foeOf, meant, runHome, setState } from './fieldstep';
@@ -134,6 +134,7 @@ function tick(f: Field): void {
   if (!mark(f, 'turn')) captainsLook(f);
   const n = f.companies.length;
   const bodies: Body[] = f.companies.map(c => bodyAt(c));
+  const sides = f.companies.map(c => sideOf(f, c));
   for (let k = 0; k < n; k++) {
     // Taken from either end by turns, so that nobody is always first.
     const i = f.tick % 2 ? k : n - 1 - k;
@@ -144,9 +145,9 @@ function tick(f: Field): void {
     const at = goesAt(c);
     let best = -1;
     let most = 0;
-    for (let j = 0; j < n; j++) {
+    if (sides[i] !== -1) for (let j = 0; j < n; j++) {
       const o = f.companies[j];
-      if (j === i || !up(o) || !against(f, c, o)) continue;
+      if (sides[j] === -1 || sides[j] === sides[i] || !up(o)) continue;
       const g = gap(bodies[i], bodies[j]);
       if (g > within) continue;
       // Whom it is at already, then whom it was told to go at, then whoever is in front.
@@ -160,13 +161,15 @@ function tick(f: Field): void {
       c.foe = foe.id;
       if (c.order.do === 'back' || (goesAt(c) === foe.id && gap(bodies[i], bodies[best]) > REACH)) {
         if (c.order.do !== 'back' || f.tick % 2) { const m = meant(f, i, bodies); c.x = m.x; c.y = m.y; }
-      } else if (sideOn(bodies[i], bodies[best]) !== 'front' && (f.tick + i) % 9 === 0) {
-        const cross = bodies[i].fx * (bodies[best].y - bodies[i].y) - bodies[i].fy * (bodies[best].x - bodies[i].x);
-        c.face = (c.face + (cross >= 0 ? 1 : 15)) % 16;
+      } else if ((f.tick + i) % 9 === 0) {
+        // They square up to whoever they are at, unless there are others at them in front.
+        const by = turnBy(c.face, sideOn(bodies[i], bodies[best]) === 'front' ? (foe.face + 8) % 16 : faceTo(bodies[best].x - bodies[i].x, bodies[best].y - bodies[i].y, c.face));
+        if (Math.abs(by) > 1 && (Math.abs(by) < 5 || sideOn(bodies[i], bodies[best]) !== 'front')) c.face = (c.face + (by > 0 ? 1 : 15)) % 16;
       }
     } else {
       const m = meant(f, i, bodies);
       c.x = m.x; c.y = m.y; c.face = m.face;
+      if (m.round) c.round = m.round; else if (c.round && Math.abs(c.round) <= f.tick) delete c.round;
       if (m.state === 'loose') { if (c.foe !== m.foe) c.since = f.tick; hasStruck(f, c); }
       setState(f, c, m.state);
       c.foe = m.foe;
