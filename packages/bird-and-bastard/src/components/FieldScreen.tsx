@@ -1,0 +1,376 @@
+/**
+ * A battle on the screen (dalegarth-design.md, D9): the brief, the field itself with its orders, and the reckoning. The rules
+ * are sim/battle.ts's: nothing here decides anything, and what an order may be is asked of them. It has the whole window for
+ * as long as there is a field (front.ts), and the dale is not drawn meanwhile.
+ */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import FieldMap, { type FieldMapHandle } from './FieldMap';
+import { useDialog } from './dialog';
+import { ableTo, abreast, near, nearestFoe } from './fieldorders';
+import { FieldArmIcon, armMen, clockOf, doing, foeOf, heartWord, mineOf, spoken, standing } from './fieldwords';
+import { sheetOf, SIDE_INK } from './fieldplain';
+import { many, said as listed } from './warwords';
+import { Button, LiveRegion } from '../lib/Kit';
+import { usePace } from '../lib/motion';
+import { heeds } from '../sim/battle';
+import { FIELDS } from '../sim/fields';
+import { refusal } from '../sim/orders';
+import { TICKS_PER_SECOND } from '../sim/rules';
+import type { Company, CompanyOrder, Field, FieldSide, GameAction, GameState } from '../sim/types';
+
+const FAST = 3;
+const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
+type Sheet = 'brief' | 'cause' | 'counsel' | 'hand' | null;
+
+export default function FieldScreen({ state, dispatch, leave, saveError, tools }: { state: GameState; dispatch: (a: GameAction) => void; leave: () => void; saveError: string | null; tools?: ReactNode }) {
+  const f = state.field!;
+  const plan = FIELDS[f.id];
+  const [chosen, setChosen] = useState<number[]>([]);
+  const [several, setSeveral] = useState(false);
+  const [aim, setAim] = useState<'at' | 'charge' | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const [run, setRun] = useState(false);
+  const [fast, setFast] = useState(false);
+  const [sheet, setSheet] = useState<Sheet>(f.tick === 0 ? 'brief' : null);
+  const [told, setTold] = useState({ text: '', n: 0 });
+  const map = useRef<FieldMapHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const still = usePace() === 'off';
+  const latest = useRef(state);
+  latest.current = state;
+  const won = f.won !== null;
+  const going = run && !sheet && !won;
+
+  // The clock: as the dale's (GameScreen.tsx), in whole ticks as real time passes, and the rest only for drawing.
+  const beat = useRef({ x: 0, ahead: 0, tick: f.tick });
+  beat.current.x = going ? (fast ? FAST : 1) : 0;
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      const b = beat.current;
+      const at = latest.current.field?.tick ?? 0;
+      const dt = Math.min(0.25, (now - last) / 1000);
+      last = now;
+      if (b.tick < at || b.tick - at > 30) b.tick = at;
+      if (!b.x) return;
+      b.ahead += dt * TICKS_PER_SECOND * b.x;
+      const n = Math.floor(b.ahead);
+      if (n > 0) { b.ahead -= n; b.tick += n; dispatch({ type: 'FIGHT', ticks: n }); }
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [dispatch]);
+  const clock = useCallback(() => (beat.current.x ? beat.current.tick + beat.current.ahead : latest.current.field?.tick ?? 0), []);
+  // Nobody is looking: it stops.
+  useEffect(() => {
+    const hide = () => { if (document.visibilityState === 'hidden') setRun(false); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+
+  const tell = useCallback((text: string) => setTold(p => ({ text, n: p.n + 1 })), []);
+  useEffect(() => {
+    if (!told.text) return;
+    const t = window.setTimeout(() => setTold(p => ({ ...p, text: '' })), 4500);
+    return () => window.clearTimeout(t);
+  }, [told]);
+
+  const mine = mineOf(f);
+  const able = ableTo(f, chosen);
+  // Whoever has broken or fallen is not chosen any longer.
+  const gone = chosen.filter(id => !mine.some(c => c.id === id && standing(c))).length;
+  useEffect(() => { if (gone) setChosen(p => p.filter(id => mineOf(latest.current.field!).some(c => c.id === id && standing(c)))); }, [gone]);
+
+  /** Orders to several companies. Each that is refused is passed over; when all are, the reason is said. */
+  const give = (orders: [number, CompanyOrder][], what: string) => {
+    let no: string | null = null;
+    let n = 0;
+    for (const [id, order] of orders) {
+      const a: GameAction = { type: 'FIELD', order: { do: 'company', id, order } };
+      const why = refusal(latest.current, a);
+      if (why) { no ??= why; continue; }
+      dispatch(a);
+      n++;
+    }
+    setAim(null);
+    if (n) { const names = orders.map(([id]) => mine.find(c => c.id === id)!.name); tell(`${listed(names.slice(0, 3))}${names.length > 3 ? ` and ${names.length - 3} more` : ''}: ${what}${going ? '' : '. They start when time runs'}.`); } else if (no) tell(no);
+  };
+  const none = () => { if (f.handed) tell('Your captain has the field.'); else tell(chosen.length ? 'They are running, and hear nothing.' : 'Choose a company of yours first.'); };
+  const each = (order: CompanyOrder, what: string) => { if (!able.length) none(); else give(able.map(c => [c.id, order]), what); };
+  const against = (kind: 'at' | 'charge', foe: Company) => { if (!able.length) none(); else give(able.map(c => [c.id, { do: kind, foe: foe.id }]), kind === 'charge' ? `charge ${foe.name}` : `at ${foe.name}`); };
+  /** Against whoever is chosen next; pressed again, against whoever is nearest to each. */
+  const press = (kind: 'at' | 'charge') => {
+    if (!able.length) { none(); return; }
+    if (aim !== kind) { setAim(kind); return; }
+    const pairs = able.flatMap(c => { const e = nearestFoe(f, c); return e ? [[c.id, { do: kind, foe: e.id }] as [number, CompanyOrder]] : []; });
+    if (pairs.length) give(pairs, kind === 'charge' ? 'charge the nearest' : 'at the nearest'); else { setAim(null); tell('There is no enemy to go at.'); }
+  };
+  const held = able.length > 0 && able.every(c => c.order.do === 'reserve');
+  const reserve = () => {
+    if (!held) { each({ do: 'reserve' }, 'held in reserve'); return; }
+    give(able.map(c => { const e = nearestFoe(f, c); return [c.id, e ? { do: 'at', foe: e.id } : { do: 'hold' }] as [number, CompanyOrder]; }), 'sent in');
+  };
+  const choose = (id: number, more: boolean) => {
+    setAim(null);
+    setChosen(p => (more ? (p.includes(id) ? p.filter(x => x !== id) : [...p, id]) : p.length === 1 && p[0] === id ? [] : [id]));
+  };
+  const all = () => setChosen(p => (p.length === mine.filter(standing).length ? [] : mine.filter(standing).map(c => c.id)));
+  const onTap = (at: { x: number; y: number }, hit: Company | null, more: boolean) => {
+    if (f.handed || won) return;
+    if (hit?.party === 0) { choose(hit.id, more || several); return; }
+    if (!chosen.length) { tell(hit ? `${hit.name}: ${f.parties[hit.party].name}. Choose a company of yours to send.` : 'Choose a company of yours first.'); return; }
+    if (hit && foeOf(f, hit)) { against(aim ?? 'at', hit); return; }
+    if (aim) { tell(hit ? `${hit.name} is not your enemy.` : 'Tap one of the enemy.'); return; }
+    if (hit) { tell(`${hit.name} is not your enemy.`); return; }
+    if (!able.length) { none(); return; }
+    give(abreast(f, able, at), 'on the way');
+  };
+  // The next of the enemy, nearest first, for whoever plays by the keyboard.
+  const turn = useRef(0);
+  const nextFoe = () => {
+    const from = able[0] ?? mine.find(standing);
+    const foes = f.companies.filter(c => standing(c) && foeOf(f, c)).sort((a, b) => (from ? near(a, from) - near(b, from) : 0) || a.id - b.id);
+    if (!foes.length) { tell('There is no enemy in sight.'); return; }
+    const e = foes[turn.current++ % foes.length];
+    map.current?.focus();
+    map.current?.look(e.x, e.y);
+    tell(`${spoken(f, e)} Enter sends whoever is chosen at them.`);
+  };
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || sheet || won) return;
+      if ((e.target as HTMLElement).closest('input, select, textarea')) return;
+      const k = e.key.toLowerCase();
+      if (k === ' ' || k === 'p') { if (k === ' ' && (e.target as HTMLElement).closest('button, a, summary')) return; e.preventDefault(); setRun(r => !r); return; }
+      if (k === 'f') { setFast(x => !x); setRun(true); return; }
+      if (f.handed) return;
+      if (/^Digit[0-9]$/.test(e.code)) { const c = mine[(Number(e.code[5]) + 9) % 10]; if (c && standing(c)) { choose(c.id, e.shiftKey || several); map.current?.look(c.x, c.y); } return; }
+      const act: Record<string, () => void> = { a: all, h: () => each({ do: 'hold' }, 'hold'), l: () => press('at'), c: () => press('charge'), b: () => each({ do: 'back' }, 'fall back'), r: reserve, e: nextFoe, escape: () => { if (aim) setAim(null); else setChosen([]); } };
+      if (act[k]) { act[k](); e.preventDefault(); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  const covered = useCallback(() => {
+    const el = root.current;
+    const narrow = window.matchMedia('(max-width: 900px), (max-height: 480px)').matches;
+    return { top: narrow ? 34 : 46, foot: (el?.querySelector<HTMLElement>('.bb-field-foot')?.offsetHeight ?? 0) + 6, right: el?.querySelector<HTMLElement>('.bb-field-side')?.offsetWidth ?? 0 };
+  }, []);
+  const news = f.said[f.said.length - 1];
+  const hover = over === null ? null : f.companies.find(c => c.id === over && c.party !== 0) ?? null;
+  const hint = f.handed ? null
+    : aim ? `${aim === 'charge' ? 'Charge' : 'At'} whom? Tap one of the enemy, or press again for the nearest.`
+      : hover ? null : !chosen.length ? 'Tap a company of yours.' : 'Now tap where it is to go, or one of the enemy.';
+  const men = (test: (c: Company) => boolean) => f.companies.filter(c => standing(c) && c.state !== 'rout' && test(c)).reduce((n, c) => n + c.men, 0);
+  const yours = men(c => c.party === 0);
+  const captain = f.parties[0].captain;
+  const bosworth = f.id === 'bosworth';
+
+  return (
+    <div ref={root} className="bb-game bb-field" data-testid="field" data-aiming={aim ? '' : undefined} data-running={going ? '' : undefined}>
+      <header className="bb-bar bb-oak">
+        <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></Button>
+        <h1>{plan.title}</h1>
+        <div className="bb-when" data-testid="field-clock"><span className="kit-sr-only">Fought for </span>{clockOf(f.tick)}</div>
+        <p className="bb-field-count" data-testid="field-count"><b>{yours}</b> of {mine.reduce((n, c) => n + c.began, 0)}<span> of your men in the line</span></p>
+        <div className="bb-tools">{tools}</div>
+        <div className="bb-speed" role="group" aria-label="Time" data-testid="field-speed">
+          {([['Stop', 'P', !run, 'M6 1h3.500v12H6zM12.500 1H16v12h-3.500z', () => setRun(false)], ['Normal', 'P', run && !fast, 'm7 1 9 6-9 6z', () => { setRun(true); setFast(false); }], ['Fast', 'F', run && fast, 'm3 1 8 6-8 6zM11 1l8 6-8 6z', () => { setRun(true); setFast(true); }]] as [string, string, boolean, string, () => void][]).map(([label, k, on, art, press]) => (
+            <Button key={label} size="small" aria-label={label} aria-pressed={on} onClick={press} title={`${label} (${k})`} data-testid={`field-${label.toLowerCase()}`}><svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor"><path d={art} /></svg><span>{label}</span></Button>
+          ))}
+        </div>
+      </header>
+      <div className="bb-field-ground">
+        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null }} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
+        {f.said.length > 0 && (
+          <ol className="bb-field-said" aria-label="What has happened" data-testid="field-said">
+            {f.said.slice(-4).map((x, i, l) => <li key={`${x.t}/${x.text}`} data-tone={x.tone} data-old={i < l.length - 2 ? '' : undefined}>{x.text}</li>)}
+          </ol>
+        )}
+        {(hint || hover || told.text) && <p className="bb-field-hint bb-oak" data-testid="field-hint" aria-hidden="true">{told.text || (hover ? <>{hover.name}, {f.parties[hover.party].name}. {armMen(hover.arm, hover.men)}, {heartWord(hover)}. {doing(f, hover).text}.</> : hint)}</p>}
+        <div className="bb-group bb-zoom bb-oak bb-field-zoom">
+          <Button aria-label="Zoom in" onClick={() => map.current?.zoom(1.35)}>+</Button>
+          <Button aria-label="Zoom out" onClick={() => map.current?.zoom(1 / 1.35)}>−</Button>
+          <Button aria-label="Show all of your companies" onClick={() => map.current?.fit(mine.filter(standing))}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></Button>
+        </div>
+        {bosworth && !f.handed && !won && (
+          <div className="bb-field-side" data-testid="field-side">
+            <Button size="small" onClick={() => setSheet('cause')} data-testid="field-cause">{causeWord(f)}</Button>
+            <Button size="small" onClick={() => setSheet('counsel')} data-testid="field-counsel">Sir William</Button>
+          </div>
+        )}
+        <div className="bb-field-foot">
+          {f.handed ? <p className="bb-field-handed bb-oak">{captain?.name ?? 'Your captain'} gives the orders now. You can watch, or let it run fast.{!won && <Button size="small" tone="primary" onClick={() => finish(latest.current, dispatch)} data-testid="field-finish">Go to the end</Button>}</p> : (
+            <div className="bb-field-orders bb-oak" role="group" aria-label="Orders to whoever is chosen" data-testid="field-orders">
+              <Button size="small" onClick={all} data-testid="field-all" title="A">All</Button>
+              <Button size="small" aria-pressed={several} onClick={() => setSeveral(x => !x)} data-testid="field-several" title="Choose more than one. On a keyboard, hold Shift">Several</Button>
+              <i aria-hidden="true" />
+              <Button size="small" disabled={!able.length} onClick={() => each({ do: 'hold' }, 'hold')} data-testid="field-hold" title="Stand where they are (H)">Hold</Button>
+              <Button size="small" disabled={!able.length} aria-pressed={aim === 'at'} onClick={() => press('at')} data-testid="field-at" title="Archers shoot, and anybody else goes at them at a walk (L)">{able.some(c => c.arm === 'bow') ? 'Loose' : 'Go at'}</Button>
+              <Button size="small" disabled={!able.length} aria-pressed={aim === 'charge'} onClick={() => press('charge')} data-testid="field-charge" title="At a run. It costs wind (C)">Charge</Button>
+              <Button size="small" disabled={!able.length} onClick={() => each({ do: 'back' }, 'fall back')} data-testid="field-back" title="Back toward your own edge, facing them (B)">Fall back</Button>
+              <Button size="small" disabled={!able.length} onClick={reserve} data-testid="field-reserve" title={held ? 'Send them at the nearest of the enemy (R)' : 'Keep them out of it until you send them (R)'}>{held ? 'Commit' : 'Reserve'}</Button>
+              <i aria-hidden="true" />
+              <Button size="small" onClick={() => setSheet('hand')} disabled={won} data-testid="field-hand" title="Leave the rest of it to your captain">Hand over</Button>
+            </div>
+          )}
+          <ul className="bb-field-strip" aria-label="Your companies" data-testid="field-strip">
+            {mine.map((c, i) => <li key={c.id}><CompanyCard f={f} c={c} n={i + 1} on={chosen.includes(c.id)} press={() => { if (f.handed || won || !standing(c)) map.current?.look(c.x, c.y); else choose(c.id, several); }} /></li>)}
+          </ul>
+        </div>
+        {saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+      </div>
+      <LiveRegion message={told.text} nonce={told.n} politeness="assertive" />
+      <LiveRegion message={news?.text ?? ''} nonce={f.said.length} politeness="polite" />
+      {sheet === 'brief' && <Brief state={state} close={() => setSheet(null)} again={f.tick > 0} />}
+      {sheet === 'hand' && <HandOver f={f} close={() => setSheet(null)} go={end => { dispatch({ type: 'HAND_OVER' }); setSheet(null); setChosen([]); if (end) finish(latest.current, dispatch); else setRun(true); }} />}
+      {sheet === 'cause' && <Cause state={state} close={() => setSheet(null)} declare={side => { dispatch({ type: 'FIELD', order: { do: 'cause', side } }); setSheet(null); }} />}
+      {sheet === 'counsel' && <Counsel state={state} close={() => setSheet(null)} say={say => { dispatch({ type: 'FIELD', order: { do: 'counsel', say } }); setSheet(null); }} />}
+      {won && !sheet && <Reckoned state={state} go={() => dispatch({ type: 'LEAVE' })} />}
+    </div>
+  );
+}
+
+/** What is left of it, in one go. The rules stop of themselves when it is over. */
+function finish(s: GameState, dispatch: (a: GameAction) => void): void {
+  for (let t = s.field!.tick; t < 7800; t += 600) dispatch({ type: 'FIGHT', ticks: 600 });
+}
+
+const CompanyCard = ({ f, c, n, on, press }: { f: Field; c: Company; n: number; on: boolean; press: () => void }) => {
+  const d = doing(f, c);
+  return (
+    <button type="button" className="bb-company" aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} onClick={press}>
+      <span className="bb-company-top"><FieldArmIcon arm={c.arm} size={20} /><b>{c.name}</b>{n < 11 && <kbd aria-hidden="true">{n % 10}</kbd>}</span>
+      <span className="bb-company-men"><b>{c.men}</b> of {c.began}{c.arm === 'bow' && standing(c) && <em>{c.shafts > 0 ? many(c.shafts, 'sheaf', 'sheaves') : 'no arrows'}</em>}</span>
+      <span className="bb-company-bar" data-low={c.heart < 30 ? '' : undefined}><small>Heart</small><i><i style={{ transform: `scaleX(${c.heart / 100})` }} /></i></span>
+      <span className="bb-company-bar" data-wind="" data-low={c.wind < 20 ? '' : undefined}><small>Wind</small><i><i style={{ transform: `scaleX(${c.wind / 100})` }} /></i></span>
+      <span className="bb-company-doing">{d.text}</span>
+    </button>
+  );
+};
+
+// ---------------------------------------------------------------------------------------------
+// Before it.
+
+/** The ground and who stands where, as somebody would draw it with a stick. */
+function Chart({ f }: { f: Field }) {
+  const at = useRef<HTMLCanvasElement>(null);
+  const p = FIELDS[f.id];
+  useEffect(() => {
+    const c = at.current!;
+    const g = c.getContext('2d')!;
+    g.drawImage(sheetOf(f.id), 0, 0, c.width, c.height);
+    const k = c.width / (p.w * 100);
+    for (const x of f.companies) { if (!standing(x)) continue; const r = 3.5 + Math.sqrt(x.men) * 0.7; g.fillStyle = SIDE_INK(f, x); g.strokeStyle = '#fbf3df'; g.lineWidth = 1.5; g.beginPath(); g.rect(x.x * k - r, x.y * k - r, r * 2, r * 2); g.fill(); g.stroke(); }
+  }, [f, p]);
+  return <canvas ref={at} className="bb-field-chart" width={p.w * 10} height={p.h * 10} role="img" aria-label={`The ground at ${p.title}. What matters of it is told below.`} />;
+}
+const LEANS: Record<string, string> = { '0': 'For Henry', '1': 'For King Richard', '-1': 'For neither yet' };
+function Brief({ state, close, again }: { state: GameState; close: () => void; again: boolean }) {
+  const f = state.field!;
+  const p = FIELDS[f.id];
+  const box = useDialog<HTMLElement>();
+  return (
+    <div className="bb-over">
+      <section ref={box} className="bb-paper bb-leaf bb-brief" role="dialog" aria-modal="true" aria-labelledby="brief-title" data-testid="field-brief">
+        <h2 id="brief-title">{p.title}</h2>
+        <p className="bb-leaf-when">{p.where}</p>
+        <div className="bb-brief-two">
+          <div className="bb-prose">{paragraphs(p.brief)}</div>
+          <Chart f={f} />
+        </div>
+        <h3>Who is on it</h3>
+        <ul className="bb-parties">
+          {f.parties.map((q, i) => {
+            const own = f.companies.filter(c => c.party === i);
+            return <li key={q.key}><i aria-hidden="true" style={{ background: own[0] ? SIDE_INK(f, own[0]) : undefined }} /><span><b>{i === 0 ? 'Yours' : q.name}</b>{q.captain && `, under ${q.captain.name}`}. {many(own.length, 'company', 'companies')}, {own.reduce((n, c) => n + c.men, 0)} men{f.id === 'bosworth' ? `. ${LEANS[q.side]}` : ''}.</span></li>;
+          })}
+        </ul>
+        {p.note && <details className="bb-note"><summary><span>What is recorded, and what is invented</span></summary>{paragraphs(p.note)}</details>}
+        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" onClick={close} data-testid="field-begin">{again ? 'Back to the field' : 'To the field'}</Button></div></div>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// In the middle of it.
+
+function Ask({ title, testid, children, foot }: { title: string; testid: string; children: ReactNode; foot: ReactNode }) {
+  const box = useDialog<HTMLElement>();
+  return (
+    <div className="bb-over">
+      <section ref={box} className="bb-card bb-panel bb-question" role="dialog" aria-modal="true" aria-labelledby="ask-title" data-testid={testid}>
+        <h2 id="ask-title">{title}</h2>
+        {children}
+        <div className="bb-card-foot">{foot}</div>
+      </section>
+    </div>
+  );
+}
+function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boolean) => void }) {
+  const who = f.parties[0].captain;
+  return (
+    <Ask title="Hand it over" testid="field-hand-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="hand-end">Hand it over, and tell me how it ends</Button><Button onClick={() => go(false)} data-testid="hand-watch">Hand it over, and watch</Button><Button tone="quiet" onClick={close}>Keep it</Button></>}>
+      <p>{who?.alive ? who.name : 'Your captain'} gives every order to your companies from here to the end. It cannot be taken back.</p>
+      <p>He is a competent man, and does about as well as you would. The same men fight the same enemy by the same rules, whether you watch or not.</p>
+    </Ask>
+  );
+}
+const causeWord = (f: Field) => (f.marks.cause ? LEANS[f.parties[0].side] : 'Whose you are');
+function Cause({ close, declare }: { state: GameState; close: () => void; declare: (s: FieldSide) => void }) {
+  const [at, setAt] = useState<FieldSide | null>(null);
+  return (
+    <Ask title="Whose you are" testid="field-cause-sheet" foot={<><Button tone="primary" disabled={at === null} onClick={() => at !== null && declare(at)} data-testid="cause-say">Say so</Button><Button tone="quiet" onClick={close}>Not yet</Button></>}>
+      <p>It is said once, and cannot be unsaid.</p>
+      <div className="bb-answers" role="group" aria-label="Whose you are">
+        {([[0, 'For Henry Tudor', ''], [1, 'For King Richard', ''], [-1, 'For neither', '']] as [FieldSide, string, string][]).map(([s, label, does]) => <button key={s} type="button" data-pick={s} aria-pressed={at === s} onClick={() => setAt(s)}><b>{label}</b><span>{does}</span></button>)}
+      </div>
+    </Ask>
+  );
+}
+const SAYS: ['go' | 'wait' | 'home', string][] = [['go', 'Go in now'], ['wait', 'Wait'], ['home', 'Go home']];
+function Counsel({ state, close, say }: { state: GameState; close: () => void; say: (s: 'go' | 'wait' | 'home') => void }) {
+  const [at, setAt] = useState<'go' | 'wait' | 'home' | null>(null);
+  const f = state.field!;
+  return (
+    <Ask title="A word to Sir William" testid="field-counsel-sheet" foot={<><Button tone="primary" disabled={!at} onClick={() => at && say(at)} data-testid="counsel-say">Send it</Button><Button tone="quiet" onClick={close}>Say nothing</Button></>}>
+      <div className="bb-answers" role="group" aria-label="What to tell him">
+        {SAYS.map(([k, label]) => { const h = heeds(f, k); const no = refusal(state, { type: 'FIELD', order: { do: 'counsel', say: k } }); return <button key={k} type="button" data-pick={k} aria-pressed={at === k} disabled={!!no} onClick={() => setAt(k)}><b>{label}</b><span>{h ? `${h.odds} in 100 that he does it. ${h.why}` : ''}</span>{no && <span className="bb-answer-no">{no}</span>}</button>; })}
+      </div>
+    </Ask>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// After it.
+
+function Reckoned({ state, go }: { state: GameState; go: () => void }) {
+  const f = state.field!;
+  const p = FIELDS[f.id];
+  const box = useDialog<HTMLElement>();
+  const mine = mineOf(f);
+  const [went, left] = [mine.reduce((n, c) => n + c.began, 0), mine.reduce((n, c) => n + c.men, 0)];
+  const ours = f.parties[0].side;
+  const verdict = f.won === -1 ? 'Nobody has the field' : ours === -1 ? 'It is over' : f.won === ours ? 'The field is yours' : 'The field is lost';
+  return (
+    <div className="bb-over">
+      <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="reckoned-title" data-testid="field-reckoned">
+        <h2 id="reckoned-title">{verdict}</h2>
+        <p className="bb-leaf-when">{p.title}, {p.where}. Fought for {clockOf(f.tick)}.</p>
+        <p className="bb-verdict"><span>{went - left ? `${went - left} of your ${went} men were killed.` : `Not one of your ${went} men was killed.`}</span></p>
+        <div className="bb-scroll"><table className="bb-chapters">
+          <thead><tr><th scope="col">Company</th><th scope="col">Went</th><th scope="col">Killed</th><th scope="col">Left</th></tr></thead>
+          <tbody>{mine.map(c => <tr key={c.id}><td>{c.name}, {armMen(c.arm, 2).slice(2)}</td><td>{c.began}</td><td>{c.began - c.men}</td><td>{c.men}</td></tr>)}</tbody>
+        </table></div>
+        <h3>What happened</h3>
+        <ol className="bb-years">{f.said.map((x, i) => <li key={i} data-tone={x.tone}><b>{clockOf(x.t)}</b><span>{x.text}</span></li>)}</ol>
+        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" onClick={go} data-testid="field-leave">Leave the field</Button></div></div>
+      </section>
+    </div>
+  );
+}

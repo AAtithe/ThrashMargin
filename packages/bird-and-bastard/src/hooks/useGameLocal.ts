@@ -120,7 +120,7 @@ export function useGameLocal() {
       const next = processAction(prev, action);
       if (next === prev) return prev;
       latest.current = next;
-      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
+      if ((action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
       else write(next);
       return next;
     });

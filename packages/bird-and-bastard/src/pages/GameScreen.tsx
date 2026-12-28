@@ -9,6 +9,10 @@ import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, LastPage, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
+import FieldScreen from '../components/FieldScreen';
+import { MarchPage, MusterPage } from '../components/March';
+import { LastAccountPage } from '../components/LastAccount';
+import { lastAccount as lastAccountOf } from '../sim/lastaccount';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/Family';
 import { Succession, headsRead, readHeads } from '../components/Succession';
@@ -140,9 +144,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [manorAt, setManorAt] = useState(0);
   const [passing, setPassing] = useState(false);
   const front = frontOf(state, { over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
-  const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' ? front : null;
+  const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' || front === 'muster' ? front : null;
   const [folded, setFolded] = useState<string | null>(null);
-  const choice = front === 'pestilence' || front === 'question';
+  const choice = front === 'pestilence' || front === 'question' || front === 'muster';
   const paged = front === 'opening' || front === 'again';
   /** A page or a card has the whole screen, and nothing is to be ordered under it. */
   const full = front !== null && front !== 'raid' && !(waitingOn && folded === waitingOn);
@@ -445,6 +449,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     </>
   );
 
+  // A field has the whole window, and the dale is not drawn behind it.
+  if (front === 'field') return <FieldScreen key={state.field!.id} state={state} dispatch={dispatch} leave={leave} saveError={saveError} tools={<SoundToggle small />} />;
+
   return (
     <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
@@ -558,6 +565,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           )}
           {waitingOn && !full && (front === 'close'
             ? <Waiting title="The chapter has closed" text="Look round as long as you like. Nothing can be ordered until the page is turned." label="Back to the page" back={() => setFolded(null)} />
+            : front === 'muster' ? <Waiting title="The muster is called" text="Nobody goes and nothing goes on until you have said who is sent. You can look at anything meanwhile, but not give orders." label="To the muster" back={() => setFolded(null)} />
             : <Waiting title={front === 'question' ? questionOf(state)?.title ?? 'A question waits' : 'The pestilence is coming'} text="An answer is waited for. You can look at anything meanwhile, but not give orders." label="Answer it" back={() => setFolded(null)} />)}
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
@@ -610,10 +618,14 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         />
       )}
 
+      {front === 'muster' && full && <MusterPage state={state} act={act} fold={() => setFolded(waitingOn)} />}
+      {front === 'march' && <MarchPage key={state.march!.day} state={state} act={act} />}
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}
-      {front === 'last' && <LastPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
+      {front === 'last' && (lastAccountOf(state)
+        ? <LastAccountPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />
+        : <LastPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />)}
       {(front === 'lost' || front === 'end') && (
         <div className="bb-over">
           <Card labelledby="end-title" testid="ending">
