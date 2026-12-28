@@ -370,9 +370,9 @@ function arrive(s: GameState): void {
 /** Ticks after Sir William has made up his mind in which there is still something to be decided. Whoever speaks up later than that is speaking to the winner. */
 export const TOO_LATE = 150;
 /** All that is read of a field when it is over. The marks are battle.ts's, each a tick, but `struck`: how many of yours have been in it. `sure`: from when it was a safe bet. */
-export function readField(f: Field): { side: Ending['side']; at: number; charge: number; sure: number; struck: number; left: Map<number, number> } {
+export function readField(f: Field): { side: Ending['side']; at: number; charge: number; sure: number; struck: number; tried: number; left: Map<number, number> } {
   const mark = (k: string, or: number) => f.marks[k] ?? or;
-  return { side: f.parties[0].side, at: mark('cause', -1), charge: mark('charge', Infinity), sure: Math.min(mark('turn', Infinity), mark('joined', Infinity) > mark('charge', Infinity) ? mark('joined', Infinity) + TOO_LATE : Infinity, mark('stays', Infinity) + TOO_LATE), struck: mark('struck', 0), left: new Map(f.companies.filter(c => c.party === 0).map(c => [c.id, c.men])) };
+  return { side: f.parties[0].side, at: mark('cause', -1), charge: mark('charge', Infinity), sure: Math.min(mark('turn', Infinity), mark('joined', Infinity) > mark('charge', Infinity) ? mark('joined', Infinity) + TOO_LATE : Infinity, mark('stays', Infinity) + TOO_LATE), struck: mark('struck', 0), tried: mark('tried', 0), left: new Map(f.companies.filter(c => c.party === 0).map(c => [c.id, c.men])) };
 }
 function leave(s: GameState): void {
   const f = s.field!;
@@ -396,7 +396,7 @@ function leave(s: GameState): void {
   s.march = null;
   const king = !s.setup.open || f.won === 0 ? 'henry' : 'richard';
   goHome(s, 'bosworth', own, live, took, lost, HOME, breadHome(s, m), riders(live, took.ponies) + m.ponies - took.ponies);
-  g.ending = { key: endingKey(s, king, r, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [] };
+  g.ending = { key: endingKey(s, king, r, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [], ...(r.tried ? { tried: r.tried } : {}) };
   tell(s, `Bosworth is fought. ${king === 'henry' ? 'King Richard is dead, and Henry Tudor is king.' : 'Henry Tudor is dead, and Richard is king still.'}`);
 }
 
@@ -526,6 +526,8 @@ export const ENDINGS: Record<EndingKey, { name: string; text: string }> = {
     text: 'You were for {fell}, in the thick of it, and there were people there who know your name. {king} will pardon the northern counties, all but a few men, and he has a list of the few.\n\nWhat becomes of them is for a parliament, and there is not one yet. The land is where it was, with your people on it. It is a long way from Westminster.',
   },
 };
+/** The same, for a house the king's watch came at, which never said whose it was. */
+const SET_UPON = 'Two kings went into it and one came out. The king had sent a watch against your end of the line, and it came at your men, who had declared for nobody. They stood, and gave back what they were given. That is not the same as choosing, and you did not choose.\n\n{king} has not written. The corn is standing, and there are people to cut it. Whoever asks will be told that Dalegarth was attacked and objected.';
 const NOBODY = 'Two kings went into it and one came out. Nobody of yours was there to see it. You had told Lathom that there was a harvest to think of, and it was true.\n\n{king} has not written, and neither has Lord Stanley. The corn is standing, and there is everybody to cut it.';
 export const kingName = (k: Ending['king']): string => (k === 'henry' ? 'King Henry' : 'King Richard');
 /** The ending as it is told: the text against whoever is king, and then the count of the men. */
@@ -533,7 +535,7 @@ export function endingText(s: GameState): string {
   const e = s.saga?.ending;
   if (!e) return '';
   const went = e.companies.reduce((n, c) => n + c.went, 0);
-  const text = went ? ENDINGS[e.key].text : NOBODY;
+  const text = !went ? NOBODY : e.key === 'home' && e.tried ? SET_UPON : ENDINGS[e.key].text;
   return `${text.replace(/\{king\}/g, kingName(e.king)).replace(/\{fell\}/g, e.king === 'henry' ? 'Richard' : 'Henry Tudor')}${went ? `\n\n${sums(went, e)}` : ''}`;
 }
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
