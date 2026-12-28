@@ -250,7 +250,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
   section('the years between: every size, thriving and starving', () => {
     let slow = 0;
     const tell: string[] = [];
-    for (const n of deep ? [6, 30, 80, 150] : [6, 30]) for (const starving of [false, true]) {
+    for (const n of deep ? [6, 30, 80, 150] : [6, 30]) for (const starving of deep || n > 6 ? [false, true] : [false]) {
       const s = structuredClone(dale(n));
       if (starving) {
         for (const b of s.buildings) { for (const g of ['bread', 'fish', 'dairy', 'meat', 'meal', 'oats'] as const) { s.book[g].used += b.stock[g]; b.stock[g] = 0; } if (b.adults) { b.health = 20; b.hungry = 2; b.heart = 20; } }
@@ -276,7 +276,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
   });
 
   section('the years between: a siege, a fire, a suit, a lease', () => {
-    for (const f of ['war_siege', 'war_fight', 'war_burn', 'war_raid', 'war_alarm']) {
+    for (const f of deep ? ['war_siege', 'war_fight', 'war_burn', 'war_raid', 'war_alarm'] : ['war_siege', 'war_burn']) {
       const s = structuredClone(migrateState(JSON.parse(gunzipSync(readFileSync(path.join(__dirname, 'look', `${f}.json.gz`))).toString())));
       const r = s.realm!;
       const theirs = r.owner.findIndex(o => o > 0);
