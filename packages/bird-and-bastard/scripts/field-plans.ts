@@ -94,9 +94,11 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     const over = mine.filter(c => c.x > 3560);
     const met = f.companies.some(c => f.parties[c.party].key === 'hudleston' && c.state === 'fight');
     if (!f.marks.away && over.length < mine.length && !(met && over.length * 3 >= mine.length * 2) && !over.some(c => foes.some(o => near(c, o) < 600))) return mine.forEach((c, i) => go(f, c, bx - Math.floor(i / 2) * 260, by + (i % 2) * 330));
-    f.marks.away = 1;
+    f.marks.away ??= f.tick;
+    // The arrows first, unless it has come to blows already.
+    const told = f.tick > f.marks.away + 250 || foot.some(c => c.state === 'fight') || !bows.length;
     bows.forEach(c => { const o = closest(c, foes); if (o && c.shafts && c.state !== 'loose') tell(f, c, { do: 'at', foe: o.id }); });
-    foot.forEach(c => { if (c.state !== 'fight' && !round(c, 1500)) { const o = closest(c, foes); if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
+    foot.forEach(c => { if (c.state !== 'fight' && !(told && round(c, 1300))) { const o = closest(c, foes); if (o && !told && near(c, o) < 1400) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
     horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 ? prey(f, c, 2000) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
   },
   /** For Richard, against whoever is nearest. */

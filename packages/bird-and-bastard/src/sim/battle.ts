@@ -232,6 +232,8 @@ function settle(f: Field, won: FieldSide): void {
     const kept = sideOf(f, c) === won || sideOf(f, c) === -1 ? 55 : 35;
     let live = 0;
     for (let i = 0; i < down; i++) if (dice(f, 100) < kept) live++;
+    // On the two smaller fields no company of yours loses more than a third of those who came.
+    if (f.id !== 'bosworth' && c.party === 0) live = Math.max(live, down - Math.floor(c.began / 3));
     if (live) f.marks[`hurt${c.id}`] = live;
     c.men += live;
   }
@@ -253,9 +255,10 @@ function ends(f: Field): void {
     if (up(c)) { left[s] += c.began; men[s] += c.men; }
   }
   // A side with less than a third of it on its feet does not wait for the rest.
-  for (const s of [0, 1]) if (left[s] && left[s] * 100 < came[s] * 34) for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === s && c.state !== 'fight') breakUp(f, c, 'they saw the rest go');
+  for (const s of [0, 1]) if (left[s] && left[s] * 100 < came[s] * 34) { f.marks[`sunk${s}`] ??= f.tick; for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === s && c.state !== 'fight') breakUp(f, c, 'they saw the rest go'); }
   if (!left[0] || !left[1]) return decided(f, left[0] ? 0 : left[1] ? 1 : -1);
   if (f.tick < FIELDS[f.id].limit) return;
+  f.marks.dusk = f.tick;
   if (f.id === 'solway') { say(f, 'The tide is making. The host goes home the long way, with the ford unwon.', 'bad'); return decided(f, 1); }
   say(f, 'The light is going, and both sides draw off.', 'plain');
   decided(f, men[0] * 2 > men[1] * 3 ? 0 : men[1] * 2 > men[0] * 3 ? 1 : -1);
