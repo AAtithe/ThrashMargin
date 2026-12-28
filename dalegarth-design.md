@@ -98,7 +98,7 @@ windows and passes over the years between.
 | 2 | Empty Tofts | 1362-1369 | Eskdale and Boot | Second pestilence just past: land plentiful, hands scarce. Turn plough to sheep | Sheep, cattle, tenures, St Catherine's |
 | 3 | Ponsonby | 1386-1393 | West to the coast plain | Raise the price of a manor while the Scots raid (1388) | Purchase, pele towers, watch, levy |
 | 4 | The Sea Gate | 1415-1422 | Ravenglass and Miterdale | Sell to the world; the king wants archers for France | Market, port, cloth, ponies |
-| 5 | Dalegarth | 1437-1444 | Wasdale and the Duddon | A Hudleston marriage, a hall worthy of it, a lawsuit with Furness Abbey | Iron, arms, hall, marriage, law |
+| 5 | Dalegarth | 1452-1460 | Wasdale and the Duddon | A Hudleston marriage, a hall worthy of it, a lawsuit with Furness Abbey | Iron, arms, hall, marriage, law |
 | 6 | The King on the Fell | 1461-1466 | Millom and Furness border | A hunted king is said to be at Muncaster. Shelter him, report him, or see nothing | Allegiance, feuds, companies |
 | 7 | Gloucester's North | 1478-1483 | Toward Penrith and Kendal | Duke Richard is the best lord the north has had, and your cousins' rival. Scottish war of 1482 | Gunners, retinue, great council |
 | 8 | Bosworth | 1484-1485 | All of it, then Leicestershire | Muster, march, wait, choose | The field battle |
@@ -428,7 +428,7 @@ that does not at every difficulty, and one that raids does not outgrow both.
 A new preset, The Stanleys, 1345 to 1484 (`saga`). The Heiress stays beside it as one short chapter, and every save there is plays on as it was. The slots are laid: `setup.chapters`, `family`, `lords`;
 `GameState.saga` and `family`; `chapters.ts`, `between.ts`, `family.ts`, `lords.ts`, `lakes.ts`. All are nothing where their setting is off, and `GOLDEN`, `PEACE` and `GROUND` do not move.
 
-**Dates.** A chapter runs from one Lady Day to another: 1345-51, 1362-70, 1386-94, 1415-23, 1437-45, 1461-67, 1478-84. That is 50 years, 200 minutes at Normal. The tick is the date everywhere, so the years between are a jump of whole years in the tick.
+**Dates.** A chapter runs from one Lady Day to another: 1345-51, 1362-70, 1386-94, 1415-23, 1452-60, 1461-67, 1478-84. That is 50 years, 200 minutes at Normal. The tick is the date everywhere, so the years between are a jump of whole years in the tick.
 
 **The ground** is one hand-made Western Lakes (`lakes.ts`), 256 by 192 nodes at most, the same for everybody; the seed sets the dice only. The sea to the west; the Esk, Mite, Irt and Duddon; Wastwater and Devoke Water; Hardknott and Black Combe. Its manors have
 their true names in their true places, compressed. Each manor opens with a chapter (`landOpen`): Austhwaite 1; Eskdale and Boot 2; the coast plain and Ponsonby 3; Ravenglass and Miterdale 4; Wasdale and the Duddon 5; Millom and the Furness border 6. Until then nobody gains it, walls it or builds on it, and
@@ -679,18 +679,18 @@ Supported by the sources found:
 - Simnel's landing at Piel in June 1487, Broughton's forfeiture and the grant to Stanley.
 
 Disputed or uncertain:
-- Whether 1345 is the marriage or a deed; the exact descent. Sources date Thomas Stanley's marriage to Anne Hudleston to 1437, while a pedigree sets that Thomas a generation later. Chapter 5 uses 1437.
+- Whether 1345 is the marriage or a deed; the exact descent. The marriage to Anne Hudleston was in 1459 or 1460: the pedigrees' 1437 misreads the 38th year of Henry VI. Chapter 5 was moved to 1452-60 to end on it.
 - Henry VI at Muncaster: told of 1461 and of 1464, and partly a later legend. Chapter 6 presents it as a rumour, dated to 1464.
 - The Stanley siege of Hornby and its great gun: 1470 or 1471. Used only as talk between houses.
 - Stanley numbers, positions and timing at Bosworth.
-- Millom's service to Gloucester rests on genealogical sites and needs a better source before D8.
 
 Invented:
 - The Eskdale house at Bosworth, its men in France, its part in the 1482 war and its lawsuit with the abbey.
 - Characters, speech and traits of heads of the family.
 - A hamlet growing to 1,200 people. No Eskdale township did that.
 
-A history pass against printed sources (the county society's Transactions, VCH, the Foard and Curry survey) is a task inside D8, before any chapter text is final.
+The history pass is done (28 December 2026) and is in `bird-and-bastard-history.md`: chapter text is held to it, and it outranks sections 2, 5 and 11 above where they differ. What it changed: the succession; chapter 5's dates; Austhwaite was held of the lords of Millom, so wardship is Hudleston's; Boot and
+St Catherine's were not Stanley land; the Scots' raid nearest home was on Cockermouth, about 1387; and Gloucester was little seen in Cumberland before 1480. What has no source and is the game's own: Ponsonby's price, deaths in Eskdale, a raid on it in 1388, Stanley men in France or in 1482, and a lawsuit with Furness Abbey.
 
 Sources read, 25 December 2026:
 - Lysons, Magna Britannia, vol. 4: https://www.british-history.ac.uk/magna-britannia/vol4/lxix-xcviii
