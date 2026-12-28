@@ -16,10 +16,10 @@ import { money } from './money';
 import { advanceAll, borders, deed, draftRealm, passTo } from './realm';
 import { roll } from './rng';
 import { CALLED, CALLED_LAST, EATS, GIVEN, HALF_BREAD, HOME, KEPT_WORD, KNOWN, MARCH_DAYS, MILES, NO_BREAD, OUT, PACES, PACK, READY_MILES, SMALL, SMALL_BRINGS, STAGE, THE_DAY, WAYPOINTS, WET, dayOf, type SmallField } from './roadrules';
-import { yearOf } from './rules';
+import { QUERN, yearOf } from './rules';
 import { foodInStore, tell } from './tick';
 import { harvestLost } from './warread';
-import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Homeward, March, Own, Pace, Tone } from './types';
+import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Good, Homeward, March, Own, Pace, Tone } from './types';
 
 export type AwayOrder = Extract<GameAction, { type: 'MUSTER' | 'MARCH' | 'FIELD' | 'FIGHT' | 'HAND_OVER' | 'LEAVE' }>;
 const ORDERS: readonly string[] = ['MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE'];
@@ -151,6 +151,8 @@ function goHome(s: GameState, of: Homeward['of'], own: readonly Own[], live: rea
   for (const c of own) for (const [id, n] of c.from) { const r = from.find(x => x[0] === id); if (r) r[1] += n; else from.push([id, n]); }
   (s.saga!.homeward ??= []).push({ at, of, from, kept: menIn(own) - from.reduce((n, r) => n + r[1], 0), ...back, bread, ponies, lost });
 }
+/** Bread left on the ponies goes back into the store. Anything else that was left has not kept. */
+function breadHome(s: GameState, m: March): number { const n = Math.min(m.bread, s.saga!.marks['host:bread'] ?? 0); delete s.saga!.marks['host:bread']; return n; }
 /** A pony comes home for each rider who does. */
 const riders = (own: readonly Armed[], ridden: number): number => Math.min(ridden, own.reduce((n, c) => n + (c.arm === 'horse' ? c.men : 0), 0));
 function smallEnds(s: GameState, id: SmallField, won: Field['won']): void {
@@ -176,7 +178,7 @@ function smallEnds(s: GameState, id: SmallField, won: Field['won']): void {
 export interface Muster {
   /** `loads`: corn that would stand uncut if none of these were home by harvest. */
   rows: { manor: number; name: string; arm: Own['arm']; most: number; loads: number }[];
-  /** Loads of bread that could be spared for the road, and ponies there are to ride or to carry it. */
+  /** Loads of bread, cheese, fish, meat and oatmeal that could be spared for the road, and ponies there are to ride or to carry them. */
   bread: number;
   ponies: number;
   /** The most who would answer in all, without the indentured men, and the most of each arm there is something for. */
@@ -185,8 +187,13 @@ export interface Muster {
   /** What the call says and when, and when they are looked for home. */
   says: string;
 }
-/** Bread that can go: all there is, but that a load of food is left for every eight households. The ovens do not stop for a war. */
-const breadToGo = (s: GameState): number => Math.max(0, Math.min(inStore(s, 'bread'), foodInStore(s) - Math.ceil(homesIn(s) / 8)));
+/** What will keep on the road: havver bread first, then cheese, dried fish and salt meat. It is all called bread once it is on a pony. */
+const KEEPS: readonly Good[] = ['bread', 'dairy', 'fish', 'meat'];
+/** Loads of it that can go: all there is, but that a load of food is left for every eight households. The ovens do not stop for a war. */
+const cooked = (s: GameState): number => Math.max(0, Math.min(KEEPS.reduce((n, g) => n + inStore(s, g), 0), foodInStore(s) - Math.ceil(homesIn(s) / 8)));
+/** Loads of oatmeal ground by hand for the road, two loads of oats to one, out of whatever oats there are over a load for each household. */
+const oatmeal = (s: GameState): number => Math.max(0, Math.floor((inStore(s, 'oats') - homesIn(s)) / QUERN));
+const breadToGo = (s: GameState): number => cooked(s) + oatmeal(s);
 export function musterOf(s: GameState): Muster {
   const r = reach(s);
   return {
@@ -229,10 +236,13 @@ function muster(s: GameState, send: Sent[] | null): void {
   const heart = heartOut(s);
   const took = setOut(s, own);
   beasts(s, b.packs);
-  takeOut(s, 'bread', b.bread);
+  // What does not keep so well is eaten first, so what comes home again is bread, if there was so much.
+  let left = Math.min(b.bread, cooked(s));
+  takeOut(s, 'oats', (b.bread - left) * QUERN);
+  for (const x of KEEPS) { const n = Math.min(left, inStore(s, x)); takeOut(s, x, n); left -= n; if (x === 'bread') g.marks['host:bread'] = n; }
   hold(s, took);
   const m: March = { day: 0, miles: MILES - (g.marks.ready ? READY_MILES : 0), companies: own, bread: b.bread, ponies: took.ponies + b.packs, half: false, strayed: 0, feet: 100, heart, paces: [], said: [] };
-  m.said.push({ day: 0, text: `${men} men set out from Dalegarth on the tenth of August, on a letter from Lathom, in ${own.length === 1 ? 'one company' : `${own.length} companies`}, with ${b.bread ? `${b.bread} ${b.bread === 1 ? 'load' : 'loads'} of bread` : 'no bread to speak of'}. It is ${m.miles} miles${g.marks.ready ? ' from where they were waiting' : ''}.`, tone: 'plain' });
+  m.said.push({ day: 0, text: `${men} men set out from Dalegarth on the tenth of August, on a letter from Lathom, in ${own.length === 1 ? 'one company' : `${own.length} companies`}, with ${b.bread ? `${b.bread} ${b.bread === 1 ? 'load' : 'loads'} of bread and oatmeal` : 'nothing to eat but what is in their wallets'}. It is ${m.miles} miles${g.marks.ready ? ' from where they were waiting' : ''}.`, tone: 'plain' });
   tell(s, `${men} men are called to go south with you. They set out on the tenth.`);
   pass(s, OUT - s.tick);
   if (s.status !== 'active') return;
@@ -339,6 +349,7 @@ export function buyBread(s: GameState): void {
   s.book.bread.in += n;
   s.book.bread.used += n;
   s.march!.bread += n;
+  s.saga!.marks['host:bread'] = (s.saga!.marks['host:bread'] ?? 0) + n;
 }
 
 /** The evening of the twenty-first. */
@@ -384,7 +395,7 @@ function leave(s: GameState): void {
   const m = s.march!;
   s.march = null;
   const king = !s.setup.open || f.won === 0 ? 'henry' : 'richard';
-  goHome(s, 'bosworth', own, live, took, lost, HOME, m.bread, riders(live, took.ponies) + m.ponies - took.ponies);
+  goHome(s, 'bosworth', own, live, took, lost, HOME, breadHome(s, m), riders(live, took.ponies) + m.ponies - took.ponies);
   g.ending = { key: endingKey(s, king, r, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [] };
   tell(s, `Bosworth is fought. ${king === 'henry' ? 'King Richard is dead, and Henry Tudor is king.' : 'Henry Tudor is dead, and Richard is king still.'}`);
 }
@@ -419,7 +430,7 @@ function nobodyThere(s: GameState, text: string): void {
   if (m) {
     // Those who left it are carrying what they drew, and what was left on the ponies.
     const took = letGo(s);
-    (g.homeward ??= []).push({ at: HOME, of: 'road', from: [], kept: 0, arms: took.arms, timber: took.timber, bread: m.bread, ponies: m.ponies, lost: 0 });
+    (g.homeward ??= []).push({ at: HOME, of: 'road', from: [], kept: 0, arms: took.arms, timber: took.timber, bread: breadHome(s, m), ponies: m.ponies, lost: 0 });
   }
   s.march = null;
   g.ending = { key: 'home', king: crowned(s), side: -1, at: -1, companies: m?.companies ?? [], dead: 0, strayed: m?.strayed ?? 0, pence: 0, land: [] };

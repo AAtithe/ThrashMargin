@@ -196,7 +196,7 @@ const AIMS: readonly (readonly Objective[])[] = [
   [
     { id: 'men', text: 'Have 100 men who would answer a call', at: s => [Math.min(100, s.guard ? canCall(s) : 0), 100] },
     { id: 'arms', text: `Hold ${ARMS_WANTED} loads of arms in store`, at: s => [Math.min(ARMS_WANTED, inStore(s, 'arms')), ARMS_WANTED] },
-    { id: 'road', text: 'Hold 20 loads of bread, for the road', at: s => [Math.min(20, inStore(s, 'bread')), 20] },
+    { id: 'road', text: 'Hold 50 loads of food in store, for the road', at: s => [Math.min(50, foodInStore(s)), 50] },
     { id: 'ponies', text: 'Have 12 ponies, to ride or to carry', at: s => [Math.min(12, s.ponies), 12] },
   ],
 ];

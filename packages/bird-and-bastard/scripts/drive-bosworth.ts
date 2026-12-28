@@ -44,6 +44,8 @@ function atMuster(difficulty: Difficulty, open: boolean, seed: string): GameStat
   s.saga!.marks.muster = 1;
   const give = (g: 'bread' | 'arms', n: number) => { s.buildings[0].stock[g] += n; s.book[g].open += n; s.since.book[g].open += n; };
   give('bread', 30); give('arms', 24);
+  // The spring was waited through as well, and the seed is in.
+  for (const b of s.buildings) if (b.kind === 'farm' && b.up) b.sown = b.fields.length;
   // Nobody comes over the fell in the middle of a measurement.
   s.war!.bands = []; s.war!.fights = []; s.war!.sieges = [];
   return s;
@@ -306,12 +308,16 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
   });
 
   if (deep) section('bosworth: what the muster says of the harvest', () => {
-    // Men who never come back, against men who never went: the corn that is not cut is what the page said.
+    // Men who are not home by winter, against men who never went: the corn that is not cut is what the page said.
     let near = 0; let of = 0;
-    for (let i = part - 1; i < 12; i += parts) {
+    for (let i = part - 1; i < 4; i += parts) {
       const s = atMuster(HARD[i % 3], false, `corn-${i}`);
-      const all = whoGoes(s)!;
-      const send = i % 2 ? all : all.slice(0, 1);
+      // As many as would answer, or two thirds of them: fewer than half the hands of a dale can be spared from its corn and leave no mark on it.
+      s.buildings[0].stock.arms += 150; s.book.arms.open += 150; s.since.book.arms.open += 150;
+      const m = musterOf(s);
+      let left = Math.floor((m.men * (i % 2 ? 3 : 2)) / 3);
+      const send: Sent[] = [];
+      for (const r of m.rows) if (r.arm === 'bill' && left > 0) { const n = Math.min(left, r.most); send.push({ manor: r.manor, arm: 'bill', men: n }); left -= n; }
       const f = musterForecast(s, send)!;
       const reap = (from: GameState): number => {
         let t = from;
@@ -321,14 +327,16 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
       const quiet = act(s, { type: 'MUSTER', send: null });
       const short = draft(quiet);
       for (const c of f.companies) for (const [id, n] of c.from) short.buildings.find(b => b.id === id)!.adults -= n;
-      const lost = reap(quiet) - reap(short);
-      const total = quiet.buildings.filter(b => b.kind === 'farm' && b.up).length * 12;
+      short.saga!.homeward = [{ at: 1e9, of: 'bosworth', from: f.companies.flatMap(c => c.from), kept: 0, arms: 0, timber: 0, bread: 0, ponies: 0, lost: 0 }];
+      const all = reap(quiet);
+      const lost = all - reap(short);
+      const total = all - quiet.book.oats.made - quiet.book.barley.made;
       of++;
       const ok = Math.abs(lost - f.loads) <= Math.max(2, total / 10);
       if (ok) near++;
       console.log(`     ${f.men} men: ${f.loads} loads said, ${lost} lost, of about ${total}`);
     }
-    check(near >= of * 0.9, `the forecast is near enough in ${near} of ${of}`);
+    check(near === of, `the forecast is near enough in ${near} of ${of}`);
   });
   void ROADS;
 }
