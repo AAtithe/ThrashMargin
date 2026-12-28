@@ -106,7 +106,7 @@ const OVER = {
     export const TRAITS = [...T.traits, ...R.TRAITS];
     export const heirOf = s => s.family?.people.find(p => p.of === s.family.head && !p.died) ?? null;
     export const schoolRefusal = (s, id, k) => (s.silver < 240 ? 'You have not the silver for it.' : null);
-    for (const [k, does] of [['land', 'A twentieth more rent once he is head. Costs £1.'], ['law', 'Five in a hundred more at every hearing. Costs £2.'], ['arms', 'One more man in ten follows him out. Costs £1 10s.']]) R.SCHOOLS[k].does = does;`,
+    for (const [k, does] of [['land', 'A twentieth more rent once he is head.'], ['law', 'Five in a hundred more at every hearing.'], ['arms', 'One more man in ten follows him out.']]) { R.SCHOOLS[k].does = does; R.SCHOOLS[k].cost = 360; }`,
   lords: () => `
     export const lordGives = (s, k) => T.gives[k];
     export const lordAsks = (s, k) => T.asks[k];`,
@@ -155,7 +155,7 @@ async function put(page, kind) {
       const who = (id, name, sex, born, died, of, wed, traits = [], school = null) => ({ id, name, sex, born, died, of, wed: wed && { at: C.tickOf(wed[0]), to: wed[1] }, traits, school });
       s.family = { ...s.family, next: 9, head: 4, health: 46, ward: { until: 1464, paid: 960 },
         people: [who(1, 'Nicholas', 'm', 1322, 1385, 0, [1345, 'Constance of Austhwaite']), who(2, 'John', 'm', 1350, 1412, 1, [1379, 'Joan of Kirkby']), who(3, 'Thomas', 'm', 1395, 1452, 2, [1437, 'Anne Hudleston']), who(4, 'William', 'm', 1443, 0, 3, [1462, 'Margaret of Broughton'], ['careful', 'pious'], 'law'), who(5, 'Nicholas', 'm', 1450, 0, 4, null), who(6, 'Elizabeth', 'f', 1455, 0, 3, null), who(7, 'Ralph', 'm', 1447, 0, 3, null)],
-        heads: [{ id: 1, from: 1345, to: 1385, end: 'He died in his bed.' }, { id: 2, from: 1385, to: 1412, end: 'He died of a fever at Carlisle.' }, { id: 3, from: 1412, to: 1452, end: 'He was drowned crossing the sands.' }, { id: 4, from: 1452, to: 0, end: '' }] };
+        heads: [{ id: 1, from: 1345, to: 1385, end: 'of age' }, { id: 2, from: 1385, to: 1412, end: 'of a fever at Carlisle' }, { id: 3, from: 1412, to: 1452, end: 'crossing the sands' }, { id: 4, from: 1452, to: 0, end: '' }] };
     }
     localStorage.setItem(`bird_save_${s.id}`, JSON.stringify(packState(s)));
     return s.id;

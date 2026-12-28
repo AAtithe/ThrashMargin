@@ -6,6 +6,7 @@ import { LordsPanel } from './Lords';
 import { FeudCard, RaidPlan } from './Feuds';
 import { GoodIcon } from './icons';
 import { CHAPTERS, landOpen, overlord } from '../sim/chapters';
+import { matchOf } from '../sim/family';
 import { homesIn, tierName } from '../sim/growth';
 import { FREEHOLD, WASTE, manorsOf } from '../sim/land';
 import { inStore } from '../sim/logistics';
@@ -119,7 +120,7 @@ function HouseCard({ state: s, act, i, h, look, see, plan }: Props & { i: number
       {who.lay && !h.wed && (
         <div className="bb-acts">
           <Button disabled={match !== null} disabledReason={match ?? ''} onClick={() => act({ type: 'MARRY', house: i })} data-testid={`marry-${i}`}>Propose a marriage: {money(FEAST.silver)} and {FEAST.ale} ale</Button>
-          {match === null && <p className="bb-soft">{dowry >= 0 ? `The dowry is ${manorsOf(s).manors[dowry].name}.` : 'No land of theirs borders yours, so the dowry would be silver.'} You could not go to law with them for ten years without shame.</p>}
+          {match === null && <p className="bb-soft">{matchOf(s) ? `It would be for ${matchOf(s)!.name}, aged ${yearOf(s.tick) - matchOf(s)!.born}. ` : ''}{dowry >= 0 ? `The dowry is ${manorsOf(s).manors[dowry].name}.` : 'No land of theirs borders yours, so the dowry would be silver.'} You could not go to law with them for ten years without shame.</p>}
         </div>
       )}
     </section>
