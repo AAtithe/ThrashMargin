@@ -13,6 +13,8 @@ import type { Company, CompanyOrder, Field } from './types';
 /** Ticks between one look and the next: the enemy's by difficulty (a slower eye was no kinder: they stood together instead of coming on by ones), and for friends and for your own captain. */
 const LOOK = [45, 45, 30];
 const FRIEND = 30;
+/** A little slower than a player who is awake, so that handing a field over is never the better bet. */
+const YOURS = 60;
 
 const same = (a: CompanyOrder, b: CompanyOrder): boolean =>
   a.do === b.do && (a.do !== 'go' || (b.do === 'go' && farFrom(a.x, a.y, b.x, b.y) < 60 && a.fast === b.fast)) && ((a.do !== 'at' && a.do !== 'charge') || ((b.do === 'at' || b.do === 'charge') && a.foe === b.foe));
@@ -159,7 +161,7 @@ export function captainsLook(f: Field): void {
     const key = f.parties[p].key;
     if (p === 0 && !f.handed) continue;
     const enemy = f.id !== 'bosworth' && f.parties[p].side === 1;
-    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : FRIEND)) continue;
+    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : p ? FRIEND : YOURS)) continue;
     const mine = ours(f, p);
     if (!mine.length) continue;
     if (p === 0) yours(f, mine); else (SCRIPT[key] ?? (() => {}))(f, mine, hard);

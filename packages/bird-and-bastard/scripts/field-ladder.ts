@@ -1,5 +1,5 @@
 /**
- * The fields, plan against plan: npx tsx scripts/field-ladder.ts [--seeds 150] [--fields millom,solway] [--plans sound,handed] [--hard fair] [--open]
+ * The fields, plan against plan: npx tsx scripts/field-ladder.ts [--seeds 150] [--fields millom,solway] [--plans sound,handed] [--hard fair] [--from 0] [--open]
  * Won is by the side you are on; home is men brought home of those who came. 150 seeds or the table is noise.
  */
 import { hostOf, HARD, IDS, PLANS, outcome, playField, type PlanName } from './field-plans';
@@ -7,6 +7,7 @@ import type { FieldId } from '../src/sim/types';
 
 const arg = (k: string, or: string): string => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? or : process.argv[i + 1]; };
 const seeds = Number(arg('seeds', '150'));
+const from = Number(arg('from', '0'));
 const open = process.argv.includes('--open');
 console.log(`${seeds} seeds${open ? ', open history' : ''}\nfield     plan      ${HARD.map(h => `${h.padEnd(8)}won home  min `).join('  ')}`);
 for (const id of arg('fields', IDS.join()).split(',') as FieldId[]) for (const plan of arg('plans', PLANS.join()).split(',') as PlanName[]) {
@@ -14,7 +15,7 @@ for (const id of arg('fields', IDS.join()).split(',') as FieldId[]) for (const p
   for (const hard of HARD) {
     if (!arg('hard', HARD.join()).split(',').includes(hard)) continue;
     let won = 0; let home = 0; let ticks = 0; let none = 0;
-    for (let i = 0; i < seeds; i++) {
+    for (let i = from; i < from + seeds; i++) {
       const f = playField(id, hostOf(id, i, hard, { open }), plan);
       const o = outcome(f);
       const mine = f.parties[0].side;
