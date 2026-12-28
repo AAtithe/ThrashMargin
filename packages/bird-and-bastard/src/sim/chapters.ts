@@ -222,7 +222,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => (n >= w ? `Ponsonby is bought and paid for: ${money(w)}.` : `You had ${money(n)} toward the ${money(w)} that Ponsonby cost, and it was not bought.`),
   },
   {
-    want: { gentle: 3240, fair: 3840, hard: 4680 }, at: sold, held: (n, w) => n * 2 >= w,
+    want: { gentle: 4080, fair: 4200, hard: 4680 }, at: sold, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Sell ${money(w)} of goods by Lady Day, ${y}`,
     told: (n, w) => `You sold ${money(n)} of goods in eight years, against the ${money(w)} you set out to sell.`,
   },
@@ -238,7 +238,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 150, fair: 175, hard: 200 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 150, fair: 180, hard: 215 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },
