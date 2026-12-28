@@ -8,13 +8,13 @@ import { FieldTour, type FieldTourView } from './FieldTour';
 import FieldMap, { type FieldMapHandle } from './FieldMap';
 import { useDialog } from './dialog';
 import { ableTo, abreast, near, nearestFoe } from './fieldorders';
-import { FieldArmIcon, armMen, armName, doing, foeOf, mineOf, spoken, standing } from './fieldwords';
+import { FieldArmIcon, armMen, armName, doing, foeOf, mineOf, shortName, spoken, standing } from './fieldwords';
 import { FieldChart, FieldRadar } from './FieldChart';
 import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
-import { clockOf, heartOf, heeds, inReach, outcome } from '../sim/battle';
+import { clockOf, heartOf, heeds, inReach, outcome, whyNot } from '../sim/battle';
 import { lostMost } from '../sim/bosworth';
 import { FIELDS } from '../sim/fields';
 import { dead } from '../sim/host';
@@ -201,7 +201,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   const hover = over === null ? null : f.companies.find(c => c.id === over && c.party !== 0) ?? null;
   const hint = f.handed ? null
     : aim ? aim === 'charge' ? 'Charge whom? Tap one of the enemy, or press again for the nearest. Tap ground, and they go there at a run.' : 'At whom? Tap one of the enemy, or press again for the nearest.'
-      : hover ? null : !chosen.length ? 'Tap a company of yours.' : able.length === 1 && doing(f, able[0]).bad ? doing(f, able[0]).text : 'Now tap where to go, or one of the enemy.';
+      : hover ? null : !chosen.length ? 'Tap a company of yours.' : able.length === 1 && whyNot(f, able[0]) ? whyNot(f, able[0]) : 'Now tap where to go, or one of the enemy.';
   const men = (test: (c: Company) => boolean) => f.companies.filter(c => standing(c) && c.state !== 'rout' && test(c)).reduce((n, c) => n + c.men, 0);
   const yours = men(c => c.party === 0);
   const bosworth = f.id === 'bosworth';
@@ -221,15 +221,17 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
         </div>
       </header>
       <div className="bb-field-ground">
-        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null, reach }} lead={lead} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
+        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null, reach }} lead={lead} follow={going && !f.handed ? able.map(c => c.id) : []} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
         <FieldRadar f={f} map={map} />
         {bosworth && <Hours f={f} />}
+        <div className="bb-field-words">
+        {(hint || hover || told.text) && <p className="bb-field-hint bb-oak" data-testid="field-hint" aria-hidden="true">{told.text || (hover ? <>{hover.name}, {f.parties[hover.party].name}. {armMen(hover.arm, hover.men)}, {heartOf(hover)}. {doing(f, hover).text}</> : hint)}</p>}
         {f.said.length > 0 && (
           <ol className="bb-field-said" aria-label="What has happened" data-testid="field-said">
             {f.said.slice(-4).map((x, i, l) => <li key={`${x.t}/${x.text}`} data-tone={x.tone} data-old={i < l.length - 2 ? '' : undefined}>{x.text}</li>)}
           </ol>
         )}
-        {(hint || hover || told.text) && <p className="bb-field-hint bb-oak" data-testid="field-hint" aria-hidden="true">{told.text || (hover ? <>{hover.name}, {f.parties[hover.party].name}. {armMen(hover.arm, hover.men)}, {heartOf(hover)}. {doing(f, hover).text}</> : hint)}</p>}
+        </div>
         <div className="bb-group bb-zoom bb-oak bb-field-zoom">
           <Button aria-label="Zoom in" onClick={() => map.current?.zoom(1.35)}>+</Button>
           <Button aria-label="Zoom out" onClick={() => map.current?.zoom(1 / 1.35)}>−</Button>
@@ -257,7 +259,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
             </div>
           )}
           <ul className="bb-field-strip" aria-label="Your companies" data-testid="field-strip">
-            {mine.map((c, i) => <li key={c.id}><CompanyCard f={f} c={c} n={i + 1} on={chosen.includes(c.id)} press={() => { if (f.handed || won || !standing(c)) map.current?.look(c.x, c.y); else choose(c.id, several); }} /></li>)}
+            {mine.map((c, i) => <li key={c.id}><CompanyCard f={f} c={c} n={i + 1} on={chosen.includes(c.id)} press={more => { if (f.handed || won || !standing(c)) map.current?.look(c.x, c.y); else choose(c.id, several || more); }} /></li>)}
           </ul>
         </div>
         {saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
@@ -286,11 +288,11 @@ function Hours({ f }: { f: Field }) {
   return l.length ? <ol className="bb-field-hours bb-oak" aria-label="The hours that have struck" data-testid="field-hours">{l.map(([k, label]) => <li key={k}><b>{clockOf({ ...f, tick: f.marks[k] })}</b> {label}</li>)}</ol> : null;
 }
 
-const CompanyCard = ({ f, c, n, on, press }: { f: Field; c: Company; n: number; on: boolean; press: () => void }) => {
+const CompanyCard = ({ f, c, n, on, press }: { f: Field; c: Company; n: number; on: boolean; press: (more: boolean) => void }) => {
   const d = doing(f, c);
   return (
-    <button type="button" className="bb-company" aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} onClick={press}>
-      <span className="bb-company-top"><FieldArmIcon arm={c.arm} size={20} /><b>{c.name}</b>{n < 11 && <kbd aria-hidden="true">{n % 10}</kbd>}</span>
+    <button type="button" className="bb-company" aria-pressed={on} data-out={standing(c) ? undefined : ''} data-bad={d.bad ? '' : undefined} data-company={c.id} aria-label={spoken(f, c)} onClick={e => press(e.shiftKey || e.ctrlKey || e.metaKey)}>
+      <span className="bb-company-top"><FieldArmIcon arm={c.arm} size={20} /><b>{shortName(c)}</b>{n < 11 && <kbd aria-hidden="true">{n % 10}</kbd>}</span>
       <span className="bb-company-men"><b>{c.men}</b> of {c.began}{c.arm === 'bow' && standing(c) && <em>{c.shafts > 0 ? many(c.shafts, 'volley') : 'no arrows'}</em>}</span>
       <span className="bb-company-bar" data-low={c.heart < 30 ? '' : undefined}><small>Heart</small><i><i style={{ transform: `scaleX(${c.heart / 100})` }} /></i></span>
       <span className="bb-company-bar" data-wind="" data-low={c.wind < 20 ? '' : undefined}><small>Wind</small><i><i style={{ transform: `scaleX(${c.wind / 100})` }} /></i></span>
@@ -419,6 +421,7 @@ function Reckoned({ state, go }: { state: GameState; go: () => void }) {
   const lost = dead(mine.map(c => ({ fell: c.began - c.men })), f.id === 'bosworth' ? went : lostMost(went));
   const all = lost.reduce((n, x) => n + x, 0);
   const homes = own.length ? missing(state) : [];
+  const ofHomes = homes.reduce((n, h) => n + h.men, 0);
   const ours = f.parties[0].side;
   const verdict = f.id === 'bosworth' ? (f.won === 0 ? 'King Richard is dead' : f.won === 1 ? 'King Richard has the field' : 'It is over') : f.won === ours ? 'The field is yours' : f.won === -1 ? 'Nobody has the field' : 'The field is lost';
   return (
@@ -433,7 +436,7 @@ function Reckoned({ state, go }: { state: GameState; go: () => void }) {
           <thead><tr><th scope="col">Company</th><th scope="col">Came</th><th scope="col">Killed</th><th scope="col">Going home</th></tr></thead>
           <tbody>{mine.map((c, i) => <tr key={c.id}><td>{c.name}, {armName(c.arm)}{o.companies[i]?.stood ? '' : c.men ? ', who broke' : ''}</td><td>{c.began}</td><td>{lost[i]}</td><td><b>{c.began - lost[i]}</b></td></tr>)}</tbody>
         </table></div>
-        {homes.length > 0 && <p>{upper(listed(homes.map(h => `${h.men} from ${many(h.homes, 'cottage')} in ${h.name}`)))}.</p>}
+        {homes.length > 0 && <p>{upper(listed([...homes.map(h => `${h.men} from ${many(h.homes, 'cottage')} in ${h.name}`), ...(all > ofHomes ? [`${all - ofHomes} of your indentured men, who had none`] : [])]))}.</p>}
         <details className="bb-note"><summary><span>What happened, as it was called out</span></summary><ol className="bb-years">{f.said.map((x, i) => <li key={i} data-tone={x.tone}><b>{clockOf({ ...f, tick: x.t })}</b><span>{x.text}</span></li>)}</ol></details>
         <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" onClick={go} data-testid="field-leave">Leave the field</Button></div></div>
       </section>

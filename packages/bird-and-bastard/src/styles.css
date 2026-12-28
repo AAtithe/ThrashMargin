@@ -1313,3 +1313,9 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 @media (max-width: 1320px) { .bb-field-radar { bottom: calc(var(--foot, 220px) + 6px + var(--sb)); width: 180px; } }
 @media (max-width: 900px), (max-height: 480px) { .bb-field-radar { width: 116px; bottom: calc(var(--foot, 220px) + 6px); right: calc(8px + var(--sr)); } .bb-field-ground .bb-field-side { right: auto; left: calc(8px + var(--sl)); } }
 @media (max-height: 480px) and (orientation: landscape) { .bb-field-radar { bottom: auto; top: 54px; width: 128px; } .bb-field-ground .bb-field-side { left: auto; right: 146px; top: 6px; flex-direction: row; } }
+.bb-field-words { display: contents; }
+@media (max-width: 900px), (max-height: 480px) {
+  .bb-field-words { position: absolute; top: 8px; left: calc(10px + var(--sl)); right: calc(66px + var(--sr)); display: grid; gap: 4px; justify-items: start; pointer-events: none; z-index: 2; }
+  .bb-field-words .bb-field-hint, .bb-field-words .bb-field-said { position: static; width: auto; max-width: 100%; }
+}
+@media (max-height: 480px) and (orientation: landscape) { .bb-field-words { right: calc(410px + var(--sr)); } }

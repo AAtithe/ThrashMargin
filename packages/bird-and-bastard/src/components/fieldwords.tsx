@@ -17,9 +17,12 @@ export const foeOf = (f: Field, c: Company): boolean => { const [a, b] = [f.part
 
 /** What a company is doing, or why it is not doing what it was told, in the rules' own words. `bad` where it wants looking at. */
 export function doing(f: Field, c: Company): { text: string; bad: boolean } {
-  const no = whyNot(f, c);
+  // At blows, whom with and whether from the side is what matters. Why they are not where they were sent is said when they are asked (FieldScreen's hint).
+  const no = c.state === 'fight' ? null : whyNot(f, c);
   return { text: no ?? doingNow(f, c), bad: !!no || c.turned || (c.men <= 0 && c.began > 0) };
 }
+/** A company's name in a small space: a township's second company is its 2. */
+export const shortName = (c: Company) => c.name.replace(/, the (second|third|fourth|fifth)$/, (_, n: string) => ` ${['second', 'third', 'fourth', 'fifth'].indexOf(n) + 2}`);
 /** The whole state of a company in a sentence or two, for whoever cannot see the bars. */
 export function spoken(f: Field, c: Company): string {
   const no = whyNot(f, c);

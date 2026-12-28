@@ -2,7 +2,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { FieldMapHandle } from './FieldMap';
 import { sheetOf, SIDE_INK } from './fieldplain';
-import { standing } from './fieldwords';
+import { foeOf, standing } from './fieldwords';
 import { FIELDS } from '../sim/fields';
 import type { Field } from '../sim/types';
 
@@ -18,8 +18,9 @@ function paint(c: HTMLCanvasElement, f: Field, view: { x: number; y: number; w: 
     g.globalAlpha = x.state === 'rout' ? 0.45 : 1;
     g.fillStyle = SIDE_INK(f, x);
     // Yours are round, so that they are told from the rest by more than their colour.
-    g.strokeStyle = x.party ? '#1d1712' : '#fff';
-    g.lineWidth = small ? 1.2 : 2;
+    const foe = foeOf(f, x);
+    g.strokeStyle = !x.party ? '#fff' : foe ? '#8c1a0e' : '#1d1712';
+    g.lineWidth = (small ? 1.2 : 2) * (foe ? 1.6 : 1);
     g.beginPath();
     if (x.party) g.rect(x.x * k - r, x.y * k - r, r * 2, r * 2); else g.arc(x.x * k, x.y * k, r + 0.8, 0, 7);
     g.fill(); g.stroke();

@@ -320,6 +320,10 @@ async function runOne(browser, run) {
       await page.click(T('carry-on'));
       await gone('last-account');
       if ((await saved()).status !== 'active') await fail('the dale does not go on after the last account');
+      if (await page.locator(T('alarm-told')).count()) await page.click(T('alarm-told'));
+      if (await page.locator(T('resume')).count()) await page.click(T('resume'));
+      await wait(1200);
+      if (await page.locator('[role="dialog"]').count()) await fail('something came up after the last account');
     }
   } catch (e) {
     if (e) await fail(String(e).split('\n').slice(0, 3).join(' '));
