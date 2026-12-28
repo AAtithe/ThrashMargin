@@ -70,7 +70,7 @@ export const FIELD_STEPS: Step[] = [
     id: 'know', title: 'Three things to know', manual: true, target: () => '[data-testid="field-orders"]',
     body: () => (
       <ul className="bb-lines">
-        <li>Orders can be given while time is stopped.</li>
+        <li>Whoever has had no order stands where he is. Orders can be given while time is stopped.</li>
         <li>A company struck from the side or behind breaks long before one struck in front.</li>
         <li>You can hand the rest over to your captain at any time.</li>
       </ul>

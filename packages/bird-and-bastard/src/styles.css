@@ -1151,7 +1151,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-field-handed { justify-self: center; margin: 0; display: flex; align-items: center; gap: 12px; padding: 7px 14px; border: 1px solid var(--oak-edge); border-radius: 6px; }
 .bb-field-handed .kit-btn { min-height: 40px; white-space: nowrap; }
 .bb-field-strip { list-style: none; display: flex; gap: 6px; margin: 0 auto; padding: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
-.bb-company { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 3px; width: 172px; min-height: 44px; padding: 6px 10px 7px; border: 1px solid var(--oak-edge); border-radius: 6px; background: var(--oak); color: var(--oak-ink); line-height: 1.15; font-variant-numeric: lining-nums tabular-nums; }
+.bb-company { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 3px; width: 172px; min-height: 44px; padding: 6px 10px 7px; border: 1px solid var(--oak-edge); border-radius: 6px; background: var(--oak); color: var(--oak-ink); line-height: 1.15; font-variant-numeric: lining-nums tabular-nums; }
 .bb-company:hover { background: var(--oak-2); }
 .bb-company[aria-pressed="true"] { border-color: var(--mark); box-shadow: 0 0 0 1px var(--mark); background: var(--oak-deep); }
 .bb-company:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
@@ -1297,4 +1297,12 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-field-ground .bb-field-zoom { flex-direction: row; }
   .bb-field-offer, .bb-field-lesson { width: 270px; max-height: calc(100dvh - 66px); overflow-y: auto; top: calc(52px + var(--st)); padding: 7px 12px 8px; }
   .bb-field-lesson p, .bb-field-offer p { line-height: 1.24; }
+}
+.bb-paper .bb-closing-chapters th[scope="row"] { color: var(--paper-ink); font-weight: 700; white-space: normal; }
+.bb-paper .bb-closing-chapters td, .bb-paper .bb-closing-chapters th { padding-block: 5px; font-size: 1.05rem; }
+.bb-closing-fact h3:not(:first-child) { margin-top: 26px; }
+.bb-field-side { padding: 5px; border: 1px solid var(--oak-edge); border-radius: 6px; right: calc(68px + var(--sr)); }
+.bb-field-hours { right: calc(68px + var(--sr)); top: 120px; }
+@media (max-width: 900px), (max-height: 480px) {
+  .bb-field-side { flex-direction: row; top: auto; right: calc(8px + var(--sr)); bottom: calc(var(--foot, 240px) + 8px); gap: 4px; padding: 4px; }
 }

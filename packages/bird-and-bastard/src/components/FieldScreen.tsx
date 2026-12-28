@@ -3,7 +3,7 @@
  * are sim/battle.ts's: nothing here decides anything, and what an order may be is asked of them. It has the whole window for
  * as long as there is a field (front.ts), and the dale is not drawn meanwhile.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FieldTour, type FieldTourView } from './FieldTour';
 import FieldMap, { type FieldMapHandle } from './FieldMap';
 import { useDialog } from './dialog';
@@ -13,7 +13,7 @@ import { sheetOf, SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
-import { clockOf, heartOf, heeds, outcome } from '../sim/battle';
+import { clockOf, heartOf, heeds, inReach, outcome } from '../sim/battle';
 import { lostMost } from '../sim/bosworth';
 import { FIELDS } from '../sim/fields';
 import { dead } from '../sim/host';
@@ -138,6 +138,15 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     if (!able.length) { none(); return; }
     give(abreast(f, able, at, aim === 'charge'), aim === 'charge' ? 'on the way, at a run' : 'on the way');
   };
+  /** Shown before it is given: where they would go, or at whom. */
+  const lead = (at: { x: number; y: number }, hit: Company | null) => {
+    if (!able.length || f.handed || won || hit?.party === 0) return undefined;
+    const hot = aim === 'charge';
+    if (hit) return foeOf(f, hit) ? able.map(c => ({ id: c.id, x: hit.x, y: hit.y, foe: hit.id, hot })) : undefined;
+    return abreast(f, able, at, hot).flatMap(([id, o]) => (o.do === 'go' ? [{ id, x: o.x, y: o.y, hot }] : []));
+  };
+  const reach = useMemo(() => [...new Set(able.flatMap(c => inReach(f, c)))], [f.tick, able.map(c => c.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The next of the enemy, nearest first, for whoever plays by the keyboard.
   const turn = useRef(0);
   const nextFoe = () => {
@@ -203,7 +212,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
         </div>
       </header>
       <div className="bb-field-ground">
-        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null }} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
+        <FieldMap ref={map} field={f} shown={{ chosen, over, aiming: aim !== null, reach }} lead={lead} marker={lesson.spot} clock={clock} still={still} covered={covered} onTap={onTap} onHover={c => setOver(c?.id ?? null)} />
         {bosworth && <Hours f={f} />}
         {f.said.length > 0 && (
           <ol className="bb-field-said" aria-label="What has happened" data-testid="field-said">
@@ -217,7 +226,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
           <Button aria-label="Show everybody, or all of yours" title="Show everybody. Again, and it shows all of yours" onClick={() => { wide.current = !wide.current; map.current?.fit(wide.current ? f.companies.filter(standing) : mine.filter(standing)); }}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></Button>
         </div>
         {bosworth && !f.handed && !won && (
-          <div className="bb-field-side" data-testid="field-side">
+          <div className="bb-field-side bb-oak" data-testid="field-side">
             <Button size="small" onClick={() => setSheet('cause')} data-testid="field-cause">{causeWord(f)}</Button>
             <Button size="small" onClick={() => setSheet('counsel')} data-testid="field-counsel">Sir William</Button>
           </div>
@@ -344,7 +353,7 @@ function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boo
     <Ask title="Hand it over" testid="field-hand-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="hand-end">Hand it over, and tell me how it ends</Button><Button onClick={() => go(false)} data-testid="hand-watch">Hand it over, and watch</Button><Button tone="quiet" onClick={close}>Keep it</Button></>}>
       <p>Your captain gives every order to your companies from here to the end. It cannot be taken back.</p>
       <p>He knows his business, and does about as well as you would. The same men fight the same enemy by the same rules, whether you watch or not.</p>
-      {f.id === 'bosworth' && !f.marks.cause && <p>You have not said whose you are, and he will not say it for you.</p>}
+      {f.id === 'bosworth' && !f.marks.cause && <p>You have not said whose you are. Once the king has ridden he will say it for you, and he will say Henry.</p>}
     </Ask>
   );
 }
