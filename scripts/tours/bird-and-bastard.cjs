@@ -1,7 +1,7 @@
 /**
  * Rise of The Bird and The Bastard: plays the guided start end to end in a real browser.
  *
- *   npm run tours -- bird-and-bastard            # 4 runs: desktop and phone, light and dark, one from the button
+ *   npm run tours -- bird-and-bastard            # 4 runs: desktop and phone, light and dark, one from the button; two in The Stanleys and two in The Heiress
  *   npm run tours -- bird-and-bastard --quick    # 2 runs: desktop light, phone dark
  *
  * The game is made the way a player makes one (the lobby's Begin button, on the browser-storage path:
@@ -29,12 +29,17 @@ const HANDS_OFF_MS = 1500;
 const VIEWPORTS = { desktop: { width: 1400, height: 900 }, phone: { width: 390, height: 844 } };
 const RUNS = QUICK
   ? [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }]
-  : [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }, { vp: 'desktop', dark: true, rerun: true }, { vp: 'phone', dark: false }];
+  : [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }, { vp: 'desktop', dark: true, rerun: true, heiress: true }, { vp: 'phone', dark: false, heiress: true }];
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 
-const readSave = page => page.evaluate(() => JSON.parse(localStorage.getItem(`bird_save_${location.pathname.split('/game/')[1]}`) || 'null'));
+/** Read as the game reads it: a dale with neighbours is kept packed. */
+const readSave = page => page.evaluate(async () => {
+  const { migrateState } = await import('/src/sim/state.ts');
+  const raw = localStorage.getItem(`bird_save_${location.pathname.split('/game/')[1]}`);
+  return raw && migrateState(JSON.parse(raw));
+});
 const stepNow = page => page.locator('[data-tour-step]').first().getAttribute('data-tour-step', { timeout: 1000 }).catch(() => null);
 
 async function geometry(page, label, id) {
@@ -82,8 +87,16 @@ async function runOne(browser, run) {
   };
   try {
     await page.goto(`${BASE}/`);
+    if (run.heiress) await page.getByRole('button', { name: /^The Heiress/ }).click({ timeout: 30000 });
     await page.getByRole('button', { name: 'Begin the game' }).click({ timeout: 30000 });
     await page.waitForURL(/\/game\//, { timeout: 15000 });
+    if (!run.heiress) {
+      // The Stanleys opens on its first page, and the guided start waits until that has been read.
+      await page.locator('[data-testid="opening-close"]').waitFor({ timeout: 15000 });
+      await wait(600);
+      if (await page.locator('[data-tour-step]').count()) await fail('the tour is up under the opening page');
+      await page.click('[data-testid="opening-close"]');
+    }
     if (run.rerun) {
       await page.locator('[data-tour-step="welcome"]').waitFor({ timeout: 8000 });
       await page.click('[data-testid="tour-skip"]');
