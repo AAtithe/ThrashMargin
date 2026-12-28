@@ -8,7 +8,7 @@ import type { Arm, Company, CompanyOrder, Field, FieldId, Own } from '../src/sim
 
 export const IDS: FieldId[] = ['millom', 'solway', 'bosworth'];
 export const HARD = ['gentle', 'fair', 'hard'] as const;
-export type PlanName = 'none' | 'rush' | 'hold' | 'bows' | 'flank' | 'reserve' | 'sound' | 'handed' | 'king';
+export type PlanName = 'none' | 'rush' | 'hold' | 'bows' | 'flank' | 'reserve' | 'sound' | 'handed' | 'king' | 'turn' | 'nobody';
 export const PLANS: PlanName[] = ['none', 'rush', 'hold', 'bows', 'flank', 'reserve', 'sound', 'handed'];
 const NAMES = ['Boot', 'Eskdale Green', 'Birker', 'Ulpha', 'Wasdale', 'Miterdale'];
 /** What a dale of that year might send: a little different by seed. */
@@ -61,7 +61,22 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     const pressed = rest.find(c => c.state === 'fight' && (c.heart < 50 || c.turned));
     if (pressed || !rest.length) attack(f, back, foes); else { const lead = closest(back, rest)!; if (near(back, lead) > 500) tell(f, back, { do: 'go', x: lead.x, y: lead.y }); else tell(f, back, { do: 'reserve' }); }
   },
-  sound(f, mine, foes) {
+  sound(f, mine, foes) { soundly(f, mine, foes, 0); },
+  /** The same at Bosworth, but it is for Richard that he says it when the king rides; and the same, but he never says it. */
+  turn(f, mine, foes) { soundly(f, mine, foes, 1); },
+  nobody(f, mine, foes) { soundly(f, mine, foes, -1); },
+  /** For Richard from the first, and at the flank of Henry's van with the king's own watch. */
+  king(f, mine, foes) { if (!orderRefusal(f, { do: 'cause', side: 1 })) return giveOrder(f, { do: 'cause', side: 1 }); forRichard(f, mine, foes); },
+};
+function forRichard(f: Field, mine: Company[], foes: Company[]): void {
+  for (const c of mine) {
+    if (c.state === 'fight') continue;
+    const o = foes.filter(x => near(c, x) < 1500).sort((a, b) => (b.state === 'fight' ? 1 : 0) - (a.state === 'fight' ? 1 : 0) || near(c, a) - near(c, b))[0] ?? closest(c, foes);
+    if (!o) continue;
+    if (shoots(c)) tell(f, c, c.state === 'loose' || !c.shafts ? { do: 'hold' } : { do: 'at', foe: o.id }); else if (o.state === 'fight') goRound(f, c, o); else tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id });
+  }
+}
+function soundly(f: Field, mine: Company[], foes: Company[], cause: 0 | 1 | -1): void {
     const foot = mine.filter(isFoot);
     const bows = mine.filter(shoots);
     const horse = mine.filter(c => c.arm === 'horse');
@@ -70,10 +85,11 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     if (f.id === 'bosworth') {
       const king = f.companies.find(o => o.name === 'The king and his riders')!;
       const rode = f.marks.charge && (king.x < 5950 || f.tick > f.marks.charge + 300);
-      if (rode) forHenry(f);
+      if (rode && cause === 0) forHenry(f);
+      if (rode && cause === 1) { if (!orderRefusal(f, { do: 'cause', side: 1 })) return giveOrder(f, { do: 'cause', side: 1 }); return forRichard(f, mine, foes); }
       const hot = foes.filter(o => o.y > 2900 && o.x < 6900);
       const [x, y] = FIELDS.bosworth.posts.road;
-      if (!rode) {
+      if (!rode || cause === -1) {
         // The watch first: arrows, then down on them, one held for their riders; and then the ground they stood on.
         const near1 = hot.filter(isFoot);
         const told = f.tick > 800 || foot.some(c => c.state === 'fight');
@@ -110,10 +126,7 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     bows.forEach(c => { const o = closest(c, foes); if (o && c.shafts && c.state !== 'loose') tell(f, c, { do: 'at', foe: o.id }); });
     foot.forEach(c => { if (c.state !== 'fight' && !(told && round(c, 1300))) { const o = closest(c, foes); if (o && !told && near(c, o) < 1400) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
     horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 ? prey(f, c, 2000) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
-  },
-  /** For Richard, against whoever is nearest. */
-  king(f, mine, foes) { if (!orderRefusal(f, { do: 'cause', side: 1 })) giveOrder(f, { do: 'cause', side: 1 }); if (f.marks.vans) mine.forEach(c => attack(f, c, foes)); },
-};
+}
 export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field) => void): Field {
   const f = newField(id, h);
   if (plan === 'handed') f.handed = true;
