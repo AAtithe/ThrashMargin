@@ -1,5 +1,6 @@
 /** From the hall to the field: who is sent, on one page before anything is ordered, and the road, a page to two days of it. The rules are sim/bosworth.ts's and sim/host.ts's. */
 import { useMemo, useState } from 'react';
+import { RoadStrip } from './RoadStrip';
 import { useDialog } from './dialog';
 import { FieldArmIcon, armMen, armName } from './fieldwords';
 import { Bar, Counter, many, upper } from './warwords';
@@ -121,9 +122,12 @@ export function MarchPage({ state: s, act }: { state: GameState; act: (a: GameAc
   const last = Math.max(0, ...m.said.map(x => x.day));
   const today = m.said.filter(x => x.day === last);
   const before = m.said.filter(x => x.day < last);
+  // A strip to a page: the camp once they are in it, and no sands for whoever went round by Kendal.
+  const leg = there ? 5 : m.day === 1 && s.saga!.answers.some(([ask, said]) => ask === 'sands' && said === 'kendal') ? 0 : Math.min(4, m.day);
   return (
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf bb-march" role="dialog" aria-modal="true" aria-labelledby="march-title" data-testid="march" data-day={m.day}>
+        <RoadStrip leg={leg} men={m.companies} ponies={Math.max(0, m.ponies - m.companies.reduce((n, c) => n + (c.arm === 'horse' ? c.men : 0), 0))} tired={1 - m.feet / 100} />
         <h2 id="march-title">{m.day ? (there ? 'In Sir William’s camp' : `Past ${r.place}`) : 'They set out'}</h2>
         <p className="bb-leaf-when">{r.date}. {there ? 'There is no further to go.' : `${many(r.left, 'mile')} to go, and ${many((MARCH_DAYS - m.day) * 2, 'day')} to do it in.`}</p>
         <div className="bb-road" aria-hidden="true">{Array.from({ length: MARCH_DAYS }, (_, i) => <i key={i} data-done={i < m.day ? '' : undefined} />)}</div>
