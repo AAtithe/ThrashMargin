@@ -559,6 +559,8 @@ export interface Company {
   shock?: number;
   /** Going round friends who are in the way: to the right of its road above nought and to the left below, until the tick that is its size. */
   round?: number;
+  /** Somebody was in the way: it stands until this tick before it tries again. */
+  held?: number;
   /** It has broken once and come back. It will not do so twice. */
   rallied?: true;
 }

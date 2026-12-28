@@ -28,23 +28,25 @@ const nearest = (f: Field, c: Company, within: number): Company | null => {
   return best;
 };
 export const rangeOf = (f: Field, c: Company, o: Company): number => { const p = planOf(f.id); return shoots(c) ? RANGE[c.arm] + Math.max(-2, Math.min(3, heightAt(p, c.x, c.y) - heightAt(p, o.x, o.y))) * 60 : 0; };
-/** Why a company cannot shoot at another as they stand, or null. */
-export function noShot(f: Field, c: Company, B: Body, o: Company): string | null {
+/** How far a shot has to go: from the middle of the line to the nearer edge of whoever it is at, whichever way either faces. */
+export const shotTo = (c: Company, O: Body): number => farFrom(c.x, c.y, O.x, O.y) - Math.round(O.d);
+/** Why a company cannot shoot at another as they stand, or null. Those it has begun on may draw off a little before it stops. */
+export function noShot(f: Field, c: Company, o: Company): string | null {
   if (!shoots(c)) return 'They have nothing to shoot with.';
   if (c.shafts <= 0) return c.arm === 'gun' ? 'The powder is spent.' : 'They have no arrows left.';
   if (o.state === 'rout' || o.state === 'gone') return 'Those are beaten already.';
   if (o.state === 'fight') return 'They would hit friends. It has come to blows there.';
-  if (gap(B, bodyAt(o)) > rangeOf(f, c, o)) return 'It is too far.';
+  if (shotTo(c, bodyAt(o)) > rangeOf(f, c, o) + (c.state === 'loose' && c.foe === o.id ? 60 : 0)) return 'It is too far.';
   return null;
 }
 /** Whom a company that shoots would shoot at, left to itself: whom it has begun on, and then the nearest it can. */
-export function aimFor(f: Field, c: Company, B: Body): Company | null {
+export function aimFor(f: Field, c: Company): Company | null {
   if (!shoots(c) || c.shafts <= 0) return null;
   const now = foeOf(f, c.foe);
-  if (now && against(f, c, now) && !noShot(f, c, B, now)) return now;
+  if (now && against(f, c, now) && !noShot(f, c, now)) return now;
   let best: Company | null = null;
   let far = 1e9;
-  for (const o of f.companies) if (against(f, c, o) && up(o)) { const g = gap(B, bodyAt(o)); if (g < far && !noShot(f, c, B, o)) { far = g; best = o; } }
+  for (const o of f.companies) if (against(f, c, o) && up(o)) { const g = shotTo(c, bodyAt(o)); if (g < far && !noShot(f, c, o)) { far = g; best = o; } }
   return best;
 }
 export interface Meant {
@@ -53,6 +55,8 @@ export interface Meant {
   why: string | null;
   /** Which way round it is going, and until when: see Company.round. */
   round?: number;
+  /** It is stopped by somebody in the way. */
+  blocked?: true;
 }
 const inTheWay = (f: Field, i: number, bodies: Body[], x: number, y: number): Company | null => {
   const c = f.companies[i];
@@ -73,6 +77,7 @@ export const goingAt = (p: FieldPlan, x: number, y: number, tx: number, ty: numb
   return (GOING[groundAt(p, x, y)] * (up1 > 0 ? 78 : 100)) / 100;
 };
 
+const wheel = (f: Field, c: Company, i: number, out: Meant, to: number): void => { const by = turnBy(c.face, to); if (by && (f.tick + i) % WHEEL[c.arm] === 0) out.face = (c.face + (by > 0 ? 1 : 15)) % 16; };
 /** One tick of a company that is on its feet and not at blows. */
 export function meant(f: Field, i: number, bodies: Body[]): Meant {
   const c = f.companies[i];
@@ -80,7 +85,6 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
   const p = planOf(f.id);
   const o = c.order;
   const out: Meant = { x: c.x, y: c.y, face: c.face, state: 'stand', foe: -1, why: null };
-  const wheel = (to: number): void => { const by = turnBy(c.face, to); if (by && (f.tick + i) % WHEEL[c.arm] === 0) out.face = (c.face + (by > 0 ? 1 : 15)) % 16; };
   let to: [number, number] | null = null;
   let run = false;
   let back = false;
@@ -100,17 +104,19 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
       const F = bodies[f.companies.indexOf(foe)];
       const g = gap(B, F);
       if (shoots(c) && o.do === 'at') {
-        const no = noShot(f, c, B, foe);
-        if (!no) { out.foe = foe.id; }
-        else if (c.shafts > 0 && g > rangeOf(f, c, foe) - 40) to = [foe.x, foe.y];
+        const no = noShot(f, c, foe);
+        // Once on the move they come well within reach before they stop.
+        if (!no && (c.state !== 'walk' || shotTo(c, F) <= rangeOf(f, c, foe) - 120)) { out.foe = foe.id; }
+        else if (c.shafts > 0 && shotTo(c, F) > rangeOf(f, c, foe) - 120 && foe.state !== 'fight') to = [foe.x, foe.y];
         else out.why = no;
       } else {
         to = [Math.round(F.x), Math.round(F.y)];
-        if (o.do === 'charge' && g < DASH[c.arm]) { if (c.wind >= BLOWN) run = true; else out.why = 'They are blown, and go at a walk.'; }
+        if (o.do === 'charge' && g < DASH[c.arm] + (c.state === 'run' ? 250 : 0)) { if (c.wind >= BLOWN) run = true; else out.why = 'They are blown, and go at a walk.'; }
         if (foe.state === 'rout') run = c.wind >= BLOWN;
       }
     }
   }
+  if (to && c.held && c.held > f.tick) { out.why = 'Somebody is in the way. They are waiting to go on.'; out.face = c.face; return out; }
   if (to) {
     const way = next(p, c.x, c.y, to[0], to[1]);
     if (!way) { out.why = 'There is no way there on foot.'; to = null; } else {
@@ -120,10 +126,11 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
       const head = faceTo(x, y, c.face);
       const see = back ? nearest(f, c, 4000) : null;
       const want = see ? faceTo(see.x - c.x, see.y - c.y, c.face) : back && !mark(f, `off${c.id}`) ? c.face : head;
-      wheel(want);
+      wheel(f, c, i, out, want);
       const off = back ? 0 : Math.abs(turnBy(c.face, head));
       const on = groundAt(p, c.x, c.y);
-      const pace = Math.floor(((run ? RUN : WALK)[c.arm] * goingAt(p, c.x, c.y, c.x + (x * 60) / far, c.y + (y * 60) / far) * (back ? 70 : off > 4 ? 0 : off > 2 ? 50 : 100) * (c.wind < BLOWN ? 78 : 100)) / 1000000);
+      if (run && on === 'sand' && c.arm === 'horse') out.why = 'The sand is wet, and horse cannot gallop on it.';
+      const pace = Math.floor(((run ? RUN : WALK)[c.arm] * (run && on === 'sand' && c.arm === 'horse' ? 0.7 : 1) * goingAt(p, c.x, c.y, c.x + (x * 60) / far, c.y + (y * 60) / far) * (back ? 70 : off > 4 ? 0 : off > 2 ? 50 : 100) * (c.wind < BLOWN ? 78 : 100)) / 1000000);
       out.state = run ? 'run' : 'walk';
       if (on === 'marsh' || on === 'ford') out.why = on === 'ford' ? 'They are in the ford, and go through it a few abreast.' : 'They are in the moss, and it holds their feet.';
       if (pace > 0) {
@@ -154,7 +161,7 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
             out.why = 'Friends are opening their files to let them by.';
             gone = true;
           }
-          if (!gone) { out.state = 'stand'; out.why = against(f, c, block) ? 'The enemy is in the way.' : 'Friends are in the way.'; }
+          if (!gone) { out.state = 'stand'; out.blocked = true; out.why = against(f, c, block) ? 'The enemy is in the way.' : 'Friends are in the way.'; }
         }
         if (!dry(p, out.x, out.y) && !(back && !inField(p, out.x, out.y))) {
           if (dry(p, out.x, c.y)) out.y = c.y; else if (dry(p, c.x, out.y)) out.x = c.x; else { out.x = c.x; out.y = c.y; }
@@ -165,17 +172,17 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
   }
   // Standing: shoot if there is anybody to shoot at, and face whoever is nearest.
   if (shoots(c) && o.do !== 'reserve' && o.do !== 'charge') {
-    const t = out.foe >= 0 ? foeOf(f, out.foe)! : aimFor(f, c, B);
+    const t = out.foe >= 0 ? foeOf(f, out.foe)! : aimFor(f, c);
     if (t) {
       const want = faceTo(t.x - c.x, t.y - c.y, c.face);
-      wheel(want);
-      if (Math.abs(turnBy(c.face, want)) <= 2) { out.state = 'loose'; out.foe = t.id; } else out.foe = -1;
+      wheel(f, c, i, out, want);
+      if (Math.abs(turnBy(c.face, want)) <= (c.state === 'loose' ? 3 : 2)) { out.state = 'loose'; out.foe = t.id; } else out.foe = -1;
       return shuffle(f, i, bodies, out, p);
     }
     if (c.shafts <= 0) out.why = c.arm === 'gun' ? 'The powder is spent.' : 'They have no arrows left.';
   }
   const see = (f.tick + i) % WHEEL[c.arm] ? null : nearest(f, c, 2200);
-  if (see) wheel(faceTo(see.x - c.x, see.y - c.y, c.face));
+  if (see) wheel(f, c, i, out, faceTo(see.x - c.x, see.y - c.y, c.face));
   return shuffle(f, i, bodies, out, p);
 }
 /** Friends who have come to stand in one another draw apart, a tenth of a pace at a time. */

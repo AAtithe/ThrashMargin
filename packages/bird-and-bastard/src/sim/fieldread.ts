@@ -1,8 +1,8 @@
 /** What the screens and the picture ask of a field. Nothing here changes it. */
 import { heightAt } from './fields';
-import { FILE, RANK, bodyAt, gap, planOf, ranksOf } from './fieldbody';
+import { FILE, RANK, bodyAt, planOf, ranksOf } from './fieldbody';
 import { FLIGHT, LOOSE, RELEASE, calledOf, captainBy, foesTouching, mark, shoots, up } from './fieldfight';
-import { BLOWN, foeOf, meant, rangeOf } from './fieldstep';
+import { BLOWN, foeOf, meant, rangeOf, shotTo } from './fieldstep';
 import type { Company, Field, FieldSide } from './types';
 
 export { captainBy };
@@ -41,10 +41,9 @@ export const windOf = (c: Company): string => (c.wind >= 70 ? 'fresh' : c.wind >
 /** Whom a company can hurt as it stands: whoever it is at blows with, and whoever it can shoot at. */
 export function inReach(f: Field, c: Company): number[] {
   if (!up(c)) return [];
-  const B = bodyAt(c);
   const at = foesTouching(f, c, 44);
   if (at.length || !shoots(c) || !c.shafts) return at.map(o => o.id);
-  return foesTouching(f, c, 4000).filter(o => o.state !== 'fight' && gap(B, bodyAt(o)) <= rangeOf(f, c, o)).map(o => o.id);
+  return foesTouching(f, c, 4000).filter(o => o.state !== 'fight' && shotTo(c, bodyAt(o)) <= rangeOf(f, c, o)).map(o => o.id);
 }
 /** How far a company shoots from where it stands on the level, in tenths of a pace, or 0. */
 export const reachOf = (f: Field, c: Company): number => (shoots(c) ? rangeOf(f, c, c) : 0);
@@ -84,7 +83,7 @@ export function outcome(f: Field): Outcome {
   const why: string[] = [];
   const side = f.parties[0].side;
   const tell = (k: string, text: (n: number) => string) => { const n = mark(f, k); if (n) why.push(text(n)); };
-  if (f.id !== 'bosworth' && f.won !== null) why.push(f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
+  if (f.id !== 'bosworth' && f.won !== null) why.push(mark(f, 'dusk') && f.won === side ? 'The light went, and there were more of yours left than of theirs.' : f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
   if (f.id === 'bosworth' && f.won !== null) {
     why.push(f.won === 0 ? (mark(f, 'joined') ? 'The king rode at Henry, and Sir William Stanley came in against him.' : 'The king rode at Henry, and did not reach him or did not beat him.') : 'Henry Tudor’s cause was lost with the men about him.');
     if (mark(f, 'cause') && side !== -1) why.push(mark(f, 'early') ? 'Yours struck before the vans had met.' : mark(f, 'charge') && mark(f, 'cause') >= mark(f, 'charge') ? 'You declared when the king had ridden.' : 'You declared before the king rode.');
@@ -97,4 +96,14 @@ export function outcome(f: Field): Outcome {
   }
   if (f.won !== null && !mark(f, 'struck')) why.push('None of yours struck a blow.');
   return { won: f.won, companies, came, dead, why };
+}
+
+/** What your captain will do if the field is handed over, in a sentence for the screen that asks. */
+export function captainWill(f: Field): string {
+  if (f.id === 'millom') return 'He will take the hill with bowmen in front, keep somebody back if there are enough of you, and come down when theirs are broken.';
+  if (f.id === 'solway') return 'He will cross by the upper ford in a body and come down on the flank of whoever holds the lower.';
+  const side = f.parties[0].side;
+  if (side === 1) return 'He will go against Henry’s men, wherever they are nearest.';
+  if (mark(f, 'cause') && side === -1) return 'You have declared for nobody, and he will not strike.';
+  return `He will stand beside the way the king must take, and strike at him when he rides.${mark(f, 'cause') ? '' : ' That is to declare for Henry Tudor.'}`;
 }

@@ -8,7 +8,7 @@ import type { FieldArm, FieldId, FieldSide } from './types';
 export const CELL = 10;
 /** A square in the tenths of a pace that places are given in. */
 export const SQUARE = CELL * 10;
-export type Ground = 'open' | 'marsh' | 'wood' | 'hedge' | 'water' | 'ford';
+export type Ground = 'open' | 'marsh' | 'wood' | 'hedge' | 'water' | 'ford' | 'sand';
 export interface FieldPlan {
   id: FieldId;
   title: string;
@@ -32,7 +32,7 @@ export interface FieldPlan {
   /** Places that matter, by name, in tenths of a pace: the screen may name them, and captains make for them. */
   posts: Record<string, [number, number]>;
 }
-const LETTER: Record<string, Ground> = { '.': 'open', m: 'marsh', w: 'wood', h: 'hedge', '~': 'water', f: 'ford' };
+const LETTER: Record<string, Ground> = { '.': 'open', m: 'marsh', w: 'wood', h: 'hedge', '~': 'water', f: 'ford', s: 'sand' };
 
 /** In an oval about a square, its edge a little ragged. */
 const oval = (x: number, y: number, cx: number, cy: number, rx: number, ry: number): boolean => {
@@ -62,7 +62,7 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
   },
   solway: {
     id: 'solway', title: 'Over the Solway', where: 'May 1482',
-    brief: 'Dumfries has been burnt. The way home is over a river, and then a mile of wet sand behind the guides at low water, and men of Annandale have reached the river first. Sir Richard Hudleston’s company is with you, and most of both sides came on horses and have got down to fight. He will go straight at the lower ford as soon as his arrows have told, and he is not likely to get over it alone.\n\nThere is an upper ford, away to the left, with a wood beyond it. Men who cross there come down on the flank of whoever holds the lower one. The ground beside the lower ford is moss, and a company in it is slow and out of order. Some of them have stayed in the saddle, and are not in the line. Keep somebody back for when they come.\n\nThe tide will not wait. If the ford is not won by the time it makes, the field is theirs.',
+    brief: 'Dumfries has been burnt. The way home is over a mile of wet sand at low water, with a river running through it, and men of Annandale have reached the far side of the river first. Sir Richard Hudleston’s company is with you, and most of both sides came on horses and have got down to fight. He will go straight at the lower ford as soon as his arrows have told, and he is not likely to get over it alone.\n\nThere is an upper ford, away to the left, with a wood beyond it. Men who cross there come down on the flank of whoever holds the lower one. Men may walk on the sand, but horse cannot gallop on it. Below the lower ford it is moss, and a company in that is slow and out of order. Some of them have stayed in the saddle, and are not in the line. Keep somebody back for when they come.\n\nThe tide will not wait. If the ford is not won by the time it makes, the field is theirs.',
     note: 'Gloucester’s men burned Dumfries in May 1482 and were home within the week; the crossing by Bowness is likely, how much else they burned is disputed, and the fight at the water, Hudleston’s company and yours are invented.',
     w: 64, h: 44, wet: true, limit: 6000, rain: 20,
     ground: paint(64, 44, (x, y) => {
@@ -70,7 +70,8 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
       if (b >= 0 && b <= 2) return (y >= 24 && y <= 28) || (y >= 6 && y <= 9) ? 'f' : '~';
       if (oval(x, y, 38, 33, 5, 6) || oval(x, y, 26, 34, 5, 4)) return 'm';
       if (oval(x, y, 40, 5, 4, 4)) return 'w';
-      if (x === 20 && y >= 15 && y <= 21) return 'h';
+      // Wet sand on either hand, narrower toward the top of the water.
+      if (b >= -10 - Math.floor(y / 6) + ((x * 7 + y * 13) % 3) && b <= 6 + Math.floor(y / 9) - ((x * 5 + y * 11) % 3)) return 's';
       return '.';
     }),
     height: paint(64, 44, (x, y) => Math.max(hill(x, y, 45, 25, 8, 9, 4), hill(x, y, 11, 16, 7, 8, 2))),
@@ -78,12 +79,12 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
   },
   bosworth: {
     id: 'bosworth', title: 'Bosworth', where: '22 August 1485',
-    brief: 'It is flat land on both sides of the Fenn Lane, with a marsh in the middle of it. King Richard’s army is on the right, Norfolk before him with the van. Oxford leads the van that is coming against it from the left, and Henry Tudor is far behind him with few about him. Lord Stanley stands off on the rise to the south and will not say whose he is. Sir William stands nearer, and you stand beside him.\n\nThe king’s is the lawful side: it was in his name that Cumberland was called out, and Sir William has been proclaimed a traitor.\n\nThe great companies are drawn at about one figure for ten men, and yours man for man. A company of theirs that meets yours is taken as the part of it that can reach you, and fights at the strength it shows.\n\nYou command your own companies and nobody else’s. You may say whose you are, once. You may give Sir William a word, and he may heed it.',
+    brief: 'It is flat land on both sides of the Fenn Lane, with a marsh in the middle of it. King Richard’s army is on the right, Norfolk before him with the van. Oxford leads the van that is coming against it from the left, and Henry Tudor is far behind him with few about him. Lord Stanley stands off on the rise to the south and will not say whose he is. Sir William stands nearer, and you stand beside him.\n\nThe king’s is the lawful side: it was in his name that Cumberland was called out, and Sir William has been proclaimed a traitor.\n\nThe great companies are drawn at about one figure for ten men, and yours man for man. A company of theirs that meets yours is taken as the part of it that can reach you, and fights at the strength it shows.\n\nYou command your own companies and nobody else’s. You may say whose you are, once. You may give Sir William a word, and he may heed it.\n\nThe king does not trust anybody called Stanley, and will send men to watch this side of the field. They will not ask whose you are before they try you. The way round the marsh runs below the rise where you stand: whoever holds the ground beside it will be near whatever comes along it.',
     note: 'The battle by the Fenn Lane, the king’s charge and Sir William Stanley’s 3,000 are recorded; the numbers, where the Stanleys and Northumberland stood and when Norfolk fell are disputed; that anyone from Dalegarth was there is invented.\n\nNorthumberland is put behind the king here, and strikes no blow. The accounts agree on the second and not on the first.',
     w: 80, h: 52, wet: false, limit: 6300, rain: 0,
     ground: paint(80, 52, (x, y) => (oval(x, y, 41, 30, 8, 4) || oval(x, y, 27, 33, 5, 3) ? 'm' : oval(x, y, 70, 46, 7, 4) || oval(x, y, 30, 3, 8, 3) ? 'w' : y === 40 && x >= 33 && x <= 41 ? 'h' : '.')),
     height: paint(80, 52, (x, y) => Math.max(hill(x, y, 47, 49, 19, 9, 4), hill(x, y, 24, 51, 13, 7, 3))),
-    posts: { vans: [4000, 1900], gap: [5500, 3300], henry: [1500, 2800], standard: [1700, 2800], own: [5300, 4350] },
+    posts: { vans: [4000, 1900], gap: [5500, 3300], henry: [1500, 2800], standard: [1700, 2800], own: [5300, 4350], road: [5350, 3750] },
   },
 };
 
@@ -99,7 +100,7 @@ export interface Row { party: string; name: string; arm: FieldArm; men: number; 
 export const HOME: Record<FieldId, Record<string, number>> = {
   millom: { you: 8, risen: 0 },
   solway: { you: 8, hudleston: 8, scots: 0 },
-  bosworth: { you: 4, william: 4, lathom: 4, oxford: 8, henry: 8, norfolk: 0, king: 0, north: 0 },
+  bosworth: { you: 4, william: 4, lathom: 4, oxford: 8, henry: 8, norfolk: 0, king: 0, watch: 0, north: 0 },
 };
 /** Where your line first stands: the middle of it, and the way it faces. */
 export const START: Record<FieldId, { x: number; y: number; face: number }> = {
@@ -108,7 +109,7 @@ export const START: Record<FieldId, { x: number; y: number; face: number }> = {
   bosworth: { x: 5650, y: 4350, face: 12 },
 };
 /** How many of them there are at the two smaller fields, in hundredths, and what is added to their hearts. */
-const HARDER = { millom: { gentle: 97, fair: 105, hard: 113 }, solway: { gentle: 86, fair: 98, hard: 106 } };
+const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 82, fair: 95, hard: 104 } };
 const STOUT = { gentle: -5, fair: 0, hard: 3 };
 
 /** Everybody but you. The enemy at the two smaller fields is as many as your coming would draw: more of you bring more of them, but not as many more. */
@@ -151,6 +152,14 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
     };
   }
   const king = STOUT[h.difficulty];
+  // Those sent to watch you are as many as you would seem to need.
+  const n = (own * { gentle: 78, fair: 92, hard: 106 }[h.difficulty]) / 100;
+  const watch: Row[] = own ? [
+    { party: 'watch', name: 'The bowmen of the watch', arm: 'bow', men: men(n, 22), heart: 64 + king, x: 6000, y: 2950, face: 4 },
+    { party: 'watch', name: 'The bills of the watch', arm: 'bill', men: men(n, 34), heart: 68 + king, x: 5900, y: 3250, face: 4 },
+    { party: 'watch', name: 'The king’s outriders', arm: 'horse', men: men(n, 18), heart: 70 + king, x: 7000, y: 3150, face: 4 },
+    { party: 'watch', name: 'The second bills of the watch', arm: 'bill', men: men(n, 30), heart: 68 + king, x: 7000, y: 2650, face: 4 },
+  ] : [];
   return {
     parties: [
       { key: 'william', name: 'Sir William Stanley’s men', side: -1, captain: 'Sir William', with: 0 },
@@ -159,6 +168,7 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
       { key: 'henry', name: 'Henry Tudor and his guard', side: 0, captain: 'Henry Tudor', with: 0 },
       { key: 'norfolk', name: 'Norfolk’s van', side: 1, captain: 'Norfolk', with: 1 },
       { key: 'king', name: 'The king’s household', side: 1, captain: 'King Richard', with: 0 },
+      ...(own ? [{ key: 'watch', name: 'The watch on the Stanleys', side: 1 as const, captain: null, with: 0 }] : []),
       { key: 'north', name: 'Northumberland’s men', side: -1, captain: 'Northumberland', with: 0 },
     ],
     rows: [
@@ -180,7 +190,7 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
       { party: 'king', name: 'The king’s household on foot', arm: 'arms', men: 40, heart: 84 + king, x: 6750, y: 2350, face: 8 },
       { party: 'king', name: 'The king’s guns', arm: 'gun', men: 14, heart: 66, x: 6000, y: 1650, face: 8 },
       { party: 'north', name: 'Northumberland’s bills', arm: 'bill', men: 60, heart: 74, x: 7350, y: 1300, face: 8 },
-      { party: 'north', name: 'Northumberland’s riders', arm: 'horse', men: 40, heart: 74, x: 7400, y: 800, face: 8 },
+      ...watch,
     ],
   };
 }

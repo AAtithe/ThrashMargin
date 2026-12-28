@@ -12,6 +12,8 @@ export const ROUND = 10;
 /** Tenths of a pace from edge to edge at which two companies are at blows, and at which they have come apart again. */
 export const REACH = 16;
 export const APART = 44;
+/** Until they are so far apart they are still at it, though nobody is struck beyond APART. */
+export const PARTED = 90;
 /** A volley, from drawing to drawing; when in it the string is let go, and when the arrows come down. Guns take their time. */
 export const LOOSE: Record<'bow' | 'gun', number> = { bow: 40, gun: 150 };
 export const RELEASE = 10;
@@ -36,10 +38,12 @@ const some = (f: Field, thousandths: number): number => { const n = Math.floor(t
 export const shoots = (c: Company): c is Company & { arm: 'bow' | 'gun' } => c.arm === 'bow' || c.arm === 'gun';
 export const sideOf = (f: Field, c: Company): FieldSide => f.parties[c.party].side;
 export const up = (c: Company): boolean => c.state !== 'gone' && c.state !== 'rout';
-export const against = (f: Field, a: Company, b: Company): boolean => { const x = sideOf(f, a); const y = sideOf(f, b); return x !== -1 && y !== -1 && x !== y; };
+/** The king's watch on the Stanleys tries yours for as long as you have not said whose you are, and you may answer it. */
+const tried = (f: Field, a: Company, b: Company): boolean => a.party === 0 && f.parties[b.party].key === 'watch' && !mark(f, 'cause');
+export const against = (f: Field, a: Company, b: Company): boolean => { const x = sideOf(f, a); const y = sideOf(f, b); return x !== -1 && y !== -1 ? x !== y : tried(f, a, b) || tried(f, b, a); };
 export const say = (f: Field, text: string, tone: Tone): void => { f.said.push({ t: f.tick, text, tone }); if (f.said.length > 80) f.said.shift(); };
 /** Good news or bad, as you would hear it. Before you are anybody's, it is only news. */
-export const toneOf = (f: Field, c: Company, badForHim: boolean): Tone => { const mine = f.parties[0].side; const his = sideOf(f, c); return his === -1 || (mine === -1 && c.party) ? 'plain' : (c.party === 0 || his === mine) === badForHim ? 'bad' : 'good'; };
+export const toneOf = (f: Field, c: Company, badForHim: boolean): Tone => { const mine = f.parties[0].side; const his = sideOf(f, c); if (c.party && mine === -1 && f.parties[c.party].key === 'watch') return badForHim ? 'good' : 'bad'; return c.party && (his === -1 || mine === -1) ? 'plain' : (c.party === 0 || his === mine) === badForHim ? 'bad' : 'good'; };
 const ARMED: Record<FieldArm, string> = { bill: 'billmen', bow: 'bowmen', horse: 'horse', arms: 'men at arms', gun: 'guns' };
 /** What a company is called. Yours are named for the townships that raised them. */
 export const calledOf = (c: Company): string => (c.party ? c.name : `The ${ARMED[c.arm]} of ${c.name}`);
@@ -72,16 +76,16 @@ export function fell(f: Field, c: Company, n: number): void {
   if (c.state !== 'rout') hearten(c, -Math.round((down * 165) / c.began));
   if (spared(f, c)) c.heart = Math.max(c.heart, 34);
   const p = f.parties[c.party];
-  if (p.captain?.alive && p.captain.company === c.id && !spared(f, c) && dice(f, before * (p.key === 'king' ? 3 : 5)) < down) captainDown(f, c.party);
+  if (p.captain?.alive && p.captain.company === c.id && !spared(f, c) && !(f.id === 'bosworth' && !mark(f, 'open') && p.key !== 'king' && p.key !== 'norfolk' && c.party) && dice(f, before * (p.key === 'king' ? 3 : 5)) < down) captainDown(f, c.party);
   if (c.men <= 0) { c.men = 0; c.state = 'gone'; c.since = f.tick; c.foe = -1; }
 }
-/** A captain is down: yours are carried off hurt, and the rest are killed. */
+/** A captain is out of it. Yours and Hudleston are hurt and live. With history as it was, nobody who lived through Bosworth is brought down there. */
 export function captainDown(f: Field, party: number): void {
   const p = f.parties[party];
   if (!p.captain?.alive) return;
   p.captain.alive = false;
   const his = f.companies.find(c => c.id === p.captain!.company)!;
-  say(f, party ? `${cap(p.captain.name)} is down.` : `${cap(p.captain.name)} is hurt, and is carried off the field.`, toneOf(f, his, true));
+  if (!crowned(f, his)) say(f, party && p.key !== 'hudleston' ? `${cap(p.captain.name)} is down.` : `${cap(p.captain.name)} is hurt, and is carried off the field.`, toneOf(f, his, true));
   for (const c of f.companies) if (c.party === party && up(c)) hearten(c, spared(f, c) ? 0 : -14);
 }
 export const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -105,7 +109,7 @@ export function strike(f: Field, a: Company, A: Body, b: Company, B: Body, lap: 
   n = (n * (100 + rise * 13)) / 100;
   n = (n * (on === 'marsh' ? 55 : on === 'ford' ? 62 : on === 'hedge' ? 75 : on === 'wood' ? 85 : 100)) / 100;
   n = (n * (side === 'front' ? 100 : side === 'flank' ? 190 : 240)) / 100;
-  if (charging) n = (n * (met ? 70 : SHOCK[a.arm])) / 100;
+  if (charging) n = (n * (met ? 70 : a.arm === 'horse' && on === 'sand' ? 150 : SHOCK[a.arm])) / 100;
   else if (met) n = (n * 65) / 100;
   if (a.arm === 'bill' && b.arm === 'horse' && side === 'front') n = (n * 135) / 100;
   if (!ahead || lap) n = (n * 40) / 100;
@@ -131,13 +135,14 @@ export function volley(f: Field, a: Company, b: Company, far: number): void {
   fell(f, b, down);
   if (up(b)) hearten(b, gun ? -3 : -1);
 }
+/** The company of one of the two who are at odds for the crown: what becomes of it is told by the hours. */
+const crowned = (f: Field, c: Company): boolean => { const p = f.parties[c.party]; return f.id === 'bosworth' && (p.key === 'king' || p.key === 'henry') && p.captain?.company === c.id; };
 /** They have had enough. */
 export function breakUp(f: Field, c: Company, why: string, quiet = false): void {
   if (!up(c)) return;
   if (spared(f, c)) { c.heart = Math.max(c.heart, 34); return; }
-  const p = f.parties[c.party];
   // The two who are at odds for the crown do not live through the breaking of their own men.
-  if (f.id === 'bosworth' && (p.key === 'king' || p.key === 'henry') && p.captain?.company === c.id) captainDown(f, c.party);
+  if (crowned(f, c)) { captainDown(f, c.party); quiet = true; }
   c.state = 'rout';
   c.since = f.tick;
   c.foe = -1;
@@ -149,13 +154,17 @@ export function breakUp(f: Field, c: Company, why: string, quiet = false): void 
   for (const o of f.companies) {
     if (o === c || !up(o) || farFrom(o.x, o.y, c.x, c.y) > NEAR) continue;
     if (against(f, o, c)) hearten(o, 5);
-    else if (sideOf(f, o) === sideOf(f, c) && sideOf(f, c) !== -1) hearten(o, o.order.do === 'reserve' ? -3 : -7);
+    else if (o.party === c.party || (sideOf(f, o) === sideOf(f, c) && sideOf(f, c) !== -1)) hearten(o, o.order.do === 'reserve' ? -3 : -7);
   }
 }
 /** What a company has against it as it stands: said when it breaks. */
 function cause(f: Field, c: Company, foes: Company[]): string {
   const by = f.companies.find(o => o.id === c.foe);
-  if (c.turned && foes.length) return `${foes.length > 1 ? 'taken in front and flank at once' : 'taken in the flank'}`;
+  const B = bodyAt(c);
+  const beside = foes.find(o => sideOn(B, bodyAt(o)) !== 'front');
+  const other = foes.find(o => o !== beside);
+  if (beside) return other ? `${inside(calledOf(other))} had them in front, and ${inside(calledOf(beside))} came in on the flank` : `${inside(calledOf(beside))} took them in the flank`;
+  if (foes.length > 1) return `${inside(calledOf(foes[0]))} and ${inside(calledOf(foes[1]))} were on them together`;
   if (c.wind < 15 && foes.length) return 'they were spent, and could not lift their arms';
   if (foes.length && by) return `${inside(calledOf(by))} were too much for them`;
   return 'they would stand under it no longer';
@@ -166,7 +175,9 @@ export function round(f: Field, c: Company, touching: Company[]): void {
   const plan = planOf(f.id);
   if (c.state === 'rout') return rallies(f, c);
   // The ranks close up, a file at a time.
-  const heavy = groundAt(plan, c.x, c.y) === 'marsh';
+  const under = groundAt(plan, c.x, c.y);
+  const heavy = under === 'marsh';
+  const sand = under === 'sand';
   if (c.state === 'fight') {
     if (n % 2) c.wind -= 1;
     if (heavy && n % 2) c.wind -= 1;
@@ -182,7 +193,7 @@ export function round(f: Field, c: Company, touching: Company[]): void {
     for (const o of touching) if (o.id === c.foe || c.foe === -1) { strike(f, c, B, o, bodyAt(o), false); break; }
   } else {
     c.turned = false;
-    if (c.state === 'run') c.wind -= (c.arm === 'horse' ? (picked(f, c) ? (n % 7 ? 0 : 1) : n % 2) : 2) + (heavy ? 1 : 0);
+    if (c.state === 'run') c.wind -= (c.arm === 'horse' ? (picked(f, c) ? (n % 7 ? 0 : 1) : n % 2) : 2) + (heavy || (c.arm === 'horse' && sand) ? 1 : 0);
     else if (c.state === 'walk') c.wind -= (n % 4 === 0 ? 1 : 0) + (heavy && n % 2 ? 1 : 0);
     else if (c.state === 'stand' && (c.order.do === 'reserve' || n % 2)) c.wind += 1;
     const most = c.arm === 'arms' ? 84 : 72;
@@ -194,9 +205,9 @@ export function round(f: Field, c: Company, touching: Company[]): void {
   if (up(c) && c.heart < SHAKEN && (c.heart <= 0 || dice(f, 100) < (SHAKEN - c.heart) * 3 + 4)) breakUp(f, c, cause(f, c, touching));
 }
 function rallies(f: Field, c: Company): void {
-  if (c.rallied || f.tick - c.since < 150 || c.men < 5 || c.men * 2 < c.began || mark(f, 'turn')) return;
+  if (c.rallied || f.tick - c.since < 150 || c.men < 5 || c.men * 2 < c.began || mark(f, 'turn') || mark(f, `sunk${sideOf(f, c)}`)) return;
   if (f.companies.some(o => up(o) && against(f, o, c) && farFrom(o.x, o.y, c.x, c.y) < 1000)) return;
-  if (dice(f, 100) >= (captainBy(f, c) ? 16 : 7)) return;
+  if (dice(f, 100) >= (captainBy(f, c) ? 9 : 3)) return;
   c.rallied = true;
   c.state = 'stand';
   c.since = f.tick;

@@ -68,12 +68,22 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     const held = foes.filter(o => o.state === 'fight');
     const round = (c: Company, reach: number) => { const o = held.filter(x => near(c, x) < reach).sort((a, b) => a.heart - b.heart)[0]; if (o) { if (bearing(o, c) >= 4) tell(f, c, { do: 'charge', foe: o.id }); else goRound(f, c, o); } return !!o; };
     if (f.id === 'bosworth') {
-      // Up beside the way he must come, and nothing said until he does.
-      const lead = f.companies.find(o => o.name === 'The king and his riders')!;
-      if (!f.marks.charge || (lead.x > 5900 && f.marks.cause === undefined && f.tick < f.marks.charge + 300)) return mine.forEach((c, i) => go(f, c, 5450 - i * 300, shoots(c) ? 3950 : 3800));
-      forHenry(f);
-      const king = foes.find(o => o.name === 'The king and his riders');
-      for (const c of mine) if (c.state !== 'fight') { if (shoots(c)) { const o = king ?? closest(c, foes); if (o && c.shafts) tell(f, c, near(c, o) < 1200 ? { do: 'hold' } : { do: 'at', foe: o.id }); } else if (king) tell(f, c, { do: 'charge', foe: king.id }); }
+      const king = f.companies.find(o => o.name === 'The king and his riders')!;
+      const rode = f.marks.charge && (king.x < 5950 || f.tick > f.marks.charge + 300);
+      if (rode) forHenry(f);
+      const hot = foes.filter(o => o.y > 2900 && o.x < 6900);
+      const [x, y] = FIELDS.bosworth.posts.road;
+      if (!rode) {
+        // The watch first: arrows, then down on them, one held for their riders; and then the ground they stood on.
+        const near1 = hot.filter(isFoot);
+        const told = f.tick > 800 || foot.some(c => c.state === 'fight');
+        const guard = horse[0] ?? (foot.length > 2 ? foot[foot.length - 1] : null);
+        bows.forEach((c, i) => { if (c.state !== 'loose' && c.state !== 'fight') go(f, c, near1.length ? 5500 : x + 150, near1.length ? 4250 + i * 200 : y + 60); });
+        foot.forEach((c, i) => { if (c === guard || c.state === 'fight') return; if (near1.length && told) { if (!round(c, 900)) attack(f, c, near1); } else if (told) go(f, c, x + 250 - i * 330, y - 60); });
+        if (guard && guard.state !== 'fight') { const r = foes.find(o => o.arm === 'horse' && o.y > 2900 && bows.some(b => near(b, o) < 1200)); if (r && r !== king) tell(f, guard, { do: 'charge', foe: r.id }); else go(f, guard, 5800, near1.length ? 4150 : y); }
+        return;
+      }
+      for (const c of mine) if (c.state !== 'fight') { const o = up(king) && near(c, king) < 1500 ? king : closest(c, hot) ?? king; if (!up(o)) continue; if (shoots(c)) tell(f, c, near(c, o) < 1200 || !c.shafts ? { do: 'hold' } : { do: 'at', foe: o.id }); else tell(f, c, { do: 'charge', foe: o.id }); }
       return;
     }
     const last = foot.length > 2 ? foot[foot.length - 1] : null;
@@ -94,9 +104,11 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     const over = mine.filter(c => c.x > 3560);
     const met = f.companies.some(c => f.parties[c.party].key === 'hudleston' && c.state === 'fight');
     if (!f.marks.away && over.length < mine.length && !(met && over.length * 3 >= mine.length * 2) && !over.some(c => foes.some(o => near(c, o) < 600))) return mine.forEach((c, i) => go(f, c, bx - Math.floor(i / 2) * 260, by + (i % 2) * 330));
-    f.marks.away = 1;
+    f.marks.away ??= f.tick;
+    // The arrows first, unless it has come to blows already.
+    const told = f.tick > f.marks.away + 250 || foot.some(c => c.state === 'fight') || !bows.length;
     bows.forEach(c => { const o = closest(c, foes); if (o && c.shafts && c.state !== 'loose') tell(f, c, { do: 'at', foe: o.id }); });
-    foot.forEach(c => { if (c.state !== 'fight' && !round(c, 1500)) { const o = closest(c, foes); if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
+    foot.forEach(c => { if (c.state !== 'fight' && !(told && round(c, 1300))) { const o = closest(c, foes); if (o && !told && near(c, o) < 1400) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
     horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 ? prey(f, c, 2000) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
   },
   /** For Richard, against whoever is nearest. */
@@ -106,7 +118,7 @@ export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field
   const f = newField(id, h);
   if (plan === 'handed') f.handed = true;
   while (f.won === null) {
-    if (plan !== 'handed' && f.tick % 30 === 0) { const mine = f.companies.filter(c => c.party === 0 && up(c)); if (mine.length) { TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === (f.parties[0].side === 1 ? 0 : 1))); } }
+    if (plan !== 'handed' && f.tick % 30 === 0) { const mine = f.companies.filter(c => c.party === 0 && up(c)); if (mine.length) { TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === (f.parties[0].side === 1 ? 0 : 1) && (f.parties[0].side !== -1 || f.parties[o.party].key === 'watch'))); } }
     fight(f, 1);
     each?.(f);
     if (f.tick > 8000) throw new Error(`${id} ${plan} does not end`);
@@ -114,3 +126,22 @@ export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field
   return f;
 }
 export { arrows, copyField, foesOf, outcome };
+
+/** What a player has had to do: the share of his men who struck or were tried, in hundredths, and the longest run of ticks, before it was decided, with nothing of the enemy's near enough to answer and none of his own on the move; and the longest the plan went without a new order (`quiet`). */
+export function busy(id: FieldId, h: Host, plan: PlanName): { f: Field; share: number; idle: number; quiet: number } {
+  let quiet = 0; let told = 0; let last = '';
+  let idle = 0; let most = 0;
+  const did = new Set<number>();
+  const f = playField(id, h, plan, x => {
+    if (x.marks.turn) return;
+    const mine = x.companies.filter(c => c.party === 0 && up(c));
+    if (!mine.length) return;
+    const now = JSON.stringify(x.companies.filter(c => c.party === 0).map(c => c.order));
+    if (now !== last) { last = now; told = x.tick; }
+    if (mine.some(c => c.state !== 'fight')) quiet = Math.max(quiet, x.tick - told);
+    mine.forEach(c => { if (c.state === 'fight' || c.state === 'loose') did.add(c.id); });
+    if (mine.some(c => c.state !== 'stand') || foesOf(x, mine[0]).some(o => (o.state !== 'stand' || shoots(o)) && mine.some(c => near(c, o) < 1500))) idle = 0; else most = Math.max(most, ++idle);
+  });
+  const mine = f.companies.filter(c => c.party === 0);
+  return { f, share: Math.round((mine.filter(c => did.has(c.id)).reduce((n, c) => n + c.began, 0) * 100) / Math.max(1, mine.reduce((n, c) => n + c.began, 0))), idle: most, quiet };
+}

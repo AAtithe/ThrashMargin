@@ -7,12 +7,13 @@
  * fieldread.ts what the screens may ask. What the others are to use is given out again from here.
  *
  * Marks that may be read when it is over, each the tick it happened: `cause` (whose you are was said), `vans` (the vans met),
- * `charge` (the king rode), `turn` (the day was decided). `struck` is how many of your men came to blows or loosed at anybody.
+ * `charge` (the king rode), `turn` (the day was decided). `struck` is how many of your men came to blows or loosed at anybody
+ * after you had said whose you were; `tried`, how many had to do with the king's watch before you had.
  */
 import { captainsLook } from './captain';
 import { FIELDS, SQUARE, START, others } from './fields';
 import { FILE, bodyAt, dry, faceTo, farFrom, filesFor, gap, inField, sideOn, turnBy, type Body } from './fieldbody';
-import { APART, FLIGHT, LOOSE, REACH, RELEASE, ROUND, SHAFTS, against, breakUp, count, dice, foesTouching, mark, rideDown, round, say, shoots, sideOf, up, volley } from './fieldfight';
+import { APART, FLIGHT, LOOSE, PARTED, REACH, RELEASE, ROUND, SHAFTS, against, breakUp, count, dice, foesTouching, mark, rideDown, round, say, shoots, sideOf, up, volley } from './fieldfight';
 import { counselled, declared, heeds, hours, orderAtBosworth } from './fieldhours';
 import { BRINK, chargesHome, filesWanted, foeOf, meant, runHome, setState } from './fieldstep';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder, FieldSide, GameState, Own } from './types';
@@ -92,7 +93,7 @@ export function companyRefusal(f: Field, c: Company | undefined, o: CompanyOrder
     case 'at': case 'charge': {
       const foe = foeOf(f, o.foe);
       if (!foe) return 'There is no such company.';
-      if (sideOf(f, c) === -1) return 'You have not said whose you are.';
+      if (!against(f, c, foe) && sideOf(f, c) === -1) return mark(f, 'cause') ? 'You have declared for nobody.' : 'You have not said whose you are.';
       if (!against(f, c, foe)) return sideOf(f, foe) === -1 ? 'They are nobody’s enemy today.' : 'Those are friends.';
       if (foe.state === 'gone') return 'They have left the field.';
       return o.do === 'charge' && c.arm === 'gun' ? 'Guns do not charge.' : null;
@@ -117,6 +118,7 @@ export function giveOrder(f: Field, o: FieldOrder): void {
   const c = foeOf(f, o.id)!;
   const t = o.order;
   const off = `off${c.id}`;
+  delete c.held;
   // Told to fall back when it can go no farther without leaving, it leaves.
   if (t.do !== 'back') delete f.marks[off];
   else if (c.order.do === 'back' && c.state === 'stand') f.marks[off] = 1;
@@ -141,13 +143,13 @@ function tick(f: Field): void {
     const c = f.companies[i];
     if (c.state === 'gone') continue;
     if (c.state === 'rout') { runHome(f, c); bodies[i] = bodyAt(c); continue; }
-    const within = c.state === 'fight' ? APART : REACH;
+    const within = c.state === 'fight' ? PARTED : REACH;
     const at = goesAt(c);
     let best = -1;
     let most = 0;
-    if (sides[i] !== -1) for (let j = 0; j < n; j++) {
+    if (sides[i] !== -1 || c.party === 0) for (let j = 0; j < n; j++) {
       const o = f.companies[j];
-      if (sides[j] === -1 || sides[j] === sides[i] || !up(o)) continue;
+      if (sides[j] === sides[i] || !up(o) || !against(f, c, o)) continue;
       const g = gap(bodies[i], bodies[j]);
       if (g > within) continue;
       // Whom it is at already, then whom it was told to go at, then whoever is in front.
@@ -169,6 +171,7 @@ function tick(f: Field): void {
     } else {
       const m = meant(f, i, bodies);
       c.x = m.x; c.y = m.y; c.face = m.face;
+      if (m.blocked) c.held = f.tick + 40; else if (c.held && c.held <= f.tick) delete c.held;
       if (m.round) c.round = m.round; else if (c.round && Math.abs(c.round) <= f.tick) delete c.round;
       if (m.state === 'loose') { if (c.foe !== m.foe) c.since = f.tick; hasStruck(f, c); }
       setState(f, c, m.state);
@@ -195,7 +198,8 @@ function tick(f: Field): void {
 /** Your men who have come to blows, or loosed at anybody, are counted once. */
 function hasStruck(f: Field, c: Company): void {
   if (c.party) return;
-  count(f, `hit${c.id}`, 'struck', c.began);
+  // Driving off the watch is not taking a side. What you do after you have said whose you are is.
+  if (sideOf(f, c) === -1) count(f, `tried${c.id}`, 'tried', c.began); else count(f, `hit${c.id}`, 'struck', c.began);
   if (c.arm === 'bow' && c.state === 'fight') count(f, `caught${c.id}`, 'caught');
 }
 const brink = (f: Field, c: Company): boolean => { const p = FIELDS[f.id]; return Math.min(c.x, c.y, p.w * SQUARE - c.x, p.h * SQUARE - c.y) < 30; };
@@ -232,6 +236,8 @@ function settle(f: Field, won: FieldSide): void {
     const kept = sideOf(f, c) === won || sideOf(f, c) === -1 ? 55 : 35;
     let live = 0;
     for (let i = 0; i < down; i++) if (dice(f, 100) < kept) live++;
+    // On the two smaller fields no company of yours loses more than a third of those who came.
+    if (f.id !== 'bosworth' && c.party === 0) live = Math.max(live, down - Math.floor(c.began / 3));
     if (live) f.marks[`hurt${c.id}`] = live;
     c.men += live;
   }
@@ -253,9 +259,10 @@ function ends(f: Field): void {
     if (up(c)) { left[s] += c.began; men[s] += c.men; }
   }
   // A side with less than a third of it on its feet does not wait for the rest.
-  for (const s of [0, 1]) if (left[s] && left[s] * 100 < came[s] * 34) for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === s && c.state !== 'fight') breakUp(f, c, 'they saw the rest go');
+  for (const s of [0, 1]) if (left[s] && left[s] * 100 < came[s] * 34) { f.marks[`sunk${s}`] ??= f.tick; for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === s && c.state !== 'fight') breakUp(f, c, 'they saw the rest go'); }
   if (!left[0] || !left[1]) return decided(f, left[0] ? 0 : left[1] ? 1 : -1);
   if (f.tick < FIELDS[f.id].limit) return;
+  f.marks.dusk = f.tick;
   if (f.id === 'solway') { say(f, 'The tide is making. The host goes home the long way, with the ford unwon.', 'bad'); return decided(f, 1); }
   say(f, 'The light is going, and both sides draw off.', 'plain');
   decided(f, men[0] * 2 > men[1] * 3 ? 0 : men[1] * 2 > men[0] * 3 ? 1 : -1);
