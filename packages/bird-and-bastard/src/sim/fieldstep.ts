@@ -51,6 +51,8 @@ export interface Meant {
   x: number; y: number; face: number; state: CompanyState; foe: number;
   /** Why it is not doing what it was told, in words, or null. */
   why: string | null;
+  /** Which way round it is going, and until when: see Company.round. */
+  round?: number;
 }
 const inTheWay = (f: Field, i: number, bodies: Body[], x: number, y: number): Company | null => {
   const c = f.companies[i];
@@ -131,16 +133,26 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
         const sy = Math.abs(dole(vy, f.tick)) > Math.abs(y) ? y : dole(vy, f.tick);
         const block = inTheWay(f, i, bodies, c.x + Math.round((x * 5) / far), c.y + Math.round((y * 5) / far));
         if (!block) { out.x += sx; out.y += sy; } else {
-          // Round whoever is in the way, on the side they are least on.
-          const right = x * (block.y - c.y) - y * (block.x - c.x) >= 0 ? -1 : 1;
+          // Round whoever is in the way, on the side they are least on, and the same way round until they are past.
+          const kept = c.round && Math.abs(c.round) > f.tick ? Math.sign(c.round) : 0;
+          const right = kept || (x * (block.y - c.y) - y * (block.x - c.x) >= 0 ? -1 : 1);
           const at = faceTo(x, y, head);
+          // Bowmen go straight back through the billmen, as they were drilled to.
+          const files = shoots(c) && !shoots(block) && (block.state === 'stand' || block.state === 'walk');
           let gone = false;
-          if (!against(f, c, block)) for (const k of [2, 3, 4, 5, -3, -4]) {
+          if (!files && !against(f, c, block)) for (const k of [2, 3, 4, 5]) {
             const h = (at + k * right + 32) % 16;
             const nx = c.x + dole(Math.round((DX[h] * pace) / 1024), f.tick);
             const ny = c.y + dole(Math.round((DY[h] * pace) / 1024), f.tick);
             if (!dry(p, nx, ny) || inTheWay(f, i, bodies, c.x + Math.round((DX[h] * 5) / 1024), c.y + Math.round((DY[h] * 5) / 1024))) continue;
-            out.x = nx; out.y = ny; gone = true; break;
+            out.x = nx; out.y = ny; out.round = right * (f.tick + 40); gone = true; break;
+          }
+          // Nowhere round: friends who are standing open their files, and let them by at half a pace.
+          if (!gone && !against(f, c, block) && (files || block.state === 'stand' || block.state === 'loose')) {
+            out.x += dole(Math.round(vx / 2), f.tick);
+            out.y += dole(Math.round(vy / 2), f.tick);
+            out.why = 'Friends are opening their files to let them by.';
+            gone = true;
           }
           if (!gone) { out.state = 'stand'; out.why = against(f, c, block) ? 'The enemy is in the way.' : 'Friends are in the way.'; }
         }
@@ -162,15 +174,16 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
     }
     if (c.shafts <= 0) out.why = c.arm === 'gun' ? 'The powder is spent.' : 'They have no arrows left.';
   }
-  const see = nearest(f, c, 2200);
+  const see = (f.tick + i) % WHEEL[c.arm] ? null : nearest(f, c, 2200);
   if (see) wheel(faceTo(see.x - c.x, see.y - c.y, c.face));
   return shuffle(f, i, bodies, out, p);
 }
 /** Friends who have come to stand in one another draw apart, a tenth of a pace at a time. */
 function shuffle(f: Field, i: number, bodies: Body[], out: Meant, p: FieldPlan): Meant {
+  if ((f.tick + i) % 3) return out;
   const B = bodies[i];
   for (let k = 0; k < bodies.length; k++) {
-    if (k === i || !up(f.companies[k])) continue;
+    if (k === i || (f.companies[k].state !== 'stand' && f.companies[k].state !== 'loose')) continue;
     const O = bodies[k];
     if (gap(B, O) >= -2) continue;
     const x = B.x - O.x || i - k;

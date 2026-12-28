@@ -85,8 +85,8 @@ export function hours(f: Field): void {
   if (mark(f, 'turn')) return;
   const t = f.tick;
   if (t === 1) {
-    f.marks.atNorfolk = 2150 + dice(f, 1100);
-    f.marks.atCharge = 2600 + dice(f, 400);
+    f.marks.atNorfolk = 1950 + dice(f, 1000);
+    f.marks.atCharge = 2250 + dice(f, 350);
     say(f, 'The king’s guns have opened. Oxford is coming on, with the marsh on his right hand.', 'plain');
     if (mark(f, 'late')) say(f, 'You have come late, and stand where there was room.', 'plain');
   }
@@ -109,10 +109,15 @@ export function hours(f: Field): void {
   const henry = f.parties[party(f, 'henry')].captain!;
   if (!mark(f, 'charge') && king.alive && t >= mark(f, 'atCharge')) {
     strikes(f, 'charge');
-    f.marks.atWilliam = t + 380 + dice(f, 160);
+    f.marks.slow = 40 + dice(f, 160);
     say(f, 'The king has seen Henry’s standard, with few about it, and rides out past the vans at it.', 'plain');
   }
-  if (mark(f, 'charge') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
+  // He waits until the king is well past the marsh, or has been a while at blows with somebody who stopped him, or is long about it.
+  if (mark(f, 'charge') && !mark(f, 'atWilliam')) {
+    const lead = f.companies.find(c => c.id === king.company)!;
+    if (mark(f, 'leg') > 1 || (lead.state === 'fight' && t - lead.since > 150) || t > mark(f, 'charge') + 900) f.marks.atWilliam = t + mark(f, 'slow');
+  }
+  if (mark(f, 'charge') && mark(f, 'atWilliam') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
     // With the crown in play he may think better of it. What you are to him, and whose, tells.
     const mine = f.parties[0].side;
     const odds = !open ? 100 : 62 + (mine === 0 ? 14 + Math.floor(mark(f, 'trust') / 10) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0);
@@ -125,7 +130,7 @@ export function hours(f: Field): void {
   }
   if (!king.alive) return crown(f, 0, 'King Richard is dead. The crown is Henry Tudor’s.');
   if (!henry.alive) return crown(f, 1, 'Henry Tudor is dead, and Richard is king still.');
-  if (t < 6600) return;
+  if (t < 5900) return;
   // Nobody has come at the other by the afternoon, and the one with more men about him keeps the field.
   if (strength(f, 'king') + strength(f, 'norfolk') > strength(f, 'henry') + strength(f, 'oxford')) crown(f, 1, 'Henry Tudor has got away to the west, and Richard is king still.');
   else { captainDown(f, party(f, 'king')); crown(f, 0, 'King Richard is dead. The crown is Henry Tudor’s.'); }

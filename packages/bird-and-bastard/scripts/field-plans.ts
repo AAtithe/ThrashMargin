@@ -68,7 +68,9 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     const held = foes.filter(o => o.state === 'fight');
     const round = (c: Company, reach: number) => { const o = held.filter(x => near(c, x) < reach).sort((a, b) => a.heart - b.heart)[0]; if (o) { if (bearing(o, c) >= 4) tell(f, c, { do: 'charge', foe: o.id }); else goRound(f, c, o); } return !!o; };
     if (f.id === 'bosworth') {
-      if (!f.marks.charge) return;
+      // Up beside the way he must come, and nothing said until he does.
+      const lead = f.companies.find(o => o.name === 'The king and his riders')!;
+      if (!f.marks.charge || (lead.x > 5900 && f.marks.cause === undefined && f.tick < f.marks.charge + 300)) return mine.forEach((c, i) => go(f, c, 5450 - i * 300, shoots(c) ? 3950 : 3800));
       forHenry(f);
       const king = foes.find(o => o.name === 'The king and his riders');
       for (const c of mine) if (c.state !== 'fight') { if (shoots(c)) { const o = king ?? closest(c, foes); if (o && c.shafts) tell(f, c, near(c, o) < 1200 ? { do: 'hold' } : { do: 'at', foe: o.id }); } else if (king) tell(f, c, { do: 'charge', foe: king.id }); }
@@ -98,13 +100,13 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 ? prey(f, c, 2000) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
   },
   /** For Richard, against whoever is nearest. */
-  king(f, mine, foes) { if (!orderRefusal(f, { do: 'cause', side: 1 })) giveOrder(f, { do: 'cause', side: 1 }); if (f.marks.charge) mine.forEach(c => attack(f, c, foes)); },
+  king(f, mine, foes) { if (!orderRefusal(f, { do: 'cause', side: 1 })) giveOrder(f, { do: 'cause', side: 1 }); if (f.marks.vans) mine.forEach(c => attack(f, c, foes)); },
 };
 export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field) => void): Field {
   const f = newField(id, h);
   if (plan === 'handed') f.handed = true;
   while (f.won === null) {
-    if (plan !== 'handed' && f.tick % 30 === 0) { const mine = f.companies.filter(c => c.party === 0 && up(c)); if (mine.length) { TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === 1)); } }
+    if (plan !== 'handed' && f.tick % 30 === 0) { const mine = f.companies.filter(c => c.party === 0 && up(c)); if (mine.length) { TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === (f.parties[0].side === 1 ? 0 : 1))); } }
     fight(f, 1);
     each?.(f);
     if (f.tick > 8000) throw new Error(`${id} ${plan} does not end`);
