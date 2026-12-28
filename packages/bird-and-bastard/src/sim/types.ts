@@ -515,7 +515,8 @@ export type FieldSide = 0 | 1 | -1;
 /** What a company has been told. Places are in tenths of a pace. */
 export type CompanyOrder =
   | { do: 'hold' }
-  | { do: 'go'; x: number; y: number }
+  /** `fast` is at a run, for as long as they have the breath. */
+  | { do: 'go'; x: number; y: number; fast?: true }
   /** At a company: archers and guns shoot at it, and anybody else makes for it at a walk. */
   | { do: 'at'; foe: number }
   | { do: 'charge'; foe: number }
@@ -548,12 +549,16 @@ export interface Company {
   state: CompanyState;
   /** The company it is fighting or shooting at, or -1. */
   foe: number;
-  /** Sheaves of arrows left, or shot. */
+  /** Volleys left: arrows for bowmen, powder and shot for guns, nothing for anybody else. */
   shafts: number;
   /** The tick its state began. */
   since: number;
   /** Struck in the flank or the rear as things stand. */
   turned: boolean;
+  /** Its charge still tells until this tick. Absent when it has not charged home. */
+  shock?: number;
+  /** It has broken once and come back. It will not do so twice. */
+  rallied?: true;
 }
 export interface Party {
   key: string;
