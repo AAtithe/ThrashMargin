@@ -1002,3 +1002,30 @@ Pausing keeps the dale, and leaving the tab pauses it. The banner stands aside f
 
 Still weak: the biggest dale on a sharp screen without a graphics card draws about seven frames a second. It has never been tried on a real phone or in Safari, and nobody has yet judged the sound by ear. The first advice of a session takes about 90 ms. Following the advice alone at Hard
 still loses about 2 dales in 150. Seed `si-3` begins with a cottage no path can reach.
+
+### 2026-12-28: D8, seven chapters and the family
+
+The Stanleys, 1345 to 1484: seven chapters and the six gaps between them, on one hand-made Western Lakes of 42 manors. Nineteen questions, twelve traits, three lords beside Percy, indentured men, a chronicle for every gap. The Heiress stays as one short chapter, and every older save plays on as it did (`GOLDEN`, `PEACE` and `GROUND` have not moved).
+
+- **Balance.** The scripted player finished all seven chapters in 60 stories of 60, 20 at each difficulty, and no dale was emptied. Last aims thriving, of 20 (the seventh judged again on its final figures, from the same runs, since the figure does not touch play):
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | In 100 | Aims met |
+|---|---|---|---|---|---|---|---|---|---|
+| Gentle | 20 | 20 | 13 | 17 | 14 | 16 | 14 | 81 | 87 |
+| Fair | 20 | 15 | 15 | 15 | 13 | 9 | 10 | 69 | 85 |
+| Hard | 15 | 3 | 5 | 6 | 7 | 3 | 7 | 33 | 76 |
+
+- **The stall in the second chapter.** Half the Fair dales stood still at fourteen households for eight years, and one starved beside 29 loads of oats. The scripted player had let a third of its cottages for silver when every hand was already carrying. With that mended Fair went from 9 to 13 thriving of 20 on the same figures. The advice now tells a dale that has let too many to take one back, and never to open a quarry again while it starves.
+- **Policies**, where each does best: Plant for the fourth and fifth chapters, Save narrowly for the second and third, Arm for the seventh. For the sixth there is nothing in it. **Answers**: the five that could be doubted were measured again over 12 stories, and every one of them was the best answer for some dale.
+- **A hostile review** found 22 faults; 21 were real, and all are mended with a check each. The worst: building in the gaps that nobody paid for, suits that charged once, a damaged save that opened as something else, and heads who all died between chapters where nobody saw it. Heads now die in play in 1393, 1421 and 1457.
+- **History**, against sources: the Hudleston marriage is 1459 or 1460, so the fifth chapter was moved to 1452-60; the settlement is dated 1354 and 1345 is the family's own tradition; Constance was old Thomas's granddaughter. Every opening says what is recorded and what is invented. The sources are in `bird-and-bastard-history.md`.
+
+Departures from the contract: neither a ward nor a cousin can arise in the story before 1484 (in 50 years of free play 10 families in 100 meet a ward and 2 a cousin); questions begin in the second chapter; the plague of 1391 is not played; in the story corn is ground by hand at the hearth, at half its worth, before anybody starves beside it.
+
+Still weak:
+- **Speed.** Late in the story a tick's p99 is 18 to 33 ms, against the 8 of the contract. The median is about 2.7 ms: the rest is a pulse of about 20 ms every fifty ticks, when a neighbour takes his decisions. The Lakes cost 25 to 50 per cent more to draw than Four Houses.
+- **Haulage.** In a large dale most of the corn lies by the paths and a third of the mills wait for it, about half of all late Lady Days for the scripted player. Nobody goes hungry of it, and the reeve names the path.
+- **Silver.** The scripted player ends most late years with nothing in the box: it gives it to the lords. A player will want a reserve, and nothing says so.
+- Following the advice alone rarely buys Ponsonby. The advice does not save up for it; the aim says what it costs.
+- Hard is thin in the second and sixth chapters. Fair and Hard have been played through by script and not by hand. A real phone and Safari have never been tried.
+- The list of saves names the chapter only on a device that has opened the game.
