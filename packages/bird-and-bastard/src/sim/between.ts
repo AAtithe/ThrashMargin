@@ -57,7 +57,7 @@ export const RATES = {
   /** What a policy puts on that over the whole gap, in a thousand, and takes off the chest, in a hundred; of a gap shorter than `whole` years, its part. */
   whole: 10,
   grow: { plant: 160, save: 0, arm: -30 } as Record<Policy, number>,
-  spend: { plant: 15, save: 0, arm: 11 } as Record<Policy, number>,
+  spend: { plant: 15, save: 0, arm: 8 } as Record<Policy, number>,
   /** One building in so many goes down a level, or falls, each year. */
   decay: { plant: 160, save: 70, arm: 160 } as Record<Policy, number>,
   /** Pence a year for every four buildings, for keeping up what is kept up. */
@@ -65,7 +65,7 @@ export const RATES = {
   /** The family keeps what was in the chest, and lives on so much in a hundred of whatever a year brings over it. */
   living: { plant: 85, save: 82, arm: 85 } as Record<Policy, number>,
   /** Loads of arms that Arm lays in over the gap: one to so many households, and one at the least. */
-  armsTo: 30,
+  armsTo: 16,
   /** Practice with the bow: gained in a year with butts, and by Arm beside; the most it comes to so, and to Arm. Without butts a point is lost every so many years, and under Arm none. */
   practice: { butts: 2, arm: 1, most: 60, more: 15, lost: 3 },
   /** A dale without a mill, a plough or a fish in it still has this many households, and never fewer. */
@@ -82,7 +82,7 @@ export const RATES = {
 /** What each puts first, in figures out of the table above. A gap shorter than `whole` years has its part of them. */
 export const POLICIES: Record<Policy, { label: string; does: string }> = {
   plant: { label: 'Plant', does: `Over ten years or more, about ${RATES.grow.plant / 10} households more in every 100. It costs ${RATES.spend.plant} in 100 of the chest, and a little for repairs.` },
-  save: { label: 'Save', does: `The family lives on ${RATES.living.save} in 100 of what comes in, and not ${RATES.living.plant}, and the chest is left alone. One building in ${RATES.decay.save} goes down or falls each year.` },
+  save: { label: 'Save', does: `The family lives a little closer, and the chest is left alone. Less is mended: one building in ${RATES.decay.save} goes down or falls each year, and not one in ${RATES.decay.plant}.` },
   arm: { label: 'Arm', does: `A load of arms for every ${RATES.armsTo} households, and better bowmen. It costs ${RATES.spend.arm} in 100 of the chest, and rather fewer people come.` },
 };
 /**

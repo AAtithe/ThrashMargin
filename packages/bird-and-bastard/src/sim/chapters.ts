@@ -317,6 +317,8 @@ export function chapterTick(s: GameState): void {
 /** A quarter day in the valley's court, with the realm a draft: what a chapter's answers go on costing between houses. */
 export function chapterCourt(s: GameState, michaelmas: boolean): void {
   if (!s.saga) return;
+  // A neighbour with more in his box than he can use lives like it: his roof, his chantry and his daughters have a quarter of what is over.
+  if (michaelmas) for (const h of s.realm!.houses) if (!h.failed && h.dale.silver > RICH) { h.dale = draft(h.dale); pay(h.dale, 'gifts', Math.floor((h.dale.silver - RICH) / 4)); }
   if (michaelmas && mark(s, 'dues') && !s.realm!.houses[0].failed) {
     const h = s.realm!.houses[0];
     if (s.silver < DUES) { deed(s, 1, -10, 'You did not pay the dues you promised'); tell(s, 'There was no silver for the dues you promised to Muncaster.', 'bad'); return; }
@@ -326,6 +328,7 @@ export function chapterCourt(s: GameState, michaelmas: boolean): void {
   }
 }
 export const DUES = 120;
+const RICH = 9600;
 
 /** 26 June 1483. Whoever is the king's friend now is Gloucester's, and the other way about. */
 const CROWNED = tickOf(1483) + SEASON;
