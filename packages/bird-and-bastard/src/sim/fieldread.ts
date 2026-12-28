@@ -1,0 +1,96 @@
+/** What the screens and the picture ask of a field. Nothing here changes it. */
+import { heightAt } from './fields';
+import { FILE, RANK, bodyAt, gap, planOf, ranksOf } from './fieldbody';
+import { FLIGHT, LOOSE, RELEASE, calledOf, captainBy, foesTouching, mark, shoots, up } from './fieldfight';
+import { BLOWN, foeOf, meant, rangeOf } from './fieldstep';
+import type { Company, Field, FieldSide } from './types';
+
+export { captainBy };
+const lower = (t: string): string => t.replace(/^The /, 'the ');
+/** The ground a company covers, in tenths of a pace: breadth and depth, with `x`, `y` the middle of its front. */
+export const footprint = (c: Company): { across: number; deep: number } => ({ across: c.files * FILE[c.arm], deep: ranksOf(c) * RANK[c.arm] });
+/** What a company is doing, in words. */
+export function doing(f: Field, c: Company): string {
+  const foe = c.foe >= 0 ? foeOf(f, c.foe) : undefined;
+  const o = c.order;
+  if (c.state === 'gone') return c.men ? 'Gone from the field.' : 'None of them is left.';
+  if (c.state === 'rout') return 'Broken, and running for home.';
+  if (c.state === 'fight') return `${o.do === 'back' ? 'Falling back, with' : 'At blows with'} ${foe ? lower(calledOf(foe)) : 'the enemy'}${o.do === 'back' ? ' on them' : ''}${c.turned ? ', and struck in the flank' : ''}.`;
+  if (c.state === 'loose') return `${c.arm === 'gun' ? 'Firing' : 'Shooting'} at ${foe ? lower(calledOf(foe)) : 'the enemy'}.`;
+  const at = o.do === 'at' || o.do === 'charge' ? foeOf(f, o.foe) : undefined;
+  if (c.state === 'run') return at ? `Charging ${lower(calledOf(at))}.` : 'Going at a run.';
+  if (c.state === 'walk') return at ? `Making for ${lower(calledOf(at))}.` : o.do === 'back' ? (mark(f, `off${c.id}`) ? 'Leaving the field.' : 'Falling back.') : 'Going where they were told.';
+  return o.do === 'reserve' ? 'Held in reserve.' : 'Standing.';
+}
+/** Why a company is not doing what it was told, or null when it is. */
+export function whyNot(f: Field, c: Company): string | null {
+  if (c.state === 'gone') return null;
+  if (c.state === 'rout') return c.rallied ? 'They have broken twice, and will not stand again.' : 'They have broken. They may stand again if they are let alone.';
+  const o = c.order;
+  if (c.state === 'fight') {
+    if (o.do === 'go') return 'They are at blows, and cannot walk out of it. Tell them to fall back first.';
+    if ((o.do === 'at' || o.do === 'charge') && o.foe !== c.foe) return 'Somebody else has come to blows with them first.';
+    return null;
+  }
+  return meant(f, f.companies.indexOf(c), f.companies.map(x => bodyAt(x))).why;
+}
+/** A company's strength, breath and heart as words. */
+export const strengthOf = (c: Company): string => { const p = (c.men * 100) / c.began; return p >= 97 ? 'whole' : p >= 85 ? 'little hurt' : p >= 70 ? 'thinned' : p > 0 ? 'cut to pieces' : 'gone'; };
+export const heartOf = (c: Company): string => (c.state === 'rout' ? 'broken' : c.heart >= 65 ? 'in good heart' : c.heart >= 45 ? 'steady' : c.heart >= 30 ? 'uneasy' : 'wavering');
+export const windOf = (c: Company): string => (c.wind >= 70 ? 'fresh' : c.wind >= 40 ? 'warm' : c.wind >= BLOWN ? 'tired' : 'blown');
+/** Whom a company can hurt as it stands: whoever it is at blows with, and whoever it can shoot at. */
+export function inReach(f: Field, c: Company): number[] {
+  if (!up(c)) return [];
+  const B = bodyAt(c);
+  const at = foesTouching(f, c, 44);
+  if (at.length || !shoots(c) || !c.shafts) return at.map(o => o.id);
+  return foesTouching(f, c, 4000).filter(o => o.state !== 'fight' && gap(B, bodyAt(o)) <= rangeOf(f, c, o)).map(o => o.id);
+}
+/** How far a company shoots from where it stands on the level, in tenths of a pace, or 0. */
+export const reachOf = (f: Field, c: Company): number => (shoots(c) ? rangeOf(f, c, c) : 0);
+export interface Flight { from: number; to: number; x: number; y: number; tx: number; ty: number; /** The tick it was let go, and the tick it comes down. */ t0: number; t1: number; gun: boolean; men: number }
+/** Arrows and shot in the air at this tick. Worked out from who is shooting; it is not kept. */
+export function arrows(f: Field): Flight[] {
+  const out: Flight[] = [];
+  for (const c of f.companies) {
+    if (c.state !== 'loose' || !shoots(c)) continue;
+    const t = (f.tick - c.since) % LOOSE[c.arm];
+    const o = foeOf(f, c.foe);
+    if (!o || t < RELEASE || t >= RELEASE + FLIGHT) continue;
+    const B = bodyAt(o);
+    out.push({ from: c.id, to: o.id, x: c.x, y: c.y, tx: Math.round(B.x), ty: Math.round(B.y), t0: f.tick - t + RELEASE, t1: f.tick - t + RELEASE + FLIGHT, gun: c.arm === 'gun', men: c.men });
+  }
+  return out;
+}
+/** Seconds into it, as minutes and seconds. */
+export const clockOf = (f: Field): string => { const s = Math.floor(f.tick / 10); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+export const standsOn = (f: Field, c: Company): number => heightAt(planOf(f.id), c.x, c.y);
+
+export interface Outcome {
+  won: FieldSide | null;
+  /** Your companies: how many came, are dead, were hurt and live, and whether they broke or left. */
+  companies: { id: number; name: string; came: number; home: number; dead: number; hurt: number; stood: boolean }[];
+  came: number;
+  dead: number;
+  /** Why it went as it did, in sentences. */
+  why: string[];
+}
+/** What became of it. While it lasts, everybody who is down is counted as dead; once it is over, the hurt are known. */
+export function outcome(f: Field): Outcome {
+  const mine = f.companies.filter(c => c.party === 0);
+  const companies = mine.map(c => ({ id: c.id, name: c.name, came: c.began, home: c.men, dead: c.began - c.men, hurt: mark(f, `hurt${c.id}`), stood: up(c) }));
+  const dead = companies.reduce((n, c) => n + c.dead, 0);
+  const came = companies.reduce((n, c) => n + c.came, 0);
+  const why: string[] = [];
+  const side = f.parties[0].side;
+  const tell = (k: string, text: (n: number) => string) => { const n = mark(f, k); if (n) why.push(text(n)); };
+  if (f.id !== 'bosworth' && f.won !== null) why.push(f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
+  if (side !== -1) {
+    tell('flanked', n => `Yours struck ${n === 1 ? 'a company' : `${n} companies`} in the flank.`);
+    tell('turned', n => `${n === 1 ? 'One of yours was' : `${n} of yours were`} struck in the flank.`);
+    tell('shotdown', n => `Your arrows brought down ${n}.`);
+    tell('caught', n => `Your bowmen were caught hand to hand ${n === 1 ? 'once' : `${n} times`}.`);
+  }
+  if (f.won !== null && !mark(f, 'struck')) why.push('None of yours struck a blow.');
+  return { won: f.won, companies, came, dead, why };
+}
