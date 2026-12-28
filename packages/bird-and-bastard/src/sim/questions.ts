@@ -89,10 +89,10 @@ export const QUESTIONS: readonly Put[] = [
       const who = mayHold(s);
       const n = who.reduce((t, b) => t + b.homes, 0);
       return [
-        { id: 'ease', label: 'Ease the rents', does: `Rents are low: a quarter less, and you cannot raise them before 1370. Every heart rises 8.`, act: d => { d.terms.rent = 'low'; mark(d, 'rents', 1); hearts(d, 8); tell(d, 'The rents are eased, on your word, until 1370.', 'good'); } },
+        { id: 'ease', label: 'Ease the rents', does: `Rents are low: a quarter less, and you cannot raise them before 1370. Every heart rises 12.`, act: d => { d.terms.rent = 'low'; mark(d, 'rents', 1); hearts(d, 12); tell(d, 'The rents are eased, on your word, until 1370.', 'good'); } },
         { id: 'land', label: 'Give them land to hold', does: `${n} cottar ${n === 1 ? 'household becomes a customary tenant' : 'households become customary tenants'}: ${money(rentOf(s))} a year each in rent at today’s terms, and a hand the fewer each for your work.`, no: who.length ? null : 'No household of cottars has a hand to spare for land of its own.',
           act: d => { for (const b of mayHold(d)) { b.tenure = 'customary'; b.since = d.tick; } tell(d, 'New customary tenants have taken up their land.', 'good'); } },
-        { id: 'custom', label: 'Hold to custom', does: 'Nothing is changed. Every heart falls 8.', act: d => { hearts(d, -8); tell(d, 'You have held to custom. They went home without a word.', 'bad'); } },
+        { id: 'custom', label: 'Hold to custom', does: 'Nothing is changed. Every heart falls 15.', act: d => { hearts(d, -15); tell(d, 'You have held to custom. They went home without a word.', 'bad'); } },
       ];
     },
   },
@@ -190,7 +190,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'guests', chapter: 5, at: on(1456, 2), title: plain('Guests at Dalegarth'),
     text: plain('A new hall is a thing people ride a long way to look at. Eleven came last week, and stayed until the ale was gone. Your steward asks what the custom of the house is to be.'),
     choices: () => [
-      { id: 'open', label: 'Keep an open door', does: `${money(480)} this year. Every heart rises 6, and Percy thinks 6 better of you.`, cost: 480, act: d => { pay(d, 'gifts', 480); hearts(d, 6); percy(d, 6); tell(d, 'The door of the hall stands open to all comers.', 'good'); } },
+      { id: 'open', label: 'Keep an open door', does: `${money(300)} this year. Every heart rises 6, and Percy thinks 6 better of you.`, cost: 300, act: d => { pay(d, 'gifts', 300); hearts(d, 6); percy(d, 6); tell(d, 'The door of the hall stands open to all comers.', 'good'); } },
       { id: 'plain', label: 'Feed them, and no more', does: `${money(120)} this year. Percy thinks 1 better of you.`, cost: 120, act: d => { pay(d, 'gifts', 120); percy(d, 1); tell(d, 'Guests are fed at Dalegarth, and leave in good time.'); } },
       { id: 'shut', label: 'Send them to the abbey', does: 'Nothing is spent. Every heart falls 4, and Percy thinks 5 the worse of you.', act: d => { hearts(d, -4); percy(d, -5); tell(d, 'Guests are pointed down the road to the abbey.', 'bad'); } },
     ],
@@ -203,7 +203,7 @@ export const QUESTIONS: readonly Put[] = [
       return [
         { id: 'feast', label: 'Feast half the county', does: `${money(FEAST)} for the feast. ${money(gives(DOWRY))} comes with the bride. Hudleston thinks 15 better of you, and neither house raids the other.`, cost: FEAST, act: d => { pay(d, 'gifts', FEAST); wedHouses(d, 2, 15, DOWRY); if (matchOf(d)) joinHouses(d, 'hudleston', 'Hudleston'); } },
         { id: 'quiet', label: 'Marry them quietly', does: `${money(FEAST / 4)}. ${money(gives(DOWRY / 2))} comes with the bride. Hudleston thinks 5 the worse of you, but neither house raids the other.`, cost: FEAST / 4, act: d => { pay(d, 'gifts', FEAST / 4); wedHouses(d, 2, -5, DOWRY / 2); if (matchOf(d)) joinHouses(d, 'hudleston', 'Hudleston'); } },
-        { id: 'no', label: 'Thank him, and say no', does: 'Hudleston thinks 15 the worse of you.', act: d => { deed(d, 2, -15, 'You would not have his daughter'); tell(d, 'Hudleston has gone home to Millom, by the shortest way.', 'bad'); } },
+        { id: 'no', label: 'Thank him, and say no', does: `Hudleston thinks 15 the worse of you.${alive(s, 1) ? ' Pennington, who has daughters too, thinks 10 better.' : ''}`, act: d => { deed(d, 2, -15, 'You would not have his daughter'); if (alive(d, 1)) deed(d, 1, 10, 'You would not have a Hudleston'); tell(d, 'Hudleston has gone home to Millom, by the shortest way.', 'bad'); } },
       ];
     },
   },
