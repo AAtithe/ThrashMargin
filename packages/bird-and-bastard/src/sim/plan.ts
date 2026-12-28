@@ -31,7 +31,7 @@ export function wanted(s: GameState, wary: boolean, armed: boolean, /** For whoe
   const glut = inStore(s, 'oats') > h * 2 + 20;
   return [
     // Of things equally wanted the first is begun first: the stones and the oven, or the dale starves beside its own oats.
-    ['mill', h / 22 + 0.4 + (glut ? 1 : 0)], ['bakehouse', h / 22 + 0.4 + (glut ? 1 : 0)], ['woodcutter', 2 + h / 22], ['sawpit', 1 + h / 45], ['peat', h / 7.5], ['farm', glut ? 0 : provident ? h / 6.4 + 0.6 : h / 8.5 + 0.6], ['chapel', h > 13 ? 1 + h / 90 : 0], ['fishery', 1 + h / (provident ? 28 : 40)],
+    ['mill', h / (provident ? 17 : 22) + 0.4 + (glut ? 1 : 0)], ['bakehouse', h / (provident ? 17 : 22) + 0.4 + (glut ? 1 : 0)], ['woodcutter', 2 + h / 22], ['sawpit', 1 + h / 45], ['peat', h / 7.5], ['farm', glut ? 0 : provident ? h / 6.4 + 0.6 : h / 8.5 + 0.6], ['chapel', h > 13 ? 1 + h / 90 : 0], ['fishery', 1 + h / (provident ? 28 : 40)],
     ['quarry', s.rocks.length ? 1 + h / 60 : 0], ['coppice', 1 + h / 16], ['store', h / 11 + jams(s) / 5], ['meadow', !t ? 0 : !provident ? h / 11 : inStore(s, 'hay') > h ? 0 : h / 18], ['vaccary', t ? h / (provident ? 18 : 24) : 0], ['slate', t ? 1 + h / 18 : 0],
     ['malthouse', t ? 1 + h / 110 : 0], ['brewhouse', t ? 1 + h / 110 : 0], ['bridge', t ? 1 : 0], ['sheepfold', t > 1 ? 1 + h / 45 : 0], ['weaver', t > 1 ? h / 60 : 0], ['fulling', t > 1 ? 1 : 0],
     ['market', t > 1 ? 1 : 0], ['charcoal', t > 1 ? 1 + h / 90 : 0], ['ironpit', t > 1 ? 1 + h / 70 : 0], ['bloomery', t > 1 ? 1 + h / 110 : 0], ['tannery', t > 1 ? 1 : 0], ['stable', t > 1 ? 1 : 0], ['smithy', t > 1 ? 1 : 0], ['quay', t > 2 ? 1 : 0],
