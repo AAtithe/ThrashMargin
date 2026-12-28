@@ -89,26 +89,28 @@ const TEXT = {
   asks: { gloucester: 'Eight men under his badge whenever he sends for them, and that you take no other lord’s fee.', stanley: 'A letter at Michaelmas saying how the north stands, and what Gloucester pays.', crown: 'The tax in full, and nobody of yours in arms without his leave.' },
 };
 
-/** What is served for a module of the sim: the real one, with these put over it. */
+/** What is served for a module of the sim: the real one, with these put over it. The sim's modules go round in a ring, so what is put into a table waits until every one of them has been read (`later`). */
 const OVER = {
   chapters: () => `
-    for (const c of R.CHAPTERS) Object.assign(c, { opening: T.opening, opens: T.opens, aim: T.aim, note: T.note });
-    const F = s => s.saga && s.saga.ask && s.saga.ask.id === 'fixture';
+    later(() => { for (const c of R.CHAPTERS) Object.assign(c, { opens: T.opens, aim: T.aim, note: T.note }); });
+    export const openingOf = () => T.opening;
+    const F = s => s.saga && s.saga.ask && s.saga.marks.fixture;
     export const questionOf = s => (F(s) ? T.question : R.questionOf(s));
     export const answerRefusal = (s, ask, choice) => (F(s) ? T.refused[choice] ?? null : R.answerRefusal(s, ask, choice));
-    export const answer = (s, choice) => { if (!F(s)) return R.answer(s, choice); s.saga.answers.push(['fixture', choice]); s.saga.ask = null; };
+    export const answer = (s, choice) => { if (!F(s)) return R.answer(s, choice); s.saga.answers.push([s.saga.ask.id, choice]); s.saga.ask = null; };
     export const chapterTick = () => {};
     export const whyJudged = () => T.why;
     export const aimsOf = s => (s.saga ? T.aims.map(([id, text, now, need]) => ({ id, text, at: () => [now, need] })) : null);
     export const landOpen = (s, id) => !s.saga || s.saga.chapter >= (id % 7) + 1;`,
   between: () => `
-    for (const p of ['plant', 'save', 'arm']) R.POLICIES[p].does = T.policies[p];
+    later(() => { for (const p of ['plant', 'save', 'arm']) R.POLICIES[p].does = T.policies[p]; });
     export const passYears = (s, policy) => { R.passYears(s, policy); s.saga.ask = null; Object.assign(s.saga.tale, { lines: T.lines.slice(0, s.saga.tale.to - s.saga.tale.from === 1 ? 1 : 12).map(([year, text, tone]) => ({ year, text, tone })), figures: T.figures.map(([name, was, now, pence, why]) => ({ name, was, now, why, ...(pence ? { pence: true } : {}) })) }); };`,
   family: () => `
-    export const TRAITS = [...T.traits, ...R.TRAITS];
+    export const TRAITS = [...T.traits];
+    later(() => TRAITS.push(...R.TRAITS));
     export const heirOf = s => s.family?.people.find(p => p.of === s.family.head && !p.died) ?? null;
     export const schoolRefusal = (s, id, k) => (s.silver < 240 ? 'You have not the silver for it.' : null);
-    for (const [k, does] of [['land', 'A twentieth more rent once he is head.'], ['law', 'Five in a hundred more at every hearing.'], ['arms', 'One more man in ten follows him out.']]) { R.SCHOOLS[k].does = does; R.SCHOOLS[k].cost = 360; }`,
+    later(() => { for (const [k, does] of [['land', 'A twentieth more rent once he is head.'], ['law', 'Five in a hundred more at every hearing.'], ['arms', 'One more man in ten follows him out.']]) { R.SCHOOLS[k].does = does; R.SCHOOLS[k].cost = 360; } });`,
   lords: () => `
     export const lordGives = (s, k) => T.gives[k];
     export const lordAsks = (s, k) => T.asks[k];`,
@@ -116,7 +118,7 @@ const OVER = {
 async function putOver(page) {
   await page.route(/\/src\/sim\/(chapters|between|family|lords)\.ts(\?t=\d+)?$/, route => {
     const name = /sim\/(\w+)\.ts/.exec(route.request().url())[1];
-    return route.fulfill({ contentType: 'text/javascript', body: `export * from '/src/sim/${name}.ts?real';\nimport * as R from '/src/sim/${name}.ts?real';\nconst T = ${JSON.stringify(TEXT)};\n${OVER[name]()}` });
+    return route.fulfill({ contentType: 'text/javascript', body: `export * from '/src/sim/${name}.ts?real';\nimport * as R from '/src/sim/${name}.ts?real';\nconst T = ${JSON.stringify(TEXT)};\nconst later = f => queueMicrotask(f);\n${OVER[name]()}` });
   });
 }
 
@@ -143,21 +145,25 @@ async function put(page, kind) {
     const { packState } = await import('/src/sim/pack.ts');
     const { PRESETS } = await import('/src/sim/rules.ts');
     const C = await import('/src/sim/chapters.ts');
+    const Kin = await import('/src/sim/family.ts');
     let s = raw ? migrateState(raw) : createInitialState(`saga-${kind}`, 'The Stanleys', { setup: PRESETS.saga.setup, createdAt: 1 });
     const at = (no, tick) => {
       const by = tick - s.tick;
       // What is in hand goes on where it stood.
       for (const d of [s, ...s.realm.houses.map(h => h.dale)]) for (const x of [...d.buildings, ...d.walkers, ...d.roads.map(r => r.c).filter(Boolean)]) for (const k of ['due', 'eat', 'fire', 't0', 't1', 'busy']) if (x[k] > 0) x[k] += by;
       s.saga = { ...C.newSaga(), chapter: no };
-      s.setup = { ...s.setup, growth: no > 1, chapters: true };
       s.tick = tick;
+      // What a chapter turns on is turned on by the game itself; the dale with an alarm has it all already, but has never had a family.
+      if (raw) { s.setup = { ...s.setup, chapters: true, family: true, lords: true }; s.family = Kin.newFamily(1, s.setup); } else for (let k = 2; k <= no; k++) C.openChapter(s, k);
       for (const h of s.realm.houses) h.dale.tick += by;
       s.chapter = { ...s.chapter, stage: no === 1 ? s.chapter.stage : 'over', choice: 'shut', met: ['store'] };
       s.news = [];
     };
+    /** One of the chapter's own questions, marked as having the longest text put over it. */
+    const ask = id => { s.saga.ask = { id, at: s.tick }; s.saga.marks.fixture = 1; };
     const past = (n, result = ['thriving', 'held', 'thriving', 'held', 'thriving', 'faded', 'held']) => C.CHAPTERS.slice(0, n).map((c, i) => ({ chapter: c.no, result: result[i], tick: C.tickOf(c.to), households: 14 + i * 9, silver: 2100 + i * 2950, manors: 1 + i, met: ['homes', 'store', 'track'] }));
-    if (kind === 'question') { at(2, C.tickOf(1364) + 700); s.saga.ask = { id: 'fixture', at: s.tick }; s.saga.past = past(1); }
-    if (kind === 'alarm') { const t = s.tick; at(3, t); s.saga.ask = { id: 'fixture', at: t }; }
+    if (kind === 'question') { at(2, C.tickOf(1364) + 700); ask('terms'); s.saga.past = past(1); }
+    if (kind === 'alarm') { const t = s.tick; at(3, t); ask('ransom'); }
     if (kind === 'close') { at(2, C.tickOf(1370)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(2); }
     if (kind === 'year') { at(5, C.tickOf(C.CHAPTERS[4].to)); s.status = 'ended'; s.result = 'thriving'; s.saga.past = past(5); }
     if (kind === 'last') { at(7, C.tickOf(1484)); s.status = 'ended'; s.result = 'held'; s.saga.past = past(7); s.saga.done = true; }
@@ -168,7 +174,7 @@ async function put(page, kind) {
       s.family = { ...s.family, next: 9, head: 2, health: 80, ward: boy ? { until: 1398, paid: 600 } : null,
         people: [who(1, 'Nicholas', 1322, 1390, 0, ['careful', 'pious'], 'law'), who(2, 'Thomas', boy ? 1377 : 1360, 0, 1, ['pious'], 'arms'), who(3, 'Nicholas', 1388, 0, 2, [])],
         heads: [{ id: 1, from: 1345, to: 1390, end: 'of a fever' }, { id: 2, from: 1390, to: 0, end: '' }] };
-      if (boy) s.saga.ask = { id: 'fixture', at: s.tick };
+      if (boy) ask('ransom');
     }
     if (kind === 'house') {
       at(6, C.tickOf(1463) + 300);
@@ -356,7 +362,7 @@ async function runOne(browser, run) {
       await page.click(T('answer'));
       await gone('question');
       const now = await readDale(page);
-      if (now.ask || now.answers.map(a => a.join()).join() !== 'fixture,yield') await fail(`the answer is not in the save: ${JSON.stringify(now.answers)}`);
+      if (now.ask || now.answers.map(a => a.join()).join() !== 'terms,yield') await fail(`the answer is not in the save: ${JSON.stringify(now.answers)}`);
 
       // 4. The chapter's close.
       await put(page, 'close');
