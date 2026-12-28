@@ -62,7 +62,7 @@ function toEnding(s: GameState, road: RoadPlan, each?: (s: GameState) => void): 
 }
 const toClose = (s: GameState): GameState => { while (s.status === 'active') s = goOn(s, endOf(CHAPTERS[7]) - s.tick); return s; };
 
-export function driveBosworth(section: Section, check: Check, invariants: (s: GameState, at: string) => void, deep: boolean, part = 1, parts = 1): void {
+export function driveBosworth(section: Section, check: Check, invariants: (s: GameState, at: string) => void, deep: boolean, part = 1, parts = 1, shuffle: (o: unknown) => unknown = x => x): void {
   const sound = (t: string, at: string) => check(t.trim().length > 0 && !/—|undefined|NaN|null|  |\{|\}/.test(t) && /[.?]$/.test(t.trim()), `${at} is badly put: ${t}`);
 
   section('bosworth: straight on from the seventh chapter', () => {
@@ -274,6 +274,69 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
     for (const [what, f] of damage) { const raw = JSON.parse(JSON.stringify(mid)); f(raw); check(!isCurrentShape(migrateState(raw)), `a save with ${what} is refused`); }
   });
 
+  section('bosworth: a field inside a dale, and the dead of the right households', () => {
+    for (const [i, road] of (deep ? (['turn', 'early', 'king', 'word', 'late', 'stand'] as const) : (['early'] as const)).entries()) {
+      const s = freeze(atMuster(HARD[i % 3], i % 2 === 1, `inside-${i}`));
+      const send = whoGoes(s)!;
+      const at = new Map(s.buildings.map(b => [b.id, b.adults]));
+      const homes = new Map(s.buildings.map(b => [b.id, b.homes]));
+      const gone = new Map<number, number>();
+      for (const c of musterForecast(s, send)!.companies) for (const [id, n] of c.from) gone.set(id, (gone.get(id) ?? 0) + n);
+      let t = act(s, { type: 'MUSTER', send });
+      while (!t.field) t = sagaTurn(t, {}, { ...SOUND, road });
+      const stood = menIn(t.march!.companies);
+      const drew = t.saga!.marks;
+      const book = JSON.stringify([t.book, t.purse, t.silver, t.buildings.length, t.tick]);
+      // Half way through it is saved, and opened with its keys in another order, and fought on by both.
+      for (let k = 0; k < 40; k++) t = sagaTurn(t, {}, { ...SOUND, road });
+      check(t.field?.won === null && t.field.tick === 2000 && JSON.stringify([t.book, t.purse, t.silver, t.buildings.length, t.tick]) === book, `${road}: the dale stands still while it is fought`);
+      invariants(t, `${road}: half way through the field`);
+      let u = shuffle(migrateState(JSON.parse(JSON.stringify(shuffle(packState(t)))))) as GameState;
+      check(isCurrentShape(u) && isDeepStrictEqual(u, t), `${road}: a save half way through a field comes back as it was`);
+      t = act(t, { type: 'HAND_OVER' }); u = act(u, { type: 'HAND_OVER' });
+      while (t.field!.won === null) t = act(t, { type: 'FIGHT', ticks: 600 });
+      while (u.field!.won === null) u = act(u, { type: 'FIGHT', ticks: 77 });
+      check(isDeepStrictEqual(u, t), `${road}: and is fought to the same end`);
+      const mine = t.field!.companies.filter(c => c.party === 0);
+      const live = mine.reduce((n, c) => n + c.men, 0);
+      const arms = drew['host:arms']; const timber = drew['host:timber'];
+      const before = t;
+      t = act(t, { type: 'LEAVE' }); u = act(u, { type: 'LEAVE' });
+      check(isDeepStrictEqual(u, t), 'and left the same');
+      const e = t.saga!.ending!;
+      check(e.dead === stood - live && menIn(e.companies) === live && mine.every(c => (e.companies.find(x => x.id === c.id)?.men ?? 0) === c.men), `${road}: whoever is alive on the field, hurt or whole, is going home (${live} of ${stood}, ${e.dead} dead)`);
+      check(e.companies.every(c => c.men === 0 || c.arm === 'arms' || c.from.reduce((n, x) => n + x[1], 0) === c.men), 'each of his own cottage');
+      check(act(t, { type: 'LEAVE' }) === t && act(before, { type: 'MUSTER', send: null }) === before, 'and once only');
+      const home = t.saga!.homeward!.find(h => h.of === 'bosworth')!;
+      check(home.lost === e.dead && home.arms <= arms && home.timber <= timber && home.arms >= 0 && home.timber >= 0, 'what the dead had on them does not come back');
+      const deadOf = (id: number) => (gone.get(id) ?? 0) - t.saga!.homeward!.reduce((n, h) => n + h.from.reduce((k, x) => k + (x[0] === id ? x[1] : 0), 0), 0) - (t.buildings.find(b => b.id === id)!.adults - (at.get(id)! - (gone.get(id) ?? 0)));
+      const lost = new Map([...gone.keys()].map(id => [id, deadOf(id)]));
+      const levied = [...lost.values()].reduce((n, x) => n + x, 0);
+      const kept = e.companies.filter(c => c.arm === 'arms').reduce((n, c) => n + c.went - c.men, 0);
+      check([...lost].every(([id, n]) => n >= 0 && n <= gone.get(id)!) && levied + kept === e.dead, `${road}: the dead are of the cottages that sent them, each counted once (${levied} and ${kept} indentured, of ${e.dead})`);
+      const was = t.guard!.dead;
+      while (t.saga!.homeward) t = goOn(t, 10);
+      check(t.guard!.dead === was + e.dead && t.tick <= KNOWN, `${road}: they are home, and the dead are in the book`);
+      let same = 0;
+      for (const [id, n] of lost) { const b = t.buildings.find(x => x.id === id)!; if (b.homes !== homes.get(id)) continue; same++; check(b.adults === at.get(id)! - n, `${road}: cottage ${id} is ${n} the fewer (${at.get(id)} to ${b.adults})`); }
+      check(same > gone.size * 0.8, 'nearly every household as it was');
+      invariants(t, `${road}: home from the field`);
+    }
+  });
+
+  section('bosworth: whoever is king, the page is true of him', () => {
+    const s = structuredClone(atMuster('fair', true, 'words'));
+    s.saga!.marks.muster = 2;
+    const own = musterForecast(atMuster('fair', true, 'words'), whoGoes(atMuster('fair', true, 'words'))!)!.companies;
+    for (const key of KEYS) for (const king of ['henry', 'richard'] as const) for (const fled of king === 'richard' ? [true, false] : [false]) for (const tried of key === 'home' ? [0, 20] : [0]) {
+      s.saga!.ending = { key, king, side: key === 'home' ? -1 : (king === 'henry') === (key === 'honour' || key === 'thanks' || key === 'late') ? 0 : 1, at: 100, companies: own, dead: 3, strayed: 2, pence: 0, land: [], ...(fled ? { fled } : {}), ...(tried ? { tried } : {}) };
+      const text = endingText(s);
+      sound(text, `${key} under ${king}`);
+      const other = king === 'henry' ? /King Richard|Henry Tudor/ : /King Henry/;
+      check(!other.test(text) && text.split(/\s+/).length <= 110 && (!fled || !/Henry Tudor is dead/.test(text)) && (!tried || (/came at your men/.test(text) && !/Nobody can say/.test(text))), `${key} under ${king}${fled ? ', who let the other get away' : ''}: ${text}`);
+    }
+  });
+
   section('bosworth: the smaller fields', () => {
     for (const [id, no] of [['millom', 6], ['solway', 7]] as const) for (const difficulty of deep ? HARD : (['fair'] as const)) {
       const q = QUESTIONS.find(x => x.id === id)!;
@@ -293,6 +356,8 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
       check(act(t, { type: 'HAND_OVER' }) === t, 'handed over once');
       while (t.field!.won === null) t = freeze(act(t, { type: 'FIGHT', ticks: 600 }));
       const won = t.field!.won;
+      const each = t.field!.companies.filter(c => c.party === 0).map(c => [c.id, c.men] as const);
+      check(each.every(([hid, men]) => { const c = t.saga!.host!.find(x => x.id === hid)!; return (c.men - men) * 3 <= c.men; }), `${id}: no company loses more than a third`);
       check(act(t, { type: 'FIGHT', ticks: 10 }) === t, 'it is over when it is over');
       const [before, silver] = [t, t.silver];
       t = act(t, { type: 'LEAVE' });

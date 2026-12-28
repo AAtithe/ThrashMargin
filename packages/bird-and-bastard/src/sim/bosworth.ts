@@ -370,10 +370,12 @@ function arrive(s: GameState): void {
 /** Ticks after Sir William has made up his mind in which there is still something to be decided. Whoever speaks up later than that is speaking to the winner. */
 export const TOO_LATE = 150;
 /** All that is read of a field when it is over. The marks are battle.ts's, each a tick, but `struck`: how many of yours have been in it. `sure`: from when it was a safe bet. */
-export function readField(f: Field): { side: Ending['side']; at: number; charge: number; sure: number; struck: number; tried: number; left: Map<number, number> } {
+export function readField(f: Field): { side: Ending['side']; at: number; charge: number; sure: number; struck: number; tried: number; fled: boolean; left: Map<number, number> } {
   const mark = (k: string, or: number) => f.marks[k] ?? or;
-  return { side: f.parties[0].side, at: mark('cause', -1), charge: mark('charge', Infinity), sure: Math.min(mark('turn', Infinity), mark('joined', Infinity) > mark('charge', Infinity) ? mark('joined', Infinity) + TOO_LATE : Infinity, mark('stays', Infinity) + TOO_LATE), struck: mark('struck', 0), tried: mark('tried', 0), left: new Map(f.companies.filter(c => c.party === 0).map(c => [c.id, c.men])) };
+  return { side: f.parties[0].side, at: mark('cause', -1), charge: mark('charge', Infinity), sure: Math.min(mark('turn', Infinity), mark('joined', Infinity) > mark('charge', Infinity) ? mark('joined', Infinity) + TOO_LATE : Infinity, mark('stays', Infinity) + TOO_LATE), struck: mark('struck', 0), tried: mark('tried', 0), fled: !!f.parties.find(p => p.key === 'henry')?.captain?.alive, left: new Map(f.companies.filter(c => c.party === 0).map(c => [c.id, c.men])) };
 }
+/** How it came out for the two of them, in a sentence. */
+const came = (e: Pick<Ending, 'king' | 'fled'>): string => (e.king === 'henry' ? 'King Richard is dead, and Henry Tudor is king.' : e.fled ? 'Henry Tudor has got away to the west, and Richard is king still.' : 'Henry Tudor is dead, and Richard is king still.');
 function leave(s: GameState): void {
   const f = s.field!;
   const g = s.saga!;
@@ -396,8 +398,8 @@ function leave(s: GameState): void {
   s.march = null;
   const king = !s.setup.open || f.won === 0 ? 'henry' : 'richard';
   goHome(s, 'bosworth', own, live, took, lost, HOME, breadHome(s, m), riders(live, took.ponies) + m.ponies - took.ponies);
-  g.ending = { key: endingKey(s, king, r, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [], ...(r.tried ? { tried: r.tried } : {}) };
-  tell(s, `Bosworth is fought. ${king === 'henry' ? 'King Richard is dead, and Henry Tudor is king.' : 'Henry Tudor is dead, and Richard is king still.'}`);
+  g.ending = { key: endingKey(s, king, r, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [], ...(r.tried ? { tried: r.tried } : {}), ...(king === 'richard' && r.fled ? { fled: true as const } : {}) };
+  tell(s, `Bosworth is fought. ${came(g.ending)}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -433,16 +435,16 @@ function nobodyThere(s: GameState, text: string): void {
     (g.homeward ??= []).push({ at: HOME, of: 'road', from: [], kept: 0, arms: took.arms, timber: took.timber, bread: breadHome(s, m), ponies: m.ponies, lost: 0 });
   }
   s.march = null;
-  g.ending = { key: 'home', king: crowned(s), side: -1, at: -1, companies: m?.companies ?? [], dead: 0, strayed: m?.strayed ?? 0, pence: 0, land: [] };
-  tell(s, `${text} There has been a battle in Leicestershire. ${g.ending.king === 'henry' ? 'King Richard is dead, and a Tudor is king.' : 'Henry Tudor is dead, and Richard is king still.'}`);
+  g.ending = { key: 'home', ...crowned(s), side: -1, at: -1, companies: m?.companies ?? [], dead: 0, strayed: m?.strayed ?? 0, pence: 0, land: [] };
+  tell(s, `${text} There has been a battle in Leicestershire. ${came(g.ending)}`);
 }
 /** Who has the crown when you were not there: as it was, or, with history open, as the same battle falls out without you. */
-function crowned(s: GameState): Ending['king'] {
-  if (!s.setup.open) return 'henry';
+function crowned(s: GameState): Pick<Ending, 'king' | 'fled'> {
+  if (!s.setup.open) return { king: 'henry' };
   const f = newField('bosworth', { own: [], seed: seedOf(s), difficulty: s.setup.difficulty, practice: 0, open: true, trust: 0, wind: 100, heart: 70, late: false });
   f.handed = true;
   for (let k = 0; k < 40 && f.won === null; k++) fight(f, FIGHT_MOST);
-  return f.won === 0 ? 'henry' : 'richard';
+  return f.won === 0 ? { king: 'henry' } : { king: 'richard', ...(readField(f).fled ? { fled: true as const } : {}) };
 }
 
 /** What falls due by the clock in the summer of 1485, looked at every ten ticks. On a draft. */
@@ -499,7 +501,7 @@ export function reckoning(s: GameState): void {
   }
 }
 
-/** Written against whoever is king: {king}, and {fell} for the other. `endingText` fills them in. */
+/** Written against whoever is king: {king}, {fell} for the other, and {dead} for what became of him. `endingText` fills them in. */
 export const ENDINGS: Record<EndingKey, { name: string; text: string }> = {
   honour: {
     name: 'Honour of Dalegarth',
@@ -519,7 +521,7 @@ export const ENDINGS: Record<EndingKey, { name: string; text: string }> = {
   },
   pardon: {
     name: 'Fined and Pardoned',
-    text: 'You were for {fell}, and {fell} is dead. {king} means to have the north quiet, with the Scots where they are, and there is a pardon coming for whole counties at a time.\n\nYou were not much seen, or somebody has said that you were not. You will be one of a great many. It costs something to have it in writing, and it has a very large seal.',
+    text: 'You were for {fell}, and {fell} {dead}. {king} means to have the north quiet, with the Scots where they are, and there is a pardon coming for whole counties at a time.\n\nYou were not much seen, or somebody has said that you were not. You will be one of a great many. It costs something to have it in writing, and it has a very large seal.',
   },
   attainted: {
     name: 'Excepted from the Pardon',
@@ -536,7 +538,7 @@ export function endingText(s: GameState): string {
   if (!e) return '';
   const went = e.companies.reduce((n, c) => n + c.went, 0);
   const text = !went ? NOBODY : e.key === 'home' && e.tried ? SET_UPON : ENDINGS[e.key].text;
-  return `${text.replace(/\{king\}/g, kingName(e.king)).replace(/\{fell\}/g, e.king === 'henry' ? 'Richard' : 'Henry Tudor')}${went ? `\n\n${sums(went, e)}` : ''}`;
+  return `${text.replace(/\{king\}/g, kingName(e.king)).replace(/\{fell\}/g, e.king === 'henry' ? 'Richard' : 'Henry Tudor').replace(/\{dead\}/g, e.fled ? 'has got away to the west without you' : 'is dead')}${went ? `\n\n${sums(went, e)}` : ''}`;
 }
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 function sums(went: number, e: Ending): string {
