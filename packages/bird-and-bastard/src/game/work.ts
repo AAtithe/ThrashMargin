@@ -1,5 +1,5 @@
 /** The things a worker can be given to do (hands.ts), done the same way by the page itself where there are no workers. */
-import { buildMap } from '../sim/maps';
+import { mapFor } from '../sim/maps';
 import type { MapSize } from '../sim/types';
 import { Ground } from './ground';
 import type { Season } from './kit';
@@ -30,7 +30,7 @@ export function lend(seed: string, size: MapSize, g: Ground): void {
   mine = { key: `${seed}/${size}`, g, lay: new LayPainter(g, lent) };
 }
 function dale({ seed, size }: Dale): NonNullable<typeof mine> {
-  if (mine?.key !== `${seed}/${size}`) lend(seed, size, new Ground(buildMap(seed, size)));
+  if (mine?.key !== `${seed}/${size}`) lend(seed, size, new Ground(mapFor(seed, size)));
   return mine!;
 }
 let bare: { key: string; c: Pad } | null = null;

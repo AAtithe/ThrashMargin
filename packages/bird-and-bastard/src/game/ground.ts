@@ -3,6 +3,7 @@
  * light on them. Shared by the screen (where does a house stand?) and by the painting worker, so what is
  * drawn and what stands on it always agree. Rendering only: the rules never read this.
  */
+import { around } from '../sim/lattice';
 import { mapFor, type DaleMap } from '../sim/maps';
 import type { MapSize } from '../sim/types';
 import { stream } from './kit';
@@ -37,7 +38,7 @@ export function noise(x: number, y: number): number {
 }
 
 /** A beck as it runs: where its middle is at every STRIDE pixels down the ground, from `y0`. */
-export interface Beck { y0: number; y1: number; xs: Float32Array }
+export interface Beck { y0: number; y1: number; xs: Float32Array; /** How far across it ever goes. */ left: number; right: number; /** It runs up the picture, not down: from a fell on the near side of a dale. */ up: boolean }
 export const STRIDE = 8;
 /** A stone standing in the water. */
 export interface Stone { x: number; y: number; r: number; seed: number }
@@ -58,6 +59,10 @@ export class Ground {
   readonly ford: Float32Array;
   /** Where the woods stood at first: their flowers and their leaf mould outlast the trees. */
   readonly wood: Float32Array;
+  /** Where the ground has a sea: its sands, its salt water, and how far out from land any water lies, 0 to 1. Null in a dale without one. */
+  readonly sand: Float32Array | null = null;
+  readonly salt: Float32Array | null = null;
+  readonly deep: Float32Array | null = null;
   readonly becks: Beck[];
   readonly stones: Stone[];
 
@@ -72,6 +77,11 @@ export class Ground {
     this.crag = this.field(map.ground.map(v => (v === 'c' ? 1 : 0)), 2);
     this.ford = this.field(map.ford.map(v => (v ? 1 : 0)), 2);
     this.wood = this.field(Array.from(map.trees, v => (v === '1' ? 1 : 0)), 3);
+    if (map.salt) {
+      this.sand = this.field(map.ground.map(v => (v === 'd' ? 1 : 0)), 2);
+      this.salt = this.field(map.ground.map((v, n) => (map.salt![n] || (v === 'd' && around(map, n).some(k => map.salt![k])) ? 1 : 0)), 3);
+      this.deep = this.field(soundings(map), 3);
+    }
 
     // Light from the left and above: slopes toward it are lit, fells throw a shadow to the right, hollows are dim.
     const { cols, rows, height } = this;
@@ -155,7 +165,8 @@ export class Ground {
       // Rounded off, and then set wandering, but never as far as the next node.
       for (let b = 0; b < 22; b++) xs = xs.map((v, i) => (xs[Math.max(0, i - 1)] + v * 2 + xs[Math.min(len - 1, i + 1)]) / 4);
       xs = xs.map((v, i) => v + (noise(i * 0.12, id * 7 + 3.3) - 0.5) * 34 + (noise(i * 0.31, id * 7 + 9.1) - 0.5) * 15 + (noise(i * 0.8, id * 7 + 5.1) - 0.5) * 4);
-      return { y0, y1: y0 + (len - 1) * STRIDE, xs };
+      const across = xs.reduce((r, v) => [Math.min(r[0], v), Math.max(r[1], v)], [1e9, -1e9]);
+      return { y0, y1: y0 + (len - 1) * STRIDE, xs, left: across[0], right: across[1], up: m.height[c[0]] < m.height[c[c.length - 1]] };
     });
   }
   /** The middle of a beck at this depth. */
@@ -168,11 +179,11 @@ export class Ground {
   beckAt(x: number, y: number): number {
     let best = -99;
     for (const b of this.becks) {
-      if (y < b.y0 || y > b.y1) continue;
+      if (y < b.y0 || y > b.y1 || x < b.left - 60 || x > b.right + 60) continue;
       const cx = this.beckX(b, y);
       if (Math.abs(x - cx) > 60) continue;
       const lean = (this.beckX(b, y + 6) - this.beckX(b, y - 6)) / 12;
-      const half = 3 + noise(y * 0.045, cx * 0.01) * 5.5 + (noise(x * 0.11 + 7, y * 0.13) - 0.5) * 4.5 + ((y - b.y0) / (b.y1 - b.y0)) * 2;
+      const half = 3 + noise(y * 0.045, cx * 0.01) * 5.5 + (noise(x * 0.11 + 7, y * 0.13) - 0.5) * 4.5 + (b.up ? (b.y1 - y) / (b.y1 - b.y0) : (y - b.y0) / (b.y1 - b.y0)) * 2;
       best = Math.max(best, half - Math.abs(x - cx) / Math.sqrt(1 + lean * lean));
     }
     return best;
@@ -196,7 +207,9 @@ export class Ground {
       if (m.ground[n] !== 'w') continue;
       const r = stream(n * 31 + 7);
       const [x, y] = this.flat(n);
-      for (let i = m.ford[n] ? 15 : r() < 0.3 ? 3 : 0; i > 0; i--) {
+      // The sea has none but where it is waded.
+      if (m.salt?.[n] && !m.ford[n]) continue;
+      for (let i = m.ford[n] ? (m.salt?.[n] ? 3 : 15) : r() < 0.3 ? 3 : 0; i > 0; i--) {
         const s = { x: x + (r() - 0.5) * 66, y: y + (r() - 0.5) * 58, r: m.ford[n] ? 1.5 + r() * r() * 3.4 : 2 + r() * r() * 4.5, seed: Math.floor(r() * 9999) };
         const d = this.shore(s.x, s.y);
         if (d > 2 && (m.ford[n] || d < 17)) out.push(s);
@@ -247,6 +260,19 @@ export class Ground {
     const y = p[1] + (q[1] - p[1]) * t;
     return [x, TOP + y - this.heightAt(x, y), y];
   }
+}
+
+/** How far each piece of water lies from any land: nothing at the edge, 1 from nine steps out. */
+function soundings(m: DaleMap): number[] {
+  const far = new Array<number>(m.ground.length).fill(0);
+  const seen = m.ground.map(v => v !== 'w');
+  let edge = m.ground.flatMap((v, n) => (v !== 'w' ? [n] : []));
+  for (let d = 0; edge.length; d++) {
+    const next: number[] = [];
+    for (const n of edge) for (const k of around(m, n)) if (!seen[k]) { seen[k] = true; far[k] = Math.min(1, d / 9); next.push(k); }
+    edge = next;
+  }
+  return far;
 }
 
 let last: { key: string; g: Ground } | null = null;

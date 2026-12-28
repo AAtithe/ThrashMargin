@@ -738,7 +738,7 @@ export function drawScrub(st: Stage, kind: ScrubKind, variant: number, season: S
  * young tree, so nobody takes it for timber. `dx`, `dy` move it off the node, clear of the middle where feet go.
  */
 export function scrubAt(node: number, ground: string, seed: number, w = 97): { kind: ScrubKind; variant: number; dx: number; dy: number; k: number } | null {
-  if (ground === 'w') return null;
+  if (ground === 'w' || ground === 'd') return null;
   const x = node % w; const y = Math.floor(node / w);
   const cell = (i: number, j: number, q: number): number => stream(seed * 7 + i * 7349 + j * 9151 + q * 101)();
   // Two broad patchworks: how thick it grows here, and what kind rules.
