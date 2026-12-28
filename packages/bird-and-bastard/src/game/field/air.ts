@@ -85,7 +85,7 @@ export class Air {
       g.moveTo(x + h, gy + h * 0.3); g.lineTo(x + h - (dx / m) * 6, gy + h * 0.3 - 0.6);
     }
     if (!lines.length) return;
-    const w = Math.max(1, 0.75 / scale);
+    const w = Math.max(0.62, 0.85 / scale);
     g.lineCap = 'butt';
     g.strokeStyle = 'rgba(8,12,16,.3)'; g.lineWidth = w; g.stroke();
     for (const [c, k, from, to] of [['#2a1f13', 1.5, 0, 1], ['#e6d3a4', 0.7, 0.1, 0.74], ['#f6f3ea', 1.6, 0.76, 1]] as const) {
