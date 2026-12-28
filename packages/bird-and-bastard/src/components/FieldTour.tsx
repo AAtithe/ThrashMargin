@@ -108,12 +108,13 @@ export function FieldTour({ hidden, change, ...now }: Now & { hidden: boolean; /
   useEffect(() => {
     if (!target) { setRect(null); return; }
     let raf = 0;
-    let first = true;
     const look = () => {
       raf = requestAnimationFrame(look);
       const el = document.querySelector<HTMLElement>(target);
-      if (el && first) { first = false; if (el.dataset.company) el.scrollIntoView({ block: 'nearest', inline: 'center' }); }
-      const r = el?.getBoundingClientRect() ?? null;
+      let r = el?.getBoundingClientRect() ?? null;
+      // The card of a company stands in a strip that may be longer than the screen.
+      const strip = el?.dataset.company ? el.closest('.bb-field-strip')?.getBoundingClientRect() : null;
+      if (el && r && strip && (r.left < strip.left - 1 || r.right > strip.right + 1) && r.width <= strip.width) { el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' }); r = el.getBoundingClientRect(); }
       setRect(old => (old && r && Math.abs(old.top - r.top) < 0.5 && Math.abs(old.left - r.left) < 0.5 && Math.abs(old.width - r.width) < 0.5 && Math.abs(old.height - r.height) < 0.5 ? old : r));
     };
     look();
