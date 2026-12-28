@@ -115,10 +115,9 @@ export class Tags {
     const y = full ? 18.5 : 3;
     armMark(g, c.arm, x, y + 1, ink, 0.98);
     g.font = num; g.fillStyle = rout ? (pale ? '#9d2a18' : '#ff9d83') : ink; g.fillText(men, x + 14, y + 12);
-    let bx = full ? x + 14 + mw + 7 : x;
+    const bx = full ? x + 14 + mw + 7 : x;
     const by = full ? y + (wind >= 0 ? 2 : 4) : y + 15.5;
-    if (rout) flight(g, bx, full ? y + 2 : y + 2, pale ? '#9d2a18' : '#ff9d83');
-    if (rout && !full) bx = x;
+    if (rout) flight(g, full ? bx : x + 14 + mw + 4, y + 2, pale ? '#9d2a18' : '#ff9d83');
     if (!rout || !full) {
       // Heart in five: so many of them full, and the colour only says it again.
       const one = bars / 5;

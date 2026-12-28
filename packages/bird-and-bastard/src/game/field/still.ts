@@ -11,13 +11,14 @@ import { Plates } from '../plates';
 import { GroundStore } from '../groundStore';
 import { lend } from '../work';
 import { SIDE } from '../layer';
+import { TREE_ROOM } from '../flora';
 import { shut } from '../sprites';
 import { FACES, type Figures } from './figures';
 import { SCRUB_SEED, type Land } from './land';
 import type { Down } from './ranks';
 
-/** The world is a sixth of its size on the sheet that keeps where feet have been. */
-const TREAD = 6;
+/** The world is a quarter of its size on the sheet that keeps where feet have been. */
+const TREAD = 4;
 /** Pixels of the ground to a square that is looked at by itself for whether anything has changed. */
 const CELL = 192;
 /** Seconds between one laying of a square and the next. */
@@ -38,6 +39,8 @@ export class Still {
   private readonly seed: string;
   lacking = 0;
   rough = 0;
+  /** The trees and hedges that nobody is near, which may be laid down with the ground: whoever has them draws them here. */
+  growth: { ready: number; draw: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void } | null = null;
 
   constructor(private readonly land: Land, private readonly hands: Hands, private readonly figures: Figures) {
     this.seed = `field/${land.plan.id}`;
@@ -53,7 +56,7 @@ export class Still {
       // The prints of a few men: specks, no two alike, and not a smear.
       const q = pad(9, 7) as HTMLCanvasElement;
       const g = q.getContext('2d')!;
-      for (let i = 0; i < 9; i++) { g.fillStyle = r() < 0.7 ? 'rgba(112,88,54,.6)' : 'rgba(66,50,30,.5)'; g.fillRect(r() * 7, r() * 5, 0.8 + r() * 1.4, 0.7 + r()); }
+      for (let i = 0; i < 6; i++) { g.fillStyle = r() < 0.72 ? '#8a7850' : '#56482f'; g.fillRect(Math.floor(r() * 8), Math.floor(r() * 6), r() < 0.4 ? 2 : 1, 1); }
       this.brush.push(q);
     }
   }
@@ -73,9 +76,14 @@ export class Still {
   /** Feet have been here: a point of the picture. */
   trod(x: number, y: number, id: number, hard: boolean): void {
     const g = this.tread;
-    g.globalAlpha = hard ? 0.2 : 0.075;
+    g.globalAlpha = hard ? 0.42 : 0.24;
     g.drawImage(this.brush[id % 6], x / TREAD - 4.5 + ((id >> 3) % 3) - 1, y / TREAD - 3.5);
     this.touch(x, y);
+  }
+  /** Something as large as a tree is to be laid here, or taken up. */
+  change(x: number, y: number): void {
+    const [w, up, low] = TREE_ROOM;
+    for (let j = Math.floor((y - up) / CELL); j * CELL < y + low; j++) for (let i = Math.floor((x - w) / CELL); i * CELL < x + w; i++) { const k = j * 512 + i; const c = this.cells.get(k); if (c) c.n++; else this.cells.set(k, { n: 1, dirty: false, at: -9 }); }
   }
   /** An arrow has come down here, and stays. */
   stuck(x: number, y: number, dx: number): void {
@@ -117,20 +125,29 @@ export class Still {
     // The fallen are wanted at just this size before the ground is laid with them.
     let ready = 0;
     for (const d of downs) if (d.laid) { const p = this.figures.get(d.kit, 'lie', lies(d.face), res); if (p && p.res === res) ready++; }
+    const winter = this.land.season === 3;
     const over = (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => {
+      h.lineCap = 'round';
+      const wide = Math.max(1, 0.8 / scale);
+      for (const [c, dy, k] of winter ? [['rgba(74,92,116,.2)', 0, 2.4], ['rgba(255,255,255,.3)', -2, 1.4]] as const : [['rgba(26,34,12,.26)', 0, 2.8], ['rgba(244,234,170,.24)', -2, 1.4]] as const) {
+        h.save(); h.translate(0, dy * wide); h.strokeStyle = c; h.lineWidth = k * wide;
+        for (const p of this.land.steps()) h.stroke(p);
+        h.restore();
+      }
       land(x0, y0, x1, y1, (l, x, y) => { if (l.shade) { h.globalAlpha = SHADE_ALPHA; h.drawImage(l.shade, x, y, span, span); h.globalAlpha = 1; } h.drawImage(l.body, x, y, span, span); });
       const c = this.tread.canvas;
       const [a, b] = [Math.max(0, Math.floor(x0 / TREAD) - 1), Math.max(0, Math.floor(y0 / TREAD) - 1)];
       const [w, k] = [Math.min(c.width - a, Math.ceil((x1 - x0) / TREAD) + 3), Math.min(c.height - b, Math.ceil((y1 - y0) / TREAD) + 3)];
       // However many have gone over it, the ground still shows through.
-      if (this.cells.size && w > 0 && k > 0) { h.globalAlpha = 0.72; h.drawImage(c, a, b, w, k, a * TREAD, b * TREAD, w * TREAD, k * TREAD); h.globalAlpha = 1; }
+      if (this.cells.size && w > 0 && k > 0) { h.globalAlpha = 0.5; h.drawImage(c, a, b, w, k, a * TREAD, b * TREAD, w * TREAD, k * TREAD); h.globalAlpha = 1; }
       this.arrows(h, x0, y0, x1, y1, scale);
       this.dead(h, x0, y0, x1, y1, res, big, downs);
+      this.growth?.draw(h, x0, y0, x1, y1);
     };
     const sign = (x0: number, y0: number, x1: number, y1: number) => {
       let s = `${this.store.sign(x0, y0, x1, y1)}${land(x0, y0, x1, y1, () => undefined)}`;
       for (let j = Math.floor((y0 - 34) / CELL); j * CELL < y1 + 34; j++) for (let i = Math.floor((x0 - 34) / CELL); i * CELL < x1 + 34; i++) { const c = this.cells.get(j * 512 + i); if (c?.n) s += `/${c.n}`; }
-      return ready ? `${s}!${ready}` : s;
+      return `${s}!${ready}!${this.growth?.ready ?? 0}`;
     };
     const fitted = !moving && g.canvas.width * g.canvas.height < 7e6;
     if (fitted && this.rest && (this.rest = this.store.draw(null, scale, this.land.season, L, T, R, B, moving, small))) {
@@ -160,7 +177,7 @@ export class Still {
       const p = this.figures.get(d.kit, 'lie', lies(d.face), res);
       if (!p) continue;
       const { room: r } = p;
-      h.globalAlpha = SHADE_ALPHA; h.drawImage(p.shade, 0, (d.id % FACES) * p.sh, p.sw, p.sh, d.x - r.left * k, y - r.top * k, (p.sw * k) / (p.res * 0.5), (p.sh * k) / (p.res * 0.5));
+      h.globalAlpha = SHADE_ALPHA; h.drawImage(p.shade, 0, (d.id % FACES) * p.sh, p.sw, p.sh, d.x - r.left * k, y - r.top * k, (p.sw * k) / p.dim, (p.sh * k) / p.dim);
       h.globalAlpha = 1; h.drawImage(p.body, 0, (d.id % FACES) * p.h, p.w, p.h, d.x - r.half * k, y - r.up * k, (p.w * k) / p.res, (p.h * k) / p.res);
     }
   }

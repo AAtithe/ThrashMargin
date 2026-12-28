@@ -17,7 +17,7 @@ const opt = (n, d) => (flag(n) ? Number(rest[rest.indexOf(`--${n}`) + 1]) : d);
 (async () => {
   const root = path.join(__dirname, '../..');
   const { createServer } = await import('vite');
-  const server = await createServer({ root, logLevel: 'error', server: { port: 5400 + (process.pid % 500), strictPort: false } });
+  const server = await createServer({ root, logLevel: 'error', server: { port: 5400 + (process.pid % 500), strictPort: false, fs: { strict: false } } });
   await server.listen();
   const base = `http://localhost:${server.config.server.port === server.httpServer.address().port ? server.config.server.port : server.httpServer.address().port}`;
   const browser = await chromium.launch();

@@ -63,6 +63,8 @@ export class Ground {
   readonly sand: Float32Array | null = null;
   readonly salt: Float32Array | null = null;
   readonly deep: Float32Array | null = null;
+  /** How much of the small swells of the turf the light is let find. Less on the ground of a battle, where the lie of the land has to be read at once. */
+  swells = 1;
   readonly becks: Beck[];
   readonly stones: Stone[];
 

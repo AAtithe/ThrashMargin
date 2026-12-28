@@ -19,6 +19,8 @@ export const PX = TX / CELL;
 const PAD = 7;
 /** Units of the dale's height for one of the field's. A rise the rules call 9 stands as tall as a house and a half. */
 const RISE = 2.7;
+/** Pixels to a place where the light on the ground is kept (ground.ts). */
+const GRID = 16;
 /** The seed of what grows wild. */
 export const SCRUB_SEED = 11;
 /**
@@ -73,11 +75,17 @@ export class Land {
     // The rules' heights go up by steps; a hill does not.
     let soft = height;
     for (let b = 0; b < 3; b++) soft = soft.map((v, n) => { const i = n % w; const j = Math.floor(n / w); const of = (x: number, y: number) => soft[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))]; return (v * 2 + of(i - 1, j) + of(i + 1, j) + of(i, j - 1) + of(i, j + 1)) / 6; });
-    const map: DaleMap = { w, h, height: soft, ground: letters, ford, beck: letters.map(() => false), river: [], trees: trees.join(''), rocks: [], hall: 0, seats: [], sum: 0 };
+    const map: DaleMap = { w, h, height: soft, ground: letters, ford, beck: letters.map(() => false), river: [], salt: this.wet ? letters.map(() => false) : undefined, trees: trees.join(''), rocks: [], hall: 0, seats: [], sum: 0 };
     this.ground = new Ground(map);
     // These are low hills, and all depends on them: the sun is let make more of their slopes than it would.
     const { shade } = this.ground;
-    for (let i = 0; i < shade.length; i++) shade[i] *= 1.9;
+    const across = Math.ceil(this.ground.w / GRID) + 2;
+    for (let i = 0; i < shade.length; i++) {
+      const [x, y] = [(i % across) * GRID, Math.floor(i / across) * GRID];
+      const up = this.ground.heightAt(x, y);
+      shade[i] = shade[i] * 3.4 + Math.min(0.12, up * 0.0011);
+    }
+    this.ground.swells = 0.42;
     for (const r of ROADS[plan.id] ?? []) this.roads.push({ r: { path: [7, 11], wear: r.wear, track: r.track }, l: this.line(r.at) });
     this.plant(plan);
   }
@@ -127,6 +135,41 @@ export class Land {
     }
     this.trees.sort((a, b) => a.d - b.d);
     this.hedges.sort((a, b) => a.d - b.d);
+  }
+
+  private trods: Path2D[] | null = null;
+  /**
+   * Sheep tread every bank into little steps that go round it on the level, and they tell a rise from flat ground sooner
+   * than any light does. Each is a line at one height, in short lengths, as it shows on the picture.
+   */
+  steps(): Path2D[] {
+    if (this.trods) return this.trods;
+    const out: Path2D[] = [];
+    const s = 16;
+    const [w, h] = [Math.floor(this.ground.w / s), Math.floor((this.ground.map.h * TY) / s)];
+    const z = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) z[j * w + i] = this.ground.heightAt(i * s, j * s) + (noise(i * 0.21, j * 0.21) - 0.5) * 5;
+    for (let level = 9; level < 9 * RISE * 8; level += 14) {
+      const p = new Path2D();
+      let any = false;
+      for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
+        const c = [z[j * w + i], z[j * w + i + 1], z[(j + 1) * w + i + 1], z[(j + 1) * w + i]];
+        const at: [number, number][] = [];
+        const lo = Math.min(...c);
+        const hi = Math.max(...c);
+        if (lo > level || hi <= level || hi - lo < 1.1 || noise(i * 0.33 + level, j * 0.33) < 0.3) continue;
+        for (let k = 0; k < 4; k++) {
+          const [a, b] = [c[k], c[(k + 1) % 4]];
+          if ((a > level) === (b > level)) continue;
+          const u = (level - a) / (b - a);
+          const [x, y] = [[i + u, j], [i + 1, j + u], [i + 1 - u, j + 1], [i, j + 1 - u]][k];
+          at.push([x * s, TOP + y * s - level]);
+        }
+        if (at.length === 2) { any = true; p.moveTo(...at[0]); p.lineTo(...at[1]); }
+      }
+      if (any) out.push(p);
+    }
+    return (this.trods = out);
   }
 
   /** From paces to the flat of the picture, and back. */

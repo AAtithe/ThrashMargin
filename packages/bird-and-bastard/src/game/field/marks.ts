@@ -1,4 +1,5 @@
 /** What the screen has drawn on the ground of a field: who is chosen, what they have been told, whom they might go against. */
+import { FILE, footprint } from '../../sim/battle';
 import type { Ctx } from '../kit';
 import { PX, type Land } from './land';
 import type { Body } from './ranks';
@@ -52,8 +53,6 @@ export function way(g: Ctx, land: Land, from: P, to: P, scale: number, colour: s
 /** Half the front of a company and how deep it is, in pixels. */
 export function extent(b: Body): [number, number] {
   const c = b.c;
-  const file = { bill: 20, bow: 22, arms: 20, horse: 28, gun: 40 }[c.arm];
-  const rank = { bill: 20, bow: 26, arms: 20, horse: 40, gun: 30 }[c.arm];
   if (c.arm === 'gun') { const guns = Math.ceil(c.men / 5); return [guns * 26 + 6, 46]; }
-  return [(c.files * file * PX) / 20, (Math.max(0, Math.ceil(c.men / Math.max(1, c.files)) - 1) * rank * PX) / 10 + 8];
+  return [(c.files * FILE[c.arm] * PX) / 20, (footprint(c).deep * PX) / 10];
 }

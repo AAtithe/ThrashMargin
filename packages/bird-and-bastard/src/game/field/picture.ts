@@ -52,6 +52,8 @@ const enum Is { Man, Tree, Bush, Fallen, Horse, Gun }
 interface Thing { d: number; is: Is; b: Body | null; i: number }
 /** The most points to a pixel of the world a figure is painted at. Closer than that he is let grow a little soft: a page of him would weigh too much. */
 const FINEST = 2.6;
+/** Points along a side of a square of the shadow layer. A whole number of the screen's at every size, so that no join shows. */
+const BIT = 68;
 
 export class FieldPicture {
   /** The size of the ground, in paces. */
@@ -71,6 +73,9 @@ export class FieldPicture {
   private scale = 0;
   private res = 0;
   private big = 1;
+  private part = 0.5;
+  /** Which trees and hedges have men about them, and are drawn among them; the rest lie with the ground. */
+  private about: { at: number; trees: boolean[]; hedges: boolean[] } = { at: -1e9, trees: [], hedges: [] };
   private settled = 0;
   private things: Thing[] = [];
   private view = { x: 0, y: 0, z: 1 };
@@ -101,6 +106,10 @@ export class FieldPicture {
   get whole(): boolean { return this.still.lacking + this.figures.lacking + this.sprites.lacking === 0; }
   /** And nothing is still to be made finer. */
   get full(): boolean { return this.whole && this.still.rough + this.figures.rough + this.sprites.rough === 0; }
+
+  /** It is over, and somebody has it; and it is raining. For the ear (noise.ts). */
+  get over(): boolean { return this.f?.won != null; }
+  get rains(): boolean { return !!this.f?.marks.rain; }
 
   /** The place on the ground that shows at a point of the picture, in tenths of a pace: what an order goes to. The point is as the screen measures it, in tenths of a pace from the corner of the field, and knows nothing of hills. */
   under(x: number, y: number): { x: number; y: number } { return this.land.under(...this.land.pixel(x / 10, y / 10)); }
@@ -162,6 +171,7 @@ export class FieldPicture {
     const small = Math.min(w, h) < 600;
     this.sprites.begin(scale, moving, small);
     this.figures.begin();
+    this.part = this.figures.soft = dpr > 1.4 ? 0.34 : 0.5;
     // From far off a man is drawn a little larger than he is, or an army is only dust.
     const big = (this.big = clamp(0.62 / (scale / dpr), 1, 1.5));
     if (!moving || !this.res) this.res = Math.max(0.24, Math.min(FINEST, Math.round(scale * big * 250) / 250));
@@ -177,6 +187,21 @@ export class FieldPicture {
     const seen = (x: number, y: number, m = 50) => x > L - m && x < R + m && y > T - m && y < B + m;
 
     this.happen(gone, t, seen);
+    const tree = (i: number) => { const r = land.trees[i]; return this.sprites.get(`tree/${r.kind}/${r.v}`, TREE_ROOM, 300 + r.v * 7 + r.kind.length, land.season, { t: 'tree', kind: r.kind, v: r.v, age: 1 }); };
+    const bush = (i: number) => { const r = land.hedges[i]; return this.sprites.get(`bush/${r.kind}/${r.v}`, SCRUB_ROOM, 5 + r.v, land.season, { t: 'scrub', kind: r.kind, v: r.v }); };
+    this.sort(now, scale / dpr > 0.95 && !quiet);
+    let ready = 0;
+    const grown = (h: CanvasRenderingContext2D | null, x0: number, y0: number, x1: number, y1: number) => {
+      for (const shade of h ? [true, false] : [false]) for (const [list, on, of, m] of [[land.hedges, this.about.hedges, bush, 45], [land.trees, this.about.trees, tree, 92]] as const) list.forEach((r, i) => {
+        if (on[i] || r.x < x0 - m || r.x > x1 + m || r.y < y0 - m || r.y > y1 + m) return;
+        const p = of(i);
+        if (p && !h) ready += Math.round(p.res * 1000);
+        if (!p || !h) return;
+        if (shade) { h.globalAlpha = SHADE_ALPHA; layShade(h, p, r.x, r.y, r.k); h.globalAlpha = 1; } else lay(h, p, r.x, r.y, r.k);
+      });
+    };
+    grown(null, -1e9, -1e9, 1e9, 1e9);
+    this.still.growth = { ready, draw: grown };
     this.still.draw(g, scale, X, Y, moving, small, res, big, this.ranks.downs, t);
     world();
     if (land.wet) drawWater(g, land.ground, L, T, R, B, seconds, land.season);
@@ -184,7 +209,7 @@ export class FieldPicture {
 
     // Shadows go on a layer of their own and are laid down together, so that no two make a darker one.
     const s = this.shadow.getContext('2d')!;
-    const part = dpr > 1.4 ? 0.34 : 0.5;
+    const { part } = this;
     const [sw, sh] = [Math.ceil(w * dpr * part), Math.ceil(h * dpr * part)];
     if (this.shadow.width !== sw || this.shadow.height !== sh) { this.shadow.width = sw; this.shadow.height = sh; }
     s.setTransform(1, 0, 0, 1, 0, 0);
@@ -195,8 +220,8 @@ export class FieldPicture {
     let n = 0;
     const add = (d: number, is: Is, b: Body | null, i: number) => { const o = (this.things[n] ??= { d: 0, is, b: null, i: 0 }); n++; o.d = d; o.is = is; o.b = b; o.i = i; };
     const near = scale / dpr > 0.5;
-    land.trees.forEach((tr, i) => { if (seen(tr.x, tr.y, 90)) add(tr.d, Is.Tree, null, i); });
-    land.hedges.forEach((b, i) => { if (seen(b.x, b.y, 45)) add(b.d, Is.Bush, null, i); });
+    this.about.trees.forEach((on, i) => { const r = land.trees[i]; if (on && seen(r.x, r.y, 90)) add(r.d, Is.Tree, null, i); });
+    this.about.hedges.forEach((on, i) => { const r = land.hedges[i]; if (on && seen(r.x, r.y, 45)) add(r.d, Is.Bush, null, i); });
     for (const b of this.ranks.bodies.values()) {
       if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
       for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (seen(m.x, m.py, 45)) add(m.y, Is.Man, b, i); }
@@ -207,8 +232,11 @@ export class FieldPicture {
     this.things.length = n;
     const things = this.things.sort((a, b) => a.d - b.d);
 
-    const tree = (i: number) => { const r = land.trees[i]; return this.sprites.get(`tree/${r.kind}/${r.v}`, TREE_ROOM, 300 + r.v * 7 + r.kind.length, land.season, { t: 'tree', kind: r.kind, v: r.v, age: 1 }); };
-    const bush = (i: number) => { const r = land.hedges[i]; return this.sprites.get(`bush/${r.kind}/${r.v}`, SCRUB_ROOM, 5 + r.v, land.season, { t: 'scrub', kind: r.kind, v: r.v }); };
+    // Only the parts of the layer that have a shadow on them are laid down: rows of squares, of which few are ever wanted.
+    const [cols, rows] = [Math.ceil(sw / BIT), Math.ceil(sh / BIT)];
+    const bits = new Uint8Array(cols * rows);
+    const shaded = (x: number, y: number, w0: number, h0: number) => { for (let j = Math.max(0, Math.floor(y / BIT)); j < rows && j * BIT < y + h0; j++) for (let i = Math.max(0, Math.floor(x / BIT)); i < cols && i * BIT < x + w0; i++) bits[j * cols + i] = 1; };
+    const large = (x: number, y: number) => shaded((x - 90) * q + ox, (y - 70) * q + oy, 190 * q, 120 * q);
     // First every shadow. A man's is laid in the measure of the layer itself, so that nothing need be set for each.
     const pages: (Page | null)[] = [];
     for (let k = 0; k < n; k++) {
@@ -218,11 +246,17 @@ export class FieldPicture {
         const m = o.b!.men[o.i];
         const p = (pages[k] = this.figures.get(o.b!.kit, m.act, m.face, res));
         if (!p) continue;
-        const u = (q * big) / (p.res * 0.5);
-        s.drawImage(p.shade, Math.min(m.frame, p.frames - 1) * p.sw, (m.id % FACES) * p.sh, p.sw, p.sh, m.x * q + ox - p.room.left * q * big, (m.py + m.deep * 0.4) * q + oy - p.room.top * q * big, p.sw * u, p.sh * u);
+        const u = (q * big) / p.dim;
+        const [x, y] = [m.x * q + ox - p.room.left * q * big, (m.py + m.deep * 0.4) * q + oy - p.room.top * q * big];
+        const [cx, cy] = [Math.min(m.frame, p.frames - 1) * p.sw, (m.id % FACES) * p.sh];
+        if (Math.abs(u - 1) < 0.006) s.drawImage(p.shade, cx, cy, p.sw, p.sh, Math.round(x), Math.round(y), p.sw, p.sh);
+        else s.drawImage(p.shade, cx, cy, p.sw, p.sh, x, y, p.sw * u, p.sh * u);
+        shaded(x, y, p.sw * u, p.sh * u);
         continue;
       }
       s.setTransform(q, 0, 0, q, ox, oy);
+      const [lx, ly] = o.is === Is.Tree ? [land.trees[o.i].x, land.trees[o.i].y] : o.is === Is.Bush ? [land.hedges[o.i].x, land.hedges[o.i].y] : o.is === Is.Gun ? this.gunAt(o.b!, o.i) : o.is === Is.Horse ? [this.ranks.loose[o.i].x, land.high(this.ranks.loose[o.i].x, this.ranks.loose[o.i].y)] : [this.ranks.downs[o.i].x, land.high(this.ranks.downs[o.i].x, this.ranks.downs[o.i].y)];
+      large(lx, ly);
       if (o.is === Is.Tree) { const r = land.trees[o.i]; const p = tree(o.i); if (p) layShade(s, p, r.x, r.y, r.k); }
       else if (o.is === Is.Bush) { const r = land.hedges[o.i]; const p = bush(o.i); if (p) layShade(s, p, r.x, r.y, r.k); }
       else if (o.is === Is.Gun) { const [x, y] = this.gunAt(o.b!, o.i); const p = this.cannon(o.b!); if (p) layShade(s, p, x, y, 1.1); }
@@ -232,7 +266,14 @@ export class FieldPicture {
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = SHADE_ALPHA;
-    g.drawImage(this.shadow, 0, 0, sw / part, sh / part);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      if (!bits[j * cols + i]) continue;
+      let k = i;
+      while (k < cols && bits[j * cols + k]) k++;
+      const [x, y, w0, h0] = [i * BIT, j * BIT, Math.min(sw, k * BIT) - i * BIT, Math.min(sh, (j + 1) * BIT) - j * BIT];
+      g.drawImage(this.shadow, x, y, w0, h0, x / part, y / part, w0 / part, h0 / part);
+      i = k;
+    }
     g.globalAlpha = 1;
 
     // Then everybody and everything, from the back to the front.
@@ -278,7 +319,7 @@ export class FieldPicture {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (f.marks.rain) rain(g, w, h, seconds, 0.7);
     else if (land.season === 3) drawWeather(g, w, h, seconds, 3, 0.35);
-    drawLight(g, w, h, land.season, seconds);
+    drawLight(g, w, h, land.season, seconds, 0.4, true);
     this.plates(g, f, shown, L, T, scale / dpr, w, h, dpr, now, quiet);
     this.hands.turn();
     this.heard?.(this.ranks.events, this.ranks.bodies.values(), { x: (L + R) / 2, y: (T + B) / 2, reach: (R - L) / 2 }, gone);
@@ -313,6 +354,22 @@ export class FieldPicture {
     }
   }
 
+  /** Settle, now and then, which trees have anybody about them. Close to, all of them are drawn afresh, for they stir in the wind. */
+  private sort(now: number, all: boolean): void {
+    const { about, land } = this;
+    if (now - about.at < 380 && all === this.stirs) return;
+    about.at = now;
+    this.stirs = all;
+    const boxes = [...this.ranks.bodies.values()].filter(b => b.men.length).map(b => b.box);
+    const settle = (list: readonly { x: number; y: number }[], on: boolean[]) => list.forEach((r, i) => {
+      const is = all || boxes.some(b => r.x > b[0] - 95 && r.x < b[2] + 95 && r.y > b[1] - 60 && r.y < b[3] + 110);
+      if (is !== on[i]) { if (on[i] !== undefined || is) this.still.change(r.x, r.y); on[i] = is; }
+    });
+    settle(land.trees, about.trees);
+    settle(land.hedges, about.hedges);
+  }
+  private stirs = false;
+
   // --------------------------------------------------------------------------------------------------- what stands there
 
   private falling(g: CanvasRenderingContext2D, shade: boolean, i: number, t: number, res: number): void {
@@ -326,7 +383,7 @@ export class FieldPicture {
     const py = this.land.high(d.x, d.y);
     const v = d.id % FACES;
     const k = this.big;
-    if (shade) g.drawImage(p.shade, col * p.sw, v * p.sh, p.sw, p.sh, d.x - r.left * k, py - r.top * k, (p.sw * k) / (p.res * 0.5), (p.sh * k) / (p.res * 0.5));
+    if (shade) g.drawImage(p.shade, col * p.sw, v * p.sh, p.sw, p.sh, d.x - r.left * k, py - r.top * k, (p.sw * k) / p.dim, (p.sh * k) / p.dim);
     else g.drawImage(p.body, col * p.w, v * p.h, p.w, p.h, d.x - r.half * k, py - r.up * k, (p.w * k) / p.res, (p.h * k) / p.res);
   }
   private horse(g: CanvasRenderingContext2D | null, shade: CanvasRenderingContext2D | null, i: number): void {
