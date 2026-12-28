@@ -1,5 +1,6 @@
 /** Words and marks the field's screens share (FieldScreen.tsx, FieldTour.tsx, March.tsx). Everything said here is read from the state. */
-import { ArmIcon, many } from './warwords';
+import { ArmIcon, many, upper } from './warwords';
+import { doing as doingNow, heartOf, whyNot, windOf } from '../sim/battle';
 import type { Company, Field, FieldArm, FieldSide } from '../sim/types';
 
 const ARM: Record<FieldArm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['horseman', 'horse'], arms: ['man at arms', 'men at arms'], gun: ['gunner', 'gunners'] };
@@ -14,34 +15,16 @@ export const sideOf = (f: Field, c: Company): FieldSide => f.parties[c.party]?.s
 /** At odds with you as things stand. Before you have said whose you are nobody is, and nobody is not. */
 export const foeOf = (f: Field, c: Company): boolean => { const [a, b] = [f.parties[0].side, sideOf(f, c)]; return c.party !== 0 && a !== -1 && b !== -1 && a !== b; };
 
-/** How long it has gone on, as the field's clock: ten ticks a second at Normal. */
-export const clockOf = (tick: number) => `${Math.floor(tick / 600)}:${String(Math.floor(tick / 10) % 60).padStart(2, '0')}`;
-
-const nameOf = (f: Field, id: number) => f.companies.find(c => c.id === id)?.name ?? 'the enemy';
-const HEART: [number, string][] = [[75, 'in high heart'], [50, 'steady'], [30, 'uneasy'], [0, 'close to breaking']];
-const WIND: [number, string][] = [[75, 'fresh'], [45, 'warm'], [20, 'blown'], [0, 'spent']];
-const word = (of: [number, string][], n: number) => of.find(([k]) => n >= k)![1];
-export const heartWord = (c: Company) => word(HEART, c.heart);
-export const windWord = (c: Company) => word(WIND, c.wind);
-
-/** What a company is doing, or why it is not, in a few words. `bad` where it wants looking at. */
-export function doing(f: Field, c: Company): { text: string; bad?: boolean } {
-  if (c.men <= 0) return { text: 'None left standing', bad: true };
-  if (c.state === 'gone') return { text: 'Off the field' };
-  if (c.state === 'rout') return { text: 'Broken, and running', bad: true };
-  if (c.state === 'fight') return c.turned ? { text: 'Struck from the side', bad: true } : { text: `Fighting ${nameOf(f, c.foe)}` };
-  if (c.state === 'loose') return { text: `Shooting at ${nameOf(f, c.foe)}` };
-  const o = c.order;
-  const dry = (c.arm === 'bow' || c.arm === 'gun') && c.shafts <= 0;
-  if (o.do === 'charge') return { text: `Charging ${nameOf(f, o.foe)}` };
-  if (o.do === 'at') return dry ? { text: 'No arrows left', bad: true } : { text: `Making for ${nameOf(f, o.foe)}` };
-  if (o.do === 'back') return { text: c.state === 'stand' ? 'Fallen back' : 'Falling back' };
-  if (o.do === 'go') return { text: c.state === 'stand' ? 'Come to its place' : 'Going where it was sent' };
-  if (o.do === 'reserve') return { text: 'Held in reserve' };
-  return dry ? { text: 'Holding. No arrows left', bad: true } : { text: 'Holding' };
+/** What a company is doing, or why it is not doing what it was told, in the rules' own words. `bad` where it wants looking at. */
+export function doing(f: Field, c: Company): { text: string; bad: boolean } {
+  const no = whyNot(f, c);
+  return { text: no ?? doingNow(f, c), bad: !!no || c.turned || (c.men <= 0 && c.began > 0) };
 }
 /** The whole state of a company in a sentence or two, for whoever cannot see the bars. */
-export const spoken = (f: Field, c: Company) => `${c.name}: ${c.men} of ${armMen(c.arm, c.began)}. ${standing(c) ? `${doing(f, c).text}. Heart ${c.heart} of 100, ${heartWord(c)}. Wind ${c.wind} of 100, ${windWord(c)}.` : `${doing(f, c).text}.`}`;
+export function spoken(f: Field, c: Company): string {
+  const no = whyNot(f, c);
+  return `${c.name}: ${c.men} of ${armMen(c.arm, c.began)}. ${doingNow(f, c)}${no ? ` ${no}` : ''}${standing(c) ? ` ${upper(heartOf(c))}, and ${windOf(c)}.` : ''}`;
+}
 
 export function FieldArmIcon({ arm, size = 22 }: { arm: FieldArm; size?: number }) {
   if (arm !== 'arms' && arm !== 'gun') return <ArmIcon arm={arm} size={size} />;

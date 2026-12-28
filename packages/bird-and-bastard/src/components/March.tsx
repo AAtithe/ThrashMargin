@@ -1,93 +1,159 @@
-/** From the hall to the field: who is sent, on one page before anything is ordered, and the road, a page to a day. The rules are sim/bosworth.ts's. */
+/** From the hall to the field: who is sent, on one page before anything is ordered, and the road, a page to two days of it. The rules are sim/bosworth.ts's and sim/host.ts's. */
 import { useMemo, useState } from 'react';
 import { useDialog } from './dialog';
 import { FieldArmIcon, armMen, armName } from './fieldwords';
 import { Bar, Counter, many, upper } from './warwords';
 import { Button } from '../lib/Kit';
-import { MARCH_DAYS, musterOf } from '../sim/bosworth';
+import { EATS, MARCH_DAYS, PACES, endingOf, endingText, ENDINGS, musterForecast, musterOf, roadOf, type Muster } from '../sim/bosworth';
+import { LEAST, OWN_ARMS, sentRefusal, type OwnArm, type Sent } from '../sim/host';
+import { manorsOf } from '../sim/land';
 import type { GameAction, GameState, Own, Pace } from '../sim/types';
 
-type Row = ReturnType<typeof musterOf>['rows'][number];
-const keyOf = (r: Pick<Row, 'manor' | 'arm'>) => `${r.manor}/${r.arm}`;
+const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
+const keyOf = (r: { manor: number; arm: OwnArm }) => `${r.manor}/${r.arm}`;
+interface Place { id: number; name: string; men: number; loads: number; arms: Muster['rows'] }
+const placesOf = (m: Muster): Place[] => [...new Set(m.rows.map(r => r.manor))].map(id => {
+  const arms = m.rows.filter(r => r.manor === id);
+  const levied = arms.filter(r => r.arm !== 'arms');
+  return { id, name: arms[0].name, men: Math.max(0, ...levied.map(r => r.most)), loads: Math.max(0, ...levied.map(r => r.loads)), arms };
+});
+const total = (l: readonly Sent[], arm?: OwnArm) => l.reduce((n, x) => n + (!arm || x.arm === arm ? x.men : 0), 0);
+
+/** As many as there are and can be armed, half of each township under the bow while there are bowmen, and the ponies left for the bread. */
+function everybody(s: GameState, m: Muster): Sent[] {
+  let left = m.men;
+  const of = { bill: m.most.bill, bow: m.most.bow };
+  const out: Sent[] = m.rows.filter(r => r.arm === 'arms').map(r => ({ manor: r.manor, arm: r.arm, men: r.most }));
+  const add = (manor: number, arm: 'bill' | 'bow', n: number): number => {
+    const k = Math.max(0, Math.min(n, of[arm], left));
+    if (!k) return 0;
+    of[arm] -= k; left -= k;
+    const had = out.find(x => x.manor === manor && x.arm === arm);
+    if (had) had.men += k; else out.push({ manor, arm, men: k });
+    return k;
+  };
+  const places = placesOf(m).filter(p => p.men);
+  const spare = new Map(places.map(p => [p.id, p.men]));
+  const some = (p: Place, arm: 'bill' | 'bow', n: number) => { spare.set(p.id, spare.get(p.id)! - add(p.id, arm, Math.min(n, spare.get(p.id)!))); };
+  for (const p of places) some(p, 'bow', p.men >> 1);
+  for (const p of places) some(p, 'bill', p.men);
+  for (const p of places) some(p, 'bow', p.men);
+  let list = out.filter(x => total(out, x.arm) >= LEAST);
+  // More companies than anybody could find again: the smallest stay at home.
+  while (list.length > 1 && sentRefusal(s, list)) { const least = list.reduce((a, b) => (b.men < a.men ? b : a)); list = list.filter(x => x !== least); }
+  return list;
+}
 
 export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a: GameAction) => boolean | void; fold: () => void }) {
   const m = useMemo(() => musterOf(s), [s.tick, s.orders]); // eslint-disable-line react-hooks/exhaustive-deps
   const [send, setSend] = useState<Record<string, number>>({});
   const [sure, setSure] = useState(false);
   const box = useDialog<HTMLElement>();
-  const n = (r: Row) => Math.min(r.most, send[keyOf(r)] ?? 0);
-  const men = m.rows.reduce((k, r) => k + n(r), 0);
-  const most = m.rows.reduce((k, r) => k + r.most, 0);
-  const cost = (r: Row, of: number) => (r.most ? Math.round((r.loads * of) / r.most) : 0);
-  const loads = m.rows.reduce((k, r) => k + cost(r, n(r)), 0);
-  const places = [...new Set(m.rows.map(r => r.manor))].map(id => ({ id, name: m.rows.find(r => r.manor === id)!.name, rows: m.rows.filter(r => r.manor === id) }));
-  const set = (to: (r: Row) => number) => { setSure(false); setSend(Object.fromEntries(m.rows.map(r => [keyOf(r), to(r)]))); };
-  const go = () => {
-    if (!men && !sure) { setSure(true); return; }
-    act({ type: 'MUSTER', send: men ? m.rows.filter(r => n(r) > 0).map(r => ({ manor: r.manor, arm: r.arm, men: n(r) })) : null });
-  };
+  const places = useMemo(() => placesOf(m), [m]);
+  const list: Sent[] = m.rows.flatMap(r => { const men = Math.min(r.most, send[keyOf(r)] ?? 0); return men ? [{ manor: r.manor, arm: r.arm, men }] : []; });
+  const men = total(list);
+  const f = men ? musterForecast(s, list) : null;
+  const no = men ? sentRefusal(s, list) : null;
+  const choose = (l: readonly Sent[]) => { setSure(false); setSend(Object.fromEntries(l.map(x => [keyOf(x), x.men]))); };
+  const go = () => { if (!men && !sure) { setSure(true); return; } act({ type: 'MUSTER', send: men ? list : null }); };
+  /** The most a counter goes to: what the township has left, and what there is to arm them with. */
+  const most = (p: Place, r: Place['arms'][number]) => { const now = send[keyOf(r)] ?? 0; const here = list.filter(x => x.manor === p.id && x.arm !== 'arms').reduce((n, x) => n + x.men, 0); return r.arm === 'arms' ? r.most : Math.max(now, Math.min(r.most, now + p.men - here, now + m.most[r.arm] - total(list, r.arm), now + m.men - (men - total(list, 'arms')))); };
   return (
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf bb-muster" role="dialog" aria-modal="true" aria-labelledby="muster-title" data-testid="muster">
-        <h2 id="muster-title">The muster</h2>
-        <p className="bb-leaf-when">August 1485</p>
-        <div className="bb-prose"><p>Henry Tudor has landed in Wales, and Sir William Stanley sends for you. The corn is standing. Everybody who goes is a pair of hands the harvest will not have.</p></div>
-        <div className="bb-muster-all"><div className="bb-row"><Button size="small" onClick={() => set(r => r.most)} data-testid="muster-all">Everybody</Button><Button size="small" onClick={() => set(() => 0)} data-testid="muster-none">Nobody</Button></div>
-          <p role="status" data-testid="muster-sum"><b>{men}</b> of {most} men. {loads ? <>It costs the harvest <b>{many(loads, 'load')}</b>.</> : 'It costs the harvest nothing.'}</p></div>
+        <h2 id="muster-title">Who is to go?</h2>
+        <div className="bb-prose">{paragraphs(m.says)}</div>
+        <div className="bb-muster-all">
+          <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button><Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
+          <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'The harvest keeps every hand.' : no ? <span data-tone="bad">{no}</span> : f!.loads ? <>If they are not home by harvest it loses <b>{many(f!.loads, 'load')}</b>.</> : 'The harvest would not miss them.'}</p>
+        </div>
+        {!m.rows.length && <p>There is nobody who could be sent.</p>}
         <ul className="bb-muster-list">
           {places.map(p => (
             <li key={p.id}>
               <h3>{p.name}</h3>
-              <ul>{p.rows.map(r => (
-                <li key={r.arm}><FieldArmIcon arm={r.arm} size={24} /><span><b>{upper(armName(r.arm))}</b><small>{r.most ? `Up to ${r.most}. ${r.loads ? `All of them, ${many(r.loads, 'load')}` : 'No corn lost'}` : 'None to send'}</small></span>
-                  <Counter label={`${p.name}, ${armName(r.arm)}`} value={n(r)} most={r.most} onChange={v => { setSure(false); setSend(q => ({ ...q, [keyOf(r)]: v })); }} testid={`muster-${r.manor}-${r.arm}`} /></li>
+              {p.men > 0 && <p>Can spare {p.men}. {p.loads ? `If none of them were home by harvest, ${many(p.loads, 'load')} of corn would stand uncut.` : 'The harvest would not miss them.'}</p>}
+              <ul>{p.arms.map(r => (
+                <li key={r.arm}><FieldArmIcon arm={r.arm} size={24} /><span><b>{upper(armName(r.arm))}</b>{r.arm === 'arms' && <small>Kept by indenture. No cottage misses them.</small>}</span>
+                  <Counter label={`${p.name}, ${armName(r.arm)}`} value={send[keyOf(r)] ?? 0} most={most(p, r)} onChange={v => { setSure(false); setSend(q => ({ ...q, [keyOf(r)]: v })); }} testid={`muster-${r.manor}-${r.arm}`} /></li>
               ))}</ul>
             </li>
           ))}
         </ul>
-        <p>{many(m.bread, 'load')} of bread would go with them, on {many(m.ponies, 'pony', 'ponies')}.</p>
-        <div className="bb-leaf-foot"><div className="bb-row">
-          <Button tone="primary" onClick={go} data-testid="muster-go">{men ? `Send ${many(men, 'man', 'men')}` : sure ? 'Yes, send nobody' : 'Send nobody'}</Button>
-          <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>
-        </div>{sure && !men && <p role="status">Nobody goes to the field, and you will hear how it went. The harvest keeps its hands.</p>}</div>
+        {m.rows.length > 0 && <p className="bb-soft">There is something to put in the hands of {OWN_ARMS.filter(a => m.most[a]).map(a => armMen(a, m.most[a])).join(', ') || 'nobody'}. A company is {LEAST} men at the least. Horse take the ponies that would carry bread.</p>}
+        {f && <p data-testid="muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.bread >= f.want ? 'That is enough for the whole road.' : `The road wants ${f.want}. After ${many(f.stages * 2, 'day')} they will be hungry, or buying.`}</p>}
+        <div className="bb-leaf-foot">
+          {sure && !men && <p role="status">You will hear how it went. Ask again only if you are sure.</p>}
+          <div className="bb-row">
+            <Button tone="primary" onClick={go} disabled={!!no} data-testid="muster-go">{men ? `Send ${many(men, 'man', 'men')}` : sure ? 'Yes, send nobody' : 'Send nobody'}</Button>
+            <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>
+          </div>
+        </div>
       </section>
     </div>
   );
 }
 
-export const PACES: Record<Pace, { label: string; does: string }> = { easy: { label: 'Easy', does: '' }, steady: { label: 'Steady', does: '' }, hard: { label: 'Hard', does: '' } };
 const feetWord = (n: number) => (n >= 75 ? 'sound' : n >= 50 ? 'sore' : n >= 25 ? 'bad' : 'in rags');
-const heartIs = (n: number) => (n >= 75 ? 'high' : n >= 50 ? 'steady' : n >= 30 ? 'low' : 'close to breaking');
+const heartWord = (n: number) => (n >= 75 ? 'high' : n >= 60 ? 'steady' : n >= 35 ? 'low, and some will go home' : 'so low that many will go home');
 
 export function MarchPage({ state: s, act }: { state: GameState; act: (a: GameAction) => boolean | void }) {
   const m = s.march!;
+  const r = roadOf(s)!;
+  const there = m.miles === 0;
   const [pace, setPace] = useState<Pace | null>(null);
   const box = useDialog<HTMLElement>();
-  const men = m.companies.reduce((n, c) => n + c.men, 0);
   const went = m.companies.reduce((n, c) => n + c.went, 0);
-  const today = m.said.filter(x => x.day === m.day);
-  const before = m.said.filter(x => x.day < m.day);
+  const last = Math.max(0, ...m.said.map(x => x.day));
+  const today = m.said.filter(x => x.day === last);
+  const before = m.said.filter(x => x.day < last);
   return (
     <div className="bb-over">
-      <section ref={box} className="bb-paper bb-leaf bb-march" role="dialog" aria-modal="true" aria-labelledby="march-title" data-testid="march">
-        <h2 id="march-title">{m.day === 0 ? 'They set out' : `The road, day ${m.day} of ${MARCH_DAYS}`}</h2>
-        <p className="bb-leaf-when">{16 + m.day} August 1485. {many(m.miles, 'mile')} still to go.</p>
+      <section ref={box} className="bb-paper bb-leaf bb-march" role="dialog" aria-modal="true" aria-labelledby="march-title" data-testid="march" data-day={m.day}>
+        <h2 id="march-title">{m.day ? (there ? 'In Sir William’s camp' : `Past ${r.place}`) : 'They set out'}</h2>
+        <p className="bb-leaf-when">{r.date}. {there ? 'There is no further to go.' : `${many(r.left, 'mile')} to go, and ${many((MARCH_DAYS - m.day) * 2, 'day')} to do it in.`}</p>
         <div className="bb-road" aria-hidden="true">{Array.from({ length: MARCH_DAYS }, (_, i) => <i key={i} data-done={i < m.day ? '' : undefined} />)}</div>
-        {today.length > 0 && <ul className="bb-march-said">{today.map((x, i) => <li key={i} data-tone={x.tone}>{x.text}</li>)}</ul>}
+        <ul className="bb-march-said">{today.map((x, i) => <li key={i} data-tone={x.tone}>{x.text}</li>)}</ul>
+        {r.late && <p className="bb-verdict"><span>However hard they walk now they will be late. There will be a battle all the same, but they will be tired, and stand where there is room.</span></p>}
         <dl className="bb-stood bb-march-stood">
-          <div><dt>Men</dt><dd><b>{men}</b><small>of {went} who set out</small></dd></div>
-          <div><dt>Bread</dt><dd><b>{m.bread}</b><small>loads, on {many(m.ponies, 'pony', 'ponies')}</small></dd></div>
-          <div><dt>Feet</dt><dd><b>{m.feet}</b><Bar share={m.feet / 100} label={`Feet ${m.feet} of 100`} tone={m.feet < 40 ? 'bad' : 'good'} /><small>{feetWord(m.feet)}</small></dd></div>
-          <div><dt>Hearts</dt><dd><b>{m.heart}</b><Bar share={m.heart / 100} label={`Hearts ${m.heart} of 100`} tone={m.heart < 40 ? 'bad' : 'good'} /><small>{heartIs(m.heart)}</small></dd></div>
+          <div><dt>Men</dt><dd><b>{r.men}</b><small>of {went} who set out</small></dd></div>
+          <div><dt>Bread</dt><dd><b>{many(m.bread, 'load')}</b><small>{r.needs} wanted for two days{m.half ? ', at half bread' : ''}</small></dd></div>
+          <div><dt>Feet</dt><dd><b>{m.feet}</b><Bar share={m.feet / 100} label={`Feet ${m.feet} of 100, ${feetWord(m.feet)}`} tone={m.feet < 50 ? 'bad' : 'good'} /><small>{feetWord(m.feet)}</small></dd></div>
+          <div><dt>Hearts</dt><dd><b>{m.heart}</b><Bar share={m.heart / 100} label={`Hearts ${m.heart} of 100, ${heartWord(m.heart)}`} tone={m.heart < 60 ? 'bad' : 'good'} /><small>{heartWord(m.heart)}</small></dd></div>
         </dl>
-        <h3>Who is on the road</h3>
-        <ul className="bb-march-men">{m.companies.map((c: Own) => <li key={c.id}><FieldArmIcon arm={c.arm} size={20} /><span>{c.name}</span><b>{armMen(c.arm, c.men)}</b><small>{c.men < c.went ? `${c.went - c.men} gone home` : 'all here'}</small></li>)}</ul>
-        <h3>How far tomorrow?</h3>
-        <div className="bb-answers" role="group" aria-label="The pace">
-          {(Object.keys(PACES) as Pace[]).map(p => <button key={p} type="button" data-pick={p} aria-pressed={pace === p} onClick={() => setPace(p)}><b>{PACES[p].label}</b><span>{PACES[p].does}</span></button>)}
-        </div>
-        {before.length > 0 && <details className="bb-note"><summary><span>The days before</span></summary><ol className="bb-years">{before.map((x, i) => <li key={i} data-tone={x.tone}><b>{16 + x.day}</b><span>{x.text}</span></li>)}</ol></details>}
-        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" disabled={!pace} onClick={() => pace && act({ type: 'MARCH', pace })} data-testid="march-go">Walk the day</Button></div></div>
+        <h3>{there ? 'The next two days' : 'How hard for the next two days?'}</h3>
+        {there ? <p>They rest here. Feet and hearts are the better for it.</p> : (
+          <div className="bb-answers" role="group" aria-label="The pace">
+            {(Object.keys(PACES) as Pace[]).map(p => <button key={p} type="button" data-pick={p} aria-pressed={pace === p} onClick={() => setPace(p)}><b>{PACES[p].label}</b><span>{PACES[p].does}</span></button>)}
+          </div>
+        )}
+        <details className="bb-note"><summary><span>Who is on the road</span></summary>
+          <ul className="bb-march-men">{m.companies.map((c: Own) => <li key={c.id}><FieldArmIcon arm={c.arm} size={20} /><span>{c.name}</span><b>{armMen(c.arm, c.men)}</b><small>{c.men < c.went ? `${c.went - c.men} gone home` : 'all here'}</small></li>)}</ul>
+          <p>A load of bread feeds {EATS} men for two days.</p>
+        </details>
+        {before.length > 0 && <details className="bb-note"><summary><span>The road so far</span></summary><ol className="bb-years">{before.map((x, i) => <li key={i} data-tone={x.tone}><b>{x.day ? 9 + x.day * 2 : 10}</b><span>{x.text}</span></li>)}</ol></details>}
+        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" disabled={!pace && !there} onClick={() => act({ type: 'MARCH', pace: pace ?? 'easy' })} data-testid="march-go">{there ? 'Rest' : 'Walk on'}</Button></div></div>
+      </section>
+    </div>
+  );
+}
+
+/** How it ended for the house, told once when it is known who is king. The last account at Michaelmas has the rest. */
+export function EndingPage({ state: s, close }: { state: GameState; close: () => void }) {
+  const e = endingOf(s)!;
+  const box = useDialog<HTMLElement>();
+  const l = manorsOf(s);
+  const homes = new Map<number, number>();
+  for (const c of e.companies) for (const [b, n] of c.from) { const at = s.buildings.find(x => x.id === b); if (at) homes.set(l.of[at.node], (homes.get(l.of[at.node]) ?? 0) + n); }
+  return (
+    <div className="bb-over">
+      <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="ending-title" data-testid="ending-page" data-ending={e.key}>
+        <h2 id="ending-title">{ENDINGS[e.key].name}</h2>
+        <p className="bb-leaf-when">August 1485</p>
+        <div className="bb-prose">{paragraphs(endingText(s))}</div>
+        {e.companies.length > 0 && <table className="bb-chapters"><thead><tr><th scope="col">Company</th><th scope="col">Set out</th><th scope="col">Coming home</th></tr></thead><tbody>{e.companies.map(c => <tr key={c.id}><td>{c.name}, {armName(c.arm)}</td><td>{c.went}</td><td><b>{c.men}</b></td></tr>)}</tbody></table>}
+        <p>{e.companies.some(c => c.men) ? 'They will be home early in September. ' : ''}The books are made up at Michaelmas, and the last account with them.</p>
+        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" onClick={close} data-testid="ending-close">Back to the dale</Button></div></div>
       </section>
     </div>
   );

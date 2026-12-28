@@ -24,20 +24,23 @@ const FieldMap = forwardRef<FieldMapHandle, {
   /** The tick with its fraction. */
   clock: () => number;
   still: boolean;
-  /** Pixels of it covered along its top and its foot, as things stand. */
-  covered: () => { top: number; foot: number; right: number };
+  /** Pixels of it covered along each edge, as things stand. */
+  covered: () => { top: number; foot: number; left: number; right: number };
+  /** A place to keep a mark over, in tenths of a pace. */
+  marker: { x: number; y: number } | null;
   onTap: (at: { x: number; y: number }, hit: Company | null, more: boolean) => void;
   /** What the mark or the pointer is over. */
   onHover: (hit: Company | null) => void;
-}>(function FieldMap({ field, shown, clock, still, covered, onTap, onHover }, handle) {
+}>(function FieldMap({ field, shown, marker, clock, still, covered, onTap, onHover }, handle) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cross = useRef<HTMLDivElement>(null);
+  const spot = useRef<HTMLDivElement>(null);
   const picture = useRef<FieldPicture | null>(null);
   const cam = useRef<Cam>({ x: 0, y: 0, z: 2, set: false });
   const keyed = useRef(false);
   const trip = useRef<{ x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; at: number } | null>(null);
-  const live = useRef({ field, shown, clock, still, covered, onTap, onHover });
-  live.current = { field, shown, clock, still, covered, onTap, onHover };
+  const live = useRef({ field, shown, marker, clock, still, covered, onTap, onHover });
+  live.current = { field, shown, marker, clock, still, covered, onTap, onHover };
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean; pinch: number; mx: number; my: number } | null>(null);
   const over = useRef<number | null>(null);
@@ -46,14 +49,14 @@ const FieldMap = forwardRef<FieldMapHandle, {
   const held = (v: { x: number; y: number; z: number }) => {
     const c = canvas.current!;
     const p = picture.current!;
-    const { top, foot, right } = live.current.covered();
+    const { top, foot, left, right } = live.current.covered();
     v.z = Math.max(least(), Math.min(NEAREST, v.z));
     // The ground may be brought out from under whatever lies over it, and where there is less of it than of the screen it stands in the middle.
     const line = (at: number, size: number, room: number, before: number, after: number) => (size * v.z <= room - before - after ? (size - (room + before - after) / v.z) / 2 : Math.max(-before / v.z, Math.min(size - (room - after) / v.z, at)));
-    v.x = line(v.x, p.w, c.clientWidth, 0, right);
+    v.x = line(v.x, p.w, c.clientWidth, left, right);
     v.y = line(v.y, p.h, c.clientHeight, top, foot);
   };
-  const middle = (): [number, number] => { const c = canvas.current!; const { top, foot, right } = live.current.covered(); return [(c.clientWidth - right) / 2, (c.clientHeight + top - foot) / 2]; };
+  const middle = (): [number, number] => { const c = canvas.current!; const { top, foot, left, right } = live.current.covered(); return [(c.clientWidth + left - right) / 2, (c.clientHeight + top - foot) / 2]; };
   const go = (x: number, y: number, z = cam.current.z) => {
     const to = { x, y, z };
     held(to);
@@ -71,10 +74,10 @@ const FieldMap = forwardRef<FieldMapHandle, {
   const fit = (of: readonly Company[]) => {
     const c = canvas.current;
     if (!c || !of.length) return;
-    const { top, foot, right } = live.current.covered();
+    const { top, foot, left, right } = live.current.covered();
     const [xs, ys] = [of.map(x => x.x / 10), of.map(x => x.y / 10)];
     const [x0, x1, y0, y1] = [Math.min(...xs) - 30, Math.max(...xs) + 30, Math.min(...ys) - 30, Math.max(...ys) + 30];
-    const z = Math.max(least(), Math.min(4, (c.clientWidth - right) / (x1 - x0), (c.clientHeight - top - foot) / (y1 - y0)));
+    const z = Math.max(least(), Math.min(4, (c.clientWidth - left - right) / (x1 - x0), (c.clientHeight - top - foot) / (y1 - y0)));
     const [mx, my] = middle();
     go((x0 + x1) / 2 - mx / z, (y0 + y1) / 2 - my / z, z);
   };
@@ -120,6 +123,10 @@ const FieldMap = forwardRef<FieldMapHandle, {
         const on = keyed.current && document.activeElement === c;
         cross.current.style.visibility = on ? 'visible' : 'hidden';
         if (on) { const [mx, my] = middle(); cross.current.style.transform = `translate(${mx}px, ${my}px)`; hover(hitAt(mx, my, 14)); }
+      }
+      if (spot.current) {
+        spot.current.style.visibility = l.marker ? 'visible' : 'hidden';
+        if (l.marker) spot.current.style.transform = `translate(${(l.marker.x / 10 - cam.current.x) * cam.current.z}px, ${(l.marker.y / 10 - cam.current.y) * cam.current.z}px)`;
       }
       try {
         p.draw(g, l.field, cam.current, w, h, dpr, l.clock(), seconds, l.shown);
@@ -193,6 +200,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()} onPointerLeave={() => hover(null)}
         onKeyDown={key} onFocus={e => { if (e.currentTarget.matches(':focus-visible')) keyed.current = true; }}
       />
+      <div ref={spot} className="bb-field-spot" data-testid="field-spot" aria-hidden="true" />
       <div ref={cross} className="bb-cross" aria-hidden="true" />
     </>
   );

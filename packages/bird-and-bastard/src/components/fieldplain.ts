@@ -1,5 +1,6 @@
 /** The field drawn plainly, as a plan: what the picture falls back on, and the small chart of the brief. */
 import { CELL, FIELDS, groundAt, heightAt, type Ground } from '../sim/fields';
+import { footprint as covers } from '../sim/battle';
 import type { Company, Field, FieldId } from '../sim/types';
 
 /** What the screen has the picture mark. */
@@ -22,7 +23,7 @@ export interface FieldPicture {
 const TURF: Record<Ground, string> = { open: '#8a9a5b', marsh: '#5f7d6a', wood: '#3f5a35', hedge: '#4c6238', water: '#5b86a3', ford: '#8fb0bb' };
 export const SIDE_INK = (f: Field, c: Company) => (c.party === 0 ? '#2f6fd0' : f.parties[c.party].side === f.parties[0].side ? '#5fa7a0' : f.parties[c.party].side === -1 ? '#d8cfb8' : '#b8392c');
 const TURN = Array.from({ length: 16 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]);
-export const footprint = (c: Company) => ({ wide: Math.max(6, c.files * 1.2), deep: Math.max(4, Math.ceil(c.men / Math.max(1, c.files)) * 1.4) });
+const footprint = (c: Company) => { const { across, deep } = covers(c); return { wide: across / 10, deep: deep / 10 }; };
 
 let sheets: Partial<Record<FieldId, HTMLCanvasElement>> = {};
 /** The ground, a pixel to a pace. */

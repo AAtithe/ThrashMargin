@@ -1130,6 +1130,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 /* ---------- The field (FieldScreen.tsx) ---------- */
 .bb-field { background: #26301c; }
 .bb-field .bb-bar h1 { flex: 0 1 auto; }
+.bb-field .bb-when { font-variant-numeric: lining-nums tabular-nums; }
 .bb-field-count { margin: 0 auto 0 0; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
 .bb-field-ground { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .bb-field-ground .bb-dale { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1169,7 +1170,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-company-bar > i > i { display: block; height: 100%; transform-origin: 0 50%; background: #7fb36b; transition: transform 0.3s linear; }
 .bb-company-bar[data-wind] > i > i { background: #7fb0d4; }
 .bb-company-bar[data-low] > i > i { background: #ec7a62; }
-.bb-company-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-company-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.3em; line-height: 1.15; }
 .bb-company[data-bad] .bb-company-doing { color: var(--news-bad); font-weight: 700; }
 
 .bb-brief { width: 900px; }
@@ -1250,13 +1251,19 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-closing-heads li > span:last-child { grid-column: 1 / -1; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
-  .bb-company { grid-template-columns: 1fr 1fr; width: 190px; gap: 1px 8px; padding: 3px 8px; }
+  .bb-field-foot { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .bb-field-foot > .bb-field-strip { order: -1; margin: 0; }
+  .bb-field-orders { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 4px; }
+  .bb-field-orders .kit-btn { padding: 0 8px; }
+  .bb-field-handed { max-width: 210px; flex-wrap: wrap; }
+  .bb-field-ground .bb-field-zoom { display: flex; }
+  .bb-company { grid-template-columns: 1fr 1fr; width: 168px; gap: 2px 8px; padding: 4px 8px 5px; }
   .bb-company-top, .bb-company-doing { grid-column: 1 / -1; }
-  .bb-company-men em, .bb-company-bar small { display: none; }
-  .bb-company-men { grid-column: 1 / -1; display: none; }
+  .bb-company-bar small, .bb-company-men { display: none; }
   .bb-company-bar { grid-template-columns: 1fr; }
-  .bb-field-hint { left: auto; right: 64px; max-width: 44%; }
-  .bb-field-said { width: 42%; top: 6px; }
+  .bb-field-hint { max-width: calc(100% - 160px); }
+  .bb-field-said { width: 42%; top: 44px; }
+  .bb-field-offer, .bb-field-lesson { width: 262px; max-height: calc(100dvh - 66px); overflow-y: auto; }
 }
 @media print {
   body * { visibility: hidden; }
@@ -1266,4 +1273,23 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-closing-over { position: static; display: block; background: none; padding: 0; overflow: visible; animation: none; }
   .bb-closing { width: auto; box-shadow: none; padding: 0; animation: none; --paper: #ffffff; }
   .bb-closing .bb-leaf-foot { display: none; }
+}
+.bb-field-hours { position: absolute; right: calc(60px + var(--sr)); top: 104px; list-style: none; margin: 0; padding: 6px 12px; border: 1px solid var(--oak-edge); border-radius: 5px; line-height: 1.35; font-variant-numeric: lining-nums tabular-nums; pointer-events: none; z-index: 2; }
+.bb-field-hours b { color: var(--oak-brass); }
+.bb-muster-list h3 { margin-top: 12px; }
+.bb-muster-list li > p { margin: 0 0 4px; color: var(--paper-soft); line-height: 1.3; }
+.bb-muster-all [data-tone="bad"] { color: var(--bad-ink); font-weight: 700; }
+.bb-reckoned td:first-child { white-space: normal; }
+@media (max-width: 900px), (max-height: 480px) {
+  .bb-field-hours { display: none; }
+}
+.bb-field-spot { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border: 3px solid var(--mark); border-radius: 50%; box-shadow: 0 0 0 2px rgba(20, 14, 6, 0.65), inset 0 0 0 2px rgba(20, 14, 6, 0.65); pointer-events: none; visibility: hidden; }
+.bb-field-offer, .bb-field-lesson { position: absolute; z-index: 60; left: calc(10px + var(--sl)); top: calc(110px + var(--st)); width: min(350px, calc(100vw - 84px)); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 12px 16px 14px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45); }
+.bb-field-offer h2, .bb-field-lesson h2 { font-family: var(--fell); font-weight: 400; font-size: 1.5rem; line-height: 1.1; margin: 0; color: var(--title); }
+.bb-field-offer p, .bb-field-lesson p { margin: 5px 0 9px; line-height: 1.34; }
+.bb-field-lesson .bb-lines { margin: 5px 0 9px; }
+.bb-field-lesson .bb-levy-acts .kit-btn, .bb-field-offer .kit-btn { min-height: 40px; }
+@media (max-width: 900px), (max-height: 480px) {
+  .bb-field-offer, .bb-field-lesson { top: calc(58px + var(--st)); left: calc(8px + var(--sl)); padding: 9px 12px 10px; }
+  .bb-field:has(.bb-field-lesson) .bb-field-hint, .bb-field:has(.bb-field-offer) .bb-field-hint, .bb-field:has(.bb-field-lesson) .bb-field-said { display: none; }
 }
