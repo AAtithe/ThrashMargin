@@ -136,11 +136,15 @@ function tenures(s: GameState): GameState {
   // A word given holds until 1370, and no longer.
   if (s.terms.rent === 'low' && !s.saga!.marks.rents) order({ type: 'TERMS', wage: s.terms.wage, rent: 'custom' });
   const homes = s.buildings.filter(b => b.kind === 'cottage' && b.homes > 0);
-  if (free > -1 && held('customary') * 100 < h * most) { const b = homes.filter(x => x.tenure === 'cottar' && x.adults > x.homes).sort((p, q) => q.adults - q.homes - p.adults + p.homes || p.id - q.id)[0]; if (b) order({ type: 'TENURE', id: b.id, tenure: 'customary' }); }
+  // A dale this small, with nobody idle, wants hands before it wants silver: what is let for rent goes back to the lord's work.
+  if (h < THIN && free < 1 && held('customary') > 0) { const b = homes.filter(x => x.tenure === 'customary' && x.heart > 60).sort((p, q) => q.homes - p.homes || p.id - q.id)[0]; if (b) order({ type: 'TENURE', id: b.id, tenure: 'cottar' }); }
+  else if (free > (h < THIN ? 1 : -1) && held('customary') * 100 < h * most) { const b = homes.filter(x => x.tenure === 'cottar' && x.adults > x.homes).sort((p, q) => q.adults - q.homes - p.adults + p.homes || p.id - q.id)[0]; if (b) order({ type: 'TENURE', id: b.id, tenure: 'customary' }); }
   for (const [t, n] of [['husbandman', 10], ['customary', most + 6]] as const) if (held(t) * 100 > h * n) { const b = homes.filter(x => x.tenure === t && x.heart > 60).sort((p, q) => q.homes - p.homes || p.id - q.id)[0]; if (b) order({ type: 'TENURE', id: b.id, tenure: 'cottar' }); }
   return s;
 }
 const TENANTS = 34;
+/** Households under which a dale has not the hands to live on rents. */
+const THIN = 24;
 /** Paths. Where every hand is wanted and too many of them are walking, a flag that does nothing but hand a load from one quiet path to the next is taken up. */
 function tidy(s: GameState): GameState {
   if (s.tick % 200 || totalHands(s) > busyHands(s) || s.roads.filter(r => r.c).length * 100 < totalHands(s) * 40) return s;

@@ -215,7 +215,7 @@ const people = (want: Last['want'], least: number): Last => ({
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
-  people({ gentle: 17, fair: 18, hard: 19 }, 60),
+  people({ gentle: 16, fair: 17, hard: 18 }, 60),
   {
     want: PONSONBY, at: s => (s.holds?.includes(promised(s)) ? PONSONBY[s.setup.difficulty] : Math.min(PONSONBY[s.setup.difficulty] - 1, s.silver + mark(s, 'paid'))), held: (n, w) => n * 2 >= w,
     text: (w, y) => `Buy Ponsonby before Lady Day, ${y}, for ${money(w)} in all`,
@@ -238,7 +238,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 150, fair: 180, hard: 215 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 135, fair: 175, hard: 215 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },
