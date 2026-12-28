@@ -1,0 +1,114 @@
+/** Scripted players of a field, for the ladder and the harness. Each knows one thing, but the last, who knows them all. */
+import { arrows, copyField, fight, giveOrder, newField, orderRefusal, outcome, type Host } from '../src/sim/battle';
+import { bearing, closest, flank as goRound, foesOf, isFoot, near, prey } from '../src/sim/captain';
+import { FILE } from '../src/sim/fieldbody';
+import { FIELDS } from '../src/sim/fields';
+import { shoots, up } from '../src/sim/fieldfight';
+import type { Arm, Company, CompanyOrder, Field, FieldId, Own } from '../src/sim/types';
+
+export const IDS: FieldId[] = ['millom', 'solway', 'bosworth'];
+export const HARD = ['gentle', 'fair', 'hard'] as const;
+export type PlanName = 'none' | 'rush' | 'hold' | 'bows' | 'flank' | 'reserve' | 'sound' | 'handed' | 'king';
+export const PLANS: PlanName[] = ['none', 'rush', 'hold', 'bows', 'flank', 'reserve', 'sound', 'handed'];
+const NAMES = ['Boot', 'Eskdale Green', 'Birker', 'Ulpha', 'Wasdale', 'Miterdale'];
+/** What a dale of that year might send: a little different by seed. */
+export function hostOf(id: FieldId, seed: number, difficulty: Host['difficulty'], more: Partial<Host> = {}): Host {
+  const v = (n: number, k: number) => Math.abs(Math.imul(seed + 11 * k, 2654435761) >> 8) % n;
+  const arms: (Arm | 'arms')[] = id === 'millom' ? ['bill', 'bow', 'bill', ...(v(2, 1) ? ['horse' as const] : [])] : id === 'solway' ? ['bill', 'bow', 'bill', 'horse'] : ['bill', 'bow', 'bill', 'arms', ...(v(2, 1) ? ['horse' as const] : [])];
+  const own: Own[] = arms.map((arm, i) => {
+    const men = (arm === 'horse' ? 14 : arm === 'arms' ? 14 : arm === 'bow' ? 24 : 24) + v(9, i + 2);
+    return { id: i + 1, name: NAMES[i], manor: 0, arm, men, went: men, from: [], fed: 0, forge: 0, gate: 0 };
+  });
+  return { own, seed: Math.imul(seed + 1, 7919), difficulty, practice: 60, open: false, trust: 50, wind: 90, heart: 70, late: false, ...more };
+}
+const tell = (f: Field, c: Company, order: CompanyOrder): void => { const o = { do: 'company' as const, id: c.id, order }; if (JSON.stringify(c.order) !== JSON.stringify(order) && !orderRefusal(f, o)) giveOrder(f, o); };
+const go = (f: Field, c: Company, x: number, y: number, slack = 70): void => { if (near(c, { x, y }) > slack) tell(f, c, { do: 'go', x: Math.round(x), y: Math.round(y) }); else tell(f, c, { do: 'hold' }); };
+/** A line about a place, facing right, `ahead` of it. */
+const line = (f: Field, all: Company[], x: number, y: number): void => { const w = all.map(c => c.files * FILE[c.arm] + 60); let s = y - w.reduce((n, k) => n + k, 0) / 2; all.forEach((c, i) => { if (c.state !== 'fight') go(f, c, x, s + w[i] / 2); s += w[i]; }); };
+
+type Turn = (f: Field, mine: Company[], foes: Company[]) => void;
+const attack = (f: Field, c: Company, foes: Company[]): void => { if (c.state === 'fight') return; const o = closest(c, foes); if (o) tell(f, c, { do: 'charge', foe: o.id }); };
+const forHenry = (f: Field): void => { if (f.id === 'bosworth' && !orderRefusal(f, { do: 'cause', side: 0 })) giveOrder(f, { do: 'cause', side: 0 }); };
+const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
+  none() {},
+  rush(f, mine, foes) { forHenry(f); mine.forEach(c => attack(f, c, foes)); },
+  hold(f, mine) {
+    forHenry(f);
+    if (f.id === 'millom') line(f, mine, ...FIELDS.millom.posts.hill);
+    if (f.id === 'solway') line(f, mine, 2700, 2000);
+  },
+  bows(f, mine, foes) {
+    forHenry(f);
+    const bows = mine.filter(shoots);
+    const rest = mine.filter(c => !shoots(c));
+    bows.forEach(c => { const o = closest(c, foes); if (o && c.state !== 'loose') tell(f, c, { do: 'at', foe: o.id }); });
+    const spent = !bows.length || bows.every(c => c.shafts < 12) || foes.some(o => bows.some(c => near(c, o) < 300));
+    if (spent) return rest.forEach(c => attack(f, c, foes));
+    const b = bows[0];
+    rest.forEach((c, i) => go(f, c, b.x + (f.id === 'bosworth' ? 0 : -260), b.y + (i - 1) * 260 + (f.id === 'bosworth' ? 260 : 0), 160));
+  },
+  flank(f, mine, foes) {
+    forHenry(f);
+    const foot = mine.filter(isFoot);
+    mine.forEach(c => { if (c.state === 'fight') return; const o = closest(c, foes); if (!o) return; if (c === foot[0]) attack(f, c, foes); else if (shoots(c)) tell(f, c, { do: 'at', foe: o.id }); else goRound(f, c, foes.find(x => x.state === 'fight' && near(c, x) < 1500) ?? o); });
+  },
+  reserve(f, mine, foes) {
+    forHenry(f);
+    const back = mine.filter(c => !shoots(c)).slice(-1)[0];
+    const rest = mine.filter(c => c !== back);
+    if (f.id === 'millom') line(f, rest, ...FIELDS.millom.posts.hill); else rest.forEach(c => attack(f, c, foes));
+    if (!back || back.state === 'fight') return;
+    const pressed = rest.find(c => c.state === 'fight' && (c.heart < 50 || c.turned));
+    if (pressed || !rest.length) attack(f, back, foes); else { const lead = closest(back, rest)!; if (near(back, lead) > 500) tell(f, back, { do: 'go', x: lead.x, y: lead.y }); else tell(f, back, { do: 'reserve' }); }
+  },
+  sound(f, mine, foes) {
+    const foot = mine.filter(isFoot);
+    const bows = mine.filter(shoots);
+    const horse = mine.filter(c => c.arm === 'horse');
+    const held = foes.filter(o => o.state === 'fight');
+    const round = (c: Company, reach: number) => { const o = held.filter(x => near(c, x) < reach).sort((a, b) => a.heart - b.heart)[0]; if (o) { if (bearing(o, c) >= 4) tell(f, c, { do: 'charge', foe: o.id }); else goRound(f, c, o); } return !!o; };
+    if (f.id === 'bosworth') {
+      if (!f.marks.charge) return;
+      forHenry(f);
+      const king = foes.find(o => o.name === 'The king and his riders');
+      for (const c of mine) if (c.state !== 'fight') { if (shoots(c)) { const o = king ?? closest(c, foes); if (o && c.shafts) tell(f, c, near(c, o) < 1200 ? { do: 'hold' } : { do: 'at', foe: o.id }); } else if (king) tell(f, c, { do: 'charge', foe: king.id }); }
+      return;
+    }
+    const last = foot.length > 2 ? foot[foot.length - 1] : null;
+    if (f.id === 'millom') {
+      const [x, y] = FIELDS.millom.posts.hill;
+      const front = foot.filter(c => c !== last);
+      const close = foes.filter(o => !shoots(o)).some(o => near(o, { x, y }) < 800);
+      line(f, bows, close ? x - 230 : x + 230, y);
+      const beaten = !foes.some(isFoot);
+      if (beaten) return mine.forEach(c => { if (!shoots(c)) attack(f, c, foes); });
+      for (const c of front) if (c.state !== 'fight' && round(c, 550)) front.splice(front.indexOf(c), 1);
+      line(f, front, x, y);
+      if (last && last.state !== 'fight' && !(front.some(c => c.state === 'fight' && c.heart < 55) && round(last, 900))) go(f, last, x - 260, y);
+      horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 && held.length ? prey(f, c, 1500) : null; if (p) goRound(f, c, p); else go(f, c, x - 300, y + 420); });
+      return;
+    }
+    const [bx, by] = FIELDS.solway.posts.beyond;
+    const over = mine.filter(c => c.x > 3560);
+    const met = f.companies.some(c => f.parties[c.party].key === 'hudleston' && c.state === 'fight');
+    if (!f.marks.away && over.length < mine.length && !(met && over.length * 3 >= mine.length * 2) && !over.some(c => foes.some(o => near(c, o) < 600))) return mine.forEach((c, i) => go(f, c, bx - Math.floor(i / 2) * 260, by + (i % 2) * 330));
+    f.marks.away = 1;
+    bows.forEach(c => { const o = closest(c, foes); if (o && c.shafts && c.state !== 'loose') tell(f, c, { do: 'at', foe: o.id }); });
+    foot.forEach(c => { if (c.state !== 'fight' && !round(c, 1500)) { const o = closest(c, foes); if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
+    horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 ? prey(f, c, 2000) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
+  },
+  /** For Richard, against whoever is nearest. */
+  king(f, mine, foes) { if (!orderRefusal(f, { do: 'cause', side: 1 })) giveOrder(f, { do: 'cause', side: 1 }); if (f.marks.charge) mine.forEach(c => attack(f, c, foes)); },
+};
+export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field) => void): Field {
+  const f = newField(id, h);
+  if (plan === 'handed') f.handed = true;
+  while (f.won === null) {
+    if (plan !== 'handed' && f.tick % 30 === 0) { const mine = f.companies.filter(c => c.party === 0 && up(c)); if (mine.length) { TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === 1)); } }
+    fight(f, 1);
+    each?.(f);
+    if (f.tick > 8000) throw new Error(`${id} ${plan} does not end`);
+  }
+  return f;
+}
+export { arrows, copyField, foesOf, outcome };
