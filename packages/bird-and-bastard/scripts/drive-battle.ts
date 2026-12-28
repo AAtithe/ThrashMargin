@@ -10,7 +10,7 @@ import { bodyAt, dry, gap, straight } from '../src/sim/fieldbody';
 import { up } from '../src/sim/fieldfight';
 import { FIELDS, SQUARE, START, groundAt, heightAt, others } from '../src/sim/fields';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder } from '../src/sim/types';
-import { HARD, IDS, PLANS, hostOf, playField, type PlanName } from './field-plans';
+import { HARD, IDS, PLANS, busy, hostOf, playField, type PlanName } from './field-plans';
 
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
@@ -25,7 +25,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
   section('the field: the three grounds', () => {
     for (const id of IDS) {
       const p = FIELDS[id];
-      check(p.ground.length === p.w * p.h && p.height.length === p.w * p.h && /^[.mwhf~]+$/.test(p.ground) && /^\d+$/.test(p.height), `${id}: a letter and a figure for every square`);
+      check(p.ground.length === p.w * p.h && p.height.length === p.w * p.h && /^[.mwhfs~]+$/.test(p.ground) && /^\d+$/.test(p.height), `${id}: a letter and a figure for every square`);
       check(p.wet === p.ground.includes('~') && p.limit < TICKS_MOST, `${id}: says whether it is wet, and ends in time`);
       for (const [k, [x, y]] of Object.entries(p.posts)) check(dry(p, x, y) && groundAt(p, x, y) !== 'marsh', `${id}: ${k} can be stood on`);
       for (const t of [p.title, p.where, p.brief, p.note]) check(t.length > 5 && !/[—–]/.test(t), `${id}: its words`);
@@ -57,16 +57,17 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
     });
   };
   section('the field: played from end to end', () => {
-    const slow: number[] = [];
-    let strides = 0; let lost = 0; let pairs = 0; let within = 0;
+    let strides = 0; let lost = 0; let pairs = 0; let within = 0; let spells = 0; let fidgets = 0;
     let k = 0;
-    for (const id of IDS) for (const plan of [...PLANS, 'king' as const]) for (let i = 0; i < (deep ? 12 : 1); i++) {
+    for (const id of IDS) for (const plan of [...PLANS, 'king' as const, 'turn' as const, 'nobody' as const]) for (let i = 0; i < (deep ? 12 : 1); i++) {
       if (deep ? k++ % parts !== part - 1 : ++k % 3) continue;
       const at = `${id} ${plan} ${i}`;
       const h = hostOf(id, i + k, HARD[k % 3], { open: k % 2 === 0, trust: (k * 13) % 100, late: k % 5 === 0, practice: (k * 17) % 100 });
       let was: Field | null = null;
       const from = new Map<number, [number, number, number, number, number]>();
       let still = 0;
+      const state = new Map<number, string>();
+      const turns = new Map<number, number>();
       const end = playField(id, h, plan, f => {
         if (f.tick % 19 < 2) sane(f, was, at);
         was = f.tick % 19 === 0 ? copyField(f) : null;
@@ -78,6 +79,9 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
           a[4] += Math.abs(c.x - a[2]) + Math.abs(c.y - a[3]); a[2] = c.x; a[3] = c.y;
           if ((f.tick + c.id) % 80 === 0) { strides++; if (a[4] > 40 && (Math.abs(c.x - a[0]) + Math.abs(c.y - a[1])) * 2 < a[4]) lost++; from.set(c.id, [c.x, c.y, c.x, c.y, 0]); }
         }
+        // Nobody is one thing and then another every moment.
+        for (const c of f.companies) { if (state.has(c.id) && state.get(c.id) !== c.state) turns.set(c.id, (turns.get(c.id) ?? 0) + 1); state.set(c.id, c.state); }
+        if (f.tick % 100 === 0) { for (const n of turns.values()) { spells++; if (n > 5) fidgets++; check(n <= 10, `${at}: no company changes its mind more than once a second`); } turns.clear(); }
         if (f.tick % 50 === 0) {
           const B = f.companies.map(c => bodyAt(c));
           f.companies.forEach((a, x) => { for (let y = 0; y < x; y++) if (up(a) && up(f.companies[y])) { pairs++; if (gap(B[x], B[y]) < -20) within++; } });
@@ -95,16 +99,17 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       check(end.companies.every((c, j) => c.began === newField(id, h).companies[j].began), `${at}: nobody was conjured up`);
       if (id !== 'bosworth' || plan !== 'none') check(end.marks.struck === 0 || end.marks.struck <= o.came, `${at}: who struck is counted once`);
     }
-    // Counted in the processor's time and not the clock's, for the machine has other things to do.
-    let p99 = 1e9;
-    for (let i = 0; i < 3 && p99 >= 2; i++) {
+    // The same battle three times, and each tick at its quickest: a busy machine is not quick or slow at the same tick every time, and the work is.
+    const best: number[] = [];
+    for (let i = 0; i < 3; i++) {
       const f = newField('bosworth', hostOf('bosworth', 3, 'fair'));
-      slow.length = 0;
-      while (f.won === null) { const t = process.cpuUsage(); fight(f, 1); const u = process.cpuUsage(t); slow.push((u.user + u.system) / 1000); }
-      slow.sort((a, b) => a - b);
-      p99 = slow[Math.floor(slow.length * 0.99)];
+      for (let k = 0; f.won === null; k++) { const t = process.hrtime.bigint(); fight(f, 1); const ms = Number(process.hrtime.bigint() - t) / 1e6; best[k] = i ? Math.min(best[k], ms) : ms; }
+      check(f.companies.length >= 24, 'and there are 24 companies on it, or more');
     }
-    check(p99 < 2, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)})`);
+    best.sort((x, y) => x - y);
+    const p99 = best[Math.floor(best.length * 0.99)];
+    check(p99 < 2, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)}, and ${best[best.length >> 1].toFixed(2)} at the middle)`);
+    check(fidgets * 100 <= spells, `a company keeps to what it is doing (${fidgets} of ${spells} spells of ten seconds had more than five changes)`);
     check(within * 50 <= pairs, `companies do not stand in one another (${within} of ${pairs} pairs)`);
     check(lost * 100 <= strides * 3, `companies that walk get somewhere (${lost} of ${strides} did not)`);
   });
@@ -201,6 +206,12 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       if (m.norfolk) { both++; if (m.norfolk < m.charge) norfolkFirst++; }
     }
     if (deep && parts === 1) check(norfolkFirst > 0 && norfolkFirst < both, `Norfolk falls before the king rides, or after (${norfolkFirst} of ${both})`);
+    // There is something to do there, from the first minute to the last.
+    for (let i = 0; i < (deep ? 24 : 2); i++) {
+      const r = busy('bosworth', hostOf('bosworth', 900 + i, HARD[i % 3]), 'sound');
+      check(r.share >= 60 && r.idle < 600, `yours are in it, and nobody waits a minute with nothing to answer (${r.share}% engaged, ${Math.round(r.idle / 10)}s at the longest)`);
+      check(r.f.marks.tried > 0, 'the king’s watch tries them before they have said whose they are');
+    }
     for (let i = 0; i < (deep ? 120 : 7); i++) kings[playField('bosworth', { ...hostOf('bosworth', 700 + i, 'fair', { open: true, trust: 40 }), ...(i % 3 === 2 ? { own: [] } : {}) }, i % 3 === 2 ? 'none' : 'king').won as 0 | 1]++;
     check(kings[0] > 0 && kings[1] > 0, `with the crown in play either may fall (${kings[0]} and ${kings[1]})`);
     // What is said of Sir William is so.
