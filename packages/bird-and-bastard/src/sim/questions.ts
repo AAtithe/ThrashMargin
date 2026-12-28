@@ -263,7 +263,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && !!partyFor(s, 'millom', true), title: plain('A rising near Millom'),
+    id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!partyFor(s, 'millom', true), title: plain('A rising near Millom'),
     text: s => `Men are up near Millom: Roland Kirkby, and two Penningtons with him. Sir John Hudleston means to have them down again before anybody gives it a name. ${alive(s, 1) ? 'He has not asked Pennington. ' : ''}He writes that yours are the nearest men he would trust, and that he would like them this week.`,
     choices: s => [
       lead(s, 'millom', [`the king thinks ${SMALL_BRINGS.millom.lord} better of you`, `Hudleston ${SMALL_BRINGS.millom.house}`, ...(alive(s, 1) ? [`Pennington ${-SMALL_BRINGS.millom.other} the worse`] : [])]),
@@ -298,7 +298,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && !!partyFor(s, 'solway', true), title: plain('Over the Solway'),
+    id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!partyFor(s, 'solway', true), title: plain('Over the Solway'),
     text: plain('Gloucester’s men are to be over the Solway this week, to burn Dumfries. Hudleston goes with them, and asks you to go beside him. The way there is across a mile of wet sand, between two tides, behind a guide. The way back is the same, supposing that nobody is standing on it.'),
     choices: s => [
       lead(s, 'solway', [`Gloucester thinks ${SMALL_BRINGS.solway.lord} better of you`, `Hudleston ${SMALL_BRINGS.solway.house}`]),
@@ -335,7 +335,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'ready', chapter: 8, at: on(1485, 0, 580), title: plain('At an hour’s warning'),
+    id: 'ready', chapter: 8, at: on(1485, 0, 580), when: s => s.tick < OUT - 80, title: plain('At an hour’s warning'),
     text: plain('A proclamation has been read against one Henry Tydder, who is said to be a bastard on both sides and to have sold himself to the French. Every man is to be ready for the king at an hour’s warning. It is June, and the hay is down.'),
     choices: () => [
       { id: 'ready', label: 'Keep them ready', does: `Every heart falls 4. Whoever is called out this summer has ${READY_MILES} miles behind him on the first morning. The king thinks 2 better of you.`, act: d => { hearts(d, -4); mark(d, 'ready', 1); pleased(d, 'crown', 2, 'Your men were ready at an hour’s warning', yearOf(d.tick)); tell(d, 'The men of Eskdale are ready at an hour’s warning, and say so every hour.'); } },

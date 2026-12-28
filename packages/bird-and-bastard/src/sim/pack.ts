@@ -95,17 +95,30 @@ const SHORT = {
 const LONG = Object.fromEntries(Object.entries(SHORT).map(([k, v]) => [v, k]));
 const heldShort = (s: Stock): Row => GOODS.flatMap((g, i) => (s[g] ? [i, s[g]] : []));
 const heldLong = (r: Row | undefined): Stock => { const s = goodsBack(undefined); for (let i = 0; r && i < r.length; i += 2) s[GOODS[r[i] as number]] = r[i + 1] as number; return s; };
-function shortBuilding(b: Building): Record<string, unknown> {
+/**
+ * The fourth, for a story that goes on to Bosworth: the third with a household's next meal and hearth as the time from now, and the stone left in the
+ * outcrops as a figure to each of those the ground was made with, in its order, `-` where one is quarried out.
+ */
+const TIMES = [SHORT.eat, SHORT.fire] as const;
+function stones(now: GameState['rocks'], was: readonly (readonly number[])[]): string | GameState['rocks'] {
+  let k = 0;
+  const out = was.map(r => (now[k]?.[0] === r[0] ? now[k++][1].toString(36) : '-'));
+  return k === now.length && now.every(r => r[1] > 0 && r[1] < 36) ? out.join('') : now;
+}
+const stonesBack = (x: string | GameState['rocks'], was: readonly (readonly number[])[]): GameState['rocks'] => (typeof x !== 'string' ? x : was.flatMap((r, i): GameState['rocks'] => (x[i] === '-' ? [] : [[r[0], parseInt(x[i], 36)]])));
+function shortBuilding(b: Building, now: number): Record<string, unknown> {
   const { stock, pile, ...rest } = b;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(thin(rest, usualBuilding()))) if (k !== 'flag' || v !== b.id - 1) out[SHORT[k as keyof Building]] = v;
+  for (const k of TIMES) if (out[k] !== undefined) out[k] = (out[k] as number) - now;
   const s = heldShort(stock);
   if (s.length) out.s = s;
   if (pile) out.p = heldShort(pile);
   return out;
 }
-function longBuilding(r: Record<string, unknown>): Building {
+function longBuilding(r: Record<string, unknown>, now: number): Building {
   const { s, p, ...rest } = r;
+  for (const k of TIMES) if (rest[k] !== undefined) rest[k] = (rest[k] as number) + now;
   const b = { ...usualBuilding(), ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [LONG[k], v])), stock: heldLong(s as Row), pile: p ? heldLong(p as Row) : null } as unknown as Building;
   if (b.flag === undefined) b.flag = b.id - 1;
   return b;
@@ -127,8 +140,8 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
   });
   const book = (b: GameState['book']) => GOODS.map(g => { const l = b[g]; return l.open || l.made || l.in || l.used || l.sold ? [l.open, l.made, l.in, l.used, l.sold] : 0; });
   return {
-    ...s, packed: 3, flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
-    buildings: s.buildings.map(shortBuilding),
+    ...s, packed: 4, rocks: stones(s.rocks, m.rocks), flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
+    buildings: s.buildings.map(b => shortBuilding(b, now)),
     walkers: s.walkers.map((w): Row => [w.id, ROLES.indexOf(w.role), w.to, w.path[0], wayOf(m, w.path), w.i, w.t0 - now, w.t1 - now, w.act ? 1 : 0]),
     accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left, ...(l.taken || l.lost || l.won ? [l.taken ?? 0, l.lost ?? 0, l.won ?? 0] : [])]) })),
     realm: s.realm && { ...s.realm, houses: s.realm.houses.map(h => ({ ...h, dale: packState(h.dale) })) },
@@ -159,7 +172,8 @@ function unpackSecond(p: Record<string, unknown>): unknown {
   const realm = p.realm as (Omit<Realm, 'houses'> & { houses: (Omit<House, 'dale'> & { dale: unknown })[] }) | null;
   return {
     ...s, flags, roads, trees: woodsBack(p.trees, m.trees), book: book(p.book as (number[] | 0)[]), since: { ...s.since, book: book(s.since.book as unknown as (number[] | 0)[]) },
-    buildings: packed === 3 ? (p.buildings as Record<string, unknown>[]).map(longBuilding) : (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
+    rocks: stonesBack(p.rocks as string | GameState['rocks'], m.rocks),
+    buildings: packed === 3 || packed === 4 ? (p.buildings as Record<string, unknown>[]).map(b => longBuilding(b, packed === 4 ? now : 0)) : (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
     walkers: (p.walkers as Row[]).map(([n, role, to, from, way, i, t0, t1, act]) => ({ id: n, role: ROLES[role as number], to, path: wayBack(m, from as number, way as string), i, t0: (t0 as number) + now, t1: (t1 as number) + now, act: act === 1 })),
     accounts: s.accounts.map(a => ({ ...a, stock: stockLines(a.stock as unknown as number[][]) })),
     realm: realm && { ...realm, houses: realm.houses.map(h => ({ ...h, dale: unpackState(h.dale) })) },
@@ -172,6 +186,6 @@ export function unpackState(raw: unknown): unknown {
   if (!p || typeof p !== 'object' || !Array.isArray(p.buildings) || !Array.isArray(p.roads) || !Array.isArray(p.accounts)) return raw;
   if (p.packed === 1) return unpackFirst(p);
   // A save damaged on its way comes back as it is, and the check on loading refuses it.
-  if (p.packed === 2 || p.packed === 3) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
+  if (p.packed === 2 || p.packed === 3 || p.packed === 4) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
   return raw;
 }
