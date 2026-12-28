@@ -147,8 +147,8 @@ export function inTheField(s: GameState): number {
 /** The favour of the great, the best first: Percy, Penrith, Lathom and the king. */
 const great = (s: GameState): number[] => [s.realm?.standing ?? 0, ...LORDS.map(k => lordOf(s, k)?.favour ?? 0)].sort((p, q) => q - p);
 
-/** Loads of arms the eighth chapter asks for: bills for forty. */
-const ARMS_WANTED = 20;
+/** Loads of arms the eighth chapter asks for: bills for a company of twenty-four. */
+const ARMS_WANTED = 12;
 const AIMS: readonly (readonly Objective[])[] = [
   [],
   [
@@ -196,8 +196,8 @@ const AIMS: readonly (readonly Objective[])[] = [
   [
     { id: 'men', text: 'Have 100 men who would answer a call', at: s => [Math.min(100, s.guard ? canCall(s) : 0), 100] },
     { id: 'arms', text: `Hold ${ARMS_WANTED} loads of arms in store`, at: s => [Math.min(ARMS_WANTED, inStore(s, 'arms')), ARMS_WANTED] },
-    { id: 'road', text: 'Hold 50 loads of food in store, for the road', at: s => [Math.min(50, foodInStore(s)), 50] },
-    { id: 'ponies', text: 'Have 12 ponies, to ride or to carry', at: s => [Math.min(12, s.ponies), 12] },
+    { id: 'road', text: 'Hold 40 loads of food in store, for the road', at: s => [Math.min(40, foodInStore(s)), 40] },
+    { id: 'ponies', text: 'Have 10 ponies, to ride or to carry', at: s => [Math.min(10, s.ponies), 10] },
   ],
 ];
 /** What an aim wants doing next, for whoever advises (advice.ts): a building, one to be raised, or an order as it stands. Null where it is only time, or trade, or people. */
@@ -233,7 +233,7 @@ const people = (want: Last['want'], least: number): Last => ({
 });
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
 /** Households the eighth chapter asks for, which are those a house needs to be called thriving in its ending (bosworth.ts). */
-export const THRIVES_AT: Last['want'] = { gentle: 100, fair: 130, hard: 155 };
+export const THRIVES_AT: Last['want'] = { gentle: 110, fair: 145, hard: 156 };
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
   people({ gentle: 16, fair: 17, hard: 18 }, 60),
@@ -259,7 +259,7 @@ const LAST: readonly Last[] = [
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 135, fair: 175, hard: 215 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 125, fair: 160, hard: 200 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },

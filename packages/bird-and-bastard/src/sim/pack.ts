@@ -124,6 +124,13 @@ function longBuilding(r: Record<string, unknown>, now: number): Building {
   return b;
 }
 
+/** Things of one kind as a table: the names of what they have, and a row to each, with null for what one of them has not. */
+function table<T extends object>(l: readonly T[]): { k: string[]; r: unknown[][] } {
+  const k = [...new Set(l.flatMap(x => Object.keys(x)))].sort();
+  return { k, r: l.map(x => k.map(q => (x as Record<string, unknown>)[q] ?? null)) };
+}
+const tableBack = <T>(t: { k: string[]; r: unknown[][] } | T[]): T[] => (Array.isArray(t) ? t : t.r.map(r => Object.fromEntries(t.k.flatMap((q, i) => (r[i] === null ? [] : [[q, r[i]]]))) as T));
+
 export function packState(s: GameState): GameState | Record<string, unknown> {
   if (!s.setup.growth && !s.realm) return s;
   const m = mapFor(s.seed, s.setup.size);
@@ -133,18 +140,19 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
   const flags = s.flags.map((f): Row => [id(f.id), f.node, ...f.goods.map(loadRow)]);
   last = 0;
   const roads = s.roads.map((r): Row => {
-    const row: Row = [id(r.id), r.a, r.b, r.path[0], wayOf(m, r.path), r.len, (r.pony ? 1 : 0) + (r.track ? 2 : 0), r.w0, r.w1];
+    const row: Row = [id(r.id), r.id - r.a, r.id - r.b, r.path[0], wayOf(m, r.path), r.len, (r.pony ? 1 : 0) + (r.track ? 2 : 0), r.w0, r.w1];
     const c = r.c;
     if (c) row.push([c.i, c.to, c.t0 - now, c.t1 - now, c.busy - now, c.stuck ? 1 : 0, c.jam, c.load ? loadRow(c.load) : 0, c.second ? loadRow(c.second) : 0]);
     return row;
   });
   const book = (b: GameState['book']) => GOODS.map(g => { const l = b[g]; return l.open || l.made || l.in || l.used || l.sold ? [l.open, l.made, l.in, l.used, l.sold] : 0; });
   return {
-    ...s, packed: 4, rocks: stones(s.rocks, m.rocks), flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
+    ...s, packed: 5, rocks: stones(s.rocks, m.rocks), flags, roads, trees: woods(s.trees, m.trees), book: book(s.book), since: { ...s.since, book: book(s.since.book) },
     buildings: s.buildings.map(b => shortBuilding(b, now)),
     walkers: s.walkers.map((w): Row => [w.id, ROLES.indexOf(w.role), w.to, w.path[0], wayOf(m, w.path), w.i, w.t0 - now, w.t1 - now, w.act ? 1 : 0]),
     accounts: s.accounts.map(a => ({ ...a, stock: a.stock.map(l => [GOODS.indexOf(l.good), l.had, l.made, l.in, l.used, l.sold, l.left, ...(l.taken || l.lost || l.won ? [l.taken ?? 0, l.lost ?? 0, l.won ?? 0] : [])]) })),
     realm: s.realm && { ...s.realm, houses: s.realm.houses.map(h => ({ ...h, dale: packState(h.dale) })) },
+    ...(s.field ? { field: { ...s.field, companies: table(s.field.companies) } } : {}),
     ...(s.war ? { war: { ...s.war, bands: s.war.bands.map(b => ({ ...b, path: [b.path[0], wayOf(m, b.path)] })) } } : {}),
   };
 }
@@ -161,9 +169,12 @@ function unpackSecond(p: Record<string, unknown>): unknown {
   last = 0;
   const roads = (p.roads as Row[]).map(([n, a, b, from, way, len, bits, w0, w1, c]) => {
     const k = c as (number | Row)[] | undefined;
+    const me = id(n as number);
+    // The fifth has a path's two flags as the step back from its own number.
+    const end = (x: Row[number]) => (packed === 5 ? me - (x as number) : x);
     const t = (i: number) => k![i] as number;
     return {
-      id: id(n as number), a, b, path: wayBack(m, from as number, way as string), len,
+      id: me, a: end(a), b: end(b), path: wayBack(m, from as number, way as string), len,
       c: k ? { i: t(0), to: t(1), t0: t(2) + now, t1: t(3) + now, busy: t(4) + now, stuck: t(5) === 1, jam: t(6), load: k[7] ? loadBack(k[7] as Row) : null, second: k[8] ? loadBack(k[8] as Row) : null } : null,
       pony: ((bits as number) & 1) > 0, track: ((bits as number) & 2) > 0, w0, w1,
     };
@@ -173,10 +184,11 @@ function unpackSecond(p: Record<string, unknown>): unknown {
   return {
     ...s, flags, roads, trees: woodsBack(p.trees, m.trees), book: book(p.book as (number[] | 0)[]), since: { ...s.since, book: book(s.since.book as unknown as (number[] | 0)[]) },
     rocks: stonesBack(p.rocks as string | GameState['rocks'], m.rocks),
-    buildings: packed === 3 || packed === 4 ? (p.buildings as Record<string, unknown>[]).map(b => longBuilding(b, packed === 4 ? now : 0)) : (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
+    buildings: packed !== 2 ? (p.buildings as Record<string, unknown>[]).map(b => longBuilding(b, (packed as number) > 3 ? now : 0)) : (p.buildings as Thin[]).map(({ s: stock, p: pile, ...b }) => ({ ...usualBuilding(), ...b, stock: goodsBack(stock), pile: pile ? goodsBack(pile) : null })),
     walkers: (p.walkers as Row[]).map(([n, role, to, from, way, i, t0, t1, act]) => ({ id: n, role: ROLES[role as number], to, path: wayBack(m, from as number, way as string), i, t0: (t0 as number) + now, t1: (t1 as number) + now, act: act === 1 })),
     accounts: s.accounts.map(a => ({ ...a, stock: stockLines(a.stock as unknown as number[][]) })),
     realm: realm && { ...realm, houses: realm.houses.map(h => ({ ...h, dale: unpackState(h.dale) })) },
+    ...(s.field ? { field: { ...s.field, companies: tableBack(s.field.companies) } } : {}),
     ...(s.war ? { war: { ...s.war, bands: s.war.bands.map(b => { const [from, way] = b.path as unknown as [number, string]; return { ...b, path: wayBack(m, from, way) }; }) } } : {}),
   };
 }
@@ -186,6 +198,6 @@ export function unpackState(raw: unknown): unknown {
   if (!p || typeof p !== 'object' || !Array.isArray(p.buildings) || !Array.isArray(p.roads) || !Array.isArray(p.accounts)) return raw;
   if (p.packed === 1) return unpackFirst(p);
   // A save damaged on its way comes back as it is, and the check on loading refuses it.
-  if (p.packed === 2 || p.packed === 3 || p.packed === 4) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
+  if (p.packed === 2 || p.packed === 3 || p.packed === 4 || p.packed === 5) try { return unpackSecond(p as unknown as Record<string, unknown>); } catch { return raw; }
   return raw;
 }
