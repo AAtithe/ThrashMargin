@@ -134,7 +134,15 @@ async function play(browser, name) {
           }
           if (!placed) return await fail(`step ${cs.step}: no tap placed the structure`);
         } else if (/^Give/.test(cs.title)) {
-          const tries = [[0.15, 0.3], [0.2, 0.15], [0.1, 0.5], [0.4, 0.1], [0.3, 0.6]];
+          // A tap that lands on one of our own structures or units selects it instead of giving an order, and
+          // the riflemen are no longer selected (on the 320px iPhone SE the base fills most of the small
+          // battlefield, so it happened on every run). Select the army again before each try, as a player would.
+          const army = page.locator('#fl-select-army');
+          if ((await army.count()) && !(await army.isDisabled().catch(() => true))) {
+            await army.tap({ timeout: 3000 }).catch(() => {});
+            await sleep(150);
+          }
+          const tries = [[0.15, 0.3], [0.2, 0.15], [0.1, 0.5], [0.4, 0.1], [0.3, 0.6], [0.85, 0.15], [0.9, 0.45], [0.7, 0.1]];
           const [fx, fy] = tries[guard % tries.length];
           const x = b.x + b.width * fx;
           const y = b.y + b.height * fy;
