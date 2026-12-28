@@ -84,7 +84,7 @@ export function outcome(f: Field): Outcome {
   const why: string[] = [];
   const side = f.parties[0].side;
   const tell = (k: string, text: (n: number) => string) => { const n = mark(f, k); if (n) why.push(text(n)); };
-  if (f.id !== 'bosworth' && f.won !== null) why.push(f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
+  if (f.id !== 'bosworth' && f.won !== null) why.push(mark(f, 'dusk') && f.won === side ? 'The light went, and there were more of yours left than of theirs.' : f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
   if (f.id === 'bosworth' && f.won !== null) {
     why.push(f.won === 0 ? (mark(f, 'joined') ? 'The king rode at Henry, and Sir William Stanley came in against him.' : 'The king rode at Henry, and did not reach him or did not beat him.') : 'Henry Tudor’s cause was lost with the men about him.');
     if (mark(f, 'cause') && side !== -1) why.push(mark(f, 'early') ? 'Yours struck before the vans had met.' : mark(f, 'charge') && mark(f, 'cause') >= mark(f, 'charge') ? 'You declared when the king had ridden.' : 'You declared before the king rode.');
@@ -97,4 +97,14 @@ export function outcome(f: Field): Outcome {
   }
   if (f.won !== null && !mark(f, 'struck')) why.push('None of yours struck a blow.');
   return { won: f.won, companies, came, dead, why };
+}
+
+/** What your captain will do if the field is handed over, in a sentence for the screen that asks. */
+export function captainWill(f: Field): string {
+  if (f.id === 'millom') return 'He will take the hill with bowmen in front, keep somebody back if there are enough of you, and come down when theirs are broken.';
+  if (f.id === 'solway') return 'He will cross by the upper ford in a body and come down on the flank of whoever holds the lower.';
+  const side = f.parties[0].side;
+  if (side === 1) return 'He will go against Henry’s men, wherever they are nearest.';
+  if (mark(f, 'cause') && side === -1) return 'You have declared for nobody, and he will not strike.';
+  return `He will stand beside the way the king must take, and strike at him when he rides.${mark(f, 'cause') ? '' : ' That is to declare for Henry Tudor.'}`;
 }

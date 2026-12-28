@@ -108,7 +108,7 @@ export const START: Record<FieldId, { x: number; y: number; face: number }> = {
   bosworth: { x: 5650, y: 4350, face: 12 },
 };
 /** How many of them there are at the two smaller fields, in hundredths, and what is added to their hearts. */
-const HARDER = { millom: { gentle: 97, fair: 105, hard: 113 }, solway: { gentle: 86, fair: 98, hard: 106 } };
+const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 82, fair: 95, hard: 104 } };
 const STOUT = { gentle: -5, fair: 0, hard: 3 };
 
 /** Everybody but you. The enemy at the two smaller fields is as many as your coming would draw: more of you bring more of them, but not as many more. */

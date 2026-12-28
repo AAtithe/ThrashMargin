@@ -81,7 +81,7 @@ export function captainDown(f: Field, party: number): void {
   if (!p.captain?.alive) return;
   p.captain.alive = false;
   const his = f.companies.find(c => c.id === p.captain!.company)!;
-  say(f, party ? `${cap(p.captain.name)} is down.` : `${cap(p.captain.name)} is hurt, and is carried off the field.`, toneOf(f, his, true));
+  if (!crowned(f, his)) say(f, party ? `${cap(p.captain.name)} is down.` : `${cap(p.captain.name)} is hurt, and is carried off the field.`, toneOf(f, his, true));
   for (const c of f.companies) if (c.party === party && up(c)) hearten(c, spared(f, c) ? 0 : -14);
 }
 export const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -131,13 +131,14 @@ export function volley(f: Field, a: Company, b: Company, far: number): void {
   fell(f, b, down);
   if (up(b)) hearten(b, gun ? -3 : -1);
 }
+/** The company of one of the two who are at odds for the crown: what becomes of it is told by the hours. */
+const crowned = (f: Field, c: Company): boolean => { const p = f.parties[c.party]; return f.id === 'bosworth' && (p.key === 'king' || p.key === 'henry') && p.captain?.company === c.id; };
 /** They have had enough. */
 export function breakUp(f: Field, c: Company, why: string, quiet = false): void {
   if (!up(c)) return;
   if (spared(f, c)) { c.heart = Math.max(c.heart, 34); return; }
-  const p = f.parties[c.party];
   // The two who are at odds for the crown do not live through the breaking of their own men.
-  if (f.id === 'bosworth' && (p.key === 'king' || p.key === 'henry') && p.captain?.company === c.id) captainDown(f, c.party);
+  if (crowned(f, c)) { captainDown(f, c.party); quiet = true; }
   c.state = 'rout';
   c.since = f.tick;
   c.foe = -1;
@@ -155,7 +156,11 @@ export function breakUp(f: Field, c: Company, why: string, quiet = false): void 
 /** What a company has against it as it stands: said when it breaks. */
 function cause(f: Field, c: Company, foes: Company[]): string {
   const by = f.companies.find(o => o.id === c.foe);
-  if (c.turned && foes.length) return `${foes.length > 1 ? 'taken in front and flank at once' : 'taken in the flank'}`;
+  const B = bodyAt(c);
+  const beside = foes.find(o => sideOn(B, bodyAt(o)) !== 'front');
+  const other = foes.find(o => o !== beside);
+  if (beside) return other ? `${inside(calledOf(other))} had them in front, and ${inside(calledOf(beside))} came in on the flank` : `${inside(calledOf(beside))} took them in the flank`;
+  if (foes.length > 1) return `${inside(calledOf(foes[0]))} and ${inside(calledOf(foes[1]))} were on them together`;
   if (c.wind < 15 && foes.length) return 'they were spent, and could not lift their arms';
   if (foes.length && by) return `${inside(calledOf(by))} were too much for them`;
   return 'they would stand under it no longer';
@@ -194,9 +199,9 @@ export function round(f: Field, c: Company, touching: Company[]): void {
   if (up(c) && c.heart < SHAKEN && (c.heart <= 0 || dice(f, 100) < (SHAKEN - c.heart) * 3 + 4)) breakUp(f, c, cause(f, c, touching));
 }
 function rallies(f: Field, c: Company): void {
-  if (c.rallied || f.tick - c.since < 150 || c.men < 5 || c.men * 2 < c.began || mark(f, 'turn')) return;
+  if (c.rallied || f.tick - c.since < 150 || c.men < 5 || c.men * 2 < c.began || mark(f, 'turn') || mark(f, `sunk${sideOf(f, c)}`)) return;
   if (f.companies.some(o => up(o) && against(f, o, c) && farFrom(o.x, o.y, c.x, c.y) < 1000)) return;
-  if (dice(f, 100) >= (captainBy(f, c) ? 16 : 7)) return;
+  if (dice(f, 100) >= (captainBy(f, c) ? 9 : 3)) return;
   c.rallied = true;
   c.state = 'stand';
   c.since = f.tick;
