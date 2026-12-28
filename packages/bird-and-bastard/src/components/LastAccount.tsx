@@ -16,7 +16,14 @@ export function LastAccountPage({ state: s, on, leave }: { state: GameState; on:
   const box = useDialog<HTMLElement>();
   const a = lastAccount(s);
   const e = endingOf(s);
-  if (!a) return null;
+  // Closed by some other road than the rules know of. Nobody is left in front of nothing.
+  if (!a) return (
+    <div className="bb-over"><section ref={box} className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="closing-title" data-testid="last-account">
+      <h2 id="closing-title">The story has closed</h2>
+      <p>You may carry on in the dale for as long as you like.</p>
+      <div className="bb-row"><Button tone="primary" onClick={on} data-testid="carry-on">Carry on in this dale</Button><Button onClick={leave}>Your dales</Button></div>
+    </section></div>
+  );
   return (
     <div className="bb-over bb-closing-over">
       <article ref={box} className="bb-paper bb-closing" role="dialog" aria-modal="true" aria-labelledby="closing-title" data-testid="last-account">

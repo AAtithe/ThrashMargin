@@ -1293,3 +1293,8 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-field-offer, .bb-field-lesson { top: calc(58px + var(--st)); left: calc(8px + var(--sl)); padding: 9px 12px 10px; }
   .bb-field:has(.bb-field-lesson) .bb-field-hint, .bb-field:has(.bb-field-offer) .bb-field-hint, .bb-field:has(.bb-field-lesson) .bb-field-said { display: none; }
 }
+@media (max-height: 480px) and (orientation: landscape) {
+  .bb-field-ground .bb-field-zoom { flex-direction: row; }
+  .bb-field-offer, .bb-field-lesson { width: 270px; max-height: calc(100dvh - 66px); overflow-y: auto; top: calc(52px + var(--st)); padding: 7px 12px 8px; }
+  .bb-field-lesson p, .bb-field-offer p { line-height: 1.24; }
+}

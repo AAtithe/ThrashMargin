@@ -8,11 +8,10 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
-import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, LastPage, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
+import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
 import FieldScreen from '../components/FieldScreen';
 import { EndingPage, MarchPage, MusterPage } from '../components/March';
 import { LastAccountPage } from '../components/LastAccount';
-import { lastAccount as lastAccountOf } from '../sim/lastaccount';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/Family';
 import { Succession, headsRead, readHeads } from '../components/Succession';
@@ -626,9 +625,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}
-      {front === 'last' && (lastAccountOf(state)
-        ? <LastAccountPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />
-        : <LastPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />)}
+      {front === 'last' && <LastAccountPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
       {(front === 'lost' || front === 'end') && (
         <div className="bb-over">
           <Card labelledby="end-title" testid="ending">
