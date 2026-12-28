@@ -145,7 +145,7 @@ function square(gr: Ground, x0: number, y0: number): Found {
     const id = i * 1021 + j;
     const seed = h(3) + i * 0.137;
     f.river.push({ x, y: Y, dx, dy, run, deep: Math.min(1, s / 24), seed, id });
-    if (s > 7 && (out > 0.12 ? h(4) < 0.5 : id % 5 === 0)) f.patches.push({ x, y: Y, dx, dy, w: out > 0.12 ? 110 + out * 90 : 22 + Math.min(24, s) * 2.1, run: Math.min(run, out > 0.12 ? 15 : 11), seed, id, calm: !salt && out > 0.12 });
+    if (s > 7 && (out > 0.12 ? h(4) < 0.2 : id % 5 === 0)) f.patches.push({ x, y: Y, dx, dy, w: out > 0.12 ? 110 + out * 90 : 22 + Math.min(24, s) * 2.1, run: Math.min(run, out > 0.12 ? 15 : 11), seed, id, calm: !salt && out > 0.12 });
   }
   // The edge of the open sea.
   for (let i = Math.ceil(x0 / 22); i * 22 < x0 + SQUARE; i++) for (let j = Math.ceil(y0 / 18); j * 18 < y0 + SQUARE; j++) {
