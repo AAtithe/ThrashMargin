@@ -14,7 +14,7 @@ import { growTurn } from './plan';
 import { roll } from './rng';
 import { GOODS, GOOD_NAME, PRICE, SEASON, YEAR, noStock, seasonOf, yearOf } from './rules';
 import { settleDale } from './state';
-import { chapterCourt, landMoves, landOpen, landSoon, lawSits, promised, promisedPrice } from './chapters';
+import { askedOnce, chapterCourt, landMoves, landOpen, landSoon, lawSits, promised, promisedPrice } from './chapters';
 import { LORDS, courts, lordName, wordInCourt } from './lords';
 import { WAR_FROM, WAR_LOOK, newWar } from './warrules';
 import { abroad, afield, callOff, landPasses, warTurn } from './warfare';
@@ -98,7 +98,7 @@ export function standing(s: GameState, id: number): { homes: number; buildings: 
 export function priceOf(s: GameState, id: number, buyer = 0): number {
   if (!buyer && promisedPrice(s, id) >= 0) return promisedPrice(s, id);
   const more = Math.max(0, dales(s)[buyer].holds!.length - FIRST_MANORS);
-  return Math.max(120, Math.floor((manorsOf(s).manors[id].worth * (4 + more)) / 48) * 12);
+  return Math.max(120, Math.floor((manorsOf(s).manors[id].worth * (4 + more)) / 48) * 12, askedOnce(s, id));
 }
 /** The licence to wall in waste. */
 export const wallFee = (s: GameState, id: number, by = 0) => Math.max(60, Math.floor(priceOf(s, id, by) / 24) * 12);
@@ -133,11 +133,13 @@ export const LEASE_FAVOUR = (h: House) => (h.key === 'furness' ? 30 : 40);
 export const SELL_FAVOUR = (h: House) => (h.key === 'furness' ? 50 : 60);
 export const MARRY_FAVOUR = 60;
 
+/** What a serjeant is worth. In the story it goes by the quarter days he speaks at, of the four: those he has, and those to come while he is retained. */
+const spoken = (s: GameState, x: Partial<Suit>): number => (!s.saga ? (x.counsel ? 15 : 0) : Math.floor((15 * ((x.spoke ?? 0) + (x.counsel ? SUIT_TERMS - (x.heard ?? 0) : 0))) / SUIT_TERMS));
 /** The chance in a hundred that whoever sues will win. */
-export function oddsOf(s: GameState, x: Pick<Suit, 'manor' | 'by' | 'against' | 'counsel'>): number {
+export function oddsOf(s: GameState, x: Pick<Suit, 'manor' | 'by' | 'against' | 'counsel'> & Partial<Suit>): number {
   const r = s.realm!;
   const abbey = (i: number) => i > 0 && r.houses[i - 1].key === 'furness';
-  const yours = Math.floor((r.standing - 40) / 2) + (x.counsel ? 15 : 0) + wordInCourt(s) + headGives(s, 'law');
+  const yours = Math.floor((r.standing - 40) / 2) + spoken(s, x) + wordInCourt(s) + headGives(s, 'law');
   return clamp(30 + manorsOf(s).manors[x.manor].doubt + (x.by === 0 ? yours : -yours) + (abbey(x.by) ? 8 : 0) - (abbey(x.against) ? 8 : 0), 5, 90);
 }
 export const suitCost = (x: Pick<Suit, 'by' | 'counsel'>) => (x.by === 0 ? SUIT_COST : 0) + (x.counsel ? COUNSEL_COST : 0);
@@ -543,8 +545,10 @@ export function hear(s: GameState): void {
       x.counsel = false;
     } else pay(s, 'law', cost);
     if (x.by > 0) { const d = open(s, x.by); pay(d, 'law', Math.min(d.silver, SUIT_COST)); }
+    if (s.saga && x.counsel) x.spoke = (x.spoke ?? 0) + 1;
     if (++x.heard < SUIT_TERMS) continue;
     r.suits = r.suits.filter(q => q !== x);
+    if (s.saga) s.saga.marks.suits = (s.saga.marks.suits ?? 0) + 1;
     const won = dice(s, 100) < oddsOf(s, x);
     const lease = r.leases.find(q => q.manor === x.manor);
     if (won && lease) r.leases = r.leases.filter(q => q !== lease);
@@ -562,6 +566,8 @@ export function michaelmas(s: GameState): void {
   // What Percy sees: taxes paid, a fine church, and how far your land runs.
   const church = s.buildings.reduce((n, b) => Math.max(n, b.kind === 'chapel' && b.up ? b.level : 0), 0);
   r.standing = clamp(r.standing + (s.owed > 0 ? -4 : 1) + (church > 2 ? 1 : 0) + headGives(s, 'standing'));
+  // Over a lifetime a good name with him wears back to what it is worth, or a hundred years of taxes paid would be all anybody needed.
+  if (s.saga && r.standing > 70) r.standing = Math.max(70, r.standing - 3);
   r.courted = 0;
   for (const x of r.leases.slice()) {
     const h = r.houses[x.of - 1];

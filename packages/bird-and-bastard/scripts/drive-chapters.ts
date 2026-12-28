@@ -6,7 +6,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import { advise, wayOn } from '../src/sim/advice';
-import { CHAPTERS, DEARER, EARNEST, PONSONBY, aimText, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
+import { CHAPTERS, DEARER, EARNEST, PONSONBY, aimText, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
 import { menGone } from '../src/sim/company';
 import { WASTE, manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
@@ -17,11 +17,15 @@ import { packState } from '../src/sim/pack';
 import { QUESTIONS } from '../src/sim/questions';
 import { borders, dales, priceOf } from '../src/sim/realm';
 import { GOODS, PRESETS, SEASON, YEAR, plagueOf } from '../src/sim/rules';
-import { createInitialState, migrateState } from '../src/sim/state';
-import { waits } from '../src/sim/tick';
+import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
+import { draft, waits } from '../src/sim/tick';
 import { INDENTURE, count, keepMost, noMen } from '../src/sim/war';
 import { sendRiders, turnOf } from '../src/sim/warfare';
 import type { GameAction, GameState, Kind } from '../src/sim/types';
+import { COUNSEL_COST, SUIT_COST, oddsOf } from '../src/sim/realm';
+import { goBy } from '../src/sim/between';
+import { money } from '../src/sim/money';
+import { rentOf } from '../src/sim/manor';
 import { SOUND, playChapter, playSaga, sagaTurn, type Chooser } from './saga';
 
 type Check = (ok: unknown, what: string) => void;
@@ -53,6 +57,8 @@ function asked(id: string, difficulty = 'gentle', silver = 24000): GameState {
   const q = QUESTIONS.find(x => x.id === id)!;
   const s = opened(q.chapter, difficulty, silver);
   later(s, q.at - s.tick);
+  // A haven of his own, for a man who is asked what he will pay for the use of it.
+  if (id === 'dues') { const x = manorsOf(s).manors.find(m => m.name === 'Ponsonby'); if (x) { s.realm!.owner[x.id] = 0; s.holds = [...s.holds!, x.id].sort((p, q2) => p - q2); } }
   if (id === 'berwick') s.guard!.kept = { men: 8, ready: 0 };
   s.saga!.ask = { id, at: s.tick };
   for (const x of QUESTIONS) s.saga!.marks[`put:${x.id}`] = 1;
@@ -65,19 +71,19 @@ interface Told { silver?: number; standing?: number; hearts?: number; favour?: P
 const same = (): boolean => true;
 const TOLD: Record<string, Record<string, Told>> = {
   tofts: {
-    both: { silver: -240, also: (a, b) => b.holds!.length === a.holds!.length + 2 }, one: { silver: -120, also: (a, b) => b.holds!.length === a.holds!.length + 1 }, none: { standing: -3, also: (a, b) => b.holds!.length === a.holds!.length },
+    both: { silver: -240, also: (a, b) => b.holds!.length === a.holds!.length + 2 }, one: { silver: -120, also: (a, b) => b.holds!.length === a.holds!.length + 1 }, none: { also: (a, b) => b.holds!.length === a.holds!.length },
   },
   terms: {
     ease: { hearts: 8, also: (_, b) => b.terms.rent === 'low' && !!refusal(b, { type: 'TERMS', wage: b.terms.wage, rent: 'custom' })?.includes('1370') && refusal(b, { type: 'TERMS', wage: 'good', rent: 'low' }) === null },
     land: { also: (a, b) => b.buildings.filter(x => x.tenure === 'customary').length === a.buildings.filter(x => x.tenure === 'customary').length + 4 }, custom: { hearts: -8 },
   },
   sheep: { sheep: { also: (_, b) => b.saga!.marks.clothiers === 4 }, plough: { standing: 3, also: (a, b) => inStore(b, 'oats') === inStore(a, 'oats') + 12 && b.book.oats.in === a.book.oats.in + 12 } },
-  wage: { asked: { silver: -60, hearts: 6, also: (_, b) => b.terms.wage === 'good' }, law: { standing: 5, hearts: -6, also: (_, b) => b.terms.wage === 'custom' } },
+  wage: { asked: { silver: -60, hearts: 6, also: (_, b) => b.terms.wage === 'good' }, law: { standing: 5, hearts: -6, also: (_, b) => b.terms.wage === 'custom' && !!refusal(b, { type: 'TERMS', wage: 'good', rent: 'custom' })?.includes('1370') } },
   ponsonby: {
     seal: { silver: -EARNEST, also: (_, b) => priceOf(b, promised(b)) === PONSONBY[b.setup.difficulty] - EARNEST && refusal(b, { type: 'BUY', manor: promised(b) }) === null }, wait: { also: (_, b) => priceOf(b, promised(b)) === PONSONBY[b.setup.difficulty] + DEARER && b.realm!.sale.some(x => x.manor === promised(b)) },
   },
   fellwatch: {
-    men: { silver: -6, also: (a, b) => b.guard!.men.bill === 6 && inStore(b, 'arms') === inStore(a, 'arms') - 3 }, hire: { silver: -240, also: (_, b) => b.saga!.marks.fellwatch === 1 }, old: {},
+    lookout: { also: (a, b) => adults(a) - adults(b) === 6 && lookouts(b) }, hire: { silver: -240, also: (_, b) => b.saga!.marks.fellwatch === 1 }, old: {},
   },
   ransom: { pay: { silver: -240, hearts: 4, also: (a, b) => adults(a) === adults(b) }, half: { silver: -120, also: (a, b) => adults(a) - adults(b) < 2 }, no: { hearts: -6, also: (a, b) => adults(a) - adults(b) === 1 } },
   france: { men: { silver: 480, standing: 6, also: (a, b) => adults(a) - adults(b) === 6 && menGone(b) === 6 }, silver: { silver: -360 }, none: { standing: -8 } },
@@ -136,7 +142,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
         const e = TOLD[q.id][c.id];
         const by = (what: string, now: number, was: number, want = 0) => { check(now - was === want, `${at}: ${what} moves by ${want} (${now - was})`); if (want && what !== 'silver') check(new RegExp(`\\b${Math.abs(want)}\\b`).test(c.does), `${at} says ${want} for ${what}: ${c.does}`); };
         by('silver', t.silver, s.silver, e.silver);
-        if (q.id !== 'dues') by('standing', t.realm!.standing, s.realm!.standing, e.standing);
+        by('standing', t.realm!.standing, s.realm!.standing, e.standing);
         t.realm!.houses.forEach((h, k) => by(`the favour of ${h.key}`, h.favour, s.realm!.houses[k].favour, e.favour?.[(k + 1) as 1]));
         if (q.id !== 'henry' || c.id !== 'shelter') for (const k of LORDS) by(k, lordOf(t, k)?.favour ?? 0, lordOf(s, k)?.favour ?? 0, e.lords?.[k]);
         const h = hearts(t); hearts(s).forEach((n, i) => check(h[i] - n === (e.hearts ?? 0), `${at}: every heart moves by ${e.hearts ?? 0}`));
@@ -251,6 +257,12 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     invariants(t, 'Ponsonby bought');
     s = structuredClone(s); s.purse.gifts += s.silver; s.silver = 0;
     check(judge(s) === 'faded' && refusal(s, { type: 'BUY', manor: id }) !== null, 'a man with nothing has not bought it');
+    // The earnest is lost when the rest is not found, and it is said; and it is never to be had for less afterwards.
+    let late = structuredClone(s); later(late, tickOf(1394) - 1 - late.tick);
+    late = act(late, { type: 'ADVANCE', ticks: 1 });
+    check(late.status === 'ended' && late.news.some(n => /earnest of £2 is lost/.test(n.text)) && /earnest is lost/.test(questionOf(asked('ponsonby'))!.choices[0].does), 'a lost earnest is told of, before and after');
+    const four = act(late, { type: 'TURN', policy: 'save' });
+    check(four !== late && [0, 1, 2, 3].every(k => priceOf(four, id, k) >= PONSONBY.gentle), `and Ponsonby is no cheaper in 1415 (${priceOf(four, id)})`);
     const plenty = CHAPTERS.length && (['gentle', 'fair', 'hard'] as const).map(d => lastAim(opened(3, d))[1]);
     check((plenty as number[]).every((n, i, all) => !i || n > all[i - 1]), 'it is dearer the harder the game');
   });
@@ -340,6 +352,86 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     check(stood >= 4, `indentured men stand at the door (${stood} of 6, ${fell} fell)`);
     t = structuredClone(t); t.guard!.kept = { men: 8, ready: t.tick + 500 };
     check(isDeepStrictEqual(migrateState(JSON.parse(JSON.stringify(packState(t)))), t), 'and are in the save');
+  });
+
+  section('chapters: what was found by trying to cheat', () => {
+    const goods = (s: GameState) => GOODS.reduce((n, g) => n + inStore(s, g), 0);
+    const levels = (s: GameState) => s.buildings.reduce((n, b) => n + (b.up ? b.level : 0), 0);
+    const gap = (s: GameState, years: number, policy: 'plant' | 'save' | 'arm' = 'save') => { const d = draft(s); goBy(d, policy, years); return d; };
+    // 1. Everything ordered on the last day, with nothing to do it with, comes to nothing; with stuff, to so much a year.
+    const poor = opened(4, 'gentle', 0);
+    for (const g of GOODS) { const n = inStore(poor, g); poor.buildings[0].stock[g] = 0; poor.book[g].used += n; }
+    poor.purse.gifts += poor.silver; poor.silver = 0;
+    let all = poor;
+    for (const b of poor.buildings) all = act(all, { type: 'RAISE', id: b.id });
+    const begun = all.buildings.filter(b => b.pile).length;
+    const one = gap(all, 1); const none = gap(poor, 1);
+    check(begun > 5 && levels(one) <= levels(none) && one.buildings.every(b => !b.pile) && one.saga!.tale!.lines.some(l => /given up/.test(l.text)), `nothing is raised for nothing (${begun} begun, ${levels(poor)} to ${levels(one)}, and ${levels(none)} without)`);
+    invariants(one, 'after a year of nothing');
+    let rich = opened(4, 'gentle', 9000);
+    for (const b of rich.buildings) rich = act(rich, { type: 'RAISE', id: b.id });
+    const two = gap(rich, 2);
+    check(levels(two) > levels(rich) && goods(two) < goods(rich) + 400 && two.saga!.tale!.lines.some(l => /finished, out of the stores/.test(l.text)), 'and what there is stuff for is got on with');
+    invariants(two, 'after two years of plenty');
+    // 2. Harsh terms lose people every year.
+    const on = (wage: 'none' | 'custom' | 'good', rent: 'low' | 'custom' | 'high') => { const s = structuredClone(opened(4)); s.terms = { wage, rent, unpaid: false }; for (const b of s.buildings) if (b.kind === 'cottage') b.tenure = 'customary'; return s; };
+    const n = (['none', 'custom'] as const).map(w => { const s = on(w, w === 'none' ? 'high' : 'custom'); return dales(gap(s, 21, 'plant'))[0].buildings.reduce((k, b) => k + b.homes, 0); });
+    check(n[0] * 100 <= n[1] * 80, `no wages and high rents for a generation cost a fifth of the dale at the least (${n.join(' against ')})`);
+    // 5 and 6. Every quarter day of a suit is paid for, and a serjeant is worth the quarters he spoke.
+    const law = opened(5); const theirs = law.realm!.owner.findIndex((o, id) => o > 0 && manorsOf(law).manors[id].seat < 0);
+    law.realm!.suits.push({ manor: theirs, by: 0, against: law.realm!.owner[theirs], counsel: true, heard: 0 });
+    const was = law.purse.law;
+    const done = gap(law, 1);
+    check(done.purse.law - was === 4 * (SUIT_COST + COUNSEL_COST) && !done.realm!.suits.length, `a suit brought on the last day is heard four times, and paid for four times (${done.purse.law - was})`);
+    const odds = (x: object) => oddsOf(law, { manor: theirs, by: 0, against: law.realm!.owner[theirs], counsel: false, ...x });
+    check(odds({ counsel: true }) - odds({}) === 15 && odds({ heard: 3, counsel: true }) - odds({ heard: 3 }) === 3 && odds({ heard: 4, spoke: 4, counsel: true }) - odds({ heard: 4 }) === 15, `a serjeant is worth the quarter days he speaks at (${odds({})}, ${odds({ heard: 3, counsel: true })}, ${odds({ counsel: true })})`);
+    // 7. Any suit seen to its end will do, whoever brought it.
+    let ended = structuredClone(law); for (const x of ended.realm!.suits) x.heard = 3; later(ended, SEASON - 10); for (const q of QUESTIONS) ended.saga!.marks[`put:${q.id}`] = 1;
+    const aim = (s: GameState) => aimsOf(s)!.find(a => a.id === 'law')!.at(s)[0];
+    ended = act(ended, { type: 'ADVANCE', ticks: 20 });
+    check(aim(law) === 0 && aim(ended) === 1, 'a suit of your own, seen to its end, meets the aim');
+    // 8. Nobody is asked for dues on trade he has not got; nor told that Pennington holds what he has bought himself.
+    const sea = QUESTIONS.find(q => q.id === 'dues')!;
+    check(!sea.when!(opened(4)) && sea.when!(asked('dues')), 'the haven’s dues are asked of whoever has a haven');
+    const town = asked('dues'); const rav = manorsOf(town).manors.find(m => m.name === 'Ravenglass')!; town.realm!.owner[rav.id] = 0; town.holds!.push(rav.id);
+    check(/bought the town/.test(questionOf(town)!.text) && !/bought the town/.test(questionOf(asked('dues'))!.text), 'and Ravenglass is yours when you have bought it');
+    // 10. Crowned first, and asked after.
+    check(QUESTIONS.find(q => q.id === 'lathom')!.at > tickOf(1483) + SEASON && /was crowned/.test(questionOf(asked('lathom'))!.text), 'the letter of 1483 comes after the crowning it speaks of');
+    // 13 and 14. What was paid for in 1388 is for that year, and the clothiers' word is for so long as they gave it.
+    const hired = act(asked('fellwatch'), { type: 'ANSWER', ask: 'fellwatch', choice: 'hire' });
+    const next = structuredClone(hired); later(next, YEAR);
+    check(kept(hired, 150) === 100 && kept(hired, 90) === 60 && kept(next, 90) === 90, 'any riders are fewer that year, and none the next');
+    const wool = act(asked('sheep'), { type: 'ANSWER', ask: 'sheep', choice: 'sheep' });
+    const after = structuredClone(wool); later(after, tickOf(1370) - after.tick);
+    check(woolOver(wool) === 4 && woolOver(after) === 0, 'and the clothiers’ price ends in 1370');
+    // 15. The rent named is the rent there is, and households are counted, not cottages.
+    const terms = asked('terms'); terms.terms.rent = 'low'; for (const b of terms.buildings) if (b.kind === 'cottage') { b.level = 2; b.homes = 2; b.adults = 5; }
+    check(/^8 cottar households/.test(questionOf(terms)!.choices.find(c => c.id === 'land')!.does) && questionOf(terms)!.choices.find(c => c.id === 'land')!.does.includes(money(rentOf(terms))), questionOf(terms)!.choices.find(c => c.id === 'land')!.does);
+    // 11, 16, 19 and 22. The words.
+    check(!/sickness/.test(CHAPTERS[0].opening) && /steward of Egremont/.test(questionOf(asked('tofts'))!.text) && /kinship with Lathom/.test(CHAPTERS[6].note), 'nobody hears of the pestilence in 1345, Egremont offers what is Egremont’s, and Lathom is disputed');
+    for (const c of CHAPTERS) for (const k of [0, 1, 2]) {
+      const s = opened(c.no); s.realm!.houses[k].failed = true;
+      const name = ['Pennington', 'Hudleston', 'Furness'][k];
+      if (c.no > 1) check(!new RegExp(`${name}( of Millom)? (is|has|sits)`).test(openingOf(s)), `${c.title} does not speak of ${name} as living when he is not`);
+      check(openingOf(opened(c.no)) === c.opening && openingOf(s).split(/\s+/).length <= 95, `${c.title}: the page as it stands`);
+      for (const q of QUESTIONS) if (q.chapter === c.no && (!q.when || q.when(s))) check(!new RegExp(`${name}[^.]*\\b(is|asks|has)\\b`).test(q.text(s).replace('Pennington has had', '')) || k !== 1, `${q.id} does not speak of ${name} as living when he is not: ${q.text(s)}`);
+    }
+    // 3. A damaged save is refused, and never falls over.
+    const whole = opened(6);
+    whole.saga!.ask = { id: 'badge', at: whole.tick };
+    const damage: [string, (s: any) => void][] = [
+      ['no saga', s => { s.saga = null; }], ['chapter 9', s => { s.saga.chapter = 9; }], ['chapter x', s => { s.saga.chapter = '3'; }], ['a question there is not', s => { s.saga.ask = { id: 'nothing', at: 1 }; }], ['a question of another chapter', s => { s.saga.ask = { id: 'france', at: 1 }; }],
+      ['marks gone', s => { delete s.saga.marks; }], ['marks not numbers', s => { s.saga.marks.kept = 'x'; }], ['answers not pairs', s => { s.saga.answers = [1]; }], ['past gone', s => { s.saga.past = null; }], ['past wrong', s => { s.saga.past = [{}]; }], ['lords gone', s => { s.saga.lords = null; }], ['a lord gone', s => { s.saga.lords.pop(); }],
+      ['no family', s => { s.family = null; }], ['no head', s => { s.family.head = 77; }], ['nobody', s => { s.family.people = []; }], ['a dead head', s => { s.family.people.find((p: any) => p.id === s.family.head).died = 1400; }], ['no heads', s => { s.family.heads = []; }],
+      ['no realm', s => { s.realm = null; }], ['two houses', s => { s.realm.houses.pop(); }], ['a house without a dale', s => { s.realm.houses[1].dale = null; }], ['owners gone', s => { s.realm.owner = [0]; }], ['no war', s => { s.war = null; }], ['no guard', s => { s.guard = null; }], ['tale wrong', s => { s.saga.tale = {}; }],
+    ];
+    check(isCurrentShape(migrateState(JSON.parse(JSON.stringify(packState(whole))))), 'a whole save opens');
+    for (const [what, mend] of damage) for (const packed of [false, true]) {
+      const raw = JSON.parse(JSON.stringify(whole)); mend(raw);
+      let open: unknown = 'fell over';
+      try { open = isCurrentShape(migrateState(packed ? JSON.parse(JSON.stringify(packState(raw))) : raw)); } catch (e) { if (packed) open = false; }
+      check(open === false, `a save with ${what} is refused (${open})`);
+    }
   });
 
   section('chapters: in any steps, and through a save', () => {

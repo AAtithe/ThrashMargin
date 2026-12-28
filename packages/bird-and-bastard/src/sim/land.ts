@@ -54,6 +54,19 @@ export function manorsOf(s: Pick<GameState, 'seed' | 'setup'>): Land {
   return l;
 }
 
+const tides = new WeakMap<Land, readonly number[]>();
+/** The manors with tidal water in them or at their edge: where a boat can lie, and a quay can stand (build.ts). None but on the Western Lakes. */
+export function tidal(s: Pick<GameState, 'seed' | 'setup'>): readonly number[] {
+  const l = manorsOf(s);
+  let t = tides.get(l);
+  if (!t) {
+    const m = mapFor(s.seed, s.setup.size);
+    t = m.salt ? l.manors.filter(x => x.nodes.some(n => m.salt![n] || around(m, n).some(k => m.salt![k]))).map(x => x.id) : [];
+    tides.set(l, t);
+  }
+  return t;
+}
+
 function divide(m: DaleMap, seed: number): Land {
   let r = seed;
   const die = (n: number) => { const x = roll(r, n); r = x.seed; return x.value; };

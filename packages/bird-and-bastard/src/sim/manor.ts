@@ -2,12 +2,12 @@
  * The manor: tenures, wages, rents, contentment and the packmen. Every function here does nothing in a game
  * whose setup leaves the manor out, so Plain plays as it did before there was any.
  */
-import { DIFFICULTY, ENTRY_FINE, GOODS, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, plagueOf, seasonOf } from './rules';
+import { DIFFICULTY, ENTRY_FINE, GOODS, HAVEN_LOADS, HAVEN_PRICE, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, plagueOf, seasonOf } from './rules';
 import { distance } from './lattice';
 import { landOf } from './growth';
 import { money } from './money';
 import { SERVICE } from './warrules';
-import { woolOver } from './chapters';
+import { havens, woolOver } from './chapters';
 import { taxed } from './lords';
 import { WARD_TAKES, headGives, toOverlord, withHead } from './family';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
@@ -144,9 +144,10 @@ export function roadOpen(s: GameState): boolean {
 export function priceOf(s: GameState, g: Good): { give: number; ask: number } {
   const corn = g === 'oats' || g === 'meal' || g === 'bread';
   const inland = corn ? Math.floor((PRICE[g] * (8 - s.harvest)) / 4) : PRICE[g] + (g === 'wool' && s.saga ? woolOver(s) : 0);
-  const give = stands(s, 'quay') ? Math.floor((inland * 5) / 4) : inland;
+  const quay = stands(s, 'quay');
+  const give = quay ? Math.floor((inland * 5) / 4) : Math.floor((inland * (100 + HAVEN_PRICE * havens(s))) / 100);
   // What they ask is the same whoever is asking.
-  return { give: withHead(s, 'trade', give), ask: Math.floor((give * 3) / 2) + 1 };
+  return { give: withHead(s, 'trade', give), ask: Math.floor(((s.setup.size === 'lakes' ? inland : give) * 3) / 2) + 1 };
 }
 /** The next day they are due, supposing the road is open then. */
 export function nextPackmen(tick: number): number {
@@ -158,7 +159,7 @@ export function nextPackmen(tick: number): number {
 export interface Dealt { sold: [Good, number][]; bought: [Good, number][]; got: number; spent: number }
 const stands = (s: GameState, kind: Building['kind']) => s.buildings.some(b => b.kind === kind && b.up);
 /** Loads they will take at a visit, and as many they will leave. */
-export const loadsAVisit = (s: GameState) => LOADS_A_VISIT + (stands(s, 'market') ? MARKET_LOADS : 0) + (stands(s, 'quay') ? QUAY_LOADS : 0);
+export const loadsAVisit = (s: GameState) => LOADS_A_VISIT + (stands(s, 'market') ? MARKET_LOADS : 0) + (stands(s, 'quay') ? QUAY_LOADS : HAVEN_LOADS * havens(s));
 /** They trade by the standing orders: so many loads out, so many in. At the hall; once the dale has grown, from every store. */
 export function deal(s: GameState): Dealt {
   const hall = s.buildings.find(b => b.kind === 'hall')!;

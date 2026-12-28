@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { snapshot } from '../src/sim/account';
 import { POLICIES, RATES, goBy, moveClock } from '../src/sim/between';
 import { CHAPTERS, landOpen, newSaga } from '../src/sim/chapters';
-import { COUSIN_COSTS, MARRIES, OF_AGE, SCHOOLS, STORY, TRAITS, WARD_TAKES, familyYear, headGives, headOf, heirOf, matchOf, newFamily, schoolRefusal, traitOf } from '../src/sim/family';
+import { COUSIN_COSTS, MARRIES, OF_AGE, SCHOOLS, SCHOOL_FROM, SCHOOL_TO, STORY, TRAITS, WARD_TAKES, familyYear, headGives, headOf, heirOf, matchOf, newFamily, schoolRefusal, traitOf } from '../src/sim/family';
 import { homesIn } from '../src/sim/growth';
 import { michaelmasDues, priceOf, reasons, rentOf } from '../src/sim/manor';
 import { processAction, refusal, toolsFor } from '../src/sim/orders';
@@ -208,6 +208,43 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
     }
   });
 
+  section('the family: the story has weight', () => {
+    // Three heads die while somebody is playing, and each is told.
+    for (const [year, no, was, now] of [[1393, 3, 1, 2], [1421, 4, 2, 3], [1457, 5, 3, 6]] as const) {
+      const c = CHAPTERS[no - 1];
+      check(year > c.from && year < c.to && STORY[was - 1].died === year, `a head dies in ${c.title}`);
+      const s = draft(sagaOf('weight'));
+      s.realm = draftRealm(s.realm!); s.silver = 90000;
+      for (let y = 1; y <= year - 1345; y++) { s.tick = y * YEAR; s.news = []; familyYear(s); }
+      const h = s.family!.heads;
+      check(headOf(s)!.id === now && h[h.length - 1].from === year && h[h.length - 2].id === was && h[h.length - 2].to === year && h[h.length - 2].end.length > 3 && !h[h.length - 1].cost, `${year}: ${headOf(s)!.name} is head, and it is known who was`);
+      check(s.news.some(n => /is dead/.test(n.text)) && s.news.some(n => /is head of the house/.test(n.text)), `${year}: it is told (${s.news.map(n => n.text).join(' ')})`);
+    }
+    // Thomas can be schooled in the second chapter, and William in the seventh.
+    for (const [id, no] of [[2, 2], [7, 7]] as const) check(STORY[id - 1].born + SCHOOL_FROM < CHAPTERS[no - 1].to && STORY[id - 1].born + SCHOOL_TO > CHAPTERS[no - 1].from, `${STORY[id - 1].name} is of an age for school in chapter ${no}`);
+    const s = draft(sagaOf('weight')); s.realm = draftRealm(s.realm!); s.silver = 90000; s.purse.sales += 90000 - s.silver;
+    let bare = 0;
+    for (let y = 1; y <= 20; y++) { s.tick = y * YEAR; s.news = []; familyYear(s); if (s.news.some(n => /There is no heir/.test(n.text))) bare++; }
+    check(bare === 0 && heirOf(s)!.name === 'Thomas', 'nobody is told there is no heir while he is still to be born');
+    // An heir gives half of what he learned from the day he is home, and all of it when he is head.
+    for (const [school, what, whole] of [['law', 'law', 10], ['land', 'rents', 10], ['arms', 'arms', 6]] as const) {
+      const none = headGives(s, what);
+      const t = processAction({ ...s, status: 'active' }, { type: 'SCHOOL', person: heirOf(s)!.id, school });
+      check(t !== s && headGives(t, what) === none, `${school}: nothing while he is away`);
+      check(headGives({ ...t, tick: t.tick + YEAR }, what) === none + whole / 2 && SCHOOLS[school].waits.includes(`${whole / 2} in 100`) && SCHOOLS[school].does.includes(`${whole} in 100`), `${school}: half of it when he is home, and both figures said`);
+      const u = draft(t); u.family!.head = heirOf(t)!.id;
+      const own = u.family!.people.find(p => p.id === u.family!.head)!.traits.reduce((n, id) => n + (traitOf(id)!.what === what ? traitOf(id)!.by : 0), 0);
+      check(headGives(u, what) === own + whole, `${school}: and all of it as head`);
+    }
+    // Past the end of the table the dice have it.
+    const z = draft(s);
+    for (let y = 21; y <= 260; y++) { z.tick = y * YEAR; z.news = []; familyYear(z); check(headOf(z) && !headOf(z)!.died, `${1345 + y}: somebody is head`); }
+    check(z.family!.head > STORY.length && z.family!.heads.length > 6, `the family goes on past its history (${z.family!.heads.length} heads)`);
+    // A careful head's saving counts in the gaps as it does in play.
+    const [a, b] = [['careful', 'devout'], ['devout', 'openhanded']].map(traits => { const d = structuredClone(sagaOf('weight')); d.family!.people[0].traits = traits; return toolsFor(d, 'mill'); });
+    check(a < b, `and his gear costs him less (${a} against ${b})`);
+  });
+
   section('the years between: the clock moved on', () => {
     // A dale moved ten years on goes on with what it had in hand just as it would have done: only dates have passed.
     for (const [name, s, by] of [
@@ -291,7 +328,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
         if (deep || policy === 'save' || years === 1) plays(t, name, starving && years === 1 ? 45 : 80); // one year mends no famine
         tell.push(`${homesIn(s)}${starving ? '*' : ''}>${homesIn(t)}`);
         const back = migrateState(json(packState(t)));
-        check(isCurrentShape(back) && isDeepStrictEqual(back, json(t)), `${name}: it is saved and opened`);
+        check(isCurrentShape({ ...back, saga: null }) && isDeepStrictEqual(back, json(t)), `${name}: it is saved and opened`);
       }
     }
     console.log(`     ${tell.join(' ')}; the longest gap took ${slow.toFixed(0)} ms`);

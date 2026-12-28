@@ -157,8 +157,10 @@ function stopWork(s: GameState, want: boolean): GameState {
 /**
  * One look at the dale and a few things begun, through the orders and refusals a person has. `memo` is changed.
  * `careful` has it look to its food before anything else. Neighbours in a valley at peace are planned for without it, as they always were.
+
+ * `lean`: no more paths while half the hands there are carry on those there are, and terms are left to whoever asks for it. Only the scripted player of the story does.
  */
-export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guard !== null): GameState {
+export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guard !== null, lean = false): GameState {
   if (s.status !== 'active') return s;
   const want = careful && inWant(s, memo);
   if (careful) s = stopWork(s, want);
@@ -187,7 +189,7 @@ export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guar
   if (s.setup.manor && s.terms.wage !== 'good' && s.silver > 1500) order({ type: 'TERMS', wage: 'good', rent: 'custom' });
   if (s.setup.manor && s.terms.wage === 'good' && s.silver < 500) order({ type: 'TERMS', wage: 'custom', rent: 'custom' });
   // Tenants carry the dale: some for their silver, some for their corn. The rest stay cottars, for their hands.
-  if (s.setup.manor) for (const b of s.buildings) {
+  if (s.setup.manor && !lean) for (const b of s.buildings) {
     if (b.kind !== 'cottage' || b.tenure !== 'cottar' || b.adults < 3 || b.homes < Math.min(b.level, 2)) continue;
     const t = (k: string) => s.buildings.reduce((n, x) => n + (x.tenure === k ? x.homes : 0), 0);
     if (t('customary') * 3 < h || (inStore(s, 'oats') > h * 2 + 20 && t('customary') * 3 < h * 2)) order({ type: 'TENURE', id: b.id, tenure: 'customary' });
@@ -199,14 +201,15 @@ export function growTurn(s: GameState, memo: Memo, every = 100, careful = s.guar
   const bare = careful && (want || inStore(s, 'oats') < h / 2);
   if (bare) for (const b of farms) if (b.crop === 'barley' && farms.length < 1 + h / 8) order({ type: 'CROP', id: b.id, crop: 'oats' });
   if (s.tier > 0 && !bare) { const f = farms.filter(b => b.crop === 'barley').length; if (f < 1 + h / 70 && farms.length > 1) for (const b of farms) if (b.crop === 'oats' && order({ type: 'CROP', id: b.id, crop: 'barley' })) break; }
-  for (const r of s.roads.filter(x => x.path.length > 4 && roadLoad(s, x).level === 'full').slice(0, 2)) order({ type: 'SPACE', road: r.id });
+  const walked = lean && s.roads.filter(r => r.c).length * 100 > totalHands(s) * 42 && totalHands(s) <= busyHands(s);
+  if (!walked) for (const r of s.roads.filter(x => x.path.length > 4 && roadLoad(s, x).level === 'full').slice(0, 2)) order({ type: 'SPACE', road: r.id });
   if (s.tier > 0 && inStore(s, 'stone') > 10 && !saving) {
     const net = network(s);
     const r = s.roads.filter(x => !x.track).map(x => ({ x, l: roadLoad(s, x, net) })).filter(x => x.l.level !== 'light').sort((p, q) => q.l.share + q.l.waiting * 10 - p.l.share - p.l.waiting * 10 || p.x.id - q.x.id)[0];
     if (r) order({ type: 'TRACK', road: r.x.id });
     else if (inStore(s, 'stone') > 30) { const long = s.roads.filter(x => !x.track).sort((p, q) => q.w0 + q.w1 - p.w0 - p.w1 || p.id - q.id)[0]; if (long && long.w0 + long.w1 > 120) order({ type: 'TRACK', road: long.id }); }
   }
-  s = secondPath(s, memo);
+  if (!walked) s = secondPath(s, memo);
   // A cutter who has felled his wood is moved on to another.
   if (s.tick % 1000 < every) for (const b of s.buildings) if (b.kind === 'woodcutter' && b.up && !s.walkers.some(w => w.to === b.id) && !errand(s, landOf(s), occupied(s), b) && s.buildings.filter(x => x.kind === 'woodcutter' && x.up).length > 1) { order({ type: 'DEMOLISH', id: b.id }); break; }
   const sites = s.buildings.filter(b => !b.up);

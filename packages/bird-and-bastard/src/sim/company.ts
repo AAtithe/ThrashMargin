@@ -54,6 +54,7 @@ export function comeHome(s: GameState): void {
   }
   const lost = m.gone - home;
   if (s.guard && home) s.guard.practice = Math.min(100, s.guard.practice + m.drill);
-  tell(s, `${home ? `${home} of the ${m.gone} who went to the war ${home === 1 ? 'is' : 'are'} home` : `None of the ${m.gone} who went to the war has come home`}.${lost && home ? ` ${lost === 1 ? 'One has' : `${lost} have`} not come back.` : ''}`, lost > home ? 'bad' : lost ? 'plain' : 'good');
+  if (!m.lose && home === m.gone) tell(s, 'The men who watched the fell are back at their work.');
+  else tell(s, `${home ? `${home} of the ${m.gone} who went to the war ${home === 1 ? 'is' : 'are'} home` : `None of the ${m.gone} who went to the war has come home`}.${lost && home ? ` ${lost === 1 ? 'One has' : `${lost} have`} not come back.` : ''}`, lost > home ? 'bad' : lost ? 'plain' : 'good');
   for (const k of ['gone', 'back', 'lose', 'drill']) delete m[k];
 }

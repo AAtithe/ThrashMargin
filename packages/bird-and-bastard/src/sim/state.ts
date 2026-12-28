@@ -4,7 +4,7 @@ import { distance, within } from './lattice';
 import { mapFor } from './maps';
 import { manorsOf } from './land';
 import { landOf } from './growth';
-import { foundRealm } from './realm';
+import { HOUSES, foundRealm } from './realm';
 import { occupied, network, findRoad } from './route';
 import { siteProblem } from './build';
 import { place, layRoad } from './orders';
@@ -12,7 +12,9 @@ import { settle } from './tick';
 import { openingSilver } from './manor';
 import { money } from './money';
 import { newGuard } from './warrules';
-import { newSaga } from './chapters';
+import { CHAPTERS, newSaga } from './chapters';
+import { LORDS } from './lords';
+import { QUESTIONS } from './questions';
 import { newFamily } from './family';
 import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
 import { seedFromString } from './rng';
@@ -141,7 +143,32 @@ export function isCurrentShape(raw: unknown): raw is GameState {
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
   if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
   const m = mapFor(s.seed, s.setup.size);
-  return m.sum === s.mapSum && s.trees.length === m.w * m.h;
+  return m.sum === s.mapSum && s.trees.length === m.w * m.h && storyShape(s as GameState);
+}
+const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);
+/** The neighbours, the chapters and the family: there where the settings say so and nowhere else, and whole. A save damaged in them would open, and then stop for good or fall over. */
+function storyShape(s: GameState): boolean {
+  const { realm: r, saga: g, family: f, setup } = s;
+  if (!!r !== setup.neighbours > 0 || !!g !== setup.chapters || !!f !== setup.family || !!s.guard !== setup.conflict || (setup.chapters && !r)) return false;
+  if (r) {
+    if (![r.owner, r.sale, r.leases, r.suits, r.walling, r.houses].every(Array.isArray) || r.houses.length !== HOUSES.length || r.owner.length !== manorsOf(s).manors.length || !whole(r.standing) || !r.gained || !Array.isArray(s.holds)) return false;
+    if (!r.houses.every((h, k) => h && h.key === HOUSES[k].key && whole(h.favour) && Array.isArray(h.deeds) && h.memo && isCurrentShape(h.dale)) || (setup.conflict && !s.war)) return false;
+  }
+  if (g) {
+    if (!whole(g.chapter) || g.chapter < 1 || g.chapter > CHAPTERS.length || typeof g.done !== 'boolean') return false;
+    if (g.ask !== null && !(g.ask && whole(g.ask.at) && QUESTIONS.some(q => q.id === g.ask!.id && q.chapter === g.chapter))) return false;
+    if (!Array.isArray(g.answers) || !g.answers.every(a => Array.isArray(a) && a.length === 2 && a.every(x => typeof x === 'string'))) return false;
+    if (!g.marks || typeof g.marks !== 'object' || Array.isArray(g.marks) || !Object.values(g.marks).every(whole)) return false;
+    if (!Array.isArray(g.past) || !g.past.every(c => c && whole(c.chapter) && c.chapter >= 1 && c.chapter <= CHAPTERS.length && Array.isArray(c.met))) return false;
+    if (g.tale !== null && !(g.tale && Array.isArray(g.tale.lines) && Array.isArray(g.tale.figures))) return false;
+    if (g.chapter > 5 ? !(Array.isArray(g.lords) && LORDS.every(k => g.lords!.some(l => l?.key === k && whole(l.favour) && Array.isArray(l.deeds)))) : g.lords !== null) return false;
+  }
+  if (f) {
+    if (!Array.isArray(f.people) || !Array.isArray(f.heads) || !f.heads.length || !whole(f.head) || !whole(f.next) || !whole(f.rng) || !whole(f.health)) return false;
+    if (!f.people.every(p => p && whole(p.id) && whole(p.born) && whole(p.died) && typeof p.name === 'string' && Array.isArray(p.traits)) || f.people.find(p => p.id === f.head)?.died !== 0) return false;
+    if (!f.heads.every(h => h && f.people.some(p => p.id === h.id)) || f.heads[f.heads.length - 1].id !== f.head) return false;
+  }
+  return true;
 }
 
 type Old = Omit<GameState, 'schema'> & { schema: number };
