@@ -160,15 +160,15 @@ const OLD = [
       ok('every canvas emptied while the page was away: the dale is painted again', after > before * 0.8, `${before} colours before, ${after} after`);
       ok('and so are the small map and the pictures', await page.evaluate(() => ['[data-testid=radar] canvas', '.bb-goingup canvas'].every(q => { const c = document.querySelector(q); if (!c) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 40) if (d[i]) n++; return n > 20; })));
       await done(page, 'every canvas emptied');
-      // A phone that gives a page so much and no more: past it there is no context to be had.
-      const small = 'const real = HTMLCanvasElement.prototype.getContext; const all = new Set(); let refused = 0; window.__refused = () => refused; HTMLCanvasElement.prototype.getContext = function (...a) { all.add(new WeakRef(this)); let n = 0; for (const r of all) { const c = r.deref(); if (!c) all.delete(r); else n += c.width * c.height * 4; } if (n > 60e6 && !this.isConnected) { refused++; return null; } return real.apply(this, a); };';
+      // A phone that gives a page so much and no more: past it there is no context to be had. Each canvas is counted once: it used to be at every frame, so that it was the frames that ran out. This screen is a small one, and wants thirteen.
+      const small = 'const real = HTMLCanvasElement.prototype.getContext; const all = new Set(), known = new WeakSet(); let refused = 0; window.__refused = () => refused; HTMLCanvasElement.prototype.getContext = function (...a) { if (!known.has(this)) { known.add(this); all.add(new WeakRef(this)); } let n = 0; for (const r of all) { const c = r.deref(); if (!c) all.delete(r); else n += c.width * c.height * 4; } if (n > 12e6 && !this.isConnected) { refused++; return null; } return real.apply(this, a); };';
       const tight = await open(saved('s_big'), { first: small, size: { width: 390, height: 780 } });
       await tight.waitForTimeout(9000);
       for (let i = 0; i < 6; i++) { await tight.mouse.move(200, 300); await tight.mouse.down(); await tight.mouse.move(60 + i * 40, 120, { steps: 6 }); await tight.mouse.up(); await tight.waitForTimeout(500); }
       await tight.click('[data-testid=pause]');
       await tight.waitForTimeout(2500);
-      ok('sixty megabytes of canvas and no more: the dale is still drawn and the clock goes', (await lit(tight)) > 40, `${await lit(tight)} colours, ${await tight.evaluate(() => window.__refused())} refused`);
-      await done(tight, 'sixty megabytes');
+      ok('twelve megabytes of canvas and no more: the dale is still drawn and the clock goes', (await lit(tight)) > 40 && (await tight.evaluate(() => window.__refused())) > 0, `${await lit(tight)} colours, ${await tight.evaluate(() => window.__refused())} refused`);
+      await done(tight, 'twelve megabytes');
     }
     if (!only || only === 'styles') for (const [what, size] of [['no :has in the styles, wide', { width: 1280, height: 800 }], ['no :has in the styles, on a phone', { width: 375, height: 780 }], ['no :has in the styles, a phone on its side', { width: 780, height: 375 }]]) {
       const page = await open(saved('s_big'), { size, prep: p => p.route(/\.css$/, async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replaceAll(':has(', ':unheard-of(') }); }) });

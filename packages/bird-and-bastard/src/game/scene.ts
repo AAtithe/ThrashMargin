@@ -254,7 +254,8 @@ export class Scene {
   afresh(/** There was no room for them all: from now on less is kept, though it takes longer to draw. */ less = false): void {
     if (less) this.less = this.sprites.less = true;
     kept.forEach(f => f());
-    this.spare?.drop();
+    this.spare?.close();
+    this.spare = null;
     this.plates.ground.clear(); this.plates.laid.clear(); this.store.clear(); this.laid.clear(); this.sprites.close();
     this.rest = { ground: false, laid: false };
     this.hands.help = true;
