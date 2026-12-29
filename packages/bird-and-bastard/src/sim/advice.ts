@@ -126,6 +126,8 @@ class Look {
   /** Places of work, sites and paths that want a hand and have none. */
   get waiting(): number { return (this.wait ??= this.countWaiting()); }
   private wait: number | null = null;
+  /** Hands that would be at the work there is, if every place had its own. */
+  get places(): number { return this.s.buildings.reduce((n, b) => n + (b.kind === 'watch' || (b.up && !b.on) ? 0 : RULES[b.kind].staff), 0); }
   private countWaiting(): number {
     const { s } = this;
     const going = new Set(s.walkers.filter(w => w.role === 'worker' || w.role === 'builder' || w.role === 'carrier').map(w => w.to));
@@ -754,6 +756,8 @@ const gradeOf = (x: { grade: Advice['grade']; due?: true }): number => (x.due ? 
 const rank = (x: { grade: Advice['grade']; worth: number; due?: true }) => gradeOf(x) * 1e6 + x.worth;
 /** Building sites a dale can have in hand at once and still finish: one or two more where there are hands standing about. */
 const crews = (l: Look) => 2 + l.s.tier + Math.max(0, Math.min(1, Math.floor((l.free - 1) / 3)));
+/** Places of work a dale can have to every hundred hands: the rest build, and carry. Farms are counted, though they want nobody for half the year. */
+const PLACES = 90;
 /** So many hands without work are too many to say nothing about. */
 const IDLE = 3;
 
@@ -807,7 +811,8 @@ function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction
   if (w.how === 'look') return { action: { do: 'look', at: w.at, label: w.label }, cost: 'Nothing.' };
   const rule = RULES[w.kind];
   // Another place to work is no use to a dale with nobody to work it, and a third site only slows the other two.
-  const alone = l.s.setup.growth ? c.must || !l.count(w.kind) : w.kind === 'peat' && !l.count('peat');
+  // Work that nobody does is worth taking a hand off something else for, while there are hands enough to carry between the places there are.
+  const alone = l.s.setup.growth ? c.must || (!l.count(w.kind) && (l.places + rule.staff) * 100 <= totalHands(s) * PLACES) : w.kind === 'peat' && !l.count('peat');
   if ((rule.staff > 0 && l.tight && !alone) || l.sites.some(b => b.kind === w.kind && w.kind !== 'cottage')) return null;
   if (l.sites.length >= crews(l)) return 'busy';
   const tools = toolsFor(s, w.kind);

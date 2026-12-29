@@ -9,7 +9,7 @@ import { cropOf } from './farm';
 import { handsOf } from './manor';
 import { homesIn, raiseCost } from './growth';
 import { inSeason } from './work';
-import { CALL_AHEAD, FLAG_CAP, GOODS, RECIPES, RULES, IDLE_REST, STORE_OUT_CAP, WORK_TICKS, seasonOf } from './rules';
+import { CALL_AHEAD, FLAG_CAP, GOODS, RECIPES, RULES, IDLE_REST, LOGISTICS_EVERY, STORE_OUT_CAP, WORK_TICKS, seasonOf } from './rules';
 import { FLEE, count, isTower, roomIn } from './warrules';
 import type { Building, Flag, GameState, Good, Kind, Load } from './types';
 
@@ -354,7 +354,10 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   for (const r of s.roads) for (const l of [r.c?.load, r.c?.second]) if (l) ahead(r.c!.to === 0 ? r.a : r.b, l);
   // In the story a path nobody has carried on since the last season began is called before those that have been served. Asked always from the oldest, a new path never got a carrier
   // in a dale where every hand is busy, and a cottage stood three years for want of one board lying at the end of it.
-  const asked = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id)).sort((p, q) => Number(p.w0 + p.w1 > 0) - Number(q.w0 + q.w1 > 0)) : s.roads;
+  // Among those the first asked is another each time, or the newest of them would be the last again.
+  const wait = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id) && r.w0 + r.w1 === 0) : [];
+  const turn = wait.length ? Math.floor(s.tick / LOGISTICS_EVERY) % wait.length : 0;
+  const asked = wait.length ? [...wait.slice(turn), ...wait.slice(0, turn), ...s.roads.filter(r => r.w0 + r.w1 > 0)] : s.roads;
   for (const r of asked) if (free > 0 && called.has(r.id)) {
     // He comes by whichever end is nearer the store.
     const home = nearestStore(s, net, r.a, stores);
