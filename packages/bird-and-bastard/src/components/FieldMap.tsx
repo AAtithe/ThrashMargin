@@ -161,7 +161,8 @@ const FieldMap = forwardRef<FieldMapHandle, {
     // No room for one canvas more: the battle goes on, and its picture is tried again in a while.
     if (!g) { const t = window.setTimeout(() => setTries(n => n + 1), 2000); return () => window.clearTimeout(t); }
     const p = new FieldPicture(live.current.field.id);
-    const ease = new Ease();
+    // Every man on the field is painted anew for each size, and at the least of the sizes that is more than it saves.
+    const ease = new Ease(1);
     const trouble = new Trouble(() => p.afresh(true));
     let work = 0;
     let from = -1;
@@ -199,7 +200,15 @@ const FieldMap = forwardRef<FieldMapHandle, {
       for (const [id, el] of names.current) {
         const [x, y] = FIELDS[l.field.id].posts[id];
         const m = p.shows(x, y);
-        el.style.transform = `translate(${Math.round((m.x / 10 - cam.current.x) * cam.current.z)}px, ${Math.round((m.y / 10 - cam.current.y) * cam.current.z)}px) translate(-50%, -50%)`;
+        const [nx, ny] = [Math.round((m.x / 10 - cam.current.x) * cam.current.z), Math.round((m.y / 10 - cam.current.y) * cam.current.z)];
+        // A name gives way to a plate: it goes above or below where it was, and where there is no room for it there it is left out.
+        const [half, tall] = [(el.offsetWidth || 90) / 2 + 3, 13];
+        const free = (dy: number) => { for (const s of p.tags) if (nx - half < s.x + s.w && nx + half > s.x && ny + dy - tall < s.y + s.h && ny + dy + tall > s.y) return false; return true; };
+        const was = Number(el.dataset.off ?? 0);
+        const off = [was, 0, -30, 30, -54, 54].find(free);
+        if (off !== undefined && off !== was) el.dataset.off = String(off);
+        el.style.visibility = off === undefined ? 'hidden' : 'visible';
+        el.style.transform = `translate(${nx}px, ${ny + (off ?? was)}px) translate(-50%, -50%)`;
       }
       if (spot.current) {
         spot.current.style.visibility = l.marker ? 'visible' : 'hidden';

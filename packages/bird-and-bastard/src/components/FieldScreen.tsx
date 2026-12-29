@@ -211,7 +211,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     const small = window.matchMedia(NARROW).matches;
     const side = window.matchMedia('(max-height: 480px) and (orientation: landscape)').matches;
     const card = '.bb-field-lesson, .bb-field-offer';
-    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side || !small ? (size(card, 'offsetWidth') ? size(card, 'offsetWidth') + 14 : 0) : 0, right: small ? 0 : 62 };
+    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side ? Math.max(size(card, 'offsetWidth'), size('.bb-field-side', 'offsetWidth')) + 14 : !small && size(card, 'offsetWidth') ? size(card, 'offsetWidth') + 14 : 0, right: side ? size('.bb-field-radar', 'offsetWidth') + 72 : small ? 0 : 62 };
   }, []);
   // A card that comes up over the field, before anything has moved on it, takes its room out of the view and lies over nobody.
   useEffect(() => {
