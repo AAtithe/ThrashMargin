@@ -90,12 +90,17 @@ function walkCarrier(s: GameState, m: DaleMap, r: Road, c: Carrier, to: number, 
   if (working) { r.w1 += t; c.busy = s.tick; }
 }
 
-/** The first load at a flag that takes this road next. */
-function loadFor(net: Net, r: Road, flag: number): number {
-  const f = net.flag(flag)!;
-  return f.goods.findIndex(l => {
-    return net.way(flag, l)?.id === r.id;
-  });
+/**
+ * The load at a flag that takes this road next: the first there, but that in a grown dale of the story what somebody is building with goes before what is only going into store.
+ * On a path that is never empty the last loads for a house were left lying for years.
+ */
+function loadFor(s: GameState, net: Net, r: Road, flag: number): number {
+  const goods = net.flag(flag)!.goods;
+  if (s.saga && s.setup.growth) {
+    const k = goods.findIndex(l => { const b = net.building(l.to); return !!b && (!b.up || b.pile !== null) && net.way(flag, l)?.id === r.id; });
+    if (k >= 0) return k;
+  }
+  return goods.findIndex(l => net.way(flag, l)?.id === r.id);
 }
 
 function carrierDue(s: GameState, m: DaleMap, net: Net, r: Road): void {
@@ -121,31 +126,32 @@ function carrierDue(s: GameState, m: DaleMap, net: Net, r: Road): void {
       else if (here.goods.length < FLAG_CAP || c.jam >= (s.setup.growth ? JAM_TRIES : GRIDLOCK_TRIES)) { c.jam = 0; here.goods.push(net.laid(here.id, l)); c[slot] = null; }
       else {
         // A full flag: he can still change loads with it, if it holds one going his way.
-        const k = loadFor(net, r, here.id);
+        const k = loadFor(s, net, r, here.id);
         if (k < 0) { c.stuck = true; c.jam++; r.w1 += 5; c.busy = s.tick; return wait(5); }
         c.jam = 0;
         const take = here.goods[k];
-        here.goods[k] = net.laid(here.id, l);
+        // What he sets down waits its turn behind the rest: put where the other lay, it went before all that had lain there longer.
+        if (s.saga && s.setup.growth) { here.goods.splice(k, 1); here.goods.push(net.laid(here.id, l)); } else here.goods[k] = net.laid(here.id, l);
         c[slot] = take;
         return walkCarrier(s, m, r, c, far, true);
       }
     }
-    const k = loadFor(net, r, here.id);
+    const k = loadFor(s, net, r, here.id);
     if (k >= 0) {
       c.load = here.goods.splice(k, 1)[0];
-      const more = r.pony ? loadFor(net, r, here.id) : -1;
+      const more = r.pony ? loadFor(s, net, r, here.id) : -1;
       if (more >= 0) c.second = here.goods.splice(more, 1)[0];
       return walkCarrier(s, m, r, c, far, true);
     }
-    if (loadFor(net, r, c.i === 0 ? r.b : r.a) >= 0) return walkCarrier(s, m, r, c, far, true);
+    if (loadFor(s, net, r, c.i === 0 ? r.b : r.a) >= 0) return walkCarrier(s, m, r, c, far, true);
     c.stuck = false;
     const mid = last >> 1;
     if (mid !== c.i) return walkCarrier(s, m, r, c, mid, false);
     return wait(5);
   }
   // Waiting in the middle.
-  const a = loadFor(net, r, r.a) >= 0;
-  const b = loadFor(net, r, r.b) >= 0;
+  const a = loadFor(s, net, r, r.a) >= 0;
+  const b = loadFor(s, net, r, r.b) >= 0;
   if (a || b) return walkCarrier(s, m, r, c, a && (!b || c.i * 2 <= last) ? 0 : last, true);
   // In a dale with growth, a quiet path gives its carrier up at once when somebody else wants a hand.
   const rested = s.tick - c.busy;

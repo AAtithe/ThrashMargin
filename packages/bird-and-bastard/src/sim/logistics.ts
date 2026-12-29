@@ -112,6 +112,8 @@ export function sendGoods(s: GameState, net: Net): void {
       const max = wants(b, g);
       if (!max) continue;
       const key = `${b.id}/${g}`;
+      // At a door that is never clear, the store of a grown dale in the story still sends out what somebody is building with.
+      const cap = s.saga && s.setup.growth && (!b.up || b.pile) ? FLAG_CAP * 2 : STORE_OUT_CAP;
       while (holds(b, g) + coming(b.id, g) + (sent.get(key) ?? 0) < max) {
         const d = net.to(b.flag);
         let from: Building | null = null;
@@ -121,7 +123,7 @@ export function sendGoods(s: GameState, net: Net): void {
           const v = d.get(st.flag);
           if (v === undefined || v >= bd || st.stock[g] < 1) continue;
           const f = net.flag(st.flag)!;
-          if (f.goods.length >= STORE_OUT_CAP && st.flag !== b.flag) continue;
+          if (f.goods.length >= cap && st.flag !== b.flag) continue;
           from = st; door = f; bd = v;
         }
         if (!from || !door) break;
@@ -339,6 +341,7 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   // Every path a load has still to travel is manned as it sets out, not as it arrives: called one at a time,
   // seven carriers on a new path took a minute to pass the first load along.
   const called = new Set<number>();
+  const forWork = new Set<number>(); // of those, the ones something to build with lies on
   const ahead = (from: number, l: Load) => {
     const b = net.building(l.to);
     // On a grown dale's long ways, calling them all left nobody to fell or dig: 17 hands in 20 stood waiting on a path.
@@ -346,18 +349,18 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
       const r = at === from ? net.way(at, l) : net.next(at, b.flag);
       if (!r) return;
       if (r.c) r.c.busy = s.tick;
-      else if (!off('carrier', r.id)) called.add(r.id);
+      else if (!off('carrier', r.id)) { called.add(r.id); if (!b.up || b.pile) forWork.add(r.id); }
       at = r.a === at ? r.b : r.a;
     }
   };
   for (const f of s.flags) for (const l of f.goods) ahead(f.id, l);
   for (const r of s.roads) for (const l of [r.c?.load, r.c?.second]) if (l) ahead(r.c!.to === 0 ? r.a : r.b, l);
-  // In the story a path nobody has carried on since the last season began is called before those that have been served. Asked always from the oldest, a new path never got a carrier
+  // In the story a path nobody has carried on since the last season began, or with something on it that a builder waits for, is called before the rest. Asked always from the oldest, a new path never got a carrier
   // in a dale where every hand is busy, and a cottage stood three years for want of one board lying at the end of it.
   // Among those the first asked is another each time, or the newest of them would be the last again.
-  const wait = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id) && r.w0 + r.w1 === 0) : [];
+  const wait = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id) && (r.w0 + r.w1 === 0 || forWork.has(r.id))) : [];
   const turn = wait.length ? Math.floor(s.tick / LOGISTICS_EVERY) % wait.length : 0;
-  const asked = wait.length ? [...wait.slice(turn), ...wait.slice(0, turn), ...s.roads.filter(r => r.w0 + r.w1 > 0)] : s.roads;
+  const asked = wait.length ? [...wait.slice(turn), ...wait.slice(0, turn), ...s.roads.filter(r => r.w0 + r.w1 > 0 && !forWork.has(r.id))] : s.roads;
   for (const r of asked) if (free > 0 && called.has(r.id)) {
     // He comes by whichever end is nearer the store.
     const home = nearestStore(s, net, r.a, stores);

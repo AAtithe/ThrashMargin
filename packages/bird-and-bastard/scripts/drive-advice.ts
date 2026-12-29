@@ -249,7 +249,7 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
       check(share(r.mute) <= 4, `${at}: at ${share(r.mute).toFixed(1)} looks in 100 nothing was said while an order would have mended something (${JSON.stringify(r.missed)})`);
       check(share(r.dumb) <= 3, `${at}: and at ${share(r.dumb).toFixed(1)} it was not said what is waited for`);
       check(r.unpaid <= 1.75 * YEAR, `${at}: wages went unpaid for ${(r.unpaid / YEAR).toFixed(1)} years`);
-      check(r.stood <= 3.5 * YEAR, `${at}: a site stood ${(r.stood / YEAR).toFixed(1)} years with nothing done to it`);
+      check(r.stood <= 2.5 * YEAR, `${at}: a site stood ${(r.stood / YEAR).toFixed(1)} years with nothing done to it`);
     }
     const all = Object.values(tally).reduce((n, x) => n + x, 0);
     console.log(`     ${all} chapters: ${Object.entries(tally).map(([k, n]) => `${k} ${n}`).join(', ')}`);

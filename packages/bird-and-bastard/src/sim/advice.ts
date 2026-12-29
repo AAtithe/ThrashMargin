@@ -344,16 +344,15 @@ function cases(l: Look): Case[] {
   }
 
   // ---- What stands with no path to it. ----
-  for (const b of s.buildings) {
-    if (l.joined(b.flag) || b.kind === 'bridge') continue;
+  // Where a manor was lost there may be several: the first a path can be led to, or else the first that can be pulled down. A full store that is neither must not hide the rest.
+  const cutOff = s.buildings.filter(b => b.kind !== 'bridge' && !l.joined(b.flag) && (b.kind !== 'cottage' || !b.up || l.wayHome(b.flag)));
+  const b = cutOff.find(x => l.wayHome(x.flag)) ?? cutOff.find(x => refusal(s, { type: 'DEMOLISH', id: x.id }) === null) ?? cutOff[0];
+  if (b) {
     const path = l.wayHome(b.flag);
-    // Nothing is carried to a cottage once it is up, or from it: where no path can be led, none is missed.
-    if (!path && b.kind === 'cottage' && b.up) continue;
     const c = { id: `join:${b.id}`, grade: 'held' as const, title: `Lead a path to the ${nameOf(b.kind)}`, cause: `No path joins the ${nameOf(b.kind)} to the hall, so nothing can reach it and nothing can leave.`, called: `the ${nameOf(b.kind)} with no path`, brings: b.up ? 'It can be worked, and what it makes can be carried.' : 'It can be built.', worth: b.up ? 300 : 260, more: at(b) };
     if (path) add({ ...c, want: { how: 'order', order: { type: 'ROAD', path }, label: 'Lead the shortest path', cost: `${many(path.length - 1, 'step')} of path, and a carrier when there is something to carry.` } });
     else if (refusal(s, { type: 'DEMOLISH', id: b.id }) === null) add({ ...c, title: `Pull down the ${nameOf(b.kind)} that no path can reach`, cause: `No path joins the ${nameOf(b.kind)} to the hall, and there is no ground left to lead one over.`, brings: 'A clear plot, and one thing the fewer waiting for what cannot come.', want: { how: 'order', order: { type: 'DEMOLISH', id: b.id }, label: 'Pull it down', cost: 'What went into it will not come back.' } });
     else add({ ...c, worth: 40, brings: 'No short way was found. It may have to go round, or be pulled down.', want: { how: 'lead', flag: b.flag } });
-    break;
   }
 
   // ---- Timber, boards and stone: what everything is built of. ----
