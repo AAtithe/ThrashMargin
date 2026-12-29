@@ -6,21 +6,12 @@ import type { GameAction, GameState } from '../sim/types';
 import { SPOILT, readSave } from './useGameLocal';
 import { houseOwed, waitsForHouse } from './eveHouse';
 import { putHouse } from './house';
-import { savedForm } from './store';
-import { hasFallen, heldBack, holdBack, letGo, momentOf } from './unsaved';
+import { keeperOf, SAVE_TROUBLE, type Keeper } from './keeper';
 import { ENDPOINT, SESSION_EXPIRED } from './useDales';
-import { createSaver, SAVE_MESSAGES, type SaveOutcome, type Saver } from '../lib/saveQueue';
+import { SAVE_MESSAGES } from '../lib/saveQueue';
 
 /** The clock moves the dale ten times a second; it is saved every fifteen, and at once after an order. */
 export const SAVE_EVERY_MS = 15_000;
-/** What is said in a dale of a save that did not go through, and what can be done about it is on a button beside it (SaveTrouble.tsx). */
-export const SAVE_TROUBLE: Record<Exclude<SaveOutcome, 'saved'>, string> = {
-  failed: 'The dale could not be saved to your account just now. It is kept on this device meanwhile, and will be tried again every few seconds. You can play on.',
-  expired: 'Your sign-in has expired, so the dale is kept on this device and not on your account. Sign in again, and it goes on from here.',
-  full: 'Your account has no room left, so the dale is kept on this device only. Delete some old games, from any lobby, and it will be saved.',
-  conflict: 'This dale has been played in another tab or on another device since you opened it here, so this one has stopped saving. Load it again to go on from there.',
-  missing: 'This dale has been deleted from your account, so nothing here is being saved.',
-};
 const TROUBLES: ReadonlySet<string> = new Set([...Object.values(SAVE_TROUBLE), ...Object.values(SAVE_MESSAGES)]);
 
 /** How long a page that is about to be opened again waits for its last save. */
@@ -35,60 +26,16 @@ export function useGameCloud() {
   const [state, setState] = useState<GameState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [broken, setBroken] = useState<{ why: unknown } | null>(null);
-  const latest = useRef<GameState | null>(null);
-  const dirty = useRef(false);
+  const keeper = useRef<Keeper | null>(null);
+  /** Which opening is wanted: one that has been given up, or whose screen is gone, is not to come in over what followed it. */
+  const turn = useRef(0);
 
-  const saver = useRef<Saver | null>(null);
-  /** Whether a save is on its way, and how the last one went. The queue asks for the headers as each one leaves. */
-  const sent = useRef<{ flying: boolean; how: SaveOutcome }>({ flying: false, how: 'saved' });
-  /** The dale as it was last given to the queue, as it last left, and the moment of the last that arrived. */
-  const given = useRef<GameState | null>(null);
-  const left = useRef<GameState | null>(null);
-  const safe = useRef('');
-  /** Once another device or a deletion has taken the dale over, nothing from here is worth keeping. */
-  const over = useRef(false);
-  const holding = useCallback(() => !!latest.current && !over.current && holdBack(latest.current.id, safe.current, savedForm(latest.current)), []);
-  if (!saver.current) {
-    saver.current = createSaver(ENDPOINT, () => { sent.current.flying = true; left.current = given.current; return authHeaders(); }, (outcome, id) => {
-      sent.current = { flying: false, how: outcome };
-      if (outcome === 'saved') {
-        if (left.current) safe.current = momentOf(left.current);
-        letGo(id);
-        setError(prev => (prev && TROUBLES.has(prev) ? null : prev));
-      } else if (outcome === 'conflict' || outcome === 'missing') {
-        over.current = true;
-        letGo(id);
-        setError(SAVE_TROUBLE[outcome]);
-      } else {
-        // Tried again with the clock's next save, and held here till one goes through.
-        dirty.current = true;
-        setError(holding() ? SAVE_TROUBLE[outcome] : outcome === 'expired' ? SESSION_EXPIRED : SAVE_MESSAGES[outcome]);
-      }
-    });
-  }
-  const send = useCallback((s: GameState) => { given.current = s; saver.current?.save(s.id, savedForm(s)); }, []);
-
-  const flush = useCallback(() => {
-    if (dirty.current && latest.current && !hasFallen()) {
-      dirty.current = false;
-      send(latest.current);
-    }
-  }, [send]);
-  /** The page is going, and a save sent now may never arrive: it is held here as well, and let go of when it is seen to have. */
-  const parting = useCallback(() => {
-    if (dirty.current && !hasFallen()) holding();
-    flush();
-  }, [flush, holding]);
-
+  const flush = useCallback(() => keeper.current?.flush(), []);
+  const parting = useCallback(() => keeper.current?.part(), []);
   /** Save now and wait for it: whether everything is in the save. */
-  const keep = useCallback(async (): Promise<boolean> => {
-    // What the last save did not carry is sent again.
-    if (sent.current.how === 'failed') dirty.current = true;
-    flush();
-    const until = Date.now() + KEEP_MS;
-    do await new Promise(r => setTimeout(r, 40)); while (sent.current.flying && Date.now() < until);
-    return !sent.current.flying && sent.current.how === 'saved';
-  }, [flush]);
+  const keep = useCallback(async (): Promise<boolean> => (keeper.current ? keeper.current.keep(KEEP_MS) : true), []);
+  // What has been drawn can be opened again, whatever comes after it.
+  useEffect(() => { if (state) keeper.current?.drew(state); }, [state]);
 
   useEffect(() => {
     const t = window.setInterval(flush, SAVE_EVERY_MS);
@@ -101,19 +48,27 @@ export function useGameCloud() {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', parting);
       window.removeEventListener('online', flush);
+      turn.current++;
       parting();
+      // He sees his last save in by himself, and has nobody to tell of it.
+      if (keeper.current) keeper.current.tell = null;
     };
   }, [flush, parting]);
 
   const loadGame = useCallback(async (gameId: string, again = false): Promise<void> => {
     setError(null);
+    const mine = ++turn.current;
     try {
+      const k = keeperOf(gameId);
+      await k.ready();
       const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}`, { headers: authHeaders() });
+      if (turn.current !== mine) return;
       if (res.status === 401) {
         setError(SESSION_EXPIRED);
         return;
       }
       const data = await readJson(res);
+      if (turn.current !== mine) return;
       if (!data) { setError(serverFailure('loading the dale', res)); return; }
       if (!res.ok) {
         setError(data.message ?? 'Failed to load the dale');
@@ -125,6 +80,7 @@ export function useGameCloud() {
         return;
       }
       let version = data.version;
+      let raw = data.state as unknown;
       if (waitsForHouse(migrated)) {
         // Begun as Bosworth by itself and cut off before the house was in it: it is given it now, and is never shown without.
         const owed = await houseOwed(migrated).catch(() => null);
@@ -136,21 +92,18 @@ export function useGameCloud() {
         }
         migrated = owed;
         version = put.version;
+        raw = null;
       }
-      saver.current?.reset(gameId, version);
-      safe.current = momentOf(migrated);
-      over.current = false;
-      // What this device played on from that very save and could not send goes on from where it was.
-      const held = heldBack(gameId, migrated);
-      const on = held ? readSave(held) : null;
-      sent.current = { flying: false, how: 'saved' };
-      latest.current = on ?? migrated;
-      setState(on ?? migrated);
-      if (on) { dirty.current = true; flush(); }
+      if (turn.current !== mine) return;
+      // What this device played on from that very save, and could not send, goes on from where it was.
+      const opened = k.open(raw, migrated, version, readSave);
+      keeper.current = k;
+      k.tell = said => setError(prev => said ?? (prev && TROUBLES.has(prev) ? null : prev));
+      setState(opened);
     } catch {
-      setError('The dale could not be reached. Check your connection, and try again.');
+      if (turn.current === mine) setError('The dale could not be reached. Check your connection, and try again.');
     }
-  }, [flush]);
+  }, []);
 
   const dispatch = useCallback((action: GameAction) => {
     setState(prev => {
@@ -159,22 +112,16 @@ export function useGameCloud() {
       try {
         next = processAction(prev, action);
       } catch (e) {
-        flush();
         setBroken({ why: e });
         return prev;
       }
       if (next === prev) return prev;
-      latest.current = next;
-      if ((action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) {
-        dirty.current = true;
-      } else {
-        dirty.current = false;
-        send(next);
-      }
+      const clock = (action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask;
+      keeper.current?.play(next, !clock);
       return next;
     });
-  }, [flush, send]);
-  // The rules have fallen over. What was played up to then is saved, and the page says so (Fault.tsx).
+  }, []);
+  // The rules have fallen over: the page says so (Fault.tsx), and the dale is kept as it was last drawn.
   if (broken) throw broken.why;
 
   return { state, error, loadGame, dispatch, flush, keep };

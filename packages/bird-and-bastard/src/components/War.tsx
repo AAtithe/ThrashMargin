@@ -144,6 +144,7 @@ function SiegeRow({ s, x, at, act, look, call }: Order & Look & { s: GameState; 
       <div className="bb-alarm-says">
         <p className="bb-alarm-who"><SideMark side={x.side} size={22} /> <b>{mine ? `${band ? `${bandName(s, band)}, ${count(band.men)} of them,` : 'They'} are round ${placeAt(s, b.node)}` : `Your ${band ? count(band.men) : 'men'} are round ${placeAt(s, b.node)}`}</b></p>
         <p>{mine ? `${many(x.mouths, 'mouth')} within, and food for about ${many(left, 'day')}. ${till <= left ? `That is enough: they go home in ${many(till, 'day')} at the latest.` : till - left < 20 ? 'It will be a near thing: they go home at harvest, if not before.' : 'It will not last them out. Break the siege, or the tower must yield.'}${relief ? ` ${count(relief.men)} of yours ${relief.stage === 'fight' ? 'are at grips with them' : relief.stage === 'gather' ? 'are gathering to break it' : 'are marching to break it'}.` : ''}` : `${many(x.mouths, 'mouth')} within. It holds as long as its food does.`}</p>
+        {mine && !relief && s.guard!.shut && <p className="bb-alarm-else" data-testid="siege-shut">Nobody can {anyMen(s.guard!.men) ? 'march out' : 'be called up'} to break it while the gates are shut. Let everybody else out first.</p>}
       </div>
       <div className="bb-alarm-acts">
         {mine && s.guard!.shut && <Command state={s} act={act} order={{ type: 'SHUT', shut: false }} testid="siege-out">Everybody else out to work</Command>}

@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { Button } from '../lib/Kit';
 import { clearToken } from '../lib/portalAuth';
-import { SAVE_TROUBLE } from '../hooks/useGameCloud';
+import { SAVE_TROUBLE } from '../hooks/keeper';
 
 export function SaveTrouble({ said, id, save, leave, bar }: { said: string; id: string; save?: () => void; leave: () => void; /** Across the head of a phone, and not in the console. */ bar?: boolean }) {
   const signIn = () => {
@@ -12,7 +12,7 @@ export function SaveTrouble({ said, id, save, leave, bar }: { said: string; id: 
   };
   const way: [string, () => void] | null = said === SAVE_TROUBLE.expired ? ['Sign in again', signIn]
     : said === SAVE_TROUBLE.conflict ? ['Load it again', () => window.location.reload()]
-      : said === SAVE_TROUBLE.full || said === SAVE_TROUBLE.missing ? ['Your dales', leave]
+      : said === SAVE_TROUBLE.full || said === SAVE_TROUBLE.missing || said === SAVE_TROUBLE.denied ? ['Your dales', leave]
         : said === SAVE_TROUBLE.failed && save ? ['Try now', save] : null;
   // The day's play is worth more than the picture under it: brought into view where the console has been scrolled away from it.
   useEffect(() => { if (!bar) document.querySelector('.bb-side')?.scrollTo(0, 0); }, [said, bar]);

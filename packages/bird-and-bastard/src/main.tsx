@@ -24,6 +24,7 @@ const GameScreen = later(() => import('./pages/GameScreen').then(m => m.default)
 // It is sent for once the first page has settled, and is there by the time a dale is chosen.
 quietly([GameScreen.fetch], 0);
 
-const Page = () => (useDale() === null ? <Lobby /> : <GameScreen />);
+/** A dale to a screen: going from one to another, by the browser's own back and forward, puts the first away and its last save with it. */
+const Page = () => { const id = useDale(); return id === null ? <Lobby /> : <GameScreen key={id} />; };
 
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><Fault><Page /></Fault></React.StrictMode>);

@@ -1438,3 +1438,16 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 }
 /* In a wider letter than ours the year's figures would run off the side of a phone: the word under the figure, and not after it. */
 @media (max-width: 520px) { .bb-paper .bb-yr-figures td.change { white-space: normal; } .bb-paper .bb-yr-figures .change small { display: block; white-space: normal; } .bb-paper .bb-yr-n small { white-space: normal; } }
+
+.bb-side > .bb-next-line { width: 100%; margin: 0 0 10px; box-shadow: none; }
+@media (max-width: 900px), (max-height: 480px) { .bb-side > .bb-next-line { order: -2; } }
+/* The list of dales on a phone on its side: the picture gives way, and Begin stands beside what it begins. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .bb-hero, .bb-page .bb-lede { display: none; }
+  .bb-page h1 { font-size: 1.7rem; margin: 10px 0 6px; }
+  .bb-page h2 { font-size: 1.25rem; margin-bottom: 4px; }
+  .bb-form { gap: 8px; }
+  .bb-way[data-on] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .bb-way-on { justify-items: end; padding: 10px 14px; }
+  .bb-way-on:has(details[open]) { grid-column: 1 / -1; justify-items: start; }
+}
