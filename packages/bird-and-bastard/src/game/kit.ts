@@ -108,6 +108,8 @@ export interface HouseShape {
   dormer?: number[];
   look?: Look;
 }
+/** The means of drawing on a canvas of the page's own, that is nowhere on it. */
+export function bare(alpha: boolean): CanvasRenderingContext2D { const c = document.createElement('canvas'); c.width = c.height = 1; return c.getContext('2d', { alpha })!; }
 /** A box with round corners, added to the path: the browser's own where it has one. */
 export function rounded(g: Ctx, x: number, y: number, w: number, h: number, r: number): void {
   if (typeof g.roundRect === 'function') { g.roundRect(x, y, w, h, r); return; }

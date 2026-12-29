@@ -50,6 +50,8 @@ export interface Person {
    * store of frames already drawn (twelve to the stride, sixteen ways to face), and the finest strokes are left out.
    */
   fine?: boolean;
+  /** For a machine that cannot keep up: eight to the stride and twelve ways to face, so that fewer are wanted. */
+  rough?: boolean;
   /** True when the view is near enough for faces, stitches and buckles to be seen. */
   near?: boolean;
   as?: Guise;
@@ -969,25 +971,33 @@ let next = 0;
 /** Frames asked for and not yet made. They are made a few at a time: each change to a sheet costs a copy of it, and more than a few at once hold up the frame they fall in. */
 const wanted = new Map<string, () => void>();
 forget.push(() => { sheets.length = held.length = next = 0; cells.clear(); wanted.clear(); });
+/** The nearest of so many ways to face, in sixteenths of the round. */
+const turned = (a: number, of: number): number => ((Math.round(a * of) + of) % of) * (16 / of);
 function kept(g: Ctx, o: Person): void {
   const l = lookOf(o.id, o.role, o.season, null, o.as, o.arms);
   const n = Math.hypot(o.dx, o.dy);
   const walks = (o.pace ?? (n > 0 ? 1 : 0)) >= 0.5;
-  const face = n > 0 ? Math.round((Math.atan2(o.dy, o.dx) / TAU) * 16) & 15 : Math.floor(l.off * 7) + 1;
+  const face = n > 0 ? turned(Math.atan2(o.dy, o.dx) / TAU, o.rough ? 12 : 16) : Math.floor(l.off * 7) + 1;
   const size = (o.k ?? 1) * l.size;
   const stride = o.load ? LADEN : STRIDE;
-  const beat = walks ? Math.floor(frac(o.walk / (stride * size * l.step) + l.off) * 12) : Math.floor(hash(Math.floor(o.t / 2.6 + l.off * 9), 5) * 3);
-  const pull = walks ? Math.round(clamp(((o.stretch ?? 1) - 1) / 0.35, 0, 3)) : 0;
+  const step = frac(o.walk / (stride * size * l.step) + l.off);
+  const beat = walks ? (o.rough ? (Math.floor(step * 8) + 0.5) * 1.5 - 0.5 : Math.floor(step * 12)) : Math.floor(hash(Math.floor(o.t / 2.6 + l.off * 9), 5) * 3);
+  const pull = walks ? (o.rough ? ((o.stretch ?? 1) > 1.4 ? 2 : 0) : Math.round(clamp(((o.stretch ?? 1) - 1) / 0.35, 0, 3))) : 0;
   const rush = walks && (o.rush ?? 0) > 0.2 ? 1 : 0;
   const key = `${o.arms ? o.arms.arm + o.arms.house : o.as ?? o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
-  const c = cells.get(key);
+  let c = cells.get(key);
   if (c === undefined) {
     const a = (face / 16) * TAU;
     const like: Person = { ...o, dx: Math.cos(a), dy: Math.sin(a), pace: walks ? 1 : 0, walk: ((beat + 0.5) / 12 - l.off) * stride * l.step, stretch: 1 + pull * 0.35, rush: rush * 0.7, t: beat * 3.7, act: null, slope: 0, heed: 0, wait: false, near: undefined };
-    wanted.set(key, () => keep(key, { ...like, x: 0, y: 0, k: 1 / l.size }));
+    const make = () => keep(key, { ...like, x: 0, y: 0, k: 1 / l.size });
+    // A slow machine draws him the once, into the store, and takes him from there.
+    if (o.rough) { make(); c = cells.get(key)!; }
+    else {
+    wanted.set(key, make);
     if (wanted.size >= 8) { wanted.forEach(make => make()); wanted.clear(); }
     draw(g, { ...like, walk: like.walk * size });
     return;
+    }
   }
   g.drawImage(sheets[Math.floor(c / (ACROSS * ACROSS))], (c % ACROSS) * PX, (Math.floor(c / ACROSS) % ACROSS) * PX, PX, PX, o.x - (CELL / 2) * size, o.y - 29 * size, CELL * size, CELL * size);
 }

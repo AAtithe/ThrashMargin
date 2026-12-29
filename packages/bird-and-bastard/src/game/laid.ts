@@ -88,6 +88,8 @@ export class Laid {
   private count = 0;
   private res = 1;
   private closed = false;
+  /** Where shadows have been put together anew since whoever minds last looked: left, top and side. */
+  readonly recast: [number, number, number][] = [];
   /** Squares of the view with no paths on them yet, and those whose detail or shadows are still to come. */
   lacking = 0;
   rough = 0;
@@ -301,6 +303,7 @@ export class Laid {
     h.setTransform(r, 0, 0, r, -x0 * r, -y0 * r);
     list.forEach((t, i) => layShade(h, kept[i]!, t.x, t.y, t.k));
     q.s = c;
+    this.recast.push([x0, y0, w]);
     // Made with last season's pictures, or another size of them: it is done again when there are better.
     if (this.sprites.rough > was) q.again = performance.now() + 400; else q.cast = q.wantCast;
   }
