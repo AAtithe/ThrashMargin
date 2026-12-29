@@ -19,6 +19,7 @@ import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
 import { adviceFor } from './Advice';
 import { AimsList } from './Saga';
+import { OldWords } from './OldWords';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -285,6 +286,7 @@ export function SidePanel(props: Props) {
       <ul className="bb-lines">
         {latest(s.news).map((n, i) => <li key={`${n.tick}/${i}/${n.text}`} data-tone={n.tone}>{n.text}{n.times > 1 ? ` (${n.times} times)` : ''} <span className="bb-soft">{when(n.tick)}</span></li>)}
       </ul>
+      <OldWords />
     </>
   );
 }

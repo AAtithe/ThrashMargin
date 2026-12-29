@@ -10,7 +10,7 @@ import { growTurn } from '../src/sim/plan';
 import { GOODS, GOOD_NAME, PRESETS, YEAR, someOf } from '../src/sim/rules';
 import { processAction } from '../src/sim/orders';
 import { createInitialState } from '../src/sim/state';
-import { bottlenecks } from '../src/sim/why';
+import { bottlenecks, whyBuilding } from '../src/sim/why';
 import type { GameState } from '../src/sim/types';
 import { STEADY, playBot } from './bot';
 import { playWar } from './warplay';
@@ -40,6 +40,7 @@ export function driveWords(section: Section, check: Check): void {
       const x = advise(s);
       if (x) for (const t of [x.title, x.why, x.cost, x.brings]) hear(t);
       for (const b of bottlenecks(s)) hear(b.text);
+      for (const b of s.buildings) hear(whyBuilding(s, b).text);
       const q = questionOf(s);
       if (q) for (const t of [q.text, ...q.choices.map(c => c.does)]) hear(t);
     };

@@ -1412,3 +1412,8 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 /* The loader where a part of the screen is still on its way (components/later.tsx): on the panel's own paper, and as tall as a few lines. */
 .bb-fetching { display: grid; min-height: 180px; }
 .bb-fetching > div { background: transparent !important; }
+.bb-words { margin: 0 0 8px; display: grid; gap: 5px; line-height: 1.32; }
+.bb-words > div { display: grid; grid-template-columns: 100px 1fr; gap: 10px; }
+.bb-words dt { font-weight: 700; }
+.bb-side .bb-note { color: var(--ink-soft); }
+.bb-words dd { margin: 0; }

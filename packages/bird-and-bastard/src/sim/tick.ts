@@ -546,7 +546,7 @@ function plague(s: GameState): void {
   if (c.stage === 'sick') {
     if (s.tick >= p.to) {
       c.stage = 'after';
-      tell(s, `The sickness has passed. ${c.dead} of the dale’s grown hands are dead.`, 'plain');
+      tell(s, c.dead ? `The sickness has passed. ${c.dead} of the dale’s grown hands ${c.dead === 1 ? 'is' : 'are'} dead.` : 'The sickness has passed, and nobody here has died of it.', 'plain');
     } else {
       // Each household is visited once in the two seasons, on its own day.
       const homes = s.buildings.filter(b => b.kind === 'cottage' && b.up);

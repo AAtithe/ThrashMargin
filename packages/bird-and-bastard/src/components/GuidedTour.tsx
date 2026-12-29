@@ -129,18 +129,16 @@ export default function GuidedTour({ screen, index, setIndex, hidden, narrow = f
   }, [finished, index, setIndex]);
 
   // The keyboard and whoever hears the screen go along with it. A card to be read takes the focus; one that asks for a button gives it to that
-  // button, unless something else has it, and its words are said.
+  // button, and its words are said.
   const [heard, setHeard] = useState({ text: '', n: 0 });
   useEffect(() => {
     if (!step || hidden) return;
     const t = window.setTimeout(() => {
       const c = card.current;
       if (!c) return;
-      // The map has it when a button that had it is gone (GameScreen.tsx), and is nobody's choice.
-      const at = document.activeElement;
-      const free = !at || at === document.body || c.contains(at) || at.matches('canvas.bb-dale');
       if (step.manual) { c.focus({ preventScroll: true }); return; }
-      if (free) { const el = [step.target ?? []].flat().map(q => document.querySelector<HTMLElement>(q)).find(Boolean); el?.focus({ preventScroll: true }); }
+      // Whatever has it was the last step's, and is done with.
+      [step.target ?? []].flat().map(q => document.querySelector<HTMLElement>(q)).find(Boolean)?.focus({ preventScroll: true });
       setHeard(p => ({ text: `${c.querySelector('h2')?.textContent}. ${c.querySelector('p')?.textContent}`, n: p.n + 1 }));
     }, 250);
     return () => window.clearTimeout(t);
