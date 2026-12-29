@@ -183,10 +183,14 @@ export interface Heard {
 
 /** So much is laid out ahead, in seconds: more than the wait between two looks, and more again on a machine that is late to them. */
 const AHEAD = 0.36;
+/** What goes on and on is less and less listened to: a beat heard for so many seconds together has sunk to so much of itself, and comes back when it has been away. */
+const USED = 45;
+const SUNK = 0.55;
 
 export class Ear {
   /** How far each piece of work has been laid out, in the picture's seconds. */
   private readonly laid = new Map<number, number>();
+  private readonly since = new Map<number, number>();
   private wasAt = -1;
   constructor(private readonly mix: Mix) {}
 
@@ -202,16 +206,18 @@ export class Ear {
       live.add(s.key);
       const from = Math.max(picture + 0.004, this.laid.get(s.key) ?? 0);
       const to = picture + ahead;
+      if (!this.since.has(s.key)) this.since.set(s.key, at);
+      const sunk = 1 - (1 - SUNK) * Math.min(1, (at - this.since.get(s.key)!) / USED);
       for (const [mark, kind, k] of s.marks) {
         for (let n = Math.ceil((from + s.off) / s.round - mark); ; n++) {
           const t = (n + mark) * s.round - s.off;
           if (t >= to) break;
-          if (t >= from) this.mix.play(kind, s.loud * k * (0.8 + Math.random() * 0.35), s.x, at + (t - picture));
+          if (t >= from) this.mix.play(kind, s.loud * k * sunk * (0.8 + Math.random() * 0.35), s.x, at + (t - picture));
         }
       }
       this.laid.set(s.key, to);
     }
-    if (this.laid.size > live.size) for (const k of this.laid.keys()) if (!live.has(k)) this.laid.delete(k);
+    if (this.laid.size > live.size) for (const k of this.laid.keys()) if (!live.has(k)) { this.laid.delete(k); this.since.delete(k); }
     for (const n of h.now) if (Math.random() < dt / n.every) this.mix.play(n.kind, n.loud * (0.7 + Math.random() * 0.4), n.x + (Math.random() - 0.5) * 0.2, at + 0.01 + Math.random() * 0.2);
   }
 }
@@ -326,9 +332,12 @@ export class Sounds {
 
   close(): void {
     this.undo.forEach(f => f());
-    safely(() => this.mix?.stop(), undefined);
-    if (this.c && this.c.state !== 'closed') this.c.close().catch(() => {});
+    // Let down over a twentieth of a second, for a sound cut off short is a click; and then nothing of it is left.
+    const { c, mix } = this;
     this.c = null; this.mix = null; this.ear = null;
+    if (!c || !mix) return;
+    safely(() => mix.master.gain.setTargetAtTime(0, c.currentTime, 0.02), undefined);
+    window.setTimeout(() => { safely(() => mix.stop(), undefined); if (c.state !== 'closed') c.close().catch(() => {}); }, 140);
   }
 }
 /** The slider is by ear, which hears by ratios: half way is about a quarter of the strength. */

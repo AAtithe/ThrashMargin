@@ -4,7 +4,7 @@
  * touching how scripts are fetched (components/later.tsx, hooks/fetched.ts), who paints (game/hands.ts, work.ts) or what is kept (game/memory.ts).
  *
  *   node scripts/look/hardships.cjs                    everything (about three minutes)
- *   node scripts/look/hardships.cjs --only old         fetch, old, memory or styles
+ *   node scripts/look/hardships.cjs --only old         fetch, old, memory, styles or sound
  *   node scripts/look/hardships.cjs --shots DIR        a picture of each
  */
 const { chromium } = require('playwright');
@@ -162,6 +162,31 @@ const OLD = [
       const inside = await page.evaluate(() => { const b = document.querySelector('.bb-build').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth; });
       ok(`${what}: a panel lies within the screen`, inside);
       await done(page, what);
+    }
+    if (!only || only === 'sound') {
+      // Every context there has been, and a browser that lets none sound but from inside a press, as Safari does.
+      const strict = 'window.__heard = []; const R = window.AudioContext; let press = false; for (const e of ["pointerdown", "pointerup", "click", "keydown"]) window.addEventListener(e, () => { press = true; setTimeout(() => { press = false; }, 0); }, true); const wake = R.prototype.resume; R.prototype.resume = function () { if (!press && !this.__let) return new Promise(() => {}); this.__let = true; return wake.call(this); }; window.webkitAudioContext = class extends R { constructor() { super(); window.__heard.push(this); if (press) this.__let = true; else super.suspend(); } }; delete window.AudioContext;';
+      const page = await open(saved('s_sum'), { first: strict, prep: p => p.route(/[Ss]ound-.*\.js/, async r => { await new Promise(q => setTimeout(q, 1200)); await r.continue(); }) });
+      const states = () => page.evaluate(() => window.__heard.map(c => c.state).join());
+      await page.waitForSelector('[data-testid=resume]');
+      await page.waitForTimeout(1500);
+      ok('sound: none is made before it is asked for', (await states()) === '', await states());
+      await page.click('[data-testid=sound-toggle]');
+      await page.waitForTimeout(2500);
+      await page.click('[data-testid=resume]');
+      await page.waitForTimeout(1500);
+      ok('sound: the press that turns it on is enough, though its script came after', (await states()) === 'running', await states());
+      await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+      await page.waitForTimeout(600);
+      ok('sound: silent while the page is away', (await states()) === 'suspended', await states());
+      await page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
+      await page.click('[data-testid=resume]');
+      await page.waitForTimeout(600);
+      ok('sound: and back when time goes on', (await states()) === 'running', await states());
+      await page.click('.bb-back');
+      await page.waitForTimeout(800);
+      ok('sound: nothing is left running when the dale is left', (await states()).split(',').every(q => q === 'closed'), await states());
+      await done(page, 'sound');
     }
   } finally {
     await browser.close();
