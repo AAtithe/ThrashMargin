@@ -50,6 +50,9 @@ const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Fa
 /** Milliseconds after a dale is opened, or a chapter turned, before what it may ask for is fetched. */
 const AHEAD = 12_000;
 
+/** There is something for the strip at the head of the screen to tell: until then its script may wait. */
+const stirring = (s: GameState): boolean => !!s.war && (s.war.bands.length + s.war.fights.length + s.war.sieges.length > 0 || !!s.guard?.shut);
+
 export default function GameScreen() {
   const id = useDale();
   const navigate = useNavigate();
@@ -69,7 +72,13 @@ export default function GameScreen() {
   // Those who paint are sent for while the save is still on its way: starting them takes about as long.
   useEffect(() => { if (!allowed) return; hands(); return dismiss; }, [allowed]);
 
-  if (!state || state.id !== id) {
+  // With somebody at the door the strip that tells of it is there from the first, and does not come in over a dale already open.
+  const shown = useRef<string | null>(null);
+  const [strip, setStrip] = useState(false);
+  const alarmed = !!state && state.id === id && shown.current !== id && !strip && stirring(state) && !WarStrip.here();
+  useEffect(() => { if (alarmed) WarStrip.fetch().catch(() => {}).then(() => setStrip(true)); }, [alarmed]);
+
+  if (!state || state.id !== id || alarmed) {
     const expired = error === SESSION_EXPIRED;
     return (
       <LoadingScreen
@@ -83,6 +92,7 @@ export default function GameScreen() {
       />
     );
   }
+  shown.current = state.id;
   return <Game key={state.id} state={state} dispatch={dispatch} saveError={error} save={flush} leave={() => navigate('/')} />;
 }
 
@@ -285,8 +295,6 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   // Trouble, for the rest of the screen to make room for: a fight of yours above all, then anybody coming or at your door.
   const sighted = useAlarms(state);
-  /** There is, or has been, something for the strip and the account of it to tell: until then their script may wait. */
-  const stirring = !!state.war && state.war.bands.length + state.war.fights.length + state.war.sieges.length + state.war.reports.length > 0;
   const mine = state.war?.fights.filter(f => f.sideA === 0 || f.sideB === 0) ?? [];
   const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
   // A question put while somebody is at the door waits folded under the alarm, and is not laid over it.
@@ -520,7 +528,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         </div>
       </header>
       {narrow && saveError && <SaveTrouble bar said={saveError} id={state.id} save={save} leave={leave} />}
-      {state.war && state.guard && (stirring || WarStrip.here()) && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
+      {state.war && state.guard && (stirring(state) || WarStrip.here()) && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
       <div className="bb-body">
         <Rail
           state={state}
