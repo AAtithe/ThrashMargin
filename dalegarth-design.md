@@ -1097,3 +1097,48 @@ Still weak:
 - Following the advice alone rarely buys Ponsonby. The advice does not save up for it; the aim says what it costs.
 - Hard is thin in the second and sixth chapters. Fair and Hard have been played through by script and not by hand. A real phone and Safari have never been tried.
 - The list of saves names the chapter only on a device that has opened the game.
+
+### 2026-12-29: D9, battle and Bosworth
+
+Three fields that can be fought: Millom (February 1466, chapter six), the Solway (May 1482, chapter seven) and Bosworth (22 August 1485). An eighth chapter from Lady Day 1484 to Michaelmas 1485, with a muster, a march of 185 miles in six stages, three letters, a cause declared once, six endings and a last account that sets 1345 beside 1485. A lone start, "Bosworth, 1484", opens on a house ready made (`src/data/eve.json`, its own chunk). Saves are schema 7; every older one opens, and one that ended with the seventh chapter goes on into the eighth.
+
+**Fields won**, of 100, over 150 seeds (Gentle / Fair / Hard):
+
+| Plan | Millom | Solway |
+|---|---|---|
+| No orders | 35 / 5 / 1 | 0 / 0 / 0 |
+| Rush | 9 / 0 / 0 | 37 / 14 / 10 |
+| Hold | 89 / 41 / 37 | 1 / 1 / 0 |
+| Bows first | 83 / 40 / 25 | 51 / 31 / 18 |
+| Flank | 51 / 5 / 2 | 41 / 28 / 20 |
+| Keep a reserve | 95 / 77 / 73 | 33 / 21 / 10 |
+| A sound player | 97 / 96 / 88 | 91 / 79 / 71 |
+| Handed to the captain | 97 / 94 / 88 | 84 / 78 / 69 |
+
+Handing over is within five points of a sound player at Millom and, over 300 seeds nobody had used, at the Solway (86.5 against 90.5, 78.5 against 75.5, 69 against 66). Gentle at the Solway is the border case: seven apart on the table's own seeds, about five over all 450. No field passes twelve minutes.
+
+**Bosworth**, history as it was, 150 seeds. Henry wins every one; what the cause decides is what it costs:
+
+| Cause | Dead | Engaged | Longest quiet, average and worst |
+|---|---|---|---|
+| Henry, when the king rides | 19% | 96% | 16s, 63s |
+| Richard, when the king rides | 21% | 96% | 21s, 63s |
+| Richard from the start | 8% | 80% | 61s, 70s |
+| Never declared | 12% | 96% | 32s, 188s |
+| Handed over | 19% | 100% | 16s, 93s |
+
+With history left open Henry wins 80 in 100 if the house fights for him, 77 if it does nothing, 60 if it turns for Richard at the ride and 45 if it is Richard's from the start.
+
+- **Whole stories.** 60 of 60 finished, 20 a difficulty, none emptied. Last aims thriving: Gentle 82, Fair 67, Hard 34 in 100 (D8: 81, 69, 33). The first five chapters are D8's exactly; the last three were played on from those closes, and before the last changes to the battle and to the bread. All six endings are reached at each difficulty, with history held and open.
+- **The king's watch on the Stanleys is invented**, and the note says so. Without it a house beside Sir William stood idle for five minutes. It comes within the law, against a proclaimed traitor's friends, costs the same whoever the house is for, and goes when a cause is declared for Richard or for nobody.
+- **The muster's cost.** The contract had the harvest suffer. Everybody alive is home before the corn is cut, so it could not, and to move the harvest would move every balance in the game. The page says the true cost: who stops work and for how long, what goes unmade (it can be ten loads out), what the road eats and costs, and that a dead man is a hand fewer for good.
+- **A hostile review** found one critical fault, four serious and fourteen smaller. The critical one: signed in, the lone start could open as a dale of 1345, because the page moved on before the house was saved. No harness saw it, since they all save in the browser.
+
+Departures from the contract: the enemy's numbers grow in part with yours; bowmen pass through standing bills; a captain is hurt and never killed; there are 25 to 27 companies at Bosworth, not 24; the lone start asks its own figure (158, 159, 160 households), because it is one house and always opens the same.
+
+Still weak:
+- Difficulty at Bosworth hardly shows in who wins, even with history open. It shows in men lost.
+- For nobody at Bosworth there can still be three minutes' wait. Going home is the way out.
+- Four of 22 stories played again lost 25 to 38 men to hunger on the road.
+- On an upright phone with the whole of Bosworth in view the ground runs out into mist above and below.
+- Played by scripts that press the real buttons, and by nobody's hand. A real phone, Safari and a screen reader have never been tried, and nobody has judged the sound by ear.
