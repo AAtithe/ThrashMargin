@@ -5,6 +5,7 @@ import { paintChunk } from './paint';
 import { CHUNK, SIDE, type Patch, type Res } from './patch';
 import { paintLand, paintLife, type LandAsk, type LifeAsk } from './small';
 import { mapFor } from '../sim/maps';
+import { makerName } from '../sim/makers';
 import type { Kind, MapSize } from '../sim/types';
 import { Ground } from './ground';
 import { pad, paintPicture, type Pad, type Painted, type Picture, type Lend, type PictureAsk } from './picture';
@@ -39,17 +40,18 @@ export type Done =
 interface Lent { g: Ground; lay: LayPainter }
 /** The grounds there are: the dale's, and that of a field battle while one is fought. */
 const lands = new Map<string, Lent>();
+const whose = (seed: string, size: MapSize, maker: string | undefined) => `${makerName({ maker })}/${seed}/${size}`;
 /** A ground already built, so as not to build it again: the page's own, or a copy of it that came to a worker without its methods. */
 export function lend(seed: string, size: MapSize, g: Ground): Lent {
   if (!(g instanceof Ground)) Object.setPrototypeOf(g, Ground.prototype);
-  const key = `${seed}/${size}`;
+  const key = whose(seed, size, g.map.maker);
   const l = { g, lay: new LayPainter(g, lent) };
   lands.delete(key);
   if (lands.size > 1) lands.delete(lands.keys().next().value!);
   lands.set(key, l);
   return l;
 }
-const dale = ({ seed, size, maker }: Dale): Lent => lands.get(`${seed}/${size}`) ?? lend(seed, size, new Ground(mapFor(seed, size, maker)));
+const dale = ({ seed, size, maker }: Dale): Lent => lands.get(whose(seed, size, maker)) ?? lend(seed, size, new Ground(mapFor(seed, size, maker)));
 let bare: { key: string; c: Pad } | null = null;
 
 /** What this browser lets a worker do: an old one has no canvas off the page, and can only reckon out the colours of the ground. */

@@ -1,6 +1,6 @@
 /**
  * Who made the ground. Ground is never saved: a save carries the name of its maker (`Setup.maker`), the seed and the size, and the ground is made again from those. So a maker
- * whose ground anybody has ever stood on is finished with. It is kept as it is for as long as there may be a save made on it, held by its sums in scripts/drive-release.ts, and a
+ * whose ground anybody has ever stood on is finished with. It is kept as it is for as long as there may be a save made on it, held by its sums in scripts/drive-makers.ts, and a
  * better one is added beside it with a name of its own. A save from before there were names is the first maker's.
  */
 import type { MapSize, Setup } from './types';
