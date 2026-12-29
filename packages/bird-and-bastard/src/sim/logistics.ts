@@ -113,7 +113,7 @@ export function sendGoods(s: GameState, net: Net): void {
       if (!max) continue;
       const key = `${b.id}/${g}`;
       // At a door that is never clear, the store of a grown dale in the story still sends out what somebody is building with.
-      const cap = s.saga && s.setup.growth && (!b.up || b.pile) ? FLAG_CAP * 2 : STORE_OUT_CAP;
+      const cap = s.saga && s.setup.growth && (!b.up || b.pile) ? Infinity : STORE_OUT_CAP;
       while (holds(b, g) + coming(b.id, g) + (sent.get(key) ?? 0) < max) {
         const d = net.to(b.flag);
         let from: Building | null = null;
