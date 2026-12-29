@@ -5,40 +5,33 @@
  * flushes it, and keeps the shadow and body canvases. drawLive goes over the body every frame. ANCHORS says where the
  * smoke rises, the fires glow and the hands stand.
  */
+import { stream, type Ctx, type Season } from './kit';
+import { Stage } from './stage';
 import type { Kind } from '../sim/types';
-import { Stage, type Ctx, type Season } from './kit';
 import { drawLivePart, type LiveState } from './buildings/live';
-import { Pen, type Anchors, type Live, type Part } from './buildings/pen';
+import { Pen, type Anchors } from './buildings/pen';
 import { PLANS } from './buildings/plans';
-import { burningAt, drawBurning, drawShell } from './buildings/ruin';
+import { burningAt, drawBurning } from './buildings/fire';
+import { drawShell } from './buildings/ruin';
 import { SiteStage, brought, rising, scaffold } from './buildings/site';
-import { stream } from './kit';
+import { nameOf, tier, ways, type Known } from './buildings/sorts';
 
 export type { Act, Anchors } from './buildings/pen';
 export type { LiveState } from './buildings/live';
-export { LANES, lanesOf } from './buildings/war';
+export { BUILDING_ROOM, LANES, VARIANTS, lanesOf, shoreVariant } from './buildings/sorts';
 export { drawBridge, drawBridgeRail } from './buildings/bridge';
 
-/** How many cottages (or anything else) there are before one repeats. Any whole number may be given as a variant. */
-export const VARIANTS = 24;
-/** A fishery is laid out by where the water lies: 16 ways to look, and how many steps to the bank. 0 is one with no water near, which has a pool of its own. */
-export const shoreVariant = (a: number, far: number): number => 1 + ((Math.round((a / (Math.PI * 2)) * 16) + 32) % 16) * 5 + Math.max(0, Math.min(4, Math.round((far - 14) / 12)));
-const ways = (kind: Kind) => (kind === 'fishery' ? 81 : VARIANTS);
-
-/** Bridges, folds and markets are never raised, and are the same at any level (orders.ts). */
-const tier = (kind: Kind, level: number) => (kind === 'bridge' || kind === 'sheepfold' || kind === 'market' ? 0 : Math.max(0, Math.min(3, Math.round(level) - 1)));
 const seedOf = (kind: Kind, variant: number) => { let n = 0; for (let i = 0; i < kind.length; i++) n = n * 31 + kind.charCodeAt(i); return (n % 9973) + (((variant % ways(kind)) + ways(kind)) % ways(kind)) * 101; };
-
-interface Known { anchors: Anchors; live: Live[]; parts: Part[]; things: number }
 const known = new Map<string, Known>();
 /** A context that draws nothing, to run a plan for what it knows rather than for its picture. */
 const nowhere = new Proxy({}, { get: (_, k) => (typeof k === 'string' && /^create/.test(k) ? () => ({ addColorStop() {} }) : () => undefined), set: () => true }) as unknown as Ctx;
 class Count extends Stage { placed = 0; at(): void { this.placed++; } cast(): void {} }
 
-function about(kind: Kind, level: number, variant: number): Known {
+/** What a plan knows of itself beside its picture. The page asks a worker for it (standing.ts). */
+export function about(kind: Kind, level: number, variant: number): Known {
   const e = tier(kind, level);
   const v = ((variant % ways(kind)) + ways(kind)) % ways(kind);
-  const key = `${kind}/${e}/${v}`;
+  const key = nameOf(kind, level, variant);
   let k = known.get(key);
   if (!k) {
     const st = new Count(nowhere, nowhere, 1, 1);
@@ -50,23 +43,6 @@ function about(kind: Kind, level: number, variant: number): Known {
     known.set(key, k);
   }
   return k;
-}
-
-/** Measured from the drawings at their largest, shadows and builders' poles included (scripts/look/buildings.html?m=room). */
-const ROOM: Record<Kind, [number, number, number]> = {
-  bakehouse: [70, 52, 45], bloomery: [71, 55, 48], brewhouse: [60, 61, 46], bridge: [38, 23, 30], chapel: [85, 101, 56],
-  charcoal: [65, 47, 45], coppice: [65, 54, 49], cottage: [64, 67, 43], farm: [74, 64, 55], fishery: [97, 101, 86],
-  fulling: [70, 65, 53], hall: [137, 158, 87], ironpit: [64, 46, 42], malthouse: [81, 57, 45], market: [62, 53, 47],
-  meadow: [49, 50, 48], mill: [80, 68, 56], peat: [53, 36, 49], quarry: [61, 35, 46], quay: [80, 61, 60],
-  sawpit: [57, 60, 50], sheepfold: [48, 44, 42], slate: [54, 34, 51], smithy: [70, 67, 45], stable: [64, 60, 51],
-  store: [80, 63, 50], tannery: [69, 63, 48], vaccary: [65, 58, 52], weaver: [64, 66, 46], woodcutter: [53, 48, 43],
-  pele: [90, 128, 52], watch: [50, 54, 36], butts: [66, 44, 50],
-};
-/** Half the width a building's canvas needs, and how far it reaches above and below its node, in pixels at full size. */
-export function BUILDING_ROOM(kind: Kind, level: number): [number, number, number] {
-  // Only the hall, the chapel and the pele grow tall, so a low one need not carry the space for it.
-  const [w, above, below] = ROOM[kind];
-  return [w, tier(kind, level) < 2 && (kind === 'hall' || kind === 'pele') ? 100 : above, below];
 }
 
 export function drawBuilding(st: Stage, kind: Kind, level: number, variant: number, empty = false): void {

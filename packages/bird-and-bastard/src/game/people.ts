@@ -8,8 +8,8 @@
  * Feet do not skate: the walk is driven by distance covered, and while a foot is on the ground it goes back exactly
  * as fast as the body goes forward. One stride (two steps) is STRIDE px at size 1, LADEN under a load.
  */
+import { K, kept as forget, mix, SHADE, SHADOW, shone, stream, type Ctx, type P2, type P3, type Season } from './kit';
 import type { Good } from '../sim/types';
-import { type Ctx, K, kept as forget, mix, type P2, type P3, type Season, SHADE, SHADOW, shone, stream } from './kit';
 import { DRILLS, bear, drill, harness, seated, type Armed, type Drill } from './arms';
 import { CHORES, chore, type Chore } from './life';
 

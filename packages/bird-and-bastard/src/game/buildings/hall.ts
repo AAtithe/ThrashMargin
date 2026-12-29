@@ -2,7 +2,7 @@
  * The hall and its yard, at each of its four levels: a timber hall behind pales; the same in stone; a tower beside it; a
  * castle in lime. The yard works for its living at all of them.
  */
-import { K, SNOW, WALL, lit, up, type HouseShape, type P2 } from '../kit';
+import { K, lit, SNOW, up, WALL, type HouseShape, type P2 } from '../kit';
 import type { Pen } from './pen';
 import { billets, butt, cat, climber, faggots, fruit, hawk, herbs, hooks, kennel, midden, mounting, pails, settle, skeps, table, tools } from './yard';
 

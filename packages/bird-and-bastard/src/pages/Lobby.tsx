@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useGameHybrid } from '../hooks/useGameHybrid';
+import { useNavigate, wanted } from '../hooks/route';
+import { useDales } from '../hooks/useDales';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';
 import { Button, Field, SelectField, Toggle } from '../lib/Kit';
@@ -24,7 +24,7 @@ export const TITLE = 'Rise of The Bird and The Bastard';
 
 export default function Lobby() {
   const navigate = useNavigate();
-  const { saves, savesLoaded, error, createGame, loadGame, deleteGame } = useGameHybrid();
+  const { saves, savesLoaded, error, createGame, deleteGame } = useDales();
   const user = getStoredUser();
   const [preset, setPreset] = useState<Card>('saga');
   const [setup, setSetup] = useState<Setup>(PRESETS.saga.setup);
@@ -50,7 +50,7 @@ export default function Lobby() {
         <main style={{ maxWidth: 520, textAlign: 'center' }}>
           <h1>{TITLE}</h1>
           <p className="bb-lede" style={{ marginInline: 'auto' }}>Sign in to keep your dales on your account.</p>
-          <Button tone="primary" onClick={() => { window.location.href = '/thrash-margin/login?next=/bird-and-bastard/'; }}>
+          <Button tone="primary" onClick={() => { const dale = wanted(); window.location.href = `/thrash-margin/login?next=/bird-and-bastard/${dale ? `game/${encodeURIComponent(dale)}` : ''}`; }}>
             Sign in / Register
           </Button>
         </main>
@@ -78,10 +78,7 @@ export default function Lobby() {
       setBusy(false);
     }
   };
-  const open = async (id: string) => {
-    await loadGame(id);
-    navigate(`/game/${id}`);
-  };
+  const open = (id: string) => navigate(`/game/${id}`);
   const notes = chapterNotes();
   const choose = (p: Card) => { setPreset(p); setRefused(false); setSetup(PRESETS[p === 'eve' ? 'saga' : p].setup); };
   const cards = (Object.keys(PRESETS) as PresetId[]).flatMap<Card>(p => (p === 'saga' ? [p, 'eve'] : [p]));

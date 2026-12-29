@@ -1,6 +1,7 @@
 /** The manor's own screens: terms and the packmen's orders on the console, and the reeve's account, the one page of paper. */
 import { YearReview } from './YearReview';
-import { FamilyPanel, Tabs, familyWants } from './Family';
+import { FamilyPanel, Tabs } from './Family';
+import { familyWants } from './familywords';
 import { useState } from 'react';
 import { useDialog } from './dialog';
 import { Button } from '../lib/Kit';

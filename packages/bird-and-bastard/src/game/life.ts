@@ -5,7 +5,7 @@
  *
  * Like people.ts it is a pure function of what is passed in, and with the clock held it makes a picture that is right.
  */
-import { SHADE, mix, type Ctx, type P2, type P3, type Season } from './kit';
+import { mix, SHADE, type Ctx, type P2, type P3, type Season } from './kit';
 import { L, WOOD, ball, basket, burst, clamp, ease, frac, hash, key, mid, oval, path, seg, shaft, stance, walking, RAD, type Animal, type Beast, type Guise, type Look, type Person, type Pose, type Put, type Work } from './people';
 
 const TAU = Math.PI * 2;

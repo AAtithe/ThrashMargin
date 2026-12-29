@@ -2,7 +2,8 @@
  * The cottages. Eight kinds of house, each with three yards, so a hamlet is a row of neighbours and not a row of copies:
  * who keeps bees, who keeps a sow, whose thatch wants doing. Raising one changes what it is built of and not whose it is.
  */
-import { K, Stage, mix, up, type HouseShape, type P2, type RoofKind, type WallKind } from '../kit';
+import { K, mix, up, type HouseShape, type P2, type RoofKind, type WallKind } from '../kit';
+import { Stage } from '../stage';
 import type { Pen } from './pen';
 import { bleaching, billets, cat, climber, coop, drying, faggots, fruit, grindstone, hedge, herbs, hooks, midden, pails, prop, settle, skeps, sled, spinning, stool, sty, tools, washing } from './yard';
 

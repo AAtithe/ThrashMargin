@@ -1,5 +1,6 @@
 /** A bridge from bank to bank: oak on piles at first, and later stone on arches. */
-import { K, Stage, WALL, lit, mix, stream, sun, type P2, type Quad } from '../kit';
+import { K, lit, mix, stream, sun, WALL, type P2, type Quad } from '../kit';
+import { Stage } from '../stage';
 
 /** Where everything on a bridge is, from its two ends. Shared by the deck and the rail that goes over the people on it. */
 function shape(ends: P2[], level: number) {

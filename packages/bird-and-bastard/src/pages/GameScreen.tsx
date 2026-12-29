@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { SESSION_EXPIRED } from '../hooks/useGameCloud';
+import { useDale, useNavigate, wanted } from '../hooks/route';
+import { SESSION_EXPIRED } from '../hooks/useDales';
 import { SPOILT } from '../hooks/useGameLocal';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
 import { useGameHybrid } from '../hooks/useGameHybrid';
@@ -9,33 +9,31 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
-import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
-import FieldScreen from '../components/FieldScreen';
-import { EndingPage, endingRead, readEnding, MarchPage, MusterPage } from '../components/March';
-import { LastAccountPage } from '../components/LastAccount';
+import { AimsBox, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
+import { AccountSheet, ChapterClose, EndingPage, FieldScreen, GuardPanel, LastAccountPage, ManorPanel, MarchPage, MusterPage, Reckoning, Sound, Succession, ValleyPanel, WarStrip, WarTour, ahead } from '../components/parts';
 import { frontOf } from '../components/front';
-import { familyWants } from '../components/Family';
-import { Succession, headsRead, readHeads } from '../components/Succession';
+import { familyWants } from '../components/familywords';
+import { endingRead, headsRead, readEnding, readHeads } from '../hooks/told';
+import { keepBefore, quietly } from '../hooks/fetched';
 import { noteChapter } from '../hooks/chapterNote';
 import { CHAPTERS, questionOf } from '../sim/chapters';
 import { Advice, adviceFor } from '../components/Advice';
 import { useDialog } from '../components/dialog';
-import { Sound, SoundToggle } from '../components/Sound';
-import { WarTour } from '../components/WarTour';
+import { SoundToggle } from '../components/SoundToggle';
 import GuidedTour, { STEPS, tourDone } from '../components/GuidedTour';
 import { BuildList, GROUPS, SidePanel, goodsSeen, groupsOpen, when } from '../components/Panels';
 import { Feed, Hands, Rail, RailButton, Works } from '../components/Console';
 import { SupplyStrip } from '../components/Supply';
 import Radar, { type RadarView } from '../components/Radar';
-import { AccountSheet, ManorPanel } from '../components/Manor';
-import { ValleyPanel } from '../components/Valley';
-import { GuardPanel, Reckoning, WarStrip, onPlace, placeAt, useAlarms } from '../components/War';
+import { onPlace, placeAt, useAlarms } from '../components/trouble';
 import { bandNode, upper } from '../components/warwords';
 import { sheltered, underArms, wouldSee } from '../sim/war';
 import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
+import { keepPictures } from '../game/memory';
+import { dismiss, hands } from '../game/hands';
 import { landOf } from '../sim/growth';
 import { siteProblem } from '../sim/build';
 import { findRoad, network, occupied } from '../sim/route';
@@ -48,20 +46,38 @@ import type { GameAction, GameState, Kind } from '../sim/types';
 
 const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
 
+/** Milliseconds after a dale is opened, or a chapter turned, before what it may ask for is fetched. */
+const AHEAD = 12_000;
+
+/** There is something for the strip at the head of the screen to tell: until then its script may wait. */
+const stirring = (s: GameState): boolean => !!s.war && (s.war.bands.length + s.war.fights.length + s.war.sieges.length > 0 || !!s.guard?.shut);
+
 export default function GameScreen() {
-  const { id } = useParams<{ id: string }>();
+  const id = useDale();
   const navigate = useNavigate();
   const user = getStoredUser();
   const allowed = !!user && hasGameAccess(user, 'bird_bastard');
-  const { state, error, loadGame, dispatch, flush } = useGameHybrid();
+  const { state, error, loadGame, dispatch, flush, keep } = useGameHybrid();
+  // A script that is gone because the game has been renewed means opening the page again, and never before the dale is kept.
+  useEffect(() => { keepBefore(keep); return () => keepBefore(null); }, [keep]);
   useEffect(() => {
     // The same gate as the lobby, which explains itself: nobody signed out sees a dale.
-    if (!allowed) { navigate('/', { replace: true }); return; }
+    if (!allowed) { if (!user) wanted(id); navigate('/', { replace: true }); return; }
+    wanted(null);
     if (id && state?.id !== id) loadGame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, allowed]);
 
-  if (!state || state.id !== id) {
+  // Those who paint are sent for while the save is still on its way: starting them takes about as long.
+  useEffect(() => { if (!allowed) return; hands(); return dismiss; }, [allowed]);
+
+  // With somebody at the door the strip that tells of it is there from the first, and does not come in over a dale already open.
+  const shown = useRef<string | null>(null);
+  const [strip, setStrip] = useState(false);
+  const alarmed = !!state && state.id === id && shown.current !== id && !strip && stirring(state) && !WarStrip.here();
+  useEffect(() => { if (alarmed) WarStrip.fetch().catch(() => {}).then(() => setStrip(true)); }, [alarmed]);
+
+  if (!state || state.id !== id || alarmed) {
     const expired = error === SESSION_EXPIRED;
     return (
       <LoadingScreen
@@ -75,6 +91,7 @@ export default function GameScreen() {
       />
     );
   }
+  shown.current = state.id;
   return <Game key={state.id} state={state} dispatch={dispatch} saveError={error} save={flush} leave={() => navigate('/')} />;
 }
 
@@ -396,6 +413,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     return () => window.removeEventListener('keydown', key);
   }, [placing, from, posting, panel, group, charted, front, waitingOn, full, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(keepPictures, []);
   // The dale is kept when the clock is stopped, and the clock is stopped when nobody is looking.
   const keeping = useRef(save);
   keeping.current = save;
@@ -410,6 +428,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
   }, []);
+
+  // What may be wanted before long is fetched while there is nothing else to do, once the dale itself has had time to be painted.
+  const chapter = saga?.chapter;
+  useEffect(() => quietly(ahead(latest.current), AHEAD), [state.id, chapter]);
 
   const overlay: Overlay = { view, picked, placing, from, way, hover, posting };
   const all = totalHands(state);
@@ -477,7 +499,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         </div>
       </header>
       {narrow && saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
-      {state.war && state.guard && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
+      {state.war && state.guard && (stirring(state) || WarStrip.here()) && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
       <div className="bb-body">
         <Rail
           state={state}
@@ -560,7 +582,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
           <div className="bb-foot">
-            {state.war && <Reckoning state={state} look={see} brief={narrow} />}
+            {state.war && (state.war.reports.length > 0 || Reckoning.here()) && <Reckoning state={state} look={see} brief={narrow} />}
             {!told && <Feed state={state} most={trouble || narrow ? 1 : 3} fresh={trouble ? 80 : undefined} />}
             <SupplyStrip state={state} go={id => choose({ type: 'building', id }, true)} build={begin} />
           </div>

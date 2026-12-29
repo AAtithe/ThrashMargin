@@ -2,8 +2,8 @@
  * What goes through the air over a field: arrows on their way, the smoke of the guns, and dust from many feet. Each is
  * where it is by its own age, in seconds of the battle, so they hang still while time is stopped.
  */
-import { drawDust, puff } from '../fx';
 import type { Ctx } from '../kit';
+import { drawDust, puff } from '../fx';
 import { TOP } from '../ground';
 import { hash } from '../people';
 import type { Land } from './land';

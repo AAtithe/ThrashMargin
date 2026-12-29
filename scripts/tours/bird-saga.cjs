@@ -428,6 +428,8 @@ async function runOne(browser, run) {
     await wait(150);
     await shot('heads');
     await page.click(T('valley-open'));
+    // The panel's script comes when it is first opened.
+    await page.locator(T('land-later-list')).waitFor({ timeout: 8000 }).catch(() => {});
     if (!(await page.locator(T('land-later-list')).count())) await fail('nothing says when the land beside yours opens');
     else { await page.locator(T('land-later-list')).scrollIntoViewIfNeeded(); await wait(150); await shot('land'); }
     const wide = () => page.evaluate(() => { const p = document.querySelector('.bb-build'); return p ? p.scrollWidth - p.clientWidth : 0; });

@@ -61,6 +61,10 @@ node scripts/check-relay-csp.mjs
 step "Test: browser save queue"
 "$ROOT_DIR/node_modules/.bin/tsx" scripts/savequeue-test.ts | tail -1
 
+# What a new player of The Bird and The Bastard fetches before the first screen of play has a budget (its design, section 13).
+step "Check: The Bird and The Bastard's first load (built in memory, about ten seconds)"
+node packages/bird-and-bastard/scripts/size.mjs
+
 if [ "$SUITES" -eq 0 ]; then
   echo
   echo "==> Typechecks passed (test suites skipped: --no-suites; GitHub Actions runs them)"

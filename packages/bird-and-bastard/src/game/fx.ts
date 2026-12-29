@@ -7,6 +7,7 @@
  * makes smoke dear.
  */
 import { kept, stream, type Ctx } from './kit';
+import { pad, type Pad } from './pad';
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
@@ -20,15 +21,13 @@ const hash = (a: number, b: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-const sprites = new Map<string, HTMLCanvasElement>();
+const sprites = new Map<string, Pad>();
 kept.push(() => { sprites.clear(); delete layers.tone; delete layers.edge; });
-function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Pad {
   let c = sprites.get(key);
   if (!c) {
-    c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    draw(c.getContext('2d')!);
+    c = pad(w, h);
+    draw(c.getContext('2d') as CanvasRenderingContext2D);
     sprites.set(key, c);
   }
   return c;
@@ -62,7 +61,7 @@ export function sway(t: number, x: number, y: number, id: number, give = 1): num
 // ------------------------------------------------------------------------------------------------------------- smoke
 
 /** A puff: a loose heap of soft lumps, paler on the side of the light. Several, so no two in a column match. */
-export function puff(n: number, tone: 'smoke' | 'dust'): HTMLCanvasElement {
+export function puff(n: number, tone: 'smoke' | 'dust'): Pad {
   return sprite(`puff/${tone}/${n}`, 40, 40, g => {
     g.scale(0.625, 0.625);
     const r = stream(n * 71 + 5);
@@ -230,7 +229,7 @@ export function reek(g: Ctx, x: number, y: number, t: number, k: number, blow: n
   }
   g.globalAlpha = was;
 }
-function soot(n: number): HTMLCanvasElement {
+function soot(n: number): Pad {
   return sprite(`soot/${n}`, 48, 48, g => {
     const r = stream(n * 57 + 9);
     const lump = (x: number, y: number, q: number, c: string, a: number) => { const m = g.createRadialGradient(x, y, 0, x, y, q); m.addColorStop(0, `rgba(${c},${a})`); m.addColorStop(0.55, `rgba(${c},${a * 0.45})`); m.addColorStop(1, `rgba(${c},0)`); g.fillStyle = m; g.fillRect(x - q, y - q, q * 2, q * 2); };

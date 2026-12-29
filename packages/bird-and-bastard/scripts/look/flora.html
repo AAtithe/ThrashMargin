@@ -2,9 +2,12 @@
 <!-- What grows, and the weather. ?only=trees|scrub|fields|stone|air|fell|wood|cost &season=0..3 &s=2 (scale) &t=1 (seconds) &live=1 (runs) &kind=oak -->
 <body style="margin:0;background:#4d5f34"><canvas id="c" style="display:block"></canvas>
 <script type="module">
-import * as F from '/src/game/flora.ts';
+import * as F1 from '/src/game/flora.ts';
+import * as F2 from '/src/game/growing.ts';
+const F = { ...F1, ...F2 };
 import * as X from '/src/game/fx.ts';
-import { Stage, SHADE_ALPHA, stream } from '/src/game/kit.ts';
+import { SHADE_ALPHA, stream } from '/src/game/kit.ts';
+import { Stage } from '/src/game/stage.ts';
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
 const s = +get('s', 2), season = +get('season', 1), only = get('only', 'trees'), c = document.getElementById('c'), kept = new Map();
 c.width = innerWidth; c.height = innerHeight;

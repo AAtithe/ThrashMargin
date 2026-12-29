@@ -4,15 +4,15 @@
  * night near Atherstone. The men who go along it are the men who went, at one figure a man. Drawing only, by the same hands
  * as the field (picture.ts), and it knows nothing of the rules or of any screen: whoever wants a strip gives it a canvas.
  */
+import { TENT_ROOM } from '../camp';
+import { SCRUB_ROOM, TREE_ROOM, type TreeKind } from '../growing';
+import { SHADE, SHADE_ALPHA, type Season } from '../kit';
 import { CELL, type FieldPlan } from '../../sim/fields';
 import type { FieldArm } from '../../sim/types';
 import type { Armed } from '../arms';
-import { BUILDING_ROOM } from '../buildings';
-import { TENT_ROOM } from '../camp';
-import { SCRUB_ROOM, TREE_ROOM, type TreeKind } from '../flora';
+import { BUILDING_ROOM } from '../buildings/sorts';
 import { drawLight, drawSplash, glow, smoke, wind } from '../fx';
 import { Hands } from '../hands';
-import { SHADE, SHADE_ALPHA, type Season } from '../kit';
 import { castPerson, hash, person, pony, type Person } from '../people';
 import type { Recipe } from '../picture';
 import { Sprites, facing, lay, layShade, type Kept } from '../sprites';

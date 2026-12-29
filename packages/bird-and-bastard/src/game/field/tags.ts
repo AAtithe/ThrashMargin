@@ -7,6 +7,7 @@
  * are dark and round at the corners; an enemy's are dark and square, with a red edge and a point; and whoever has not said
  * whose he is has a broken edge.
  */
+import { rounded } from '../kit';
 import type { Company, Field, FieldArm } from '../../sim/types';
 import { against } from '../../sim/fieldfight';
 import { LIVERY, coatOf } from './dress';
@@ -102,7 +103,7 @@ export class Tags {
       g.beginPath();
       if (pale) { g.moveTo(0, 0); g.lineTo(w - 3, 0); g.quadraticCurveTo(w, 0, w, 3); g.lineTo(w, h - 3); g.quadraticCurveTo(w, h, w - 3, h); g.lineTo(0, h); g.lineTo(5, h / 2); g.closePath(); }
       else if (a.whose === 'foe') { g.moveTo(6, 0); g.lineTo(w, 0); g.lineTo(w, h); g.lineTo(6, h); g.lineTo(-1, h / 2); g.closePath(); }
-      else g.roundRect(0, 0, w, h, a.whose === 'friend' || a.whose === 'one' ? 9 : a.whose === 'two' ? 0 : 3);
+      else rounded(g, 0, 0, w, h, a.whose === 'friend' || a.whose === 'one' ? 9 : a.whose === 'two' ? 0 : 3);
     };
     g.save(); g.shadowColor = 'rgba(8,10,8,.55)'; g.shadowBlur = 4 * dpr; g.shadowOffsetY = 1.5 * dpr; outline(); g.fillStyle = body; g.globalAlpha = 0.97; g.fill(); g.restore();
     // The dye of their coats, down the head of it.

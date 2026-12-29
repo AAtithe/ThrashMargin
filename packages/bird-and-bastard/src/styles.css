@@ -665,7 +665,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
   .bb-acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bb-lines button { min-height: 40px; padding: 8px 0; }
   .bb-lines li { padding: 2px 0; }
-  .bb-lines .bb-aim, .bb-lines li:not(:has(button)) { padding: 6px 0; }
+  .bb-lines .bb-aim { padding: 6px 0; }
+  .bb-lines li:not(:has(button)) { padding: 6px 0; }
   .bb-build { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; max-height: min(74%, 520px); border-width: 1px 0 0; border-radius: 12px 12px 0 0; animation-name: bb-sheet; }
   .bb-chart { position: absolute; left: 8px; right: 8px; bottom: 73px; padding: 8px; border-radius: 8px; border: 1px solid var(--rule-strong); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); animation: bb-sheet 0.24s var(--ease); z-index: 5; max-width: 480px; margin: 0 auto; }
   .bb-glass { top: 7px; right: 7px; }
@@ -760,7 +761,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 @media (max-width: 1320px) { .bb-tools .bb-sound input { display: none; } }
 
 /* ---------- The year's review, at the head of the Michaelmas account ---------- */
-.bb-paper:has(.bb-yr) { overflow: clip; --yr-good: #2c5e2d; --yr-bad: #8f2418; --yr-pad: clamp(18px, 2.6vw, 30px); }
+.bb-paper { --yr-good: #2c5e2d; --yr-bad: #8f2418; --yr-pad: clamp(18px, 2.6vw, 30px); }
+.bb-paper:has(.bb-yr) { overflow: clip; }
 .bb-yr-lede { font-family: var(--fell); font-size: 1.25rem; margin: 10px 0 4px; }
 .bb-paper .bb-yr small { display: block; font-size: 0.9rem; font-weight: 400; color: var(--paper-soft); }
 .bb-paper .bb-yr-figures { margin: 10px 0 6px; border-top: 2px solid var(--paper-ink); }
@@ -892,7 +894,9 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-pinned { padding: 0 0 5px; border-right: 0; border-bottom: 1px solid var(--oak-edge); }
   .bb-trades { overflow: visible; }
   .bb-side { left: auto; right: 0; top: 0; bottom: 0; width: 46%; max-height: none; border-top: 0; border-left: 1px solid var(--rule-strong); border-radius: 0; box-shadow: -8px 0 26px rgba(0, 0, 0, 0.45); padding: 12px calc(14px + var(--sr)) calc(14px + var(--sb)) 14px; animation-name: bb-fade; }
-  .bb-build, .bb-build:has(.bb-orderbar) { left: 0; right: auto; top: 0; bottom: 0; width: min(420px, 62%); max-height: none; border-width: 0 1px 0 0; border-radius: 0; animation-name: bb-in-left; }
+  /* Written twice: a browser that does not know :has leaves out the whole of a rule that names it. */
+  .bb-build:has(.bb-orderbar) { max-height: none; }
+  .bb-build { left: 0; right: auto; top: 0; bottom: 0; width: min(420px, 62%); max-height: none; border-width: 0 1px 0 0; border-radius: 0; animation-name: bb-in-left; }
   .bb-chart { left: auto; right: calc(8px + var(--sr)); top: 8px; bottom: auto; width: min(500px, 64%); }
   .bb-paused { top: 7px; right: auto; padding: 5px 10px; }
   .bb-paused h2 { font-size: 1.3rem; }
@@ -1368,3 +1372,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-paper .bb-closing-chapters thead th { font-size: 0.88rem; white-space: normal; }
   .bb-paper .bb-closing-chapters tr > :first-child { width: 31%; }
 }
+
+/* The loader where a part of the screen is still on its way (components/later.tsx): on the panel's own paper, and as tall as a few lines. */
+.bb-fetching { display: grid; min-height: 180px; }
+.bb-fetching > div { background: transparent !important; }
