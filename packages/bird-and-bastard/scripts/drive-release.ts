@@ -1,9 +1,10 @@
 /**
  * What the release rests on: a late story plays as it did and quickly, and what is remembered from tick to tick is what would be worked out afresh.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { fromEve } from '../src/sim/eve';
 import { processAction, refusal } from '../src/sim/orders';
 import { growTurn } from '../src/sim/plan';
 import { dales } from '../src/sim/realm';
@@ -17,46 +18,24 @@ import { roll } from '../src/sim/rng';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';
 import { migrateState } from '../src/sim/state';
 import { waits } from '../src/sim/tick';
-import type { Difficulty, GameAction, GameState } from '../src/sim/types';
+import type { GameAction, GameState } from '../src/sim/types';
 import { burnDown } from '../src/sim/warmen';
-import { fingerprint } from './golden';
+import { eve } from './eve-late';
 import { sagaTurn } from './saga';
 
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
-
-const raw = JSON.parse(readFileSync(new URL('../src/data/eve.json', import.meta.url), 'utf8')) as unknown;
-/** Lady Day 1484: four grown houses, the greatest of them of 250 households. */
-export const eve = (difficulty: Difficulty = 'hard', seed = 'late'): GameState => fromEve(raw, { id: 'late', name: 'Late', difficulty, open: false, seed, createdAt: 0 });
 
 /** The four dales of a late story after eight months with nobody at the helm, as they came out before the clock was made quicker. Change it only on purpose. */
 const LATE = 'ac930d02,f103bb00,df904e74,d80a59a';
 
 export function driveRelease(section: Section, check: Check): void {
   section('late in the story: as it was, and quick', () => {
-    // The same months over and over, and each tick at its quickest: a busy machine is not slow at the same tick every time, and the work is. Three times on a quiet one, and up
-    // to ten where others are at work.
-    const best: number[] = [];
-    let end = '';
-    const at = (p: number) => { const l = best.slice().sort((x, y) => x - y); return l[Math.floor((l.length - 1) * p)]; };
-    let runs = 0;
-    for (let i = 0; i < 3 || (i < 10 && at(0.99) >= 6); i++) {
-      runs++;
-      let s = eve();
-      for (let k = 0; k < 3000 && s.status === 'active' && !waits(s); k++) {
-        const t = process.hrtime.bigint();
-        s = processAction(s, { type: 'ADVANCE', ticks: 1 });
-        const ms = Number(process.hrtime.bigint() - t) / 1e6;
-        best[k] = i ? Math.min(best[k], ms) : ms;
-      }
-      const print = dales(s).map(fingerprint).join();
-      check(i === 0 || print === end, 'and the same each time');
-      end = print;
-    }
-    check(end === LATE, `a late story plays as it did: ${end}, was ${LATE}`);
-    best.sort((x, y) => x - y);
-    console.log(`     ${best.length} ticks of four grown houses: median ${at(0.5).toFixed(2)} ms, p99 ${at(0.99).toFixed(2)} ms, longest ${at(1).toFixed(2)} ms (the quickest of ${runs})`);
-    check(at(0.99) < 8, `a tick late in the story takes under 8 ms at p99 (${at(0.99).toFixed(2)})`);
+    const script = fileURLToPath(new URL('./pace.ts', import.meta.url));
+    const r = JSON.parse(execFileSync(process.execPath, [...process.execArgv, script], { encoding: 'utf8' })) as { ticks: number; runs: number; median: number; p99: number; longest: number; prints: string[] };
+    check(r.prints.length === 1 && r.prints[0] === LATE, `a late story plays as it did, and the same each time: ${r.prints.join(' and ')}, was ${LATE}`);
+    console.log(`     ${r.ticks} ticks of four grown houses: median ${r.median.toFixed(2)} ms, p99 ${r.p99.toFixed(2)} ms, longest ${r.longest.toFixed(2)} ms (the quickest of ${r.runs})`);
+    check(r.ticks > 1600 && r.p99 < 8, `a tick late in the story takes under 8 ms at p99 (${r.p99.toFixed(2)})`);
   });
 
   section('late in the story: nothing that was is changed', () => {
