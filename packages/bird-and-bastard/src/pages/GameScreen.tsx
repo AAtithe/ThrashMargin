@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { SAVE_TROUBLE } from '../hooks/useGameCloud';
-import { useDale, useNavigate } from '../hooks/route';
+import { useDale, useNavigate, wanted } from '../hooks/route';
 import { SESSION_EXPIRED } from '../hooks/useDales';
 import { SPOILT } from '../hooks/useGameLocal';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
@@ -34,6 +34,7 @@ import { dales } from '../sim/realm';
 import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
 import { keepPictures } from '../game/memory';
+import { dismiss, hands } from '../game/hands';
 import { landOf } from '../sim/growth';
 import { siteProblem } from '../sim/build';
 import { findRoad, network, occupied } from '../sim/route';
@@ -59,10 +60,14 @@ export default function GameScreen() {
   useEffect(() => { keepBefore(keep); return () => keepBefore(null); }, [keep]);
   useEffect(() => {
     // The same gate as the lobby, which explains itself: nobody signed out sees a dale.
-    if (!allowed) { navigate('/', { replace: true }); return; }
+    if (!allowed) { if (!user) wanted(id); navigate('/', { replace: true }); return; }
+    wanted(null);
     if (id && state?.id !== id) loadGame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, allowed]);
+
+  // Those who paint are sent for while the save is still on its way: starting them takes about as long.
+  useEffect(() => { if (!allowed) return; hands(); return dismiss; }, [allowed]);
 
   if (!state || state.id !== id) {
     const expired = error === SESSION_EXPIRED;

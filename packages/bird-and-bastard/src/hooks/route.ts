@@ -28,3 +28,12 @@ export function useNavigate(): (to: string, how?: { replace?: boolean }) => void
     movers.forEach(f => f());
   }, []);
 }
+
+const KEY = 'bird_wanted';
+/** The dale somebody signed out came for by its address, so that signing in leads to it. Without an argument, which it was. */
+export function wanted(id?: string | null): string | null {
+  try {
+    if (id) sessionStorage.setItem(KEY, id); else if (id === null) sessionStorage.removeItem(KEY);
+    return sessionStorage.getItem(KEY);
+  } catch { return null; }
+}
