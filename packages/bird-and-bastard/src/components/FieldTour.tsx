@@ -40,6 +40,9 @@ interface Step { id: string; title: string; body: (n: Now) => ReactNode; target:
 const card = (c: Company) => `[data-company="${c.id}"]`;
 const SPOT = '[data-testid="field-spot"]';
 const only = (n: Now, c: Company) => n.chosen.length === 1 && n.chosen[0] === c.id;
+/** Sent to the place that was marked, or as near as makes no matter: anywhere else is an order, and not this lesson. */
+const NEAR = 400;
+const sentTo = (n: Now, id: number, at: { x: number; y: number }) => { const o = n.f.companies.find(c => c.id === id)?.order; return o?.do === 'go' && Math.hypot(o.x - at.x, o.y - at.y) <= NEAR; };
 const orderOf = (n: Now, id: number) => JSON.stringify(n.f.companies.find(c => c.id === id)?.order);
 
 export const FIELD_STEPS: Step[] = [
@@ -53,13 +56,13 @@ export const FIELD_STEPS: Step[] = [
   },
   {
     id: 'send', title: 'Send them', target: () => SPOT, spot: n => spotFor(n.f, false),
-    done: (n, a) => orderOf(n, footOf(a.f).id) !== orderOf(a, footOf(a.f).id),
-    body: n => <p>{n.f.id === 'millom' ? 'Now tap the top of the hill. Whoever stands on it strikes harder than whoever climbs it.' : 'Now tap the ground at the mark, a little way ahead.'} One of the enemy tapped instead, and they go at him.</p>,
+    done: (n, a) => orderOf(n, footOf(a.f).id) !== orderOf(a, footOf(a.f).id) && sentTo(n, footOf(a.f).id, spotFor(a.f, false)),
+    body: n => <p>{n.f.id === 'millom' ? 'Now tap the top of the hill. Whoever stands on it strikes harder than whoever climbs it.' : 'Now tap the ground at the mark, a little way ahead.'} At the mark, that is: anywhere else and they go there, and this waits.{window.matchMedia('(pointer: fine)').matches && ' On a keyboard the mark is there already, and Enter sends them.'}</p>,
   },
   {
     id: 'bows', title: 'And the bowmen', moot: n => !bowsOf(n.f), spot: n => (only(n, bowsOf(n.f)!) ? spotFor(n.f, true) : null),
     target: n => (only(n, bowsOf(n.f)!) ? SPOT : card(bowsOf(n.f)!)),
-    done: (n, a) => { const b = bowsOf(a.f); return !!b && orderOf(n, b.id) !== orderOf(a, b.id); },
+    done: (n, a) => { const b = bowsOf(a.f); return !!b && orderOf(n, b.id) !== orderOf(a, b.id) && sentTo(n, b.id, spotFor(a.f, true)); },
     body: n => <p>{only(n, bowsOf(n.f)!) ? 'Tap the ground just in front of the others. They shoot of themselves at whoever comes near.' : `Choose ${bowsOf(n.f)!.name}.`} Send them back behind the rest before anybody closes with them.</p>,
   },
   {
@@ -78,7 +81,7 @@ export const FIELD_STEPS: Step[] = [
   },
 ];
 
-export interface FieldTourView { held: boolean; spot: { x: number; y: number } | null; look: string | null }
+export interface FieldTourView { held: boolean; spot: { x: number; y: number } | null; look: string | null; /** Something of it is over the field. */ card: boolean }
 export function FieldTour({ hidden, change, ...now }: Now & { hidden: boolean; /** What the screen is to do for the lesson: hold the clock, and mark a place. */ change: (v: FieldTourView) => void }) {
   const [index, setIndex] = useState<number | null>(null);
   const [offer, setOffer] = useState(() => !offered() && now.f.tick === 0);
@@ -95,8 +98,9 @@ export function FieldTour({ hidden, change, ...now }: Now & { hidden: boolean; /
   useEffect(() => { if (offer && now.f.tick > 0) setOffer(false); }, [offer, now.f.tick]);
   const spot = (step && !hidden && step.spot?.(now)) || null;
   const held = !!step && step.id !== 'run';
-  const key = `${held}/${spot?.x}/${spot?.y}/${index}`;
-  useLayoutEffect(() => { change({ held, spot, look: spot ? key : null }); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const card = !hidden && (!!step || offer);
+  const key = `${held}/${spot?.x}/${spot?.y}/${index}/${card}`;
+  useLayoutEffect(() => { change({ held, spot, look: spot ? key : null, card }); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const finished = !!step?.done?.(now, start.current.at);
   useEffect(() => {
     if (!finished || index === null) return;

@@ -4,7 +4,6 @@
  */
 import { Fragment } from 'react';
 import { useDialog } from './dialog';
-import { armName } from './fieldwords';
 import { Button } from '../lib/Kit';
 import { ENDINGS, endingOf } from '../sim/bosworth';
 import { CHAPTERS } from '../sim/chapters';
@@ -57,7 +56,7 @@ export function LastAccountPage({ state: s, on, leave }: { state: GameState; on:
         </section>}
         {a.companies.length > 0 && <section aria-labelledby="closing-men">
           <h3 id="closing-men">Who went, and who came home</h3>
-          <ul className="bb-closing-men">{a.companies.map((c, i) => <li key={i}><b>{c.name}{e?.companies[i] && <small>, {armName(e.companies[i].arm)}</small>}</b><span className="tally" aria-label={`${c.home} of ${c.went} came home`}><i>{c.home}</i> of {c.went} home</span><p>{c.text}</p></li>)}</ul>
+          <ul className="bb-closing-men">{a.companies.map((c, i) => <li key={i}><b>{c.name}</b><span className="tally" aria-label={`${c.home} of ${c.went} came home`}><i>{c.home}</i> of {c.went} home</span><p>{c.text}</p></li>)}</ul>
         </section>}
         <section aria-labelledby="closing-fact" className="bb-closing-fact">
           <h3 id="closing-fact">What became of them in fact</h3>

@@ -6,13 +6,17 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Ease } from '../game/ease';
 import { FieldNoise } from '../game/field/noise';
 import { FieldPicture, type FieldShown } from '../game/field/picture';
-import { FIELDS } from '../sim/fields';
+import { CELL, FIELDS } from '../sim/fields';
 import type { Company, Field } from '../sim/types';
 
 export interface FieldMapHandle {
   zoom(k: number): void;
   /** Bring a place to the middle of what can be seen of it, in tenths of a pace. The mark goes there too. */
   look(x: number, y: number): void;
+  /** The same, and the mark is left where it is. */
+  bring(x: number, y: number): void;
+  /** Take the keyboard, with the mark on this company: it stays on it as it moves, until the mark is moved. */
+  mark(c: Company): void;
   focus(): void;
   /** What part of the ground is in sight, in paces. */
   view(): { x: number; y: number; w: number; h: number } | null;
@@ -32,9 +36,9 @@ interface Cam { x: number; y: number; z: number; set: boolean }
 const FieldMap = forwardRef<FieldMapHandle, {
   field: Field;
   shown: FieldShown;
-  /** The tick with its fraction. */
   /** Where an order given there would lead, for whoever is chosen: drawn while a mouse or the mark is over it. */
   lead: (at: { x: number; y: number }, hit: Company | null) => FieldShown['lead'];
+  /** The tick with its fraction. */
   clock: () => number;
   still: boolean;
   /** Pixels of it covered along each edge, as things stand. */
@@ -52,6 +56,11 @@ const FieldMap = forwardRef<FieldMapHandle, {
   const picture = useRef<FieldPicture | null>(null);
   const cam = useRef<Cam>({ x: 0, y: 0, z: 2, set: false });
   const keyed = useRef(false);
+  /**
+   * The mark the keyboard moves: a place of its own, in tenths of a pace, and not the middle of the view, which cannot come to every place. `on` is the
+   * company it has been put on, which it goes along with.
+   */
+  const mark = useRef<{ x: number; y: number; on: number | null } | null>(null);
   const trip = useRef<{ x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; at: number } | null>(null);
   const live = useRef({ field, shown, lead, marker, clock, still, covered, onTap, onHover });
   live.current = { field, shown, lead, marker, clock, still, covered, onTap, onHover };
@@ -101,11 +110,35 @@ const FieldMap = forwardRef<FieldMapHandle, {
   /** What is on the ground there: hills stand up in the picture. */
   const ground = (px: number, py: number) => { const p = place(px, py); return picture.current?.under(p.x, p.y) ?? p; };
   const hitAt = (px: number, py: number, slack: number) => { const p = place(px, py); return picture.current?.pick(live.current.field, p.x, p.y, (slack / cam.current.z) * 10) ?? null; };
+  /** Where the mark is now, on the ground, and the company it is on. */
+  const marked = (): { x: number; y: number; on: Company | null } => {
+    const m = (mark.current ??= { ...ground(...middle()), on: null });
+    const on = m.on === null ? null : live.current.field.companies.find(c => c.id === m.on && c.men > 0 && c.state !== 'gone') ?? null;
+    if (on) { m.x = on.x; m.y = on.y; } else m.on = null;
+    return { x: m.x, y: m.y, on };
+  };
+  /** The same, as pixels of the canvas, with the view as it is or as it is going to be. */
+  const shownAt = (at: { x: number; y: number }, v: { x: number; y: number; z: number }): [number, number] => { const q = picture.current?.shows(at.x, at.y) ?? at; return [(q.x / 10 - v.x) * v.z, (q.y / 10 - v.y) * v.z]; };
+  /** Move the view as little as will bring the mark into the clear. */
+  const follow = () => {
+    const c = canvas.current;
+    if (!c) return;
+    const j = trip.current;
+    const v = j ? { x: j.x1, y: j.y1, z: j.z1 } : { ...cam.current };
+    const [px, py] = shownAt(marked(), v);
+    const { top, foot, left, right } = live.current.covered();
+    const by = (at: number, lo: number, hi: number) => (at < lo ? at - lo : at > hi ? at - hi : 0);
+    const [dx, dy] = [by(px, left + 48, c.clientWidth - right - 48), by(py, top + 48, c.clientHeight - foot - 48)];
+    if (dx || dy) go(v.x + dx / v.z, v.y + dy / v.z, v.z);
+  };
+  const bring = (x0: number, y0: number) => { const { x, y } = picture.current?.shows(x0, y0) ?? { x: x0, y: y0 }; const [mx, my] = middle(); const v = trip.current ? { z: trip.current.z1 } : cam.current; go(x / 10 - mx / v.z, y / 10 - my / v.z, v.z); };
   const hover = (c: Company | null) => { if ((c?.id ?? null) !== over.current) { over.current = c?.id ?? null; live.current.onHover(c); } };
 
   useImperativeHandle(handle, () => ({
     zoom: k => { const [mx, my] = middle(); zoomAt(k, mx, my); },
-    look: (x0, y0) => { const { x, y } = picture.current?.shows(x0, y0) ?? { x: x0, y: y0 }; const [mx, my] = middle(); const v = trip.current ? { z: trip.current.z1 } : cam.current; go(x / 10 - mx / v.z, y / 10 - my / v.z, v.z); },
+    bring,
+    look: (x0, y0) => { mark.current = { x: x0, y: y0, on: null }; bring(x0, y0); },
+    mark: c => { mark.current = { x: c.x, y: c.y, on: c.id }; canvas.current?.focus({ preventScroll: true }); keyed.current = true; follow(); },
     focus: () => canvas.current?.focus({ preventScroll: true }),
     view: () => { const c = canvas.current; const v = cam.current; return c && v.set ? { x: v.x, y: v.y, w: c.clientWidth / v.z, h: c.clientHeight / v.z } : null; },
     fit,
@@ -156,7 +189,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
       if (cross.current) {
         const on = keyed.current && document.activeElement === c;
         cross.current.style.visibility = on ? 'visible' : 'hidden';
-        if (on) { const [mx, my] = middle(); cross.current.style.transform = `translate(${mx}px, ${my}px)`; mouse.current = [mx, my]; }
+        if (on) { const [mx, my] = shownAt(marked(), cam.current); cross.current.style.transform = `translate(${mx}px, ${my}px)`; mouse.current = [mx, my]; }
       }
       for (const [id, el] of names.current) {
         const [x, y] = FIELDS[l.field.id].posts[id];
@@ -170,14 +203,15 @@ const FieldMap = forwardRef<FieldMapHandle, {
       }
       // Asked every frame and not only when the hand moves: they march under it.
       const at = drag.current?.moved ? null : mouse.current;
-      const hit = at && hitAt(...at, keyed.current ? 14 : 4);
+      const byKey = keyed.current && document.activeElement === c;
+      const hit = at && ((byKey && marked().on) || hitAt(...at, byKey ? 14 : 4));
       if (at) hover(hit);
       const began = performance.now();
       try {
         // Handed over and run to its end, most of it was never drawn: it is let go by, so that the ground is as it was left.
         if (from >= 0 && l.field.tick - from > 60) p.pass(l.field);
         from = l.field.tick;
-        p.draw(g, l.field, cam.current, w, h, dpr, l.clock(), seconds, { ...l.shown, lead: at ? l.lead(ground(...at), hit) : undefined, covered: l.covered() });
+        p.draw(g, l.field, cam.current, w, h, dpr, l.clock(), seconds, { ...l.shown, lead: at ? l.lead(byKey ? marked() : ground(...at), hit) : undefined, covered: l.covered() });
       } catch (e) {
         if (faults++ < 3) console.error(e);
         g.reset?.();
@@ -189,7 +223,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
     c.addEventListener('wheel', wheel, { passive: false });
     const restored = () => p.afresh();
     c.addEventListener('contextrestored', restored);
-    if (import.meta.env.DEV) (window as unknown as { __field?: unknown }).__field = { at: (x: number, y: number) => { const q = p.shows(x, y); return [(q.x / 10 - cam.current.x) * cam.current.z, (q.y / 10 - cam.current.y) * cam.current.z]; }, hit: (px: number, py: number) => hitAt(px, py, 20)?.id ?? null, picture: p };
+    if (import.meta.env.DEV) (window as unknown as { __field?: unknown }).__field = { at: (x: number, y: number) => { const q = p.shows(x, y); return [(q.x / 10 - cam.current.x) * cam.current.z, (q.y / 10 - cam.current.y) * cam.current.z]; }, hit: (px: number, py: number) => hitAt(px, py, 20)?.id ?? null, mark: () => marked(), picture: p };
     return () => { cancelAnimationFrame(raf); c.removeEventListener('wheel', wheel); c.removeEventListener('contextrestored', restored); noise.close(); p.close(); picture.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [field.id]);
@@ -233,15 +267,30 @@ const FieldMap = forwardRef<FieldMapHandle, {
   const key = (e: React.KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    const [mx, my] = middle();
-    if (by) { e.preventDefault(); keyed.current = true; const v = cam.current; const j = trip.current; const far = e.shiftKey ? 24 : 80; go((j?.x1 ?? v.x) + (by[0] * far) / v.z, (j?.y1 ?? v.y) + (by[1] * far) / v.z); }
-    if (e.key === '+' || e.key === '=') zoomAt(1.2, mx, my);
-    if (e.key === '-') zoomAt(1 / 1.2, mx, my);
+    if (by) {
+      e.preventDefault();
+      keyed.current = true;
+      const far = (e.shiftKey ? 16 : 60) / cam.current.z;
+      const p = picture.current;
+      const from = marked();
+      const q = p?.shows(from.x, from.y) ?? from;
+      const plan = FIELDS[live.current.field.id];
+      const to = p?.under(q.x + by[0] * far * 10, q.y + by[1] * far * 10) ?? q;
+      const inside = (n: number, most: number) => Math.max(0, Math.min(most, Math.round(n)));
+      mark.current = { x: inside(to.x, plan.w * CELL * 10 - 1), y: inside(to.y, plan.h * CELL * 10 - 1), on: null };
+      follow();
+    }
+    const at = shownAt(marked(), cam.current);
+    if (e.key === '+' || e.key === '=') zoomAt(1.2, ...at);
+    if (e.key === '-') zoomAt(1 / 1.2, ...at);
     if (e.key === 'Enter') {
       e.preventDefault();
-      // The first press shows the mark; the next taps what is under it.
-      if (!keyed.current) { keyed.current = true; return; }
-      live.current.onTap(ground(mx, my), hitAt(mx, my, 14), false);
+      // The first press shows the mark; the next taps what is under it, and that is whatever it was put on.
+      if (!keyed.current) { keyed.current = true; follow(); return; }
+      // Nor is anything sent to a mark that has gone out of sight: it is brought back first.
+      if (at[0] < 0 || at[1] < 0 || at[0] > canvas.current!.clientWidth || at[1] > canvas.current!.clientHeight) { follow(); return; }
+      const m = marked();
+      live.current.onTap(m, m.on ?? hitAt(...at, 14), false);
     }
   };
   return (

@@ -3,6 +3,7 @@ import { packState } from '../sim/pack';
 import { createInitialState, isCurrentShape, migrateState } from '../sim/state';
 import { processAction } from '../sim/orders';
 import { yearOf } from '../sim/rules';
+import { HOUSE_LOST, houseFor, seedOf } from './eveHouse';
 import type { GameAction, GameState, Setup } from '../sim/types';
 
 /** Said of a save that is there and cannot be played: spoilt, or made by a build whose ground is not this one's. Nothing is written over it. */
@@ -17,8 +18,6 @@ export function readSave(raw: unknown): GameState | null {
   }
 }
 
-/** A dale that is not begun from the beginning: made here, once it has an id, out of what has been fetched beforehand. */
-export type Made = (id: string, createdAt: number) => GameState;
 export interface SaveMeta {
   id: string;
   name: string;
@@ -95,9 +94,16 @@ export function useGameLocal() {
     };
   }, [flush]);
 
-  const createGame = useCallback((name: string, setup: Setup, seed?: string, made?: Made): string | null => {
+  const createGame = useCallback(async (name: string, setup: Setup, seed?: string, eve?: boolean): Promise<string | null> => {
     const id = newId();
-    const s = made ? made(id, Date.now()) : createInitialState(id, name, { setup, seed, createdAt: Date.now() });
+    let s: GameState;
+    try {
+      const createdAt = Date.now();
+      s = eve ? await houseFor({ id, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt }) : createInitialState(id, name, { setup, seed, createdAt });
+    } catch {
+      setError(HOUSE_LOST);
+      return null;
+    }
     latest.current = s;
     write(s);
     setState(s);

@@ -11,7 +11,7 @@ import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
 import FieldScreen from '../components/FieldScreen';
-import { EndingPage, MarchPage, MusterPage } from '../components/March';
+import { EndingPage, endingRead, readEnding, MarchPage, MusterPage } from '../components/March';
 import { LastAccountPage } from '../components/LastAccount';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/Family';
@@ -130,9 +130,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   /** The panel of the manor opened at the family, so many times, from a page that spoke of it. */
   const [manorAt, setManorAt] = useState(0);
   const [passing, setPassing] = useState(false);
-  /** What Bosworth meant has been told, or had been before this dale was opened. */
-  const [toldEnd, setToldEnd] = useState(!!state.saga?.ending);
-  const front = frontOf(state, { fought: !!state.saga?.ending && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
+  /** What Bosworth meant has been read, on this device. Until it is, a dale opened again tells it again. */
+  const [toldEnd, setToldEnd] = useState(() => endingRead(state.id));
+  const front = frontOf(state, { fought: !!state.saga?.ending && !state.saga.done && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
   const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' || front === 'muster' ? front : null;
   const [folded, setFolded] = useState<string | null>(null);
   const choice = front === 'pestilence' || front === 'question' || front === 'muster';
@@ -610,7 +610,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
       {front === 'muster' && full && <MusterPage state={state} act={act} fold={() => setFolded(waitingOn)} />}
       {front === 'march' && <MarchPage key={state.march!.day} state={state} act={act} />}
-      {front === 'ending' && <EndingPage state={state} close={() => setToldEnd(true)} />}
+      {front === 'ending' && <EndingPage state={state} close={() => { readEnding(state.id); setToldEnd(true); }} />}
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}

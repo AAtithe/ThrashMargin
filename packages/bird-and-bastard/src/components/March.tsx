@@ -7,7 +7,6 @@ import { Bar, Counter, many, upper } from './warwords';
 import { Button } from '../lib/Kit';
 import { EATS, MARCH_DAYS, PACES, endingOf, endingText, ENDINGS, musterForecast, musterOf, roadOf, type Muster } from '../sim/bosworth';
 import { LEAST, OWN_ARMS, sentRefusal, type OwnArm, type Sent } from '../sim/host';
-import { manorsOf } from '../sim/land';
 import { alarms } from '../sim/war';
 import type { GameAction, GameState, Own, Pace, Posture } from '../sim/types';
 
@@ -72,12 +71,16 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf bb-muster" role="dialog" aria-modal="true" aria-labelledby="muster-title" data-testid="muster">
         <h2 id="muster-title">Who is to go?</h2>
+        <div className="bb-muster-two">
+        <div>
         <div className="bb-prose">{paragraphs(m.says)}</div>
         {door && (
           <div className="bb-muster-door" data-testid="muster-door">
             <p><b>{upper(door.who)}, about {door.about}, {door.ticks > 0 ? `are on their way to ${door.toward}` : `are at ${door.toward}`}.</b> The dale goes on while you are away, and nobody waits for you to come back and tell them what to do. {STANDING[s.guard!.posture]} Whoever you send south is not here to help.</p>
           </div>
         )}
+        </div>
+        <div>
         <div className="bb-muster-all">
           <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button><Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
           <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'The harvest keeps every hand.' : no ? <span data-tone="bad">{no}</span> : f!.loads ? <>If they are not home by harvest it loses <b>{many(f!.loads, 'load')}</b>.</> : 'The harvest would not miss them.'}</p>
@@ -97,6 +100,8 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
         </ul>
         {m.rows.length > 0 && <p className="bb-soft">There is something to put in the hands of {OWN_ARMS.filter(a => m.most[a]).map(a => armMen(a, m.most[a])).join(', ') || 'nobody'}. A company is {LEAST} men at the least. Horse take the ponies that would carry bread.</p>}
         {f && <p data-testid="muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.bread >= f.want ? 'That is enough for the whole road.' : `The road wants ${f.want}. After ${many(f.stages * 2, 'day')} they will be hungry, or buying.`}</p>}
+        </div>
+        </div>
         <div className="bb-leaf-foot">
           {sure && !men && <p role="status">You will hear how it went. Ask again only if you are sure.</p>}
           <div className="bb-row">
@@ -139,37 +144,43 @@ export function MarchPage({ state: s, act }: { state: GameState; act: (a: GameAc
           <div><dt>Feet</dt><dd><b>{m.feet}</b><Bar share={m.feet / 100} label={`Feet ${m.feet} of 100, ${feetWord(m.feet)}`} tone={m.feet < 50 ? 'bad' : 'good'} /><small>{feetWord(m.feet)}</small></dd></div>
           <div><dt>Hearts</dt><dd><b>{m.heart}</b><Bar share={m.heart / 100} label={`Hearts ${m.heart} of 100, ${heartWord(m.heart)}`} tone={m.heart < 60 ? 'bad' : 'good'} /><small>{heartWord(m.heart)}</small></dd></div>
         </dl>
+        <div className="bb-march-pace">
         <h3>{there ? 'The next two days' : 'How hard for the next two days?'}</h3>
         {there ? <p>They rest here. Feet and hearts are the better for it.</p> : (
           <div className="bb-answers" role="group" aria-label="The pace">
             {(Object.keys(PACES) as Pace[]).map(p => <button key={p} type="button" data-pick={p} aria-pressed={pace === p} onClick={() => setPace(p)}><b>{PACES[p].label}</b><span>{PACES[p].does}</span></button>)}
           </div>
         )}
+        </div>
         <details className="bb-note"><summary><span>Who is on the road</span></summary>
           <ul className="bb-march-men">{m.companies.map((c: Own) => <li key={c.id}><FieldArmIcon arm={c.arm} size={20} /><span>{c.name}</span><b>{armMen(c.arm, c.men)}</b><small>{c.men < c.went ? `${c.went - c.men} gone home` : 'all here'}</small></li>)}</ul>
           <p>A load of bread feeds {EATS} men for two days.</p>
         </details>
         {before.length > 0 && <details className="bb-note"><summary><span>The road so far</span></summary><ol className="bb-years">{before.map((x, i) => <li key={i} data-tone={x.tone}><b>{x.day ? 9 + x.day * 2 : 10}</b><span>{x.text}</span></li>)}</ol></details>}
-        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" disabled={!pace && !there} onClick={() => act({ type: 'MARCH', pace: pace ?? 'easy' })} data-testid="march-go">{there ? 'Rest' : 'Walk on'}</Button></div></div>
+        <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" disabled={!pace && !there} disabledReason={there ? undefined : 'Choose how hard they are to walk.'} onClick={() => act({ type: 'MARCH', pace: pace ?? 'easy' })} data-testid="march-go">{there ? 'Rest' : 'Walk on'}</Button></div></div>
       </section>
     </div>
   );
 }
 
+const READ = 'bird_ended';
+const reads = (): string[] => { try { const v = JSON.parse(localStorage.getItem(READ) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+/** Whether this device has shown a house its ending. */
+export const endingRead = (id: string): boolean => reads().includes(id);
+export function readEnding(id: string): void {
+  try { localStorage.setItem(READ, JSON.stringify([...reads().filter(x => x !== id), id].slice(-60))); } catch { /* private mode: it is told again on opening the dale */ }
+}
 /** How it ended for the house, told once when it is known who is king. The last account at Michaelmas has the rest. */
 export function EndingPage({ state: s, close }: { state: GameState; close: () => void }) {
   const e = endingOf(s)!;
   const box = useDialog<HTMLElement>();
-  const l = manorsOf(s);
-  const homes = new Map<number, number>();
-  for (const c of e.companies) for (const [b, n] of c.from) { const at = s.buildings.find(x => x.id === b); if (at) homes.set(l.of[at.node], (homes.get(l.of[at.node]) ?? 0) + n); }
   return (
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="ending-title" data-testid="ending-page" data-ending={e.key}>
         <h2 id="ending-title">{ENDINGS[e.key].name}</h2>
         <p className="bb-leaf-when">August 1485</p>
         <div className="bb-prose">{paragraphs(endingText(s))}</div>
-        {e.companies.length > 0 && <table className="bb-chapters"><thead><tr><th scope="col">Company</th><th scope="col">Set out</th><th scope="col">Coming home</th></tr></thead><tbody>{e.companies.map(c => <tr key={c.id}><td>{c.name}, {armName(c.arm)}</td><td>{c.went}</td><td><b>{c.men}</b></td></tr>)}</tbody></table>}
+        {e.companies.length > 0 && <table className="bb-chapters"><thead><tr><th scope="col">Company</th><th scope="col">Set out</th><th scope="col">Coming home</th></tr></thead><tbody>{e.companies.map(c => <tr key={c.id}><td>{c.name}</td><td>{c.went}</td><td><b>{c.men}</b></td></tr>)}</tbody></table>}
         <p>{e.companies.some(c => c.men) ? 'They will be home early in September. ' : ''}The books are made up at Michaelmas, and the last account with them.</p>
         <div className="bb-leaf-foot"><div className="bb-row"><Button tone="primary" onClick={close} data-testid="ending-close">Back to the dale</Button></div></div>
       </section>

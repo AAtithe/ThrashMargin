@@ -44,9 +44,8 @@ export const against = (f: Field, a: Company, b: Company): boolean => { const x 
 export const say = (f: Field, text: string, tone: Tone): void => { f.said.push({ t: f.tick, text, tone }); if (f.said.length > 80) f.said.shift(); };
 /** Good news or bad, as you would hear it. Before you are anybody's, it is only news. */
 export const toneOf = (f: Field, c: Company, badForHim: boolean): Tone => { const mine = f.parties[0].side; const his = sideOf(f, c); if (c.party && mine === -1 && f.parties[c.party].key === 'watch') return badForHim ? 'good' : 'bad'; return c.party && (his === -1 || mine === -1) ? 'plain' : (c.party === 0 || his === mine) === badForHim ? 'bad' : 'good'; };
-const ARMED: Record<FieldArm, string> = { bill: 'billmen', bow: 'bowmen', horse: 'horse', arms: 'men at arms', gun: 'guns' };
-/** What a company is called. Yours are named for the townships that raised them. */
-export const calledOf = (c: Company): string => (c.party ? c.name : `The ${ARMED[c.arm]} of ${c.name}`);
+/** What a company is called. Yours are named for the townships that raised them, and by their arm (host.ts). */
+export const calledOf = (c: Company): string => (c.party ? c.name : `The ${c.name}`);
 const inside = (t: string): string => t.replace(/^The /, 'the ');
 export const homeOf = (f: Field, c: Company): number => HOME[f.id][f.parties[c.party].key] ?? 8;
 export const mark = (f: Field, k: string): number => f.marks[k] ?? 0;

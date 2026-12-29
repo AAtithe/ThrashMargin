@@ -1177,7 +1177,8 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-company[data-out] { opacity: 0.72; border-style: dashed; }
 .bb-company .bb-arm { color: var(--oak-brass); flex: none; }
 .bb-company-top { display: flex; align-items: center; gap: 6px; }
-.bb-company-top b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-company-top b { flex: 1; min-width: 0; line-height: 1.08; overflow-wrap: anywhere; }
+.bb-company[data-line] .bb-company-top b { white-space: nowrap; }
 .bb-company-top em { font-style: normal; font-weight: 700; }
 .bb-company-top kbd { font: inherit; font-size: 0.86rem; color: var(--oak-soft); border: 1px solid var(--oak-rule); border-radius: 3px; padding: 0 5px; }
 .bb-company-men { display: flex; gap: 5px; color: var(--oak-soft); }
@@ -1224,7 +1225,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-field-orders [data-testid="field-fire"] { white-space: normal; line-height: 1.05; }
   .bb-field-cards { gap: 4px; }
   .bb-field-strip { flex: 1; margin: 0; gap: 4px; padding: 1px; }
-  .bb-company[data-line] { width: auto; min-width: 104px; max-width: 170px; min-height: 42px; padding: 4px 8px 5px; gap: 4px; }
+  .bb-company[data-line] { width: auto; min-width: 104px; min-height: 42px; padding: 4px 8px 5px; gap: 4px; }
   .bb-company[data-line] .bb-company-bar { grid-template-columns: 1fr; }
   .bb-company[data-line] .bb-company-bar small { display: none; }
   .bb-company[data-line] .bb-company-bar > i { height: 5px; }
@@ -1326,3 +1327,35 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-field-settles { padding: 9px 12px; border-left: 4px solid var(--bad); background: var(--wood-2); }
 /* The name of a place, as it would be written on a map. */
 .bb-field-name { position: absolute; left: 0; top: 0; font-family: var(--fell); font-style: italic; font-size: 1.12rem; line-height: 1; white-space: nowrap; color: #fdf6e2; text-shadow: 0 0 3px #1d1508, 0 0 3px #1d1508, 0 1px 2px #1d1508; pointer-events: none; }
+/* A swatch is the mark the chart has: yours round, an enemy's edged with red. */
+.bb-parties li > i { border: 1.5px solid #1d1712; box-sizing: border-box; }
+.bb-parties li > i[data-mine] { border-radius: 50%; border-color: #fff; box-shadow: 0 0 0 1px var(--paper-soft); }
+.bb-parties li > i[data-foe] { border: 2.5px solid #8c1a0e; }
+.bb-march .kit-reason { font-size: 0.98rem; }
+/* On a phone the choice comes before the figures it is made by, which are a thumb's length below. */
+@media (max-width: 520px), (max-height: 480px) {
+  .bb-march { display: flex; flex-direction: column; }
+  .bb-march > * { flex: none; }
+  .bb-march .bb-march-pace { order: 1; }
+  .bb-march .bb-march-stood { order: 2; }
+  .bb-march .bb-note { order: 3; }
+  .bb-march .bb-leaf-foot { order: 4; }
+  .bb-road-strip { height: 74px; margin-bottom: 8px; }
+  .bb-march .bb-road { margin: 0 0 4px; }
+  .bb-march .bb-march-said { font-size: 1rem; line-height: 1.28; }
+  .bb-march .bb-answers { gap: 5px; margin-top: 5px; }
+  .bb-march .bb-answers button { padding-block: 5px 6px; line-height: 1.22; }
+  .bb-march .bb-answers button::before { top: 8px; }
+  .bb-march h3 { margin-top: 5px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .bb-march .bb-road-strip { display: none; }
+  .bb-march .bb-answers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bb-march .kit-btn-wrap { flex-direction: row; align-items: center; gap: 12px; }
+  .bb-march .bb-road { display: none; }
+  .bb-march h2 { font-size: 1.5rem; }
+  .bb-muster-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0 20px; align-items: start; }
+  .bb-muster-two .bb-prose p { font-size: 0.98rem; line-height: 1.28; margin-bottom: 6px; }
+  .bb-muster-all { gap: 4px 12px; padding: 5px 0; }
+  .bb-muster-all p { font-size: 1rem; line-height: 1.2; }
+}

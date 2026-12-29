@@ -8,7 +8,7 @@ import { BusyLabel, LoadingRows } from '../lib/Loading';
 import PortalNav from '../components/PortalNav';
 import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
 import { chapterNotes } from '../hooks/chapterNote';
-import type { Made } from '../hooks/useGameLocal';
+import { NOT_READY, notReady } from '../hooks/eveHouse';
 import type { Difficulty, MapSize, Setup } from '../sim/types';
 
 /**
@@ -33,8 +33,6 @@ export default function Lobby() {
   const [busy, setBusy] = useState(false);
   // The last start was refused: the reason shows beside the button, not only at the top of the page.
   const [refused, setRefused] = useState(false);
-  /** The file with the house of 1484 in it could not be fetched. */
-  const [lost, setLost] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   /**
@@ -71,23 +69,9 @@ export default function Lobby() {
     if (busy) return;
     setBusy(true);
     setRefused(false);
-    setLost(false);
     try {
       const called = name.trim() || NAMES[preset];
-      let made: Made | undefined;
-      if (preset === 'eve') {
-        try {
-          // The house is a file of its own, and nobody fetches it who has not asked for it.
-          const eve = await import('../sim/eve');
-          const raw = await eve.loadEve();
-          made = (id, createdAt) => eve.fromEve(raw, { id, name: called, difficulty: setup.difficulty, open: setup.open, seed: seed.trim(), createdAt });
-        } catch {
-          setLost(true);
-          setRefused(true);
-          return;
-        }
-      }
-      const id = await createGame(called, setup, preset !== 'story' ? seed.trim() || undefined : undefined, made);
+      const id = await createGame(called, setup, preset !== 'story' ? seed.trim() || undefined : undefined, preset === 'eve');
       if (id) navigate(`/game/${id}`);
       else setRefused(true);
     } finally {
@@ -99,7 +83,7 @@ export default function Lobby() {
     navigate(`/game/${id}`);
   };
   const notes = chapterNotes();
-  const choose = (p: Card) => { setPreset(p); setSetup(PRESETS[p === 'eve' ? 'saga' : p].setup); };
+  const choose = (p: Card) => { setPreset(p); setRefused(false); setSetup(PRESETS[p === 'eve' ? 'saga' : p].setup); };
   const cards = (Object.keys(PRESETS) as PresetId[]).flatMap<Card>(p => (p === 'saga' ? [p, 'eve'] : [p]));
 
   return (
@@ -156,10 +140,10 @@ export default function Lobby() {
             {preset === 'saga' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The land is the same for everybody. The word sets the weather and the luck." onChange={e => setSeed(e.target.value)} />}
             {preset === 'houses' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same valley. Your neighbours always begin with a full store, and are given nothing after. Difficulty is how much less you begin with." onChange={e => setSeed(e.target.value)} />}
             <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={NAMES[preset]} onChange={e => setName(e.target.value)} />
-            {refused && (lost || error) && <p role="alert" className="bb-error" data-testid="refused">{lost ? 'The house of 1484 could not be fetched. Check your connection, and try again.' : error}</p>}
+            {refused && error && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
             <div>
               <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
-                {busy ? <BusyLabel>Settling</BusyLabel> : 'Begin the game'}
+                {busy ? <BusyLabel>Settling</BusyLabel> : refused && preset === 'eve' ? 'Try again' : 'Begin the game'}
               </Button>
             </div>
           </section>
@@ -172,8 +156,8 @@ export default function Lobby() {
                 {saves.map(s => (
                   <li key={s.id}>
                     <div>
-                      <b>{s.name}</b>
-                      <small>{whereIs(s, notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
+                      <b>{notReady(s.name) ? s.name.slice(0, -NOT_READY.length) : s.name}</b>
+                      <small>{notReady(s.name) ? 'Bosworth, 1484. Its house is given to it when it is opened' : whereIs(s, notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
                     </div>
                     <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'active' ? 'Continue' : 'Open'}</Button>
                     {confirmDelete === s.id ? (

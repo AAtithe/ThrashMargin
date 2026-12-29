@@ -19,6 +19,8 @@ import type { Building, GameState, Good, Homeward, Own } from './types';
 export type OwnArm = Own['arm'];
 export interface Sent { manor: number; arm: OwnArm; men: number }
 export const OWN_ARMS: readonly OwnArm[] = ['bill', 'bow', 'horse', 'arms'];
+/** What men of an arm are called after the name of their township. */
+const COMPANY_OF: Record<OwnArm, string> = { bill: 'bills', bow: 'bows', horse: 'horse', arms: 'men at arms' };
 export const OWN_ARM_NAME: Record<OwnArm, string> = { bill: 'billmen', bow: 'archers', horse: 'border horse', arms: 'men at arms' };
 /** A company is so many men, and there are so many companies. */
 export const LEAST = 8;
@@ -163,9 +165,9 @@ export function companiesOf(s: GameState, send: readonly Sent[], most = MOST): O
     const base = l.manors[p.manor].name;
     const k = (seen.get(`${p.arm}/${base}`) ?? 0) + 1;
     seen.set(`${p.arm}/${base}`, k);
-    // Two of one township and one arm are told apart by number, on the plate and on the card alike.
+    // Told apart by their arm, and two of one township and one arm by number: by the name alone, wherever it is said.
     const twins = all.filter(q => q.arm === p.arm && l.manors[q.manor].name === base).length;
-    return { id: i + 1, name: twins > 1 ? `${base} ${k}` : base, manor: p.manor, arm: p.arm, men: p.men, went: p.men, from, ...whence(s, net, p.arm, from) };
+    return { id: i + 1, name: `${base} ${COMPANY_OF[p.arm]}${twins > 1 ? ` ${k}` : ''}`, manor: p.manor, arm: p.arm, men: p.men, went: p.men, from, ...whence(s, net, p.arm, from) };
   });
 }
 /**

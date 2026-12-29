@@ -10,7 +10,7 @@ import { NewsBar, NewsList, Pointers } from './FieldNews';
 import { useDialog } from './dialog';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
 import { ableTo, abreast, near, nearestFoe } from './fieldorders';
-import { FieldArmIcon, armMen, armName, doing, foeOf, mineOf, spoken, standing } from './fieldwords';
+import { FieldArmIcon, armMen, doing, foeOf, mineOf, spoken, standing } from './fieldwords';
 import { FieldChart, FieldRadar } from './FieldChart';
 import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
@@ -51,7 +51,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   latest.current = state;
   const won = f.won !== null;
   /** What the guided run has asked for: the clock held, and a place marked. */
-  const [lesson, setLesson] = useState<FieldTourView>({ held: false, spot: null, look: null });
+  const [lesson, setLesson] = useState<FieldTourView>({ held: false, spot: null, look: null, card: false });
   const going = run && !sheet && !won && !lesson.held;
 
   // The clock: as the dale's (GameScreen.tsx), in whole ticks as real time passes, and the rest only for drawing.
@@ -172,9 +172,8 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     const foes = f.companies.filter(c => standing(c) && foeOf(f, c)).sort((a, b) => (from ? near(a, from) - near(b, from) : 0) || a.id - b.id);
     if (!foes.length) { tell('There is no enemy in sight.'); return; }
     const e = foes[turn.current++ % foes.length];
-    map.current?.focus();
-    map.current?.look(e.x, e.y);
-    tell(`${spoken(f, e)} Enter sends whoever is chosen at them.`);
+    map.current?.mark(e);
+    tell(`${spoken(f, e)} ${able.length ? `Enter ${aim === 'charge' ? 'charges them' : 'goes at them'} with ${able.length === 1 ? able[0].name : `your ${able.length} companies`}.` : 'Choose a company of yours, and then Enter.'}`);
   };
 
   useEffect(() => {
@@ -185,7 +184,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       if (k === ' ' || k === 'p') { if (k === ' ' && (e.target as HTMLElement).closest('button, a, summary')) return; e.preventDefault(); go(!run); return; }
       if (k === 'f') { go(true, !(run && fast)); return; }
       if (f.handed) return;
-      if (/^Digit[0-9]$/.test(e.code)) { const c = mine[(Number(e.code[5]) + 9) % 10]; if (c && standing(c)) { choose(c.id, e.shiftKey || several); map.current?.look(c.x, c.y); } return; }
+      if (/^Digit[0-9]$/.test(e.code)) { const c = mine[(Number(e.code[5]) + 9) % 10]; if (c && standing(c)) { choose(c.id, e.shiftKey || several); map.current?.focus(); } return; }
       const act: Record<string, () => void> = { a: all, h: () => each({ do: 'hold' }, 'hold'), l: () => press('at'), c: () => press('charge'), b: () => each({ do: 'back' }, 'fall back'), r: reserve, k: fire, e: nextFoe, escape: () => { if (aim) setAim(null); else setChosen([]); } };
       if (act[k]) { act[k](); e.preventDefault(); }
     };
@@ -211,7 +210,23 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     const small = window.matchMedia(NARROW).matches;
     const side = window.matchMedia('(max-height: 480px) and (orientation: landscape)').matches;
     const card = '.bb-field-lesson, .bb-field-offer';
-    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side ? size(card, 'offsetWidth') : 0, right: small ? 0 : 62 };
+    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side || !small ? (size(card, 'offsetWidth') ? size(card, 'offsetWidth') + 14 : 0) : 0, right: small ? 0 : 62 };
+  }, []);
+  // A card that comes up over the field, before anything has moved on it, takes its room out of the view and lies over nobody.
+  useEffect(() => {
+    if (!lesson.card || latest.current.field?.tick) return;
+    const raf = window.requestAnimationFrame(() => map.current?.fit(narrow ? mineOf(latest.current.field!).filter(standing) : everybody(latest.current.field!)));
+    return () => window.cancelAnimationFrame(raf);
+  }, [lesson.card]); // eslint-disable-line react-hooks/exhaustive-deps
+  // When the button that had the keyboard is gone with what it did, the field has it, and not the top of the page.
+  const had = useRef<Element | null>(null);
+  useEffect(() => {
+    const on = (e: FocusEvent) => { had.current = e.target as Element; };
+    const lost = () => { if (had.current && document.activeElement === document.body && !(had.current as HTMLElement).isConnected && !document.querySelector('[aria-modal]')) { had.current = null; map.current?.focus(); } };
+    document.addEventListener('focusin', on);
+    const watch = new MutationObserver(lost);
+    if (root.current) watch.observe(root.current, { childList: true, subtree: true });
+    return () => { document.removeEventListener('focusin', on); watch.disconnect(); };
   }, []);
   // Whoever is chosen from the cards or by a key is brought into the clear, once, and nothing moves the view while an order is being given.
   const one = able.length === 1 ? able[0] : null;
@@ -220,7 +235,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     if (!one || lesson.held) return;
     const raf = window.requestAnimationFrame(() => {
       const w = map.current?.where(one.x, one.y);
-      if (w && (w.at[0] < w.clear[0] + 20 || w.at[0] > w.clear[2] - 20 || w.at[1] < w.clear[1] + 30 || w.at[1] > w.clear[3] - 20)) map.current?.look(one.x, one.y);
+      if (w && (w.at[0] < w.clear[0] + 20 || w.at[0] > w.clear[2] - 20 || w.at[1] < w.clear[1] + 30 || w.at[1] > w.clear[3] - 20)) map.current?.bring(one.x, one.y);
     });
     return () => window.cancelAnimationFrame(raf);
   }, [one?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -309,7 +324,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       <LiveRegion message={news?.text ?? ''} nonce={f.said.length} politeness="polite" />
       <FieldTour f={f} chosen={chosen} run={run} hidden={!!sheet || won || f.handed} change={setLesson} />
       {sheet === 'brief' && <Brief state={state} close={() => setSheet(null)} again={f.tick > 0} />}
-      {sheet === 'news' && <Ask title="What has happened" testid="field-news-sheet" foot={<Button tone="primary" onClick={() => setSheet(null)} data-testid="news-close">Back to the field</Button>}><NewsList f={f} /></Ask>}
+      {sheet === 'news' && <Ask close={() => setSheet(null)} title="What has happened" testid="field-news-sheet" foot={<Button tone="primary" onClick={() => setSheet(null)} data-testid="news-close">Back to the field</Button>}><NewsList f={f} /></Ask>}
       {sheet === 'hand' && <HandOver f={f} close={() => setSheet(null)} go={end => { dispatch({ type: 'HAND_OVER' }); setSheet(null); setChosen([]); if (end) finish(latest.current, dispatch); else setRun(true); }} />}
       {sheet === 'home' && <GoHome f={f} close={() => setSheet(null)} go={end => { const a: GameAction = { type: 'FIELD', order: { do: 'leave' } }; const no = refusal(latest.current, a); setSheet(null); if (no) { tell(no); return; } dispatch(a); setChosen([]); if (end) finish(latest.current, dispatch); else setRun(true); }} />}
       {sheet === 'cause' && <Cause state={state} close={() => setSheet(null)} declare={side => { dispatch({ type: 'FIELD', order: { do: 'cause', side } }); setSheet(null); }} />}
@@ -344,10 +359,21 @@ const CompanyCard = ({ f, c, n, on, line, press }: { f: Field; c: Company; n: nu
 // Before it.
 
 const LEANS: Record<string, string> = { '0': 'For Henry', '1': 'For King Richard', '-1': 'For neither yet' };
+/** Escape puts away whatever may be put away without an answer. */
+function useEscape(close: () => void): void {
+  const now = useRef(close);
+  now.current = close;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); now.current(); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, []);
+}
 function Brief({ state, close, again }: { state: GameState; close: () => void; again: boolean }) {
   const f = state.field!;
   const p = FIELDS[f.id];
   const box = useDialog<HTMLElement>();
+  useEscape(close);
   return (
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf bb-brief" role="dialog" aria-modal="true" aria-labelledby="brief-title" data-testid="field-brief">
@@ -361,7 +387,7 @@ function Brief({ state, close, again }: { state: GameState; close: () => void; a
         <ul className="bb-parties">
           {f.parties.map((q, i) => {
             const own = f.companies.filter(c => c.party === i);
-            return <li key={q.key}><i aria-hidden="true" style={{ background: own[0] ? SIDE_INK(f, own[0]) : undefined }} /><span><b>{i === 0 ? 'Yours' : q.name}</b>{i > 0 && q.captain && /^[A-Z]/.test(q.captain.name) && `, under ${q.captain.name}`}. {many(own.length, 'company', 'companies')}, {own.reduce((n, c) => n + c.men, 0)} men{f.id === 'bosworth' ? `. ${LEANS[q.side]}` : ''}.</span></li>;
+            return <li key={q.key}><i aria-hidden="true" data-testid="swatch" data-mine={i === 0 ? '' : undefined} data-foe={own[0] && foeOf(f, own[0]) ? '' : undefined} style={{ background: own[0] ? SIDE_INK(f, own[0]) : undefined }} /><span><b>{i === 0 ? 'Yours' : q.name}</b>{i > 0 && q.captain && /^[A-Z]/.test(q.captain.name) && `, under ${q.captain.name}`}. {many(own.length, 'company', 'companies')}, {own.reduce((n, c) => n + c.men, 0)} men{f.id === 'bosworth' ? `. ${LEANS[q.side]}` : ''}.</span></li>;
           })}
         </ul>
         {p.note && <details className="bb-note"><summary><span>What is recorded, and what is invented</span></summary>{paragraphs(p.note)}</details>}
@@ -374,8 +400,9 @@ function Brief({ state, close, again }: { state: GameState; close: () => void; a
 // ---------------------------------------------------------------------------------------------
 // In the middle of it.
 
-function Ask({ title, testid, children, foot }: { title: string; testid: string; children: ReactNode; foot: ReactNode }) {
+function Ask({ title, testid, children, foot, close }: { title: string; testid: string; children: ReactNode; foot: ReactNode; close: () => void }) {
   const box = useDialog<HTMLElement>();
+  useEscape(close);
   return (
     <div className="bb-over">
       <section ref={box} className="bb-card bb-panel bb-question" role="dialog" aria-modal="true" aria-labelledby="ask-title" data-testid={testid}>
@@ -390,7 +417,7 @@ function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boo
   // Handed over without a word, it is settled whose the house was. It is said on the button itself and not only above it.
   const settles = f.id === 'bosworth' && !f.marks.cause;
   return (
-    <Ask title="Hand it over" testid="field-hand-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="hand-end">{settles ? 'Be for Henry, and tell me how it ends' : 'Hand it over, and tell me how it ends'}</Button><Button onClick={() => go(false)} data-testid="hand-watch">{settles ? 'Be for Henry, and watch' : 'Hand it over, and watch'}</Button><Button tone="quiet" onClick={close}>Keep it</Button></>}>
+    <Ask close={close} title="Hand it over" testid="field-hand-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="hand-end">{settles ? 'Be for Henry, and tell me how it ends' : 'Hand it over, and tell me how it ends'}</Button><Button onClick={() => go(false)} data-testid="hand-watch">{settles ? 'Be for Henry, and watch' : 'Hand it over, and watch'}</Button><Button tone="quiet" onClick={close}>Keep it</Button></>}>
       <p>Your captain gives every order to your companies from here to the end. It cannot be taken back.</p>
       <p>{captainWill(f).replace(' That is to declare for Henry Tudor.', '')}</p>
       {settles && <p className="bb-field-settles" data-testid="hand-settles"><b>That is to declare for Henry Tudor.</b> You have not said whose you are, and handing it over says it for you. To be for King Richard, or for nobody, say so yourself first.</p>}
@@ -400,7 +427,7 @@ function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boo
 }
 function GoHome({ f, close, go }: { f: Field; close: () => void; go: (end: boolean) => void }) {
   return (
-    <Ask title="Take them home" testid="field-home-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="home-end">Take them home, and tell me how it ends</Button><Button onClick={() => go(false)} data-testid="home-watch">Take them home, and watch</Button><Button tone="quiet" onClick={close} data-testid="home-stay">Stay</Button></>}>
+    <Ask close={close} title="Take them home" testid="field-home-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="home-end">Take them home, and tell me how it ends</Button><Button onClick={() => go(false)} data-testid="home-watch">Take them home, and watch</Button><Button tone="quiet" onClick={close} data-testid="home-stay">Stay</Button></>}>
       <p>Every company of yours leaves the field and goes home. It cannot be taken back.</p>
       <p>{f.marks.cause ? 'You have said already that you are for neither of them, and this changes nothing in that.' : <><b>That is to declare for neither.</b> You will have come and gone without striking for either king. Nobody will punish you for it, and nobody will thank you, whoever wins.</>} {!f.marks.cause && watchWill(f, -1)}</p>
       <p>The battle goes on without you, as it would have done.</p>
@@ -416,9 +443,9 @@ const CAUSES: [FieldSide, string, string][] = [
 function Cause({ state, close, declare }: { state: GameState; close: () => void; declare: (s: FieldSide) => void }) {
   const [at, setAt] = useState<FieldSide | null>(null);
   const said = !!state.field!.marks.cause;
-  if (said) return <Ask title={causeWord(state.field!)} testid="field-cause-sheet" foot={<Button tone="primary" onClick={close}>Back to the field</Button>}><p>You said so at {clockOf({ ...state.field!, tick: state.field!.marks.cause })}, and it cannot be unsaid.</p></Ask>;
+  if (said) return <Ask close={close} title={causeWord(state.field!)} testid="field-cause-sheet" foot={<Button tone="primary" onClick={close}>Back to the field</Button>}><p>You said so at {clockOf({ ...state.field!, tick: state.field!.marks.cause })}, and it cannot be unsaid.</p></Ask>;
   return (
-    <Ask title="Whose are you?" testid="field-cause-sheet" foot={<><Button tone="primary" disabled={at === null} onClick={() => at !== null && declare(at)} data-testid="cause-say">Say so</Button><Button tone="quiet" onClick={close}>Not yet</Button></>}>
+    <Ask close={close} title="Whose are you?" testid="field-cause-sheet" foot={<><Button tone="primary" disabled={at === null} onClick={() => at !== null && declare(at)} data-testid="cause-say">Say so</Button><Button tone="quiet" onClick={close}>Not yet</Button></>}>
       <p>It is said once, and cannot be unsaid. Until it is, yours may fight whoever the king sends to watch them, and defending yourself is not yet taking a side. They will go at nobody else. It costs nothing to wait and see, but whoever is late is thanked with the others.</p>
       <div className="bb-answers" role="group" aria-label="Whose are you">
         {CAUSES.map(([s, label, does]) => <button key={s} type="button" data-pick={s} aria-pressed={at === s} onClick={() => setAt(s)}><b>{label}</b><span>{does}{watchWill(state.field!, s) ? ` ${watchWill(state.field!, s)}` : ''}</span></button>)}
@@ -431,7 +458,7 @@ function Counsel({ state, close, say }: { state: GameState; close: () => void; s
   const [at, setAt] = useState<'go' | 'wait' | 'home' | null>(null);
   const f = state.field!;
   return (
-    <Ask title="A word to Sir William" testid="field-counsel-sheet" foot={<><Button tone="primary" disabled={!at} onClick={() => at && say(at)} data-testid="counsel-say">Send it</Button><Button tone="quiet" onClick={close}>Say nothing</Button></>}>
+    <Ask close={close} title="A word to Sir William" testid="field-counsel-sheet" foot={<><Button tone="primary" disabled={!at} onClick={() => at && say(at)} data-testid="counsel-say">Send it</Button><Button tone="quiet" onClick={close}>Say nothing</Button></>}>
       <div className="bb-answers" role="group" aria-label="What to tell him">
         {SAYS.map(([k, label]) => { const h = heeds(f, k); const no = refusal(state, { type: 'FIELD', order: { do: 'counsel', say: k } }); return <button key={k} type="button" data-pick={k} aria-pressed={at === k} disabled={!!no} onClick={() => setAt(k)}><b>{label}</b><span>{h ? `${h.odds} in 100 that he does it. ${h.why}` : ''}</span>{no && <span className="bb-answer-no">{no}</span>}</button>; })}
       </div>
@@ -485,7 +512,7 @@ function Reckoned({ state, go }: { state: GameState; go: () => void }) {
         <h3>{all ? `${all} of your ${went} men will not be going home` : `All of your ${went} men are going home`}</h3>
         <div className="bb-scroll"><table className="bb-chapters bb-reckoned">
           <thead><tr><th scope="col">Company</th><th scope="col">Came</th><th scope="col">Killed</th><th scope="col">Going home</th></tr></thead>
-          <tbody>{mine.map((c, i) => <tr key={c.id}><td>{c.name}, {armName(c.arm)}{o.companies[i]?.left ? ', who left it' : o.companies[i]?.stood ? '' : c.men ? ', who broke' : ''}</td><td>{c.began}</td><td>{lost[i]}</td><td><b>{c.began - lost[i]}</b></td></tr>)}</tbody>
+          <tbody>{mine.map((c, i) => <tr key={c.id}><td>{c.name}{o.companies[i]?.left ? ', who left it' : o.companies[i]?.stood ? '' : c.men ? ', who broke' : ''}</td><td>{c.began}</td><td>{lost[i]}</td><td><b>{c.began - lost[i]}</b></td></tr>)}</tbody>
         </table></div>
         {homes.length > 0 && <p>{upper(listed([...homes.map(h => `${h.men} from ${many(h.homes, 'cottage')} in ${h.name}`), ...(all > ofHomes ? [`${all - ofHomes} of your indentured men, who had none`] : [])]))}.</p>}
         <details className="bb-note"><summary><span>What happened, as it was called out</span></summary><ol className="bb-years">{f.said.map((x, i) => <li key={i} data-tone={x.tone}><b>{clockOf({ ...f, tick: x.t })}</b><span>{x.text}</span></li>)}</ol></details>
