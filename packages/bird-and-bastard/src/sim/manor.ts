@@ -184,10 +184,12 @@ export function deal(s: GameState): Dealt {
   }
   pay(s, 'sales', d.got);
   room = loadsAVisit(s);
+  // Silver that men who are setting out will want for bread on the road is not there to be spent (bosworth.ts).
+  const free = () => Math.max(0, s.silver - (s.saga?.marks['host:keep'] ?? 0));
   for (const g of GOODS) {
     const upTo = s.trade[g].buy;
     const ask = priceOf(s, g).ask;
-    const n = Math.min(room, Math.max(0, upTo - held(g)), Math.floor(s.silver / ask));
+    const n = Math.min(room, Math.max(0, upTo - held(g)), Math.floor(free() / ask));
     if (n <= 0) continue;
     room -= n;
     hall.stock[g] += n;

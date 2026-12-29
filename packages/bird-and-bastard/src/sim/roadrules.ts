@@ -36,6 +36,8 @@ export const NO_BREAD = 14;
 /** Men a load of bread feeds for a stage, and loads a pony carries. Each man has his first stage's bread in his own wallet. */
 export const EATS = 40;
 export const PACK = 2;
+/** Loads an early tide has off the ponies on the sands: never more than one stage's bread. The muster takes as much over, when there is so much. */
+export const TIDE = 2;
 /** Miles already behind them when they set out, for men who had been kept ready. */
 export const READY_MILES = 12;
 export const WAYPOINTS: readonly [number, string][] = [

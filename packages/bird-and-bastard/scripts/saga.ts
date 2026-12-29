@@ -8,9 +8,9 @@
  *   npx tsx scripts/saga.ts many <seeds> [difficulty] [policy] [answers] [from]
  *       so many stories, and what they came to by chapter
  */
-import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, promisedPrice, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
+import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
 import { keepTo } from '../src/sim/advice';
-import { MARCH_DAYS, PACES, TOO_LATE, musterForecast, musterOf } from '../src/sim/bosworth';
+import { MARCH_DAYS, PACES, TOO_LATE, fedOnly, musterForecast, musterOf } from '../src/sim/bosworth';
 import type { Sent } from '../src/sim/host';
 import type { Company, Field, Pace } from '../src/sim/types';
 import { heirOf } from '../src/sim/family';
@@ -56,7 +56,7 @@ export const ROADS: Record<RoadPlan, { go: boolean; side: 0 | 1 | -1; when: 'ear
 const SAYS: Record<string, string[]> = {
   tofts: ['both', 'one'], terms: ['ease'], sheep: ['plough'], wage: ['law'], ponsonby: ['seal', 'wait'], fellwatch: ['old'], ransom: ['pay'], france: ['men', 'silver'], dues: ['share'], france2: ['silver', 'men'],
   egremont: ['egremont', 'none'], abbey: ['serjeant', 'attorney'], guests: ['open', 'plain'], match: ['feast', 'quiet'], badge: ['stanley'], henry: ['shelter'], fee: ['ask'], berwick: ['kept', 'men'], lathom: ['weather'],
-  millom: ['lead', 'none'], solway: ['lead', 'none'], array: ['list'], loan: ['none'], ready: ['ready'], sands: ['sands'], loaf: ['buy', 'half'],
+  millom: ['lead', 'none'], solway: ['lead', 'none'], array: ['list'], loan: ['none'], ready: ['ready'], sands: ['sands'], loaf: ['buy', 'some', 'half'],
 };
 /** Households under which a dale has none to spare for the planner’s way of doing things. */
 const SMALL = 12;
@@ -99,7 +99,8 @@ export function whoGoes(s: GameState): Sent[] | null {
     for (const r of m.rows.filter(x => x.arm === arm)) { const k = Math.min(n, left.get(r.manor)!, r.most); if (k > 0) { send.push({ manor: r.manor, arm, men: k }); left.set(r.manor, left.get(r.manor)! - k); n -= k; } }
   }
   for (const r of m.rows) if (r.arm === 'arms' && r.most >= 8) send.push({ manor: r.manor, arm: 'arms', men: r.most });
-  return send.length && musterForecast(s, send) ? send : null;
+  // No more than the page says can be fed to the end of the road.
+  return send.length && musterForecast(s, send) ? fedOnly(s, send) : null;
 }
 /** As fast as it takes to be there in time, and no faster. */
 export function paceFor(s: GameState): Pace {

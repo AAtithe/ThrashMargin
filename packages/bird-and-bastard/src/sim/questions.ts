@@ -16,9 +16,9 @@ import { handsOf } from './manor';
 import { menOut } from './warmen';
 import { joinHouses, matchOf } from './family';
 import { RANSOM } from './warrules';
-import { buyBread, cottagesOf, countOf, loafCosts, loafWants, lostMost, openSmall, partyFor, sendSmall } from './bosworth';
+import { breadFor, buyBread, cottagesOf, countOf, loafCan, loafCosts, loafWants, lostMost, openSmall, partyFor, roadPrice, sendSmall, tideTakes } from './bosworth';
 import { HALF_BREAD, KEPT_WORD, NO_BREAD, OUT, READY_MILES, SMALL, SMALL_BRINGS, type SmallField } from './roadrules';
-import { companiesOf } from './host';
+import { companiesOf, menIn } from './host';
 import { noted } from './warrules';
 import type { Building, GameState, Tone } from './types';
 
@@ -350,7 +350,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'sands', chapter: 8, at: OUT, road: true, title: plain('The sands'),
     text: plain('The road from Furness to Lancaster goes over the sands of Leven and Kent, when the sea is not on it. The priories keep guides, who know where the river was yesterday. Or there is the road round by Kendal, which is dry, and ten miles longer.'),
     choices: s => {
-      const n = Math.min(2, s.march?.bread ?? 0);
+      const n = Math.min(tideTakes(countOf(s.march?.companies ?? [])), s.march?.bread ?? 0);
       return [
         { id: 'sands', label: 'Cross behind the guide', does: `One chance in five that the tide is early. Then ${n ? `${n} ${n === 1 ? 'load' : 'loads'} of bread ${n === 1 ? 'goes' : 'go'} out to sea, and ` : ''}hearts on the road fall 6. Nobody is drowned.`,
           act: d => { if (dice(d, 5)) road(d, 'The sands were crossed at low water, behind a guide who did not look round.', 'plain'); else { d.march!.bread -= n; noted(d, 'lost', 'bread', n); spirits(d, -6); road(d, `The tide was early. Everybody is across, and most of them are wet.${n ? ' The bread is on its way to Ireland.' : ''}`, 'bad'); } } },
@@ -390,9 +390,17 @@ export const QUESTIONS: readonly Put[] = [
   {
     id: 'loaf', chapter: 8, at: OUT, road: true, title: plain('The bread is nearly gone'),
     text: plain('There is not enough bread for the next two days. Several other people’s men have come this way already this week, and the country knows to a farthing what a loaf is worth.'),
-    choices: s => [
-      { id: 'buy', label: 'Buy what is wanted', does: `${money(loafCosts(s))} for ${loafWants(s)} ${loafWants(s) === 1 ? 'load' : 'loads'}, which is whole bread to the end of the road.`, cost: loafCosts(s), act: d => { const k = loafWants(d); buyBread(d); road(d, `${k} ${k === 1 ? 'load' : 'loads'} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
+    choices: s => {
+      const [want, can] = [loafWants(s), loafCan(s)];
+      const each = Math.max(1, breadFor(menIn(s.march?.companies ?? [])));
+      const load = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
+      const does = Math.floor(((s.march?.bread ?? 0) + can) / each);
+      return [
+      { id: 'buy', label: 'Buy what is wanted', does: `${money(loafCosts(s))} for ${load(want)}, which is whole bread to the end of the road.`, cost: loafCosts(s), act: d => { const k = loafWants(d); buyBread(d); road(d, `${load(k)} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
+      // What there is silver for is better than nothing, and nobody is turned away from a baker's door for not wanting enough.
+      ...(can > 0 && can < want ? [{ id: 'some', label: 'Buy what there is silver for', does: `${money(roadPrice(s, can))} for ${load(can)} of the ${want}. ${does ? `With what they have, that is whole bread for ${does * 2} days.` : 'It is not enough for two days of whole bread, so it is half from here on.'}`, cost: roadPrice(s, can), act: (d: GameState) => { const k = loafCan(d); buyBread(d, k); road(d, `${load(k)} of bread bought on the road, which was all the silver there was.`, 'plain'); if (d.march!.bread < breadFor(menIn(d.march!.companies))) { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } } }] : []),
       { id: 'half', label: 'Give out half', does: `Half bread from here on. Hearts fall ${HALF_BREAD} at every stage of it, or ${NO_BREAD} when there is not even that, and more men go home.`, act: d => { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } },
-    ],
+      ];
+    },
   },
 ];

@@ -5,7 +5,7 @@ import { useDialog } from './dialog';
 import { FieldArmIcon, armMen, armName } from './fieldwords';
 import { Bar, Counter, many, upper } from './warwords';
 import { Button } from '../lib/Kit';
-import { EATS, MARCH_DAYS, PACES, endingOf, endingText, ENDINGS, musterForecast, musterOf, roadOf, type Muster } from '../sim/bosworth';
+import { EATS, MARCH_DAYS, PACES, endingOf, endingText, ENDINGS, fedOnly, musterForecast, musterOf, roadOf, type Muster } from '../sim/bosworth';
 import { LEAST, OWN_ARMS, sentRefusal, type OwnArm, type Sent } from '../sim/host';
 import { money } from '../sim/money';
 import { alarms } from '../sim/war';
@@ -83,7 +83,7 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
         </div>
         <div>
         <div className="bb-muster-all">
-          <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button><Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
+          <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button>{f && f.fed < men && f.fed > 0 && <Button size="small" onClick={() => choose(fedOnly(s, list) ?? [])} data-testid="muster-fed">As many as can be fed</Button>}<Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
           <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'Nobody leaves his work.' : no ? <span data-tone="bad">{no}</span> : f!.work}</p>
         </div>
         {f && <p data-testid="muster-goes" className="bb-muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.says}</p>}
@@ -105,7 +105,7 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
         </div>
         <div className="bb-leaf-foot">
           {sure && !men && <p role="status">You will hear how it went. Ask again only if you are sure.</p>}
-          {f && f.short > 0 && <p className="bb-muster-short" data-testid="muster-short"><b>Bread for {f.stages * 2} days of the twelve.</b> The rest is about {money(f.costs)} on the way, and you have {s.silver ? money(s.silver) : 'nothing'}.</p>}
+          {f && f.short > 0 && <p className="bb-muster-short" data-testid="muster-short"><b>Bread for {f.stages * 2} days of the twelve.</b> The rest is about {money(f.costs)} on the way, and you have {s.silver ? money(s.silver) : 'nothing'}.{f.fed === men ? '' : f.fed ? ` That feeds ${f.fed} of them to the end.` : ' That feeds no company to the end.'}</p>}
           <div className="bb-row">
             <Button tone="primary" onClick={go} disabled={!!no} data-testid="muster-go">{men ? `Send ${many(men, 'man', 'men')}` : sure ? 'Yes, send nobody' : 'Send nobody'}</Button>
             <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>

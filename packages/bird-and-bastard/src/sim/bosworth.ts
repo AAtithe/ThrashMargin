@@ -15,7 +15,7 @@ import { meanHeart, pay, priceOf } from './manor';
 import { money } from './money';
 import { advanceAll, borders, deed, draftRealm, passTo } from './realm';
 import { roll } from './rng';
-import { CALLED, CALLED_LAST, EATS, GIVEN, HALF_BREAD, HOME, KEPT_WORD, KNOWN, MARCH_DAYS, MILES, NO_BREAD, OUT, PACES, PACK, READY_MILES, SMALL, SMALL_BRINGS, STAGE, THE_DAY, WAYPOINTS, WET, dayOf, type SmallField } from './roadrules';
+import { CALLED, CALLED_LAST, EATS, GIVEN, HALF_BREAD, HOME, KEPT_WORD, KNOWN, MARCH_DAYS, MILES, NO_BREAD, OUT, PACES, PACK, READY_MILES, SMALL, SMALL_BRINGS, STAGE, THE_DAY, TIDE, WAYPOINTS, WET, dayOf, type SmallField } from './roadrules';
 import { QUERN, yearOf } from './rules';
 import { foodInStore, tell } from './tick';
 import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Good, Homeward, March, Own, Pace, Tone } from './types';
@@ -205,15 +205,36 @@ export function musterOf(s: GameState): Muster {
   };
 }
 export const breadFor = (men: number): number => Math.ceil(men / EATS);
+/** What an early tide would have of so many men's bread, and what is taken over for it. */
+export const tideTakes = (men: number): number => Math.min(TIDE, breadFor(men));
 /** The bread and beasts that would go with so many men, so many of them mounted. */
 function baggage(s: GameState, men: number, ridden: number): { bread: number; packs: number; want: number } {
   const each = breadFor(men);
   const want = each * MARCH_DAYS;
-  const have = Math.min(want, breadToGo(s));
+  const have = Math.min(want + tideTakes(men), breadToGo(s));
   const packs = Math.min(Math.max(0, s.ponies - ridden), Math.ceil(Math.max(0, have - each) / PACK));
   return { bread: Math.min(have, each + packs * PACK), packs, want };
 }
-export interface MusterForecast { men: number; companies: Own[]; /** Loads that go unmade at home while they are away, and that in words. */ loads: number; work: string; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number; /** Loads that would have to be bought on the way, and about what they would cost. */ short: number; costs: number; /** All of that in words, with what is in the strongbox and what comes of having neither. */ says: string }
+/** The most men, of so many with so many of them mounted, whom the bread and the silver would feed whole to the end: nought when that is not one company. */
+function fedOf(s: GameState, men: number, ridden: number): number {
+  // With the tide allowed for, unless there is only a company of them: then as many as there is bread for if it is kind.
+  for (const over of [true, false]) for (let n = men; n >= LEAST; n--) { const b = baggage(s, n, Math.min(n, ridden)); if (roadPrice(s, Math.max(0, b.want + (over ? tideTakes(n) : 0) - b.bread)) <= s.silver) return n; }
+  return 0;
+}
+/** Of those chosen, as many as can be fed to the end of the road: the fullest rows give up a man first, and no arm is left with less than a company. Indentured men go before anybody. Null when not one company can be fed. */
+export function fedOnly(s: GameState, send: readonly Sent[]): Sent[] | null {
+  const out = send.map(x => ({ ...x }));
+  const of = (arm: Own['arm']) => out.reduce((n, x) => n + (x.arm === arm ? x.men : 0), 0);
+  for (;;) {
+    const men = countOf(out);
+    if (!men) return null;
+    if (fedOf(s, men, of('horse')) === men) return out.filter(x => x.men > 0);
+    const most = out.filter(x => x.men > 0 && (x.arm !== 'arms' || of('arms') === men)).reduce((p, q) => (q.men > p.men ? q : p));
+    most.men--;
+    if (of(most.arm) < LEAST) for (const x of out) if (x.arm === most.arm) x.men = 0;
+  }
+}
+export interface MusterForecast { men: number; companies: Own[]; /** Loads that go unmade at home while they are away, and that in words. */ loads: number; work: string; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number; /** Loads that would have to be bought on the way, and about what they would cost. */ short: number; costs: number; /** The most men, of these, whom the bread and the silver would feed whole to the end of the road. */ fed: number; /** All of that in words, with what is in the strongbox and what comes of having neither. */ says: string }
 const worksOut = (m: { idle: number; hands: number; loads: number }, sworn: number): string => (sworn ? `${sworn} of them are your own indentured men, who are kept for this. ` : '') + (!m.hands ? 'None of them has work at home this month that anybody else would miss.' : `${m.idle ? `${m.idle} of them have nothing to do at home this month. ` : ''}${m.hands} leave work standing for five weeks, and about ${m.loads === 1 ? '1 load goes' : `${m.loads} loads go`} unmade.`);
 /** What a choice of men comes to, before it is ordered, or null while it is refused. */
 export function musterForecast(s: GameState, send: readonly Sent[]): MusterForecast | null {
@@ -225,11 +246,14 @@ export function musterForecast(s: GameState, send: readonly Sent[]): MusterForec
   const levied = companies.reduce((n, c) => n + c.from.reduce((t, r) => t + r[1], 0), 0);
   const missed = missedFor(s)(levied);
   const stages = Math.floor(b.bread / breadFor(men));
-  const short = b.want - b.bread;
+  const short = Math.max(0, b.want - b.bread);
+  const over = Math.max(0, b.bread - b.want);
   const costs = roadPrice(s, short);
+  const fed = fedOf(s, men, d.ridden);
   const many = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
-  const says = !short ? `The road wants ${many(b.want)}, and that is what they have.` : `The road wants ${many(b.want)}. The other ${short} would have to be bought on the way, for about ${money(costs)}, and the strongbox holds ${s.silver ? money(s.silver) : 'nothing'}. ${stages ? `What they have does for ${stages * 2} days.` : 'What they have will not do for the first two days.'} After that, without silver, it is half bread and then none: hearts fall ${HALF_BREAD} every two days on the one and ${NO_BREAD} on the other, and men go home.`;
-  return { short, costs, says, men, companies, loads: levied ? missed.loads : 0, work: worksOut(missed, men - levied), arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
+  const says = !short ? `The road wants ${many(b.want)}, and that is what they have${over ? `, with ${over} over in case the tide is early` : ''}.` : `The road wants ${many(b.want)}. The other ${short} would have to be bought on the way, for about ${money(costs)}, and the strongbox holds ${s.silver ? `${money(s.silver)}: what bread will want of it is kept from the packmen until you are gone` : 'nothing'}. ${stages ? `What they have does for ${stages * 2} days.` : 'What they have will not do for the first two days.'} After that, without silver, it is half bread and then none: hearts fall ${HALF_BREAD} every two days on the one and ${NO_BREAD} on the other, and men go home.`;
+  const feeds = fed === men ? '' : fed ? ` There is bread and silver for ${fed} of them to the end of it.` : ' There is not bread and silver to take one company to the end of it.';
+  return { short, costs, fed, says: says + feeds, men, companies, loads: levied ? missed.loads : 0, work: worksOut(missed, men - levied), arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
 }
 
 function muster(s: GameState, send: Sent[] | null): void {
@@ -254,7 +278,10 @@ function muster(s: GameState, send: Sent[] | null): void {
   const m: March = { day: 0, miles: MILES - (g.marks.ready ? READY_MILES : 0), companies: own, bread: b.bread, ponies: took.ponies + b.packs, half: false, strayed: 0, feet: 100, heart, paces: [], said: [] };
   m.said.push({ day: 0, text: `${men} men set out from Dalegarth on the tenth of August, on a letter from Lathom, in ${own.length === 1 ? 'one company' : `${own.length} companies`}, with ${b.bread ? `${b.bread} ${b.bread === 1 ? 'load' : 'loads'} of bread and oatmeal` : 'nothing to eat but what is in their wallets'}. It is ${m.miles} miles${g.marks.ready ? ' from where they were waiting' : ''}.`, tone: 'plain' });
   tell(s, `${men} men are called to go south with you. They set out on the tenth.`);
+  // What the page said the road would cost is kept by for it, or the packmen, who come before the tenth, would have it for whatever they have orders to leave.
+  g.marks['host:keep'] = Math.min(s.silver, roadPrice(s, Math.max(0, b.want + tideTakes(men) - b.bread)));
   pass(s, OUT - s.tick);
+  delete s.saga!.marks['host:keep'];
   if (s.status !== 'active') return;
   s.march = m;
   onTheRoad(s);
@@ -353,10 +380,11 @@ export function onTheRoad(s: GameState): void {
 /** Loads wanted to eat whole bread to the end of it, and what is asked for them on the road: half as much again as the packmen ask. */
 export const loafWants = (s: GameState): number => (s.march ? Math.max(0, breadFor(menIn(s.march.companies)) * (MARCH_DAYS - s.march.day) - s.march.bread) : 0);
 export const loafCosts = (s: GameState): number => roadPrice(s, loafWants(s));
-const roadPrice = (s: GameState, loads: number): number => Math.floor((loads * priceOf(s, 'bread').ask * 3) / 2);
-export function buyBread(s: GameState): void {
-  const n = loafWants(s);
-  pay(s, 'war', loafCosts(s));
+/** Loads the strongbox would run to, of those wanted. */
+export const loafCan = (s: GameState): number => { let n = loafWants(s); while (n > 0 && roadPrice(s, n) > s.silver) n--; return n; };
+export const roadPrice = (s: GameState, loads: number): number => Math.floor((loads * priceOf(s, 'bread').ask * 3) / 2);
+export function buyBread(s: GameState, n = loafWants(s)): void {
+  pay(s, 'war', roadPrice(s, n));
   s.book.bread.in += n;
   s.book.bread.used += n;
   s.march!.bread += n;
