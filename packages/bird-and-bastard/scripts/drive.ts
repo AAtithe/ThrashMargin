@@ -47,6 +47,7 @@ import { driveBosworth } from './drive-bosworth';
 import { driveFamily } from './drive-family';
 import { driveBattle } from './drive-battle';
 import { lakesSections } from './drive-lakes';
+import { driveRelease } from './drive-release';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
@@ -1779,6 +1780,7 @@ section('the clock is quick', () => {
 });
 
 driveFamily(section, check, invariants, shuffle, deep);
+driveRelease(section, check);
 
 
 console.log(`\n${assertions.toLocaleString('en-GB')} assertions, ${failures} failed`);

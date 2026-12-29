@@ -369,6 +369,7 @@ function work(t: Turn, b: Band): void {
   // seen from far enough off, the beasts are on the fell by now and the best of the rest is hidden.
   const been = b.been ?? [];
   const k = takings(d, x, b.men, warned, laden(count(b.men)) - b.beasts - b.loot.reduce((q, l) => q + l[1], 0));
+  x.stock = { ...x.stock };
   for (const [g, n] of k.loot) { x.stock[g] -= n; d.book[g].sold += n; noted(d, 'taken', g, n); const l = b.loot.find(q => q[0] === g); if (l) l[1] += n; else b.loot.push([g, n]); }
   if (k.beasts) x.fire = s.tick + k.beasts * BEAST_TICKS;
   b.beasts += k.beasts;

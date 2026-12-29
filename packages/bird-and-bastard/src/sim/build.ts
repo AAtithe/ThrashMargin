@@ -36,9 +36,9 @@ export function siteProblem(m: DaleMap, o: Occupied, s: Pick<GameState, 'trees' 
     const f = flagProblem(m, o, door);
     if (f) return 'No room for a flag at its door.';
   }
-  for (const b of o.building.values()) {
-    const d = distance(m, node, b.node);
-    if (d < 2 || (d < 3 && (rule.size === 3 || RULES[b.kind].size === 3))) return 'Too close to the next building.';
+  for (const n of within(m, node, 2)) {
+    const b = o.building.get(n);
+    if (b && (rule.size === 3 || RULES[b.kind].size === 3 || distance(m, node, n) < 2)) return 'Too close to the next building.';
   }
   if (rule.near) {
     const { what, within: r } = rule.near;

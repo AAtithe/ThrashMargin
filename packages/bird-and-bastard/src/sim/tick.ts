@@ -4,7 +4,7 @@
  */
 import type { DaleMap } from './maps';
 import { homesIn, landOf, quicker, raiseCost, reachedNext } from './growth';
-import { roadLoad } from './roads';
+import { roadLoads } from './roads';
 import { network, occupied, pathTicks, stepTicks, type Net, type Occupied } from './route';
 import { GOES_OUT, errand, inSeason } from './work';
 import { drift, deal, meanHeart, michaelmasDues, payWages, roadOpen, takeUpHolding } from './manor';
@@ -38,7 +38,8 @@ export function draft(s: GameState): GameState {
     rocks: s.rocks.slice(),
     flags: s.flags.map(f => ({ ...f, goods: f.goods.slice() })),
     roads: s.roads.map(r => ({ ...r, c: r.c && { ...r.c } })),
-    buildings: s.buildings.map(b => ({ ...b, stock: { ...b.stock }, pile: b.pile && { ...b.pile }, out: b.out.slice() })),
+    // Nothing is ever kept in a cottage that stands (what it is raised with is in its pile), and there are more of those than of anything: the empty shelf is not copied.
+    buildings: s.buildings.map(b => (b.kind === 'cottage' && b.up ? { ...b, pile: b.pile && { ...b.pile }, out: b.out.slice() } : { ...b, stock: { ...b.stock }, pile: b.pile && { ...b.pile }, out: b.out.slice() })),
     walkers: s.walkers.map(w => ({ ...w })),
     book,
     news: s.news.slice(),
@@ -147,7 +148,8 @@ function carrierDue(s: GameState, m: DaleMap, net: Net, r: Road): void {
   const b = loadFor(net, r, r.b) >= 0;
   if (a || b) return walkCarrier(s, m, r, c, a && (!b || c.i * 2 <= last) ? 0 : last, true);
   // In a dale with growth, a quiet path gives its carrier up at once when somebody else wants a hand.
-  if (s.tick - c.busy >= (s.setup.growth && busyHands(s) >= totalHands(s) ? CARRIER_REST_SHORT : CARRIER_REST)) { r.c = null; return; }
+  const rested = s.tick - c.busy;
+  if (rested >= CARRIER_REST || (rested >= CARRIER_REST_SHORT && s.setup.growth && busyHands(s) >= totalHands(s))) { r.c = null; return; }
   wait(5);
 }
 
@@ -298,7 +300,8 @@ function raised(s: GameState, b: Building): void {
 function placePonies(s: GameState, net: Net): void {
   let free = s.ponies - s.roads.filter(r => r.pony).length;
   if (free <= 0) return;
-  const want = s.roads.filter(r => !r.pony).map(r => ({ r, l: roadLoad(s, r, net) })).filter(x => x.l.level !== 'light').sort((p, q) => q.l.share + q.l.waiting * 8 - p.l.share - p.l.waiting * 8 || p.r.id - q.r.id);
+  const load = roadLoads(s, net);
+  const want = s.roads.filter(r => !r.pony).map(r => ({ r, l: load(r) })).filter(x => x.l.level !== 'light').sort((p, q) => q.l.share + q.l.waiting * 8 - p.l.share - p.l.waiting * 8 || p.r.id - q.r.id);
   for (const { r } of want) { if (free <= 0) return; r.pony = true; free--; }
 }
 

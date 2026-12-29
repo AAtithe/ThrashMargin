@@ -75,9 +75,10 @@ export const SULLEN = 30;
 export const heartWord = (h: number) => (h >= 70 ? 'Content' : h >= 45 ? 'Settled' : h >= SULLEN ? 'Uneasy' : 'Sullen');
 
 export function meanHeart(s: GameState): number {
-  const homes = s.buildings.filter(home);
-  const n = homes.reduce((t, b) => t + b.homes, 0);
-  return n ? Math.floor(homes.reduce((t, b) => t + b.heart * b.homes, 0) / n) : 0;
+  let n = 0;
+  let hearts = 0;
+  for (const b of s.buildings) if (home(b)) { n += b.homes; hearts += b.heart * b.homes; }
+  return n ? Math.floor(hearts / n) : 0;
 }
 
 /** A season's drift: a heart moves a little toward what its reasons add up to. Returns the homes that give up. */

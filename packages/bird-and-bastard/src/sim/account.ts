@@ -94,9 +94,12 @@ export const lostIn = (b: Building) => Math.floor((IDLE_EVERY * 100) / (WORK_TIC
 /** One look round the dale, added to the year's tally. */
 export function lookRound(s: GameState, net: Net): void {
   handsNow(s);
+  // Asked of many buildings, answered once for each good.
+  const short = new Map<Good, boolean>();
+  const wanted = (g: Good) => { let y = short.get(g); if (y === undefined) short.set(g, (y = isWanted(s, g))); return y; };
   for (const b of s.buildings) {
     const gives = RULES[b.kind].gives;
-    if (!gives || !b.up || !isWanted(s, gives)) continue;
+    if (!gives || !b.up || !wanted(gives)) continue;
     const c = holdUp(s, net, b);
     if (!c) continue;
     let line = s.idle.find(x => x.kind === c.kind && x.good === c.good && x.road === c.road);

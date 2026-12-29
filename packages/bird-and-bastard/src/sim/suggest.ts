@@ -12,7 +12,7 @@ import type { GameState, Kind } from './types';
  */
 const bare = new WeakMap<DaleMap, Map<string, Uint8Array>>();
 const EMPTY: Occupied = { flag: new Map(), road: new Map(), building: new Map(), field: new Map() };
-function wouldDo(m: DaleMap, s: GameState, kind: Kind): (n: number) => boolean {
+export function wouldDo(m: DaleMap, s: GameState, kind: Kind): (n: number) => boolean {
   let of = bare.get(m);
   if (!of) bare.set(m, (of = new Map()));
   // An outcrop is worked out in time, and a tree may grow anywhere: neither is held against a place.
@@ -24,11 +24,31 @@ function wouldDo(m: DaleMap, s: GameState, kind: Kind): (n: number) => boolean {
   return n => (at[n] ||= siteProblem(m, EMPTY, as, kind, n) === null || (kind === 'quarry' && s.rocks.some(r => r[0] === n)) ? 1 : 2) === 1;
 }
 
+/** How many trees stand within so many steps of a node: the trees of each row are added up once, and each place then asks for the ends of its rows. */
+export function treesAbout(m: DaleMap, trees: string, r: number): (n: number) => number {
+  const row = m.w + 1;
+  const sum = new Int32Array(row * m.h);
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) sum[y * row + x + 1] = sum[y * row + x] + (trees[y * m.w + x] === '1' ? 1 : 0);
+  return n => {
+    const y = Math.floor(n / m.w);
+    const x = n - y * m.w;
+    let k = 0;
+    for (let j = Math.max(-r, -y); j <= r && y + j < m.h; j++) {
+      // A row further off is a step shorter, and begins half a step further in: odd rows stand half a step to the right.
+      const off = Math.abs(j);
+      const from = x - r + ((off + (y & 1)) >> 1);
+      const to = from + 2 * r - off;
+      k += sum[(y + j) * row + Math.min(m.w, Math.max(0, to + 1))] - sum[(y + j) * row + Math.max(0, Math.min(m.w, from))];
+    }
+    return k;
+  };
+}
+
 /** The nearest good spot to the hall, or -1. A woodcutter is sent to a wood, not to the last tree by the door. */
 export function spotFor(s: GameState, kind: Kind, reach = 17): number {
   const m = landOf(s);
   const o = occupied(s);
-  const trees = (n: number) => within(m, n, 6).filter(k => s.trees[k] === '1').length;
+  const trees = kind === 'woodcutter' ? treesAbout(m, s.trees, 6) : () => 0;
   const could = wouldDo(m, s, kind);
   let second = -1;
   for (const n of within(m, m.hall, reach)) {
