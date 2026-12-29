@@ -15,7 +15,7 @@ import path from 'node:path';
 import { advise, done, keepTo, notNow, nothingKept, possible, wayOn, type Advice, type Kept } from '../src/sim/advice';
 import { siteProblem } from '../src/sim/build';
 import { landOf, raiseCost } from '../src/sim/growth';
-import { within } from '../src/sim/lattice';
+import { distance, within } from '../src/sim/lattice';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';
 import { processAction, refusal, spots, toolsFor } from '../src/sim/orders';
 import { network, occupied } from '../src/sim/route';
@@ -23,8 +23,9 @@ import { CHAPTER_END, GOODS, PRESETS, RULES, SEASON, YEAR } from '../src/sim/rul
 import { createInitialState, migrateState } from '../src/sim/state';
 import { households } from '../src/sim/tick';
 import { bottlenecks } from '../src/sim/why';
-import type { GameState } from '../src/sim/types';
+import type { GameAction, GameState } from '../src/sim/types';
 import { joinUp, playBot } from './bot';
+import { playHeeding } from './saga';
 import { playGrow } from './grow';
 
 const LOOK = path.join(__dirname, 'look');
@@ -99,7 +100,12 @@ function sound(check: Check, s: GameState, x: Advice, at: string, first = true):
     check(refusal(s, { type: 'PLACE', kind: act.kind, node: act.node }) === null, `${where} cannot stand there`);
     check(GOODS.every(g => (RULES[act.kind].cost[g] ?? 0) <= inStore(s, g)) && toolsFor(s, act.kind) <= s.silver, `${where} cannot be paid for`);
     // The first of all peat cuttings is wanted whoever has to be taken off something else.
-    if (first && !(act.kind === 'peat' && !s.buildings.some(b => b.kind === 'peat'))) check(!RULES[act.kind].staff || busyHands(s) < totalHands(s) || !bottlenecks(s).some(b => b.kind === 'building' && /every hand in the dale is busy/.test(b.text)), `${where} is more work for a dale with no hands`);
+    // With every hand at work a new place is only worth it where nobody at all does that work, or nobody who does it can go on: no wood in reach, no stone left, no timber in store.
+    const trees = (b: { node: number }) => within(landOf(s), b.node, 7).filter(n => s.trees[n] === '1').length;
+    const cutters = s.buildings.filter(b => b.kind === 'woodcutter' && b.up);
+    const nobody = !s.buildings.some(b => b.kind === act.kind) || (act.kind === 'woodcutter' && (inStore(s, 'timber') < 4 || cutters.every(b => trees(b) < 12))) || (act.kind === 'coppice' && cutters.some(b => trees(b) < 8))
+      || ((act.kind === 'quarry' || act.kind === 'slate') && !s.buildings.some(b => b.kind === 'slate' || (b.kind === 'quarry' && s.rocks.some(r => r[1] > 0 && distance(landOf(s), r[0], b.node) <= 5))));
+    if (first && !nobody) check(!RULES[act.kind].staff || busyHands(s) < totalHands(s) || !bottlenecks(s).some(b => b.kind === 'building' && /every hand in the dale is busy/.test(b.text)), `${where} is more work for a dale with no hands`);
   }
   if (act.do === 'order' && act.order.type === 'RAISE') { const b = s.buildings.find(q => q.id === (act.order as { id: number }).id)!; const c = raiseCost(b, b.level + 1); check(GOODS.every(g => (c[g] ?? 0) <= inStore(s, g)), `${where} cannot be paid for`); }
   if (act.do === 'order' && act.order.type === 'SPACE') { const r = s.roads.find(q => q.id === (act.order as { road: number }).road)!; check(spots(s, landOf(s), r).length <= Math.max(2, totalHands(s) - busyHands(s)), `${where} asks for more carriers than there are hands`); }
@@ -118,7 +124,7 @@ function sound(check: Check, s: GameState, x: Advice, at: string, first = true):
   check(Number.isInteger(x.worth) && x.worth > 0 && possible(s, x), `${where} is worth something, and can be done`);
 }
 
-export function adviceSections(section: (name: string, fn: () => void) => void, check: Check): void {
+export function adviceSections(section: (name: string, fn: () => void) => void, check: Check, deep = false): void {
   const story = { mode: 'story', difficulty: 'gentle' };
   section('advice: always lawful, the same each time, no loops', () => {
     let given = 0;
@@ -215,6 +221,42 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
       check(worst <= SEASON / 2, `${name}: ${worst} ticks with nothing said and three hands or more idle`);
     }
   });
+  section('advice: nothing is taken back by the next look', () => {
+    // With nothing changed but the order itself, what was advised is not at once advised against.
+    const undoes = (a: GameAction, b: GameAction) => (a.type === 'TRADE' && b.type === 'TRADE' && a.good === b.good) || (a.type === 'WORK' && b.type === 'WORK' && a.id === b.id) || (a.type === 'FIRST' && b.type === 'FIRST' && a.id === b.id) || (a.type === 'TENURE' && b.type === 'TENURE' && a.id === b.id) || (a.type === 'TERMS' && b.type === 'TERMS');
+    let pressed = 0;
+    for (const [seed, setup, years] of [['back-1', story, 6], ['back-2', { mode: 'story', difficulty: 'hard' }, 6], ['back-3', PRESETS.long.setup, 12]] as const) playAdvice(begin(seed, setup), years * YEAR, (s, k) => {
+      if (k.now?.action.do !== 'order') return;
+      const a = k.now.action.order;
+      const t = processAction(s, a);
+      if (t === s) return;
+      pressed++;
+      // Every piece of advice there is after it, one after another, and not only the first.
+      const later: Record<string, number> = {};
+      for (let i = 0; i < 12; i++) { const x = keepTo(t, { now: null, seen: 0, later }).now; if (!x) break; check(x.action.do !== 'order' || !undoes(a, x.action.order), `${seed} at ${(s.tick / YEAR).toFixed(2)}: ${k.now.title}, and then ${x.title}`); later[x.id] = t.tick + SEASON; }
+    });
+    check(pressed > 60, `and enough was pressed (${pressed})`);
+  });
+  const heeds = (name: string, seeds: readonly string[], difficulties: readonly string[], last: number) => section(name, () => {
+    const tally: Record<string, number> = { thriving: 0, held: 0, faded: 0, lost: 0 };
+    for (const difficulty of difficulties) for (const seed of seeds) {
+      const r = playHeeding(createInitialState('heed', 'The Stanleys', { seed, setup: { ...PRESETS.saga.setup, difficulty }, createdAt: 0 }), last);
+      const at = `${difficulty}, ${seed}`;
+      for (const l of r.lines) tally[l.result]++;
+      const share = (n: number) => (n * 100) / r.looks;
+      console.log(`     ${at.padEnd(20)} ${r.lines.map(l => l.result[0]).join('')}  nothing to order at ${share(r.silent).toFixed(0)} looks in 100, ${share(r.mute).toFixed(1)} of them wrongly; wages unpaid ${(r.unpaid / YEAR).toFixed(1)} years at the longest, a site untouched ${(r.stood / YEAR).toFixed(1)}`);
+      check(r.lines.length === last && r.lines.every(l => l.result !== 'lost'), `${at}: whoever only does as he is advised gets through`);
+      check(share(r.mute) <= 4, `${at}: at ${share(r.mute).toFixed(1)} looks in 100 nothing was said while an order would have mended something (${JSON.stringify(r.missed)})`);
+      check(share(r.dumb) <= 3, `${at}: and at ${share(r.dumb).toFixed(1)} it was not said what is waited for`);
+      check(r.unpaid <= 1.75 * YEAR, `${at}: wages went unpaid for ${(r.unpaid / YEAR).toFixed(1)} years`);
+      check(r.stood <= 3.5 * YEAR, `${at}: a site stood ${(r.stood / YEAR).toFixed(1)} years with nothing done to it`);
+    }
+    const all = Object.values(tally).reduce((n, x) => n + x, 0);
+    console.log(`     ${all} chapters: ${Object.entries(tally).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    check(tally.thriving * 100 >= all * 55 && tally.faded * 100 <= all * 25, `a dale run by the advice alone works (${JSON.stringify(tally)})`);
+  });
+  if (deep) heeds('advice: the whole story by the one decision alone', ['austhwaite', 'beck', 'fern', 'rose', 'thorn'], ['gentle', 'fair'], 8);
+  else heeds('advice: four chapters by the one decision alone', ['austhwaite', 'beck', 'fern'], ['gentle'], 4);
   section('advice: following it is better than not', () => {
     let advised = 0; let idle = 0; let lived = 0; let bot = 0;
     for (let i = 0; i < 3; i++) {

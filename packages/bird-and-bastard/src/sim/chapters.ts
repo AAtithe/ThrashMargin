@@ -200,6 +200,14 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'ponies', text: 'Have 10 ponies, to ride or to carry', at: s => [Math.min(10, s.ponies), 10] },
   ],
 ];
+/** Of a house that opens with all of that in hand, as the lone start does (eve.ts), more is asked: it has a year and a half to find it in. */
+const ALONE_ARMS = 24;
+const ALONE: readonly Objective[] = [
+  { id: 'men', text: 'Have 198 men who would answer a call', at: s => [Math.min(198, s.guard ? canCall(s) : 0), 198] },
+  { id: 'arms', text: `Hold ${ALONE_ARMS} loads of arms in store`, at: s => [Math.min(ALONE_ARMS, inStore(s, 'arms')), ALONE_ARMS] },
+  { id: 'road', text: 'Hold 200 loads of food in store, for the road and for home', at: s => [Math.min(200, foodInStore(s)), 200] },
+  { id: 'ponies', text: 'Have 45 ponies, to ride or to carry', at: s => [Math.min(45, s.ponies), 45] },
+];
 /** What an aim wants doing next, for whoever advises (advice.ts): a building, one to be raised, or an order as it stands. Null where it is only time, or trade, or people. */
 export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kind } | { order: GameAction; label: string; cost: string } | null {
   const no = s.saga?.chapter ?? 1;
@@ -210,7 +218,7 @@ export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kin
   if (no === 4) return aim === 'market' ? { build: 'market' } : aim === 'haven' && promised(s) >= 0 ? { order: { type: 'BUY', manor: promised(s) }, label: `Buy ${nameOfPromised(s)}`, cost: `${money(priceOf(s, promised(s)))}.` } : null;
   if (no === 5) return aim === 'hall' ? { raise: 'hall' } : null;
   if ((no === 6 || no === 7) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
-  if (no === 8 && aim === 'arms') return { order: { type: 'TRADE', good: 'arms', sell: 60, buy: ARMS_WANTED }, label: 'Buy arms of the packmen', cost: `${money(goodPrice(s, 'arms').ask)} a load, for as many as there is silver for.` };
+  if (no === 8 && aim === 'arms') return { order: { type: 'TRADE', good: 'arms', sell: 60, buy: s.saga?.marks.asks ? ALONE_ARMS : ARMS_WANTED }, label: 'Buy arms of the packmen', cost: `${money(goodPrice(s, 'arms').ask)} a load, for as many as there is silver for.` };
   if (no === 8 && aim === 'ponies' && !s.buildings.some(b => b.kind === 'stable')) return { build: 'stable' };
   if ((no === 6 && (aim === 'lord' || aim === 'last')) || (no === 7 && aim === 'two')) return courting(s, aim);
   if (no === 7 && aim === 'kept') { const n = s.guard?.kept?.men ?? 0; return { order: { type: 'RETAIN', men: 6 }, label: 'Seal with 6 men', cost: `${money((6 - n) * INDENTURE)} now, and ${money(6 * INDENTURE)} each Michaelmas.` }; }
@@ -236,7 +244,7 @@ function courting(s: GameState, aim: string): ReturnType<typeof wayTo> {
   return { order: { type: 'GIFT', house: to.house, good: null, n }, label: `Send ${money(n)} to ${to.name.replace(/^The /, 'the ')}`, cost: `${money(n)}, of the ${money(s.silver)} in the strongbox. He thinks ${to.favour} of you, and it is worth ${most} more.` };
 }
 /** The aims of the chapter in hand. In the first they are the first chapter's own (objectives.ts). */
-export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
+export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga?.marks.asks && s.saga.chapter === 8 ? ALONE : s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
 
 /** The last aim: the figure it asks for at each difficulty, the figure as it stands, and how much of it is enough to have held. */
 interface Last {

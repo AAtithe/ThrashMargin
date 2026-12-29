@@ -9,7 +9,7 @@ import { network, occupied, pathTicks, stepTicks, type Net, type Occupied } from
 import { GOES_OUT, errand, inSeason } from './work';
 import { drift, deal, meanHeart, michaelmasDues, payWages, roadOpen, takeUpHolding } from './manor';
 import { lookRound, makeUpAccount } from './account';
-import { ate, dealtWith, keepBook, madeBy, payDay, tookIn } from './review';
+import { ate, groundByHand, dealtWith, keepBook, madeBy, payDay, tookIn } from './review';
 import { money } from './money';
 import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
@@ -371,6 +371,7 @@ function householdDue(s: GameState, m: DaleMap, b: Building): void {
       // Nobody in the story starves beside his own corn. It is ground at the hearth, on a quern, and half of it is lost in the doing.
       for (let left = b.homes * QUERN; left > 0;) { const from = stores.find(st => st.stock.oats > 0)!; const k = Math.min(left, from.stock.oats); from.stock.oats -= k; left -= k; }
       s.book.oats.used += b.homes * QUERN;
+      groundByHand(s, b.homes * QUERN);
       b.eat = s.tick + POTTAGE_EVERY * (b.tenure === 'husbandman' ? 2 : 1);
       b.hungry = 0;
       const text = `There is corn in store and nothing made of it. People are grinding it by hand, ${QUERN} loads of oats to a meal.`;

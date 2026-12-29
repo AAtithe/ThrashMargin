@@ -81,8 +81,8 @@ export const RATES = {
 } as const;
 /** What each puts first, in figures out of the table above. A gap shorter than `whole` years has its part of them. */
 export const POLICIES: Record<Policy, { label: string; does: string }> = {
-  plant: { label: 'Plant', does: `Over ten years or more, about ${RATES.grow.plant / 10} households more in every 100. It costs ${RATES.spend.plant} in 100 of the chest, and a little for repairs.` },
-  save: { label: 'Save', does: `The family lives a little closer, and the chest is left alone. Less is mended: one building in ${RATES.decay.save} goes down or falls each year, and not one in ${RATES.decay.plant}.` },
+  plant: { label: 'Plant', does: `About ${RATES.grow.plant / 10} households more in every 100 where ten years or more go by, and fewer where it is less. It costs ${RATES.spend.plant} in 100 of the chest, and a little for repairs.` },
+  save: { label: 'Save', does: `The family lives a little closer, and the chest is left alone. Less is mended: in a year one building in ${RATES.decay.save} falls or goes down a level, where it would have been one in ${RATES.decay.plant}.` },
   arm: { label: 'Arm', does: `A load of arms for every ${RATES.armsTo} households, and better bowmen. It costs ${RATES.spend.arm} in 100 of the chest, and rather fewer people come.` },
 };
 /**

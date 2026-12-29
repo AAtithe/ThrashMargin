@@ -11,7 +11,7 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
-import { isFieldOrder, fieldOrder, fieldRefusal, onField } from './bosworth';
+import { isFieldOrder, fieldOrder, fieldRefusal, mustering, onField } from './bosworth';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
@@ -49,7 +49,9 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
   if (s.saga?.ask) return 'An answer is waited for.';
   if (isFieldOrder(a)) return fieldRefusal(s, a);
-  if (waits(s)) return 'You are away with your men.';
+  // Until somebody is chosen nobody has gone: the gates can be shut, and the standing order changed.
+  const called = mustering(s);
+  if (waits(s) && !(called && (a.type === 'SHUT' || a.type === 'POSTURE'))) return called ? 'Lathom is waiting for your answer: who is to go?' : 'You are away with your men.';
   if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   const soon = tooSoon(s, a);

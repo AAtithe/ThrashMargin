@@ -61,6 +61,8 @@ export interface NewGameOptions {
   maker?: string;
 }
 
+/** How long the first bread lasts six households: a load each every half year (the lobby says the same). */
+const BREAD_FOR: Record<Difficulty, string> = { gentle: 'Bread for a year and a half', fair: 'Bread for little more than a year', hard: 'Bread for less than a year' };
 const emptyPurse = (): Purse => ({ rents: 0, sales: 0, fines: 0, received: 0, wages: 0, tools: 0, bought: 0, tax: 0, land: 0, law: 0, gifts: 0, war: 0 });
 const noOrders = (): GameState['trade'] => { const t = {} as GameState['trade']; for (const g of GOODS) t[g] = { sell: -1, buy: 0 }; return t; };
 const copyBook = (b: Record<Good, BookLine>) => { const c = {} as Record<Good, BookLine>; for (const g of GOODS) c[g] = { ...b[g] }; return c; };
@@ -137,7 +139,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
     settle(s, c, i % 2 ? 3 : 2);
     join(c.flag);
   }
-  s.news.push({ tick: 0, text: setup.pestilence ? 'Bread for a year is in store. The oats will want a mill and an oven before it is gone.' : 'The dale is yours to build as you like.', tone: 'plain' });
+  s.news.push({ tick: 0, text: setup.pestilence ? `${BREAD_FOR[setup.difficulty]} is in store. The oats will want a mill and an oven before it is gone.` : 'The dale is yours to build as you like.', tone: 'plain' });
   if (setup.manor) s.news.push({ tick: 0, text: `The strongbox holds ${money(silver)}. Stones, saws and ploughs must be bought until the dale can make its own.`, tone: 'plain' });
   s.orders = 0;
   return s;

@@ -13,7 +13,7 @@ import { busyHands, totalHands } from './logistics';
 import { handsOf, heartWord, kindRentOf, meanHeart, priceOf, rentOf, wageBill, type Dealt } from './manor';
 import { money } from './money';
 import { houseName, the } from './realm';
-import { ENTRY_FINE, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, KIND_RENT, PRICE, RECIPES, RENTS, RULES, SILVER_RENT, TOOLS, WAGES, YEAR } from './rules';
+import { ENTRY_FINE, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, KIND_RENT, PRICE, RECIPES, RENTS, RULES, SILVER_RENT, TOOLS, WAGES, YEAR, someOf } from './rules';
 import { count } from './warrules';
 import type { Account, Building, GameAction, GameState, Good, Kind, Review, Way, Weighed, YearBook, YearNote } from './types';
 
@@ -58,6 +58,10 @@ export function madeBy(s: GameState, b: Building, g: Good): void {
 }
 export function ate(s: GameState, loads: number, cold: number): void {
   if (s.year) { s.year.eaten += loads; s.year.cold += cold; }
+}
+/** Corn ground at the hearth for want of a mill or of a miller. It never comes to the table as meal, so it is told by itself. */
+export function groundByHand(s: GameState, loads: number): void {
+  if (s.year) s.year.quern = (s.year.quern ?? 0) + loads;
 }
 export function tookIn(s: GameState, b: Building, hands: number): void {
   const y = s.year;
@@ -321,6 +325,7 @@ export function reviewOf(s: GameState, a: Account): Review | undefined {
     eaten: y.eaten, cold: y.cold, dead: died(s) - y.dead, burnt: (s.guard?.burnt ?? 0) - y.burnt, did: did.length && Math.abs(did[0].worth) * 15 >= all ? did.slice(0, 4) : [],
   };
   if (y.from > s.since.tick) r.part = true;
+  if (y.quern) r.quern = y.quern;
   if (s.setup.manor && s.tier > 0) r.bill = wageBill(s) * 2;
   return r;
 }
@@ -379,7 +384,7 @@ export function figuresOf(s: GameState, a: Account, before?: Account): Figure[] 
   if (s.setup.manor) row('silver', 'Silver at the close', a.closed, before?.closed, money, { say: money, ...(under ? { under } : {}), ...(thenUnder ? { thenUnder } : {}) });
   const food = foodOf(a);
   const fed = before && foodOf(before);
-  row('food', 'Food made, less eaten', food.made - food.eaten, fed && fed.made - fed.eaten, n => (n ? `${Math.abs(n)} ${n > 0 ? 'over' : 'short'}` : 'level'), { flow: true, under: `${food.made} made, ${food.eaten} eaten`, ...(fed ? { thenUnder: `${fed.made} made, ${fed.eaten} eaten` } : {}) });
+  row('food', 'Food made, less eaten', food.made - food.eaten, fed && fed.made - fed.eaten, n => (n ? `${Math.abs(n)} ${n > 0 ? 'over' : 'short'}` : 'level'), { flow: true, under: `${food.made} made, ${food.eaten} eaten${r?.quern ? `, and ${someOf(r.quern, 'oats')} ground by hand` : ''}`, ...(fed ? { thenUnder: `${fed.made} made, ${fed.eaten} eaten` } : {}) });
   if (r && r.heart >= 0) row('heart', 'Contentment, of 100', r.heart, b?.heart, String, { under: heartWord(r.heart).toLowerCase(), ...(b ? { thenUnder: heartWord(b.heart).toLowerCase() } : {}) });
   if (r) row('hands', 'Hands, and idle most days', r.hands, b?.hands, String, { under: `${r.idle || 'none'} idle`, ...(b ? { thenUnder: `${b.idle || 'none'} idle` } : {}) });
   // The sixth is whatever hurt most: raiders, then the dead, then the cold.

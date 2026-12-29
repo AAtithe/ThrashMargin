@@ -10,7 +10,8 @@
  */
 import { distance, within } from './lattice';
 import { homesIn, landOf, needsFor, raiseCost, tierName } from './growth';
-import { siteProblem } from './build';
+import { doorOf, siteProblem } from './build';
+import { WALL_STONE, borders, priceOf as landPrice, wallFee } from './realm';
 import { groundKey } from './makers';
 import { findRoad, network, occupied, type Net, type Occupied } from './route';
 import { roadLoad } from './roads';
@@ -22,10 +23,12 @@ import { closed, refusal, spots, toolsFor, trackCost } from './orders';
 import { spotFor, wayToHall } from './suggest';
 import { money } from './money';
 import { finalAim, objectives } from './objectives';
-import { lastAim, wayTo } from './chapters';
+import { lastAim, promised, promisedPrice, wayTo } from './chapters';
+import { manorsOf } from './land';
 import { alarms } from './warread';
 import { underArms } from './warmen';
 import { waits } from './tick';
+import { bottlenecks, whyBuilding } from './why';
 import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, someOf, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TAX_EACH, TIERS, YEAR, makes, noStock, plagueOf, seasonOf } from './rules';
 import type { Building, GameAction, GameState, Good, Kind, Road, Stock } from './types';
 
@@ -49,6 +52,8 @@ export interface Advice {
   action: AdviceAction;
   /** What it is about, to be looked at first. */
   more: { type: 'building' | 'road'; id: number } | null;
+  /** An aim that will not wait: it stands with what is held up, and is weighed against it. There is always some path that wants stone, and a chapter has an end. */
+  due?: true;
 }
 
 type Want =
@@ -68,6 +73,9 @@ interface Case {
   worth: number;
   want: Want;
   more?: Advice['more'];
+  /** Worth taking hands off other work for: there is nobody at all doing it, or nobody who still can. */
+  must?: boolean;
+  due?: true;
 }
 
 const GRADE = { danger: 2, held: 1, aim: 0 } as const;
@@ -158,7 +166,30 @@ class Look {
     return n as T;
   }
   /** A plot for it, or -1. */
-  plot(k: Kind, find: () => number = () => spotFor(this.s, k, 70), as = ''): number { return this.once(`${k}${as}${k === 'woodcutter' ? this.s.trees : ''}`, find); }
+  plot(k: Kind, find: () => number = () => spotFor(this.s, k, 70), as = ''): number { return this.once(`${k}${as}${k === 'woodcutter' ? this.s.trees : ''}`, () => this.reachable(k, find())); }
+  /** That plot if a path can be led from its door to the hall, or the next that will do: the first good ground may be ringed about with houses and ploughland. */
+  private reachable(k: Kind, node: number): number {
+    if (node < 0) return node;
+    const { s, o } = this;
+    const m = landOf(s);
+    const home = this.net.to(s.buildings[0].flag);
+    const leads = (n: number): boolean => {
+      const door = doorOf(m, n);
+      const f = o.flag.get(door);
+      const over = o.road.get(door);
+      if ((f && home.has(f.id)) || (over && home.has(over.a))) return true;
+      return findRoad(m, o, door, x => { const g = o.flag.get(x); const r = o.road.get(x); return g ? home.has(g.id) : !!r && home.has(r.a); }) !== null;
+    };
+    if (leads(node)) return node;
+    const tried = [node];
+    for (const n of within(m, m.hall, 70)) {
+      if (tried.length > 14) break;
+      if (tried.some(t => distance(m, t, n) < 5) || siteProblem(m, o, s, k, n) !== null) continue;
+      if (leads(n)) return n;
+      tried.push(n);
+    }
+    return -1;
+  }
   wayHome(flag: number): number[] | null { return this.once(`way${flag}`, () => wayToHall(this.s, flag)); }
   wayRound(r: Road): number[] | null { return this.once(`round${r.id}`, () => round(this, r)); }
   joined(flag: number): boolean { return this.net.to(this.s.buildings[0].flag).has(flag); }
@@ -218,10 +249,13 @@ function cases(l: Look): Case[] {
   const growing = harvest + fish + dairy + 5 * s.buildings.reduce((n, b) => n + (b.tenure === 'husbandman' ? b.homes : 0), 0);
   const wantFood = (soon + 1) * 2;
   const least = `${many(h, 'household')} will eat ${loads(eats)} a year`;
+  const gives = growing >= 1 ? `about ${Math.round(growing)}` : 'none';
+  /** Why more is to be grown: for those who are here, or, when they are fed, for those who would come. */
+  const grow = growing < eats ? `${least}, and the fields and the river give ${gives}.` : `The fields and the river give ${gives} loads a year. That feeds the ${many(h, 'household')} there ${h === 1 ? 'is' : 'are'}, who eat ${Math.round(eats)}, with little to spare for a bad harvest or for anybody new.`;
 
   if (harvest + corn > 0 && !mills) build('mill', {
     grade: food < eats * 0.75 ? 'danger' : 'held', worth: Math.max(harvest, corn) * PRICE.bread,
-    cause: `The dale grows ${loads(Math.max(harvest, corn), 'oats')} a year and has nothing to grind them with, and the food in store will last ${lasts < YEAR ? 'less than a year' : 'little more than a year'}.`,
+    cause: `${harvest ? `The dale grows ${loads(harvest, 'oats')} a year` : `There ${Math.round(corn) === 1 ? 'is' : 'are'} ${loads(corn, 'oats')} in store`} and nothing to grind ${harvest || corn > 1 ? 'them' : 'it'} with, and the food in store will last ${lasts < YEAR ? 'less than a year' : lasts < YEAR * 1.35 ? 'little more than a year' : lasts < YEAR * 1.75 ? 'about a year and a half' : 'two years or so'}.`,
     called: 'the want of a mill', brings: `Meal from every load of oats. ${least}.`, more: at(farms[0]),
   });
   else if (harvest + corn > 0 && !ovens) build('bakehouse', {
@@ -266,7 +300,7 @@ function cases(l: Look): Case[] {
     // A farm gives most, but not before a harvest. The river gives at once, and a little.
     const river = l.plot('fishery') >= 0;
     const field = l.plot('farm') >= 0;
-    const c = { grade: 'held' as Case['grade'], worth, cause: `${least}, and the fields and the river give ${growing ? `about ${Math.round(growing)}` : 'none'}.`, called: 'too little food being grown' };
+    const c = { grade: 'held' as Case['grade'], worth, cause: grow, called: 'too little food being grown' };
     if (river && (!field || l.count('fishery') < 1 + h / 40) && (gap > 0 || !field || l.count('fishery') < 1)) build('fishery', { ...c, grade: gap > 0 && lasts < next - SEASON ? 'danger' : 'held', worth: Math.min(worth, 7 * PRICE.bread), brings: 'About 6 loads of fish a year, in every season, for three households.' });
     if (field) build('farm', { ...c, brings: `About 12 loads of oats at each harvest, for six households.${season > 0 ? ' It is sown in spring.' : ''}`, more: at(farms[0]) });
   }
@@ -281,15 +315,16 @@ function cases(l: Look): Case[] {
   const winter = season === 3 && year - 3 * SEASON < 300 ? 0 : (3 * SEASON - year + YEAR) % YEAR;
   const baked = ovens ? Math.ceil((Math.min(harvest, eats) + 2) / 9) : 0;
   const cold = hearths + Math.ceil((baked * winter) / YEAR) - l.has('peat') - (cutters * cutting) / (2 * SEASON);
+  /** Loads a year that would be wanting if every winter had to be met from that year's cutting, and a hearth more. */
+  const year2 = hearths + baked + 1 - cutters;
   /** Whether there would still be enough without this one. */
   const warmWithout = (b: Building) => cold + (cuts(b) * cutting) / (2 * SEASON) <= 0;
   const logs = Math.max(0, l.spare('timber'));
   if (s.buildings.some(b => b.kind === 'cottage' && b.homes)) {
     const colder = `${cap(many(hearths, 'hearth'))} will want a load each at midwinter, and ${there(l.has('peat'), 'peat').replace('There', 'there')} in store.`;
-    const year2 = hearths + baked + 1 - cutters;
     if ((cold > 0 || (year2 > 1 && l.has('peat') < hearths * 1.5 + 4)) && !idle.length && !l.sites.some(b => b.kind === 'peat')) build('peat', {
       grade: cold > logs && season < 2 ? 'danger' : 'held', worth: (cold > 0 ? cold * 40 : 0) + Math.max(0, year2) * 9 * (season === 1 && year > SEASON * 1.6 ? 0.5 : 1),
-      cause: colder, called: 'too little fuel', brings: `About 9 loads a year, cut in spring and summer. A house without fire loses its health, and leaves.`, more: at(find('peat')),
+      cause: cold > 0 ? colder : `The hearths${baked ? ' and the oven' : ''} burn about ${loads(hearths + baked)} a year, and ${cutters ? `about ${loads(cutters)} ${Math.round(cutters) === 1 ? 'is' : 'are'} cut` : 'none is cut'}. What is in store will see one winter out, and not the next.`, called: 'too little fuel', brings: `About 9 loads a year, cut in spring and summer. A house without fire loses its health, and leaves.`, more: at(find('peat')),
     });
     else if (cold > 0 && season < 2 && idle.length && !idle.some(b => b.first)) add({
       id: `first:${idle[0].id}`, grade: cold > logs ? 'danger' : 'held', title: 'Serve the peat cutting first', worth: Math.ceil(cold) * 40, cause: `${colder} The peat cutting stands empty while its hands are at other work.`,
@@ -314,6 +349,7 @@ function cases(l: Look): Case[] {
     if (!path && b.kind === 'cottage' && b.up) continue;
     const c = { id: `join:${b.id}`, grade: 'held' as const, title: `Lead a path to the ${nameOf(b.kind)}`, cause: `No path joins the ${nameOf(b.kind)} to the hall, so nothing can reach it and nothing can leave.`, called: `the ${nameOf(b.kind)} with no path`, brings: b.up ? 'It can be worked, and what it makes can be carried.' : 'It can be built.', worth: b.up ? 300 : 260, more: at(b) };
     if (path) add({ ...c, want: { how: 'order', order: { type: 'ROAD', path }, label: 'Lead the shortest path', cost: `${many(path.length - 1, 'step')} of path, and a carrier when there is something to carry.` } });
+    else if (refusal(s, { type: 'DEMOLISH', id: b.id }) === null) add({ ...c, title: `Pull down the ${nameOf(b.kind)} that no path can reach`, cause: `No path joins the ${nameOf(b.kind)} to the hall, and there is no ground left to lead one over.`, brings: 'A clear plot, and one thing the fewer waiting for what cannot come.', want: { how: 'order', order: { type: 'DEMOLISH', id: b.id }, label: 'Pull it down', cost: 'What went into it will not come back.' } });
     else add({ ...c, worth: 40, brings: 'No short way was found. It may have to go round, or be pulled down.', want: { how: 'lead', flag: b.flag } });
     break;
   }
@@ -326,7 +362,7 @@ function cases(l: Look): Case[] {
   const wantWoods = saws ? 2 + h / 22 : 1;
   if (woods < Math.floor(wantWoods) && (l.has('timber') < 14 || !woods)) build('woodcutter', {
     grade: 'held', worth: (woods ? 90 + lost('more', 'timber') * 12 : 250) + (l.has('timber') < 4 ? 60 : 0), cause: woods ? `The saw could cut 24 loads of timber a year, and ${woods === 1 ? 'one man fells' : `${woods} men fell`} about ${woods * 11}.` : `${there(l.has('timber'), 'timber')} in store, and nobody ${up('woodcutter').length ? 'has enough trees within reach' : 'fells more'}.`,
-    called: 'too little timber', brings: 'About 11 loads of timber a year.', more: at(find('sawpit')), ...(woods ? { title: 'Build another woodcutter' } : {}),
+    called: 'too little timber', brings: 'About 11 loads of timber a year.', must: !woods || l.has('timber') < 4, more: at(find('sawpit')), ...(woods ? { title: 'Build another woodcutter' } : {}),
   });
   else if (saws === 1 && h > 40 && lost('more', 'boards') + lost('none', 'boards') > 3) build('sawpit', { grade: 'held', worth: lost('more', 'boards') * 12, cause: 'The one sawpit cannot keep up with what is being built.', called: 'too few boards', brings: 'About 24 more loads of boards a year.', title: 'Build another sawpit' });
   const worked = up('woodcutter');
@@ -336,7 +372,7 @@ function cases(l: Look): Case[] {
     const bald = worked.filter(b => !planted.some(p => distance(m, p.node, b.node) <= 5)).sort((p, q) => treesBy(s, p.node) - treesBy(s, q.node) || p.id - q.id)[0];
     if (bald) {
       const left = treesBy(s, bald.node);
-      build('coppice', { grade: 'held', worth: left < 12 ? 130 : left < 24 ? 75 : 30, cause: `The woodcutter has ${left ? many(left, 'tree') : 'no trees'} left within reach, and a planted one takes a year to grow.`, called: 'the wood running out', brings: 'A wood that lasts. Set him down close by the woodcutter.', more: at(bald),
+      build('coppice', { grade: 'held', must: left < 8, worth: left < 12 ? 130 : left < 24 ? 75 : 30, cause: `The woodcutter has ${left ? many(left, 'tree') : 'no trees'} left within reach, and a planted one takes a year to grow.`, called: 'the wood running out', brings: 'A wood that lasts. Set him down close by the woodcutter.', more: at(bald),
         at: () => { for (const n of within(m, bald.node, 5)) if (siteProblem(m, l.o, s, 'coppice', n) === null) return n; return spotFor(s, 'coppice', 40); } });
     }
   }
@@ -348,17 +384,23 @@ function cases(l: Look): Case[] {
   }
   const cutsStone = s.buildings.some(b => (b.kind === 'quarry' && (!b.up || rocky(b))) || b.kind === 'slate');
   if (!cutsStone) {
-    const c = { grade: 'held' as const, worth: l.has('stone') < 5 ? 210 : l.has('stone') < 9 ? 160 : 80, cause: `Every hearth and footing wants stone. ${there(l.has('stone'), 'stone')} left, and nobody cuts it.`, called: 'no stone being cut' };
+    const c = { grade: 'held' as const, worth: l.has('stone') < 5 ? 210 : l.has('stone') < 9 ? 160 : 80, cause: `Every hearth and footing wants stone. ${there(l.has('stone'), 'stone')} left, and nobody cuts it.`, called: 'no stone being cut', must: true };
     if (s.rocks.some(r => r[1] > 0) && l.plot('quarry') >= 0) build('quarry', { ...c, brings: 'About 11 loads of stone a year, until the outcrop is worked out.' });
     else if (closed(s, 'slate') === null) build('slate', { ...c, brings: 'About 8 loads a year, stone and slate, and the fellside is never worked out.' });
   }
   if (open) for (const g of ['stone', 'timber', 'boards'] as const) {
-    if (l.spare(g) >= (g === 'stone' ? 4 : 3) || s.trade[g].buy > 0) continue;
     const ask = priceOf(s, g).ask;
     const made = s.buildings.some(b => b.up && b.on && makes(b.kind, g));
-    if (made && !(l.spare(g) < 1 && lost('none', g) + lost('more', g) > 2)) continue;
-    const n = l.has(g) + Math.min(8 - l.has(g), Math.floor((s.silver - Math.max(60, wageBill(s))) / ask));
-    if (toBuy(l, g, n) >= 3) add({ id: `buy:${g}`, grade: 'held', title: `Buy ${GOOD_NAME[g]} of the packmen`, cause: `${l.has(g) ? `Only ${loads(l.has(g), g)} ${l.has(g) === 1 ? 'is' : 'are'} in store` : `There is no ${GOOD_NAME[g]} in store`}, and nothing can be built until there is more.`, called: `too little ${GOOD_NAME[g]}`, brings: `Up to ${loads(toBuy(l, g, n))} at their next visit.`, worth: made ? 60 : 100,
+    // A grown dale builds with what silver there is over what must be kept: by as many loads as it has use for, and no fewer than are worth the asking.
+    const over = s.setup.growth ? Math.floor((s.silver - keptBy(s)) / (2 * ask)) : 0;
+    const stock = Math.min(30, 10 + Math.floor(h / 6));
+    // What has been begun and cannot go on without it is bought whatever is being saved for, while the next wages can be paid.
+    const begun = s.setup.growth && l.spare(g) < 0 && s.trade[g].buy <= l.has(g) ? Math.min(8, 2 - l.spare(g), Math.floor((s.silver - wageBill(s)) / ask)) : 0;
+    const more = over >= 4 && l.spare(g) < stock / 2 && s.trade[g].buy < stock - 4;
+    if (!more && begun < 3 && (l.spare(g) >= (g === 'stone' ? 4 : 3) || s.trade[g].buy > 0)) continue;
+    if (!more && begun < 3 && made && !(l.spare(g) < 1 && lost('none', g) + lost('more', g) > 2)) continue;
+    const n = more ? Math.min(stock, l.has(g) + over) : begun >= 3 ? l.has(g) + begun : l.has(g) + Math.min(8 - l.has(g), Math.floor((s.silver - Math.max(60, wageBill(s))) / ask));
+    if (toBuy(l, g, n) >= 3 && n > s.trade[g].buy) add({ id: `buy:${g}`, grade: 'held', title: `Buy ${GOOD_NAME[g]} of the packmen`, cause: `${l.has(g) ? `Only ${loads(l.has(g), g)} ${l.has(g) === 1 ? 'is' : 'are'} in store` : `There is no ${GOOD_NAME[g]} in store`}, and ${more ? `there is silver to build with sooner than the dale can ${g === 'stone' ? 'cut' : g === 'boards' ? 'saw' : 'fell'} for itself` : 'nothing can be built until there is more'}.`, called: `too little ${GOOD_NAME[g]}`, brings: `Up to ${loads(toBuy(l, g, n))} at their next visit.`, worth: more ? 150 : made ? 60 : 100,
       want: { how: 'order', order: { type: 'TRADE', good: g, sell: s.trade[g].sell < 0 ? -1 : Math.max(n, s.trade[g].sell), buy: n }, label: `Buy up to ${loads(toBuy(l, g, n))}`, cost: `${money(ask)} a load. The strongbox holds ${money(s.silver)}.` } });
   }
 
@@ -368,6 +410,14 @@ function cases(l: Look): Case[] {
   const fed = food * 2 >= h + 1 && food >= Math.min(8, h) && (growing >= (soon + 1) * 1.6 || food + corn > h * 1.5);
   const idleHands = lost('hands');
   const wanting = l.waiting;
+  // What is being built and has its stuff lying on a path: which path, and which building. Whatever would move it is worth more than the load is.
+  const stuck = new Map<number, Building>();
+  if (s.setup.growth) {
+    const going = new Map(s.buildings.filter(b => !b.up || b.pile).map(b => [b.id, b]));
+    for (const f of s.flags) for (const x of f.goods) { const b = going.get(x.to); const r = b && l.net.way(f.id, x); if (r && !stuck.has(r.id)) stuck.set(r.id, b); }
+  }
+  /** One of those that waits for want of a carrier. */
+  const unmanned = [...stuck].map(([id, b]) => ({ r: l.net.road(id)!, b })).find(x => !x.r.c && l.net.flag(x.r.a)!.goods.concat(l.net.flag(x.r.b)!.goods).filter(y => y.to === x.b.id).length > 1)?.b;
   const room = come && fed && empty === 0 && homeSites < 1 + Math.floor(h / 24) && (s.setup.growth || h < 30);
   const men = s.guard ? underArms(s) : 0;
   if (men && s.guard && s.war && !alarms(s).length && !s.war.bands.some(b => b.side === 0 || b.against === 0) && refusal(s, { type: 'STAND_DOWN' }) === null) add({
@@ -381,16 +431,16 @@ function cases(l: Look): Case[] {
     const worth = 90 + idleHands * 14 + (l.tight ? wanting * 30 : 0);
     if (room) home({ grade: 'held', cause, called: 'the want of hands', worth });
     // One place at a time, and only where another goes on making the same: stop them all, and the dale wants for it within the year.
-    if (l.tight && (wanting > 1 || bare) && still < 1 + h / 25 + (bare ? 4 : 0)) {
+    if (l.tight && (wanting > 1 || bare || unmanned) && still < 1 + h / 25 + (bare ? 4 : unmanned ? 1 : 0)) {
       // Whoever makes what the dale has plenty of, the least pressing trade first.
-      const spare = s.buildings.filter(b => b.up && b.on && b.staff > 0 && (LESSER.includes(b.kind) || (bare && b.kind === 'peat' && warmWithout(b))) && enough(l, b, bare) && (!['woodcutter', 'sawpit', 'quarry'].includes(b.kind) || bare || s.buildings.some(x => x !== b && x.kind === b.kind && x.up && x.on))).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
+      const spare = s.buildings.filter(b => b.up && b.on && b.staff > 0 && (LESSER.includes(b.kind) || (bare && b.kind === 'peat' && year2 <= 0 && warmWithout(b))) && enough(l, b, bare || !!unmanned) && (!['woodcutter', 'sawpit', 'quarry'].includes(b.kind) || bare || s.buildings.some(x => x !== b && x.kind === b.kind && x.up && x.on))).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
       if (spare) {
         const g = RULES[spare.kind].gives;
-        add({ id: `stop:${spare.id}`, grade: bare || (gap > 0 && lasts < SEASON * 2) ? 'danger' : 'held', title: `Stop work at the ${nameOf(spare.kind)}`, cause, called: 'hands at work that can wait', brings: `${many(spare.staff, 'hand')} for work that cannot wait.${g ? ` ${there(l.has(g), g)} in store.` : ''}`, worth: worth * (room ? 0.6 : 0.9), want: { how: 'order', order: { type: 'WORK', id: spare.id, on: false }, label: 'Stop work there', cost: `No more ${g ? GOOD_NAME[g] : 'from it'} until you start it again.` }, more: at(spare) });
+        add({ id: `stop:${spare.id}`, grade: bare || (gap > 0 && lasts < SEASON * 2) ? 'danger' : 'held', title: `Stop work at the ${nameOf(spare.kind)}`, cause: unmanned ? `The ${nameOf(unmanned.kind)} waits for what lies on a path with nobody to carry it, and every one of the ${totalHands(s)} hands is busy.` : cause, called: 'hands at work that can wait', brings: `${many(spare.staff, 'hand')} for work that cannot wait.${g ? ` ${there(l.has(g), g)} in store.` : ''}`, worth: worth * (room ? 0.6 : 0.9), want: { how: 'order', order: { type: 'WORK', id: spare.id, on: false }, label: 'Stop work there', cost: `No more ${g ? GOOD_NAME[g] : 'from it'} until you start it again.` }, more: at(spare) });
       }
     }
     // Silver comes of tenants and work of cottars. A dale that has let a third of its cottages and has nobody to spare for the rest has let too many: one goes back to the lord's work.
-    if (s.setup.growth && l.tight && h < 40 && s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0) * 3 >= h) {
+    if (s.setup.growth && l.tight && h < 40 && savingFor(s) <= s.silver && !s.terms.unpaid && s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0) * 3 >= h) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'customary' && b.heart >= 55 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'cottar' }) === null).sort((p, q) => q.homes - p.homes || p.id - q.id)[0];
       if (t) add({ id: 'cottar', grade: starving ? 'danger' : 'held', title: 'Take a tenant back into your work', cause, called: 'the want of hands', brings: `${cap(many(t.homes, 'hand'))} for your work, from today.`, worth: Math.ceil(worth * 0.85) + (starving ? 60 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'cottar' }, label: 'Make him a cottar', cost: `${cap(money(60 * t.homes))} of rent every Michaelmas, and his goodwill for a while. The terms stand for a year.` }, more: at(t) });
     }
@@ -429,12 +479,12 @@ function cases(l: Look): Case[] {
   for (const r of s.roads) {
     if (!r.c) continue;
     const line = s.idle.reduce((n, x) => n + (x.kind === 'path' && x.road === r.id ? x.lost : 0), 0) * share / 100;
-    if (!line && !r.c.stuck && r.w0 + r.w1 < 240 && l.net.flag(r.a)!.goods.length < 3 && l.net.flag(r.b)!.goods.length < 3) continue;
+    if (!line && !r.c.stuck && !stuck.has(r.id) && r.w0 + r.w1 < 240 && l.net.flag(r.a)!.goods.length < 3 && l.net.flag(r.b)!.goods.length < 3) continue;
     const load = roadLoad(s, r, l.net);
     // While others stand about and a building waits for what lies on it, a path need not be at its wits' end to be worth a second carrier.
-    const eased = l.free >= IDLE && load.waiting >= 4 && l.sites.length > 0;
+    const eased = (l.free >= IDLE && load.waiting >= 4 && l.sites.length > 0) || (stuck.has(r.id) && load.waiting >= 2);
     if (!eased && (load.level !== 'full' || (load.waiting < 3 && !line))) continue;
-    slow.push({ r, worth: Math.max(30, line * 13 + load.waiting * (eased ? 30 : 12)), waiting: load.waiting, lost: line });
+    slow.push({ r, worth: Math.max(30, line * 13 + load.waiting * (eased ? 30 : 12) + (stuck.has(r.id) ? 60 : 0)), waiting: load.waiting, lost: line });
   }
   const m = landOf(s);
   const holds = s.buildings.filter(isStore);
@@ -443,7 +493,9 @@ function cases(l: Look): Case[] {
   const beside = (by: Building) => () => { for (const n of within(m, by.node, 7)) if (off(n) > 5 && siteProblem(m, l.o, s, 'store', n) === null) return n; return spotFor(s, 'store', 34); };
   const unmade = (n: number) => `about ${loads(n)} a year ${Math.round(n) > 1 ? 'go' : 'goes'} unmade`;
   slow.sort((p, q) => q.worth - p.worth || p.r.id - q.r.id);
-  for (const { r, worth, waiting, lost } of slow.slice(0, 4)) {
+  // Two or three of the worst: what is done or put off at one leaves the next to be said.
+  let ways = 0;
+  for (const { r, worth, waiting, lost } of s.setup.growth ? slow : slow.slice(0, 4)) {
     const where = roadName(s, r.id);
     // Corn and bread held on it, with the store bare, is hunger and not trade.
     const corn = food < eats / 2 && [r.a, r.b].some(f => { const x = l.net.flag(f)!.goods; return x.length > 5 && x.some(y => FOOD.includes(y.g) || y.g === 'oats'); });
@@ -464,11 +516,11 @@ function cases(l: Look): Case[] {
       const by = l.sites.some(b => b.kind === 'store') || worth < 60 ? undefined : s.buildings.filter(b => b.up && b.kind !== 'cottage' && !isStore(b) && off(b.node) > 5 && leads(l, b.flag, r)).sort((p, q) => off(q.node) - off(p.node) || p.id - q.id)[0];
       if (r.track && !r.pony && !l.count('stable') && s.ponies < s.roads.length) build('stable', { ...c, grade: 'held', title: 'Breed ponies for the paths', brings: 'A pony on an overworked path carries a second load at every trip. It wants hay in the winter, and leather for its harness.' });
       if (by && holds.length < 2 + h / 8) build('store', { ...c, grade: 'held', brings: `What is made on the far side of it need come no farther. Set it down by the ${nameOf(by.kind)}.`, more: at(by), at: beside(by) });
-      const b = still > h / 25 + (corn ? 4 : 0) ? undefined : s.buildings.filter(x => x.up && x.on && x.staff > 0 && (LESSER.includes(x.kind) || (x.kind === 'peat' && warmWithout(x) && l.has('peat') > hearths)) && enough(l, x, corn) && l.net.next(x.flag, s.buildings[0].flag) !== null && leads(l, x.flag, r)).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
+      const b = ways > 0 || still > h / 25 + (corn ? 4 : 0) ? undefined : s.buildings.filter(x => x.up && x.on && x.staff > 0 && (LESSER.includes(x.kind) || (x.kind === 'peat' && warmWithout(x) && l.has('peat') > hearths)) && enough(l, x, corn) && l.net.next(x.flag, s.buildings[0].flag) !== null && leads(l, x.flag, r)).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
       if (b) add({ ...c, id: `stop:${b.id}`, title: `Stop work at the ${nameOf(b.kind)}`, brings: `Room on the path for what is wanted more. ${there(l.has(RULES[b.kind].gives ?? 'timber'), RULES[b.kind].gives ?? 'timber')} in store.`, want: { how: 'order', order: { type: 'WORK', id: b.id, on: false }, label: 'Stop work there', cost: 'No more from it until you start it again.' }, more: { type: 'building', id: b.id } });
       else if (!by) continue;
     }
-    break;
+    if (++ways > (s.setup.growth ? 2 : 0)) break;
   }
   const stores = l.count('store');
   if ((s.setup.growth || jams > 2) && !l.sites.some(b => b.kind === 'store') && stores < h / 11 - 0.9 + jams / 5) {
@@ -483,7 +535,9 @@ function cases(l: Look): Case[] {
   if (s.setup.manor) {
     const bill = wageBill(s);
     if (open || season === 3) {
-      const keep: Partial<Record<Good, number>> = { boards: 14, stone: 14, timber: 20, peat: hearths + baked + 6, fish: h + 6, slate: 16, wool: 10, hides: 8, cloth: 4, leather: 6, iron: 10, dairy: h + 10, meat: h + 6, ale: h, oats: h * 3 + 16 };
+      // Bread keeps, but not for ever: what is over a year's eating and a bad harvest is silver lying on a shelf.
+      const larder = Math.ceil(eats * 1.5) + 8;
+      const keep: Partial<Record<Good, number>> = { ...(s.setup.growth ? { bread: larder, meal: larder } : {}), boards: 14, stone: 14, timber: 20, peat: hearths + baked + 6, fish: h + 6, slate: 16, wool: 10, hides: 8, cloth: 4, leather: 6, iron: 10, dairy: h + 10, meat: h + 6, ale: h, oats: h * 3 + 16 };
       let best: { g: Good; n: number; keep: number; worth: number } | null = null;
       for (const g of GOODS) {
         const k = keep[g];
@@ -504,8 +558,8 @@ function cases(l: Look): Case[] {
       if (g) add({ id: `turn:${g}`, grade: 'danger', title: `Sell ${GOOD_NAME[g]} to buy food`, cause: `${food ? `The food in hand will be gone ${seasons(lasts)}` : 'There is nothing to eat in store'}, and the strongbox holds ${money(s.silver)}.`, called: 'food running out', brings: `${cap(money(priceOf(s, g).give))} a load at their next visit, for up to ${many(Math.min(8, l.spare(g) - least), 'load')}. Fish is ${money(priceOf(s, 'fish').ask)}.`, worth: 60 + l.spare(g) * PRICE[g], want: { how: 'order', order: { type: 'TRADE', good: g, sell: least, buy: 0 }, label: `Sell what is over ${least}`, cost: `Less to build with. ${least} loads are kept.` } });
     }
     const buying = GOODS.filter(g => s.trade[g].buy > 0 && s.trade[g].buy > l.has(g));
-    const needless = buying.find(g => (FOOD.includes(g) ? gap <= 0 && food > h * 1.5 : g === 'peat' ? cold <= 0 : l.has(g) >= 6));
-    if (needless && s.silver < bill * 3 + 60) add({ id: `end:${needless}`, grade: 'held', title: `Buy no more ${GOOD_NAME[needless]}`, cause: `The strongbox holds ${money(s.silver)}, wages take ${money(bill)} a quarter, and ${needless === 'peat' && l.has('peat') < hearths ? 'there is time to cut enough peat before the winter' : `there is enough ${FOOD.includes(needless) ? 'food' : GOOD_NAME[needless]} without buying`}.`, called: 'silver going out', brings: `Up to ${money(Math.max(1, s.trade[needless].buy - l.has(needless)) * priceOf(s, needless).ask)} saved at each visit.`, worth: 130, want: { how: 'order', order: { type: 'TRADE', good: needless, sell: s.trade[needless].sell, buy: 0 }, label: 'Stop buying it', cost: 'Nothing. You can order it again.' } });
+    const needless = buying.find(g => (FOOD.includes(g) ? gap <= -4 && food > h * 1.5 : g === 'peat' ? cold <= -4 : l.has(g) >= 6));
+    if (needless && s.silver < bill * 3 + 60 && s.silver < keptBy(s)) add({ id: `end:${needless}`, grade: 'held', title: `Buy no more ${GOOD_NAME[needless]}`, cause: `The strongbox holds ${money(s.silver)}, wages take ${money(bill)} a quarter, and ${needless === 'peat' && l.has('peat') < hearths ? 'there is time to cut enough peat before the winter' : `there is enough ${FOOD.includes(needless) ? 'food' : GOOD_NAME[needless]} without buying`}.`, called: 'silver going out', brings: `Up to ${money(Math.max(1, s.trade[needless].buy - l.has(needless)) * priceOf(s, needless).ask)} saved at each visit.`, worth: 130, want: { how: 'order', order: { type: 'TRADE', good: needless, sell: s.trade[needless].sell, buy: 0 }, label: 'Stop buying it', cost: 'Nothing. You can order it again.' } });
     // A grown dale that has nothing by it at a quarter day does not pay its people, and one bad harvest or one lost suit is then a disaster. What is being bought and could wait is said first.
     const ahead = billsAhead(s);
     if (s.setup.growth && s.tier > 0 && s.silver < ahead && !needless) {
@@ -514,14 +568,15 @@ function cases(l: Look): Case[] {
     }
     const rented = s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
     // Before there is trade to speak of, rent is all that ever comes in: a small dale is told of it while there is still a year's wages and tax in the box.
-    if (s.silver < bill * 4 + 24 + (s.setup.growth ? 0 : h * 5) && (l.free > 1 || (!s.setup.growth && s.silver < bill * 3)) && rented * (s.setup.growth ? 3 : 4) < h) {
+    const saving = savingFor(s);
+    if (s.silver < bill * 4 + 24 + saving + (s.setup.growth ? 0 : h * 5) && (l.free > 1 || (s.terms.unpaid && rented * 4 < h) || saving > s.silver || (!s.setup.growth && s.silver < bill * 3)) && rented * (saving > s.silver ? 2 : s.setup.growth ? 3 : 4) < h) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
-      if (t) add({ id: 'tenant', grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and wages take ${money(bill)} every quarter day.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}, who will work his own land. The terms stand for a year.` }, more: at(t) });
+      if (t) add({ id: 'tenant', grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and ${saving > s.silver ? `there is ${money(saving - s.silver)} still to find for ${manorsOf(s).manors[promised(s)].name}` : `wages take ${money(bill)} every quarter day`}.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}, who will work his own land. The terms stand for a year.` }, more: at(t) });
     }
     const strips = s.buildings.reduce((n, b) => n + (b.tenure === 'husbandman' ? b.homes : 0), 0);
     if (short > 1 && l.free > 1 && strips * 3 < h) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'husbandman' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
-      if (t) add({ id: 'strip', grade: 'held', title: 'Give a man his own strip', cause: `${least}, and the fields and the river give about ${Math.round(growing)}.`, called: 'too little food being grown', brings: `A husbandman pays ${many(4 * t.homes, 'load')} of oats every Michaelmas, and eats half as much from your store.`, worth: 85 * t.homes, want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'husbandman' }, label: 'Make him a husbandman', cost: `${cap(many(t.homes, 'hand'))} of ${l.free} free, who will work his own land. The terms stand for a year.` }, more: at(t) });
+      if (t) add({ id: 'strip', grade: 'held', title: 'Give a man his own strip', cause: grow, called: 'too little food being grown', brings: `A husbandman pays ${many(4 * t.homes, 'load')} of oats every Michaelmas, and eats half as much from your store.`, worth: 85 * t.homes, want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'husbandman' }, label: 'Make him a husbandman', cost: `${cap(many(t.homes, 'hand'))} of ${l.free} free, who will work his own land. The terms stand for a year.` }, more: at(t) });
     }
     const heart = meanHeart(s);
     const near = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.heart < 40).reduce((n, b) => n + b.homes, 0);
@@ -533,6 +588,24 @@ function cases(l: Look): Case[] {
       if (s.setup.growth && !l.count('chapel')) build('chapel', { ...c, brings: 'A lift to every household within eighteen steps, and the first thing a township needs.' });
     }
     if (s.terms.wage === 'good' && s.silver < bill * 1.5 && heart > 40) add({ id: 'thrift', grade: 'held', title: 'Go back to customary wages', cause: `Good wages take ${money(bill)} a quarter, and the strongbox holds ${money(s.silver)}. Wages that cannot be paid cost more goodwill than small ones.`, called: 'wages that cannot be met', brings: `${cap(money(Math.floor(bill / 2)))} kept every quarter day.`, worth: 150, want: { how: 'order', order: { type: 'TERMS', wage: 'custom', rent: s.terms.rent }, label: 'Pay by custom', cost: 'Hearts sink a little.' } });
+  }
+
+  // ---- Land. A dale that is full can only be raised higher, and then not at all. ----
+  if (s.realm && s.holds && s.tier > 0 && !savingFor(s)) {
+    const none = l.plot('cottage') < 0;
+    if (none || h > s.holds.length * 6) {
+      const land = manorsOf(s);
+      const purse = s.silver - keptBy(s);
+      const x = land.manors.filter(m => borders(land, s.holds!, m.id) && (refusal(s, { type: 'WALL', manor: m.id }) === null || refusal(s, { type: 'BUY', manor: m.id }) === null))
+        .map(m => { const wall = refusal(s, { type: 'WALL', manor: m.id }) === null; return { m, wall, pence: wall ? wallFee(s, m.id) : landPrice(s, m.id) }; })
+        .filter(q => q.pence <= purse && s.realm!.owner[q.m.id] < 1).sort((p, q) => q.m.worth * p.pence - p.m.worth * q.pence || p.m.id - q.m.id)[0];
+      if (x) add({
+        id: `land:${x.m.id}`, grade: none ? 'held' : 'aim', title: `${x.wall ? 'Wall in' : 'Buy'} ${x.m.name}`, worth: none ? 420 : 160,
+        cause: none ? `There is no ground left for another cottage: ${h} households live on ${many(s.holds.length, 'manor')}.` : `${h} households live on ${many(s.holds.length, 'manor')}, and good ground is getting scarce.`, called: 'the want of land',
+        brings: `${x.wall ? 'It is waste, and is yours when the walls are closed' : 'It is yours from today'}: room for more cottages, and more ground to plough or to graze.`,
+        want: { how: 'order', order: { type: x.wall ? 'WALL' : 'BUY', manor: x.m.id }, label: `${x.wall ? 'Wall it in' : 'Buy it'}`, cost: `${x.wall ? `${cap(loads(WALL_STONE, 'stone'))}, and ` : ''}${money(x.pence)}, of the ${money(s.silver)} in the strongbox.` },
+      });
+    }
   }
 
   // ---- Raids that have been, and the way on. ----
@@ -606,7 +679,7 @@ function growth(l: Look, add: (c: Case) => void, build: (k: Kind, c: Omit<Case, 
     const needs = needsFor(s, s.tier + 1);
     const left = needs.filter(n => n.now < n.need);
     for (const n of left) {
-      const c = { grade: 'aim' as const, called: `becoming ${of.toLowerCase()}`, worth: left.length === 1 ? 260 : 120, cause: `${of} needs ${needWords(n.text)}, and there ${n.need === 1 ? 'is none yet' : n.now ? `${n.now === 1 ? 'is' : 'are'} only ${n.now} of the ${n.need}` : 'are none so far'}.`, brings: `One step nearer to ${of.toLowerCase()}, where more can be built, and higher.` };
+      const c = { grade: 'aim' as const, ...(s.saga ? { due: true as const } : {}), called: `becoming ${of.toLowerCase()}`, worth: left.length === 1 ? 260 : 120, cause: `${of} needs ${needWords(n.text)}, and there ${n.need === 1 ? 'is none yet' : n.now ? `${n.now === 1 ? 'is' : 'are'} only ${n.now} of the ${n.need}` : 'are none so far'}.`, brings: `One step nearer to ${of.toLowerCase()}, where more can be built, and higher.` };
       const make = (g: Good) => {
         const k = towards(s, g);
         if (k === 'barley') {
@@ -636,7 +709,7 @@ function growth(l: Look, add: (c: Case) => void, build: (k: Kind, c: Omit<Case, 
       const [now, need] = o.at(s);
       if (now >= need) continue;
       const what = needWords(o.text);
-      const c = { grade: 'aim' as const, called: `the next aim`, worth: 200 - Math.min(80, left.findIndex(x => x.id === o.id) * 20), cause: `It is an aim of this chapter to ${what}.`, brings: `One aim nearer to the chapter’s last: ${needWords(finalAim(s))}.` };
+      const c = { grade: 'aim' as const, called: `the next aim`, due: true as const, worth: 200 - Math.min(80, left.findIndex(x => x.id === o.id) * 20), cause: `It is an aim of this chapter to ${what}.`, brings: `One aim nearer to the chapter’s last: ${needWords(finalAim(s))}.` };
       if ('build' in w) build(w.build, { ...c, brings: `${cap(RULES[w.build].does)}. ${c.brings}` });
       else if ('raise' in w) { const b = s.buildings.filter(x => x.kind === w.raise && x.up && !x.pile).sort((p, q) => q.level - p.level || p.id - q.id)[0]; if (b) raise(l, add, b, c); }
       else if (refusal(s, w.order) === null) add({ ...c, id: `aim:${w.order.type}`, title: w.label, worth: 240, want: { how: 'order', order: w.order, label: w.label, cost: w.cost } });
@@ -677,7 +750,8 @@ export interface Kept {
 }
 export const nothingKept = (): Kept => ({ now: null, seen: 0, later: {} });
 
-const rank = (x: { grade: Advice['grade']; worth: number }) => GRADE[x.grade] * 1e6 + x.worth;
+const gradeOf = (x: { grade: Advice['grade']; due?: true }): number => (x.due ? GRADE.held : GRADE[x.grade]);
+const rank = (x: { grade: Advice['grade']; worth: number; due?: true }) => gradeOf(x) * 1e6 + x.worth;
 /** Building sites a dale can have in hand at once and still finish: one or two more where there are hands standing about. */
 const crews = (l: Look) => 2 + l.s.tier + Math.max(0, Math.min(1, Math.floor((l.free - 1) / 3)));
 /** So many hands without work are too many to say nothing about. */
@@ -708,7 +782,7 @@ function choose(s: GameState, later: Record<string, number>, hold: string | null
   // Nothing else is worth doing before it: say what is being saved for, and where that comes from.
   if (saving && (!best || best.grade === 'aim' && saving.grade !== 'aim') && saving.want.how === 'build') { const x = save(l, saving, saving.want.kind); if (x && !(later[x.id] > s.tick)) { best = x; if (hold === x.id) held = x; } }
   // Hands with nothing to do are never passed over in silence.
-  if (waiting && !best && l.free >= IDLE) { const x = after(l, waiting); if (x && !(later[x.id] > s.tick)) { best = x; if (hold === x.id) held = x; } }
+  if (waiting && !best && (s.setup.growth || l.free >= IDLE)) { const x = after(l, waiting); if (x && !(later[x.id] > s.tick)) { best = x; if (hold === x.id) held = x; } }
   return { best, held };
 }
 
@@ -716,6 +790,10 @@ function choose(s: GameState, later: Record<string, number>, hold: string | null
 const FIRST_NEEDS: readonly Kind[] = ['mill', 'bakehouse', 'farm', 'fishery', 'woodcutter', 'sawpit'];
 /** What the box must meet before long, and no advice spends: two quarter days of wages, and the king's tax at Michaelmas. */
 const fallsDue = (s: GameState): number => (s.setup.manor ? wageBill(s) * 2 + homesIn(s) * TAX_EACH : 0);
+/** What must be kept by before any silver is spent on what could be done without: what falls due, and a little over. */
+const keptBy = (s: GameState): number => Math.max(fallsDue(s), billsAhead(s)) + 60 + savingFor(s);
+/** What is still to be found for the manor the third chapter is about: until it is bought, silver is for that. */
+const savingFor = (s: GameState): number => (s.saga?.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s)) ? promisedPrice(s, promised(s)) : 0);
 /** The action itself, when it can be done at this moment; 'dear' when only the stores stand in the way, and 'busy' when only the building already in hand does. */
 function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction; cost: string } | 'dear' | 'busy' | null {
   const { s } = l;
@@ -729,7 +807,8 @@ function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction
   if (w.how === 'look') return { action: { do: 'look', at: w.at, label: w.label }, cost: 'Nothing.' };
   const rule = RULES[w.kind];
   // Another place to work is no use to a dale with nobody to work it, and a third site only slows the other two.
-  if ((rule.staff > 0 && l.tight && !(w.kind === 'peat' && !l.count('peat'))) || l.sites.some(b => b.kind === w.kind && w.kind !== 'cottage')) return null;
+  const alone = l.s.setup.growth ? c.must || !l.count(w.kind) : w.kind === 'peat' && !l.count('peat');
+  if ((rule.staff > 0 && l.tight && !alone) || l.sites.some(b => b.kind === w.kind && w.kind !== 'cottage')) return null;
   if (l.sites.length >= crews(l)) return 'busy';
   const tools = toolsFor(s, w.kind);
   if (tools > s.silver || (tools && !FIRST_NEEDS.includes(w.kind) && s.silver - tools < fallsDue(s))) return null;
@@ -747,7 +826,7 @@ function finish(c: Case, r: { action: AdviceAction; cost: string }, open: Case[]
     : c.grade === 'aim' ? 'Nothing is badly held up, so this is the time for it.'
       : !next ? 'Nothing else is worth putting before it.'
         : next.worth * 2 < c.worth ? `Nothing else costs the dale half as much.` : `The next worst thing is ${next.called}.`;
-  return { id: c.id, grade: c.grade, title: c.title, why: `${c.cause} ${then}`, cost: r.cost, brings: c.brings, worth: c.worth, action: r.action, more: c.more ?? null };
+  return { id: c.id, grade: c.grade, title: c.title, why: `${c.cause} ${then}`, cost: r.cost, brings: c.brings, worth: c.worth, action: r.action, more: c.more ?? null, ...(c.due ? { due: true as const } : {}) };
 }
 
 /** What a site still wants before its walls can go up. */
@@ -814,7 +893,7 @@ function look(s: GameState, k: Kept): Kept {
   if (was && s.tick - k.seen < LINGER && possible(s, was) && !clearlyWorse(best, was)) return k;
   return { ...k, now: best, seen: s.tick };
 }
-const clearlyWorse = (x: Advice | null, y: Advice) => !!x && x.id !== y.id && (GRADE[x.grade] > GRADE[y.grade] || (GRADE[x.grade] === GRADE[y.grade] && x.worth > y.worth * 1.6 + 40));
+const clearlyWorse = (x: Advice | null, y: Advice) => !!x && x.id !== y.id && (gradeOf(x) > gradeOf(y) || (gradeOf(x) === gradeOf(y) && x.worth > y.worth * 1.6 + 40));
 /** Whether it could still be done, and has not been. */
 export function possible(s: GameState, x: Advice): boolean {
   const act = x.action;
@@ -826,10 +905,26 @@ export function possible(s: GameState, x: Advice): boolean {
 /** Put off for a season. */
 export const notNow = (s: GameState, k: Kept): Kept => (k.now ? keepTo(s, { ...k, now: null, later: { ...k.later, [k.now.id]: s.tick + SEASON } }) : k);
 
-/** What to say when there is nothing to advise: what is in hand, and what the dale is making for. */
+/** What the dale is waiting for, when nothing that could be ordered would bring it sooner, and why it is not there. */
+function waitedFor(s: GameState): string {
+  const net = network(s);
+  const sites = s.buildings.filter(b => !b.up);
+  const b = sites.slice().sort((p, q) => q.done - p.done || p.id - q.id)[0];
+  const up = sites.length ? `${cap(list([...new Set(sites.map(x => a(x.kind)))]))} ${sites.length === 1 ? 'is' : 'are'} going up. ` : '';
+  const why = b && whyBuilding(s, b, net);
+  const held = why && why.tone !== 'good' ? `${sites.length > 1 ? `The ${nameOf(b.kind)} comes first. ` : ''}${why.text} ` : '';
+  const all = totalHands(s);
+  const on = s.roads.filter(r => r.c).length;
+  const busy = !held && all > 0 && busyHands(s) >= all ? `Every one of the ${all} hands has work, ${on} of them carrying, and whoever comes free goes to what waits. ` : '';
+  const still = savingFor(s) - s.silver;
+  const poor = s.terms.unpaid ? `Wages went unpaid at the last quarter day. ${s.silver < wageBill(s) ? 'There is nothing more to let or to sell today, and silver comes with the packmen and at Michaelmas. ' : 'They can be paid at the next. '}` : still > 0 ? `There is ${money(still)} still to find for ${manorsOf(s).manors[promised(s)].name}. ` : '';
+  // Hands to spare and something still stands: say which, and why.
+  const stuck = held || busy || poor ? '' : bottlenecks(s)[0]?.text;
+  return `${up}${held}${busy}${poor}${stuck ? `${stuck} ` : ''}`;
+}
+/** What to say when there is nothing to advise: what is in hand, what it waits for, and what the dale is making for. */
 export function wayOn(s: GameState): string {
-  const sites = s.buildings.filter(b => !b.up).map(b => a(b.kind));
-  const hand = sites.length ? `${cap(list([...new Set(sites)]))} ${sites.length === 1 ? 'is' : 'are'} going up. ` : '';
+  const hand = waitedFor(s);
   if (s.saga && s.saga.chapter > 1) {
     const o = objectives(s).find(x => !s.chapter.met.includes(x.id));
     if (!o) return `${hand}The last aim: ${needWords(finalAim(s))}.`;
@@ -872,4 +967,9 @@ export function done(before: GameState, s: GameState, x: Advice): string | null 
     case 'DEMOLISH': return 'It is pulled down.';
     default: return 'It is done.';
   }
+}
+/** For the harness: every case there is, and what becomes of it. */
+export function weighed(s: GameState): string[] {
+  const l = new Look(s);
+  return cases(l).sort((p, q) => rank(q) - rank(p) || (p.id < q.id ? -1 : 1)).map(c => { const r = settle(l, c); return `${c.id} ${c.grade} ${c.worth} ${typeof r === 'string' ? r : r ? 'ok' : 'no'}`; });
 }

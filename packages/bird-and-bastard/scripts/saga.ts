@@ -9,23 +9,26 @@
  *       so many stories, and what they came to by chapter
  */
 import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
-import { keepTo } from '../src/sim/advice';
+import { keepTo, notNow, nothingKept, wayOn, type Kept } from '../src/sim/advice';
 import { MARCH_DAYS, PACES, TOO_LATE, fedOnly, musterForecast, musterOf } from '../src/sim/bosworth';
 import type { Sent } from '../src/sim/host';
 import type { Company, Field, Pace } from '../src/sim/types';
 import { heirOf } from '../src/sim/family';
-import { homesIn, tierName } from '../src/sim/growth';
+import { homesIn, landOf, raiseCost, tierName } from '../src/sim/growth';
+import { billsAhead, roadOpen } from '../src/sim/manor';
+import { roadLoad } from '../src/sim/roads';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';
 import { LORDS, lordOf } from '../src/sim/lords';
 import { manorsOf } from '../src/sim/land';
 import { borders } from '../src/sim/realm';
 import { money } from '../src/sim/money';
 import { objectives } from '../src/sim/objectives';
-import { processAction, refusal, trackCost } from '../src/sim/orders';
+import { processAction, refusal, spots, trackCost } from '../src/sim/orders';
 import { growTurn } from '../src/sim/plan';
-import { FOOD, PRESETS, SEASON, TRACK_TIER, YEAR } from '../src/sim/rules';
+import { FOOD, PRESETS, RULES, SEASON, TRACK_TIER, YEAR } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
 import { foodInStore, waits } from '../src/sim/tick';
+import { bottlenecks } from '../src/sim/why';
 import type { GameAction, GameState, Kind, Memo, Policy } from '../src/sim/types';
 import { build, joinUp } from './bot';
 import { network } from '../src/sim/route';
@@ -266,6 +269,104 @@ function tracks(s: GameState): GameState {
   return s;
 }
 
+/**
+ * Something plainly held up that an order would mend, by a reckoning of its own and not the advice's: wages unpaid with cottages to let, silver lying by with nothing to build
+ * of, far more bread than will be eaten and nobody told to sell it, a building waiting on a path that could be shared out or stoned. Null when there is nothing so plain.
+ */
+export function mendable(s: GameState): string | null {
+  const h = homesIn(s);
+  const homes = s.buildings.filter(b => b.kind === 'cottage' && b.homes > 0);
+  const let_ = homes.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
+  if (s.terms.unpaid && let_ * 3 < h && homes.some(b => b.tenure === 'cottar' && b.adults >= 3 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null)) return 'unpaid';
+  const bread = inStore(s, 'bread') + inStore(s, 'meal');
+  if (roadOpen(s) && bread > h * 4 + 20 && s.trade.bread.sell < 0 && s.trade.meal.sell < 0) return 'bread';
+  const saving = s.saga?.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));
+  if (roadOpen(s) && !saving && s.silver > billsAhead(s) * 2 + 600) for (const g of ['stone', 'boards', 'timber'] as const) if (inStore(s, g) < 3 && !s.trade[g].buy) return g;
+  const net = network(s);
+  // Stone that is promised to what is being built is not there for a path.
+  const owed = s.buildings.reduce((n, b) => n + (b.up && !b.pile ? 0 : Math.max(0, ((b.up ? raiseCost(b, b.level + 1) : RULES[b.kind].cost).stone ?? 0) - (b.up ? b.pile!.stone : b.stock.stone))), 0);
+  const going = new Set(s.buildings.filter(b => !b.up || b.pile).map(b => b.id));
+  for (const f of s.flags) for (const l of f.goods) if (going.has(l.to)) {
+    const r = net.way(f.id, l);
+    if (!r?.c || roadLoad(s, r, net).waiting < 3) continue;
+    if (!r.track && refusal(s, { type: 'TRACK', road: r.id }) === null && inStore(s, 'stone') - owed >= trackCost(r) + 3) return 'path';
+    if (totalHands(s) - busyHands(s) > 2 && refusal(s, { type: 'SPACE', road: r.id }) === null && spots(s, landOf(s), r).length <= 2) return 'path';
+  }
+  return null;
+}
+/** What came of a story told by the advice alone. */
+export interface Heeded {
+  s: GameState;
+  lines: Line[];
+  looks: number;
+  /** Looks at which there was no order to give; those of them at which something was held up, and nothing was said of what is waited for; and those at which there was an order that would have mended something (`mendable`). */
+  silent: number;
+  dumb: number;
+  mute: number;
+  missed: Record<string, number>;
+  /** The longest stretch of quarter days in which wages were not paid in full, and the longest any site stood with nothing done to it, in ticks. */
+  unpaid: number;
+  stood: number;
+  /** Times each piece of advice was taken. */
+  did: Record<string, number>;
+}
+/**
+ * The whole story by somebody who does nothing but press the one decision and answer what is put to him: no eye of his own for the dale. It is what the advice must be good
+ * enough for (scripts/drive-advice.ts holds it).
+ */
+export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: GameState, text: string) => void, every = 60, look?: (s: GameState, k: Kept) => void): Heeded {
+  let s = from;
+  const r: Heeded = { s, lines: [], looks: 0, silent: 0, dumb: 0, mute: 0, missed: {}, unpaid: 0, stood: 0, did: {} };
+  let k = nothingKept();
+  let owed = 0;
+  let opened = homesIn(s);
+  const site = new Map<number, { at: string; since: number }>();
+  for (;;) {
+    if (s.status === 'ended') {
+      const all = aimsOf(s) ?? objectives(s);
+      r.lines.push({ chapter: s.saga!.chapter, opened, households: homesIn(s), silver: s.silver, manors: s.holds!.length, tier: s.tier, aims: s.chapter.met.length, of: all.length, missed: all.filter(o => !s.chapter.met.includes(o.id)).map(o => o.id), reached: reached(s), result: s.result!, ms: 0, turn: 0 });
+      log?.(s, `== chapter ${s.saga!.chapter} ${s.result}, reached ${reached(s)}, not met: ${r.lines[r.lines.length - 1].missed.join()}`);
+      if (s.result === 'lost' || s.saga!.done || s.saga!.chapter >= last) { r.s = s; return r; }
+      s = processAction(s, { type: 'TURN', policy: turnFor(s) });
+      opened = homesIn(s);
+      k = nothingKept();
+      site.clear();
+      owed = 0;
+      continue;
+    }
+    if (waits(s)) { s = sagaTurn(s, {}); continue; }
+    k = keepTo(s, k);
+    r.looks++;
+    look?.(s, k);
+    owed = s.terms.unpaid ? owed || s.tick : 0;
+    if (owed) r.unpaid = Math.max(r.unpaid, s.tick - owed);
+    let still = 0;
+    for (const b of s.buildings) {
+      if (b.up && !b.pile) { site.delete(b.id); continue; }
+      const at = `${b.done}/${b.mason}/${FOOD.length && Object.values(b.up ? b.pile! : b.stock).join()}`;
+      const was = site.get(b.id);
+      if (!was || was.at !== at) site.set(b.id, { at, since: s.tick }); else still = Math.max(still, s.tick - was.since);
+    }
+    r.stood = Math.max(r.stood, still);
+    // While the gates are shut the alarm speaks, and nobody else.
+    if (!k.now) { if (s.guard?.shut) r.looks--; else  {
+      r.silent++;
+      const m = mendable(s);
+      if (m) { r.mute++; r.missed[m] = (r.missed[m] ?? 0) + 1; }
+      if ((still >= SEASON / 2 || owed || (busyHands(s) >= totalHands(s) && bottlenecks(s).length > 0)) && !/[Ww]aiting for|Every one of|Building|Wages went unpaid|still to find|Everything is here|masons|: /.test(wayOn(s))) r.dumb++;
+    } }
+    else {
+      const t = k.now.action.do === 'lead' ? joinUp(s, k.now.action.flag, false) : follow(s, k.now);
+      // What is only to be looked at is read, and stays there until there is something better.
+      if (t === s) { if (k.now.action.do !== 'look') k = notNow(s, k); }
+      else { const id = k.now.id.split(':')[0]; r.did[id] = (r.did[id] ?? 0) + 1; log?.(s, `${k.now.title} | ${k.now.why}`); s = t; }
+    }
+    const t = processAction(s, { type: 'ADVANCE', ticks: every });
+    if (t === s) throw new Error(`the clock has stopped: ${refusal(s, { type: 'ADVANCE', ticks: 1 })}`);
+    s = t;
+  }
+}
+
 /** One look at anything that waits, and then at the dale. Returns the same object only when there is nothing to be done but let time pass. */
 export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): GameState {
   if (s.chapter.stage === 'warned' && s.chapter.choice === null) return processAction(s, { type: 'CHOOSE', choice: 'shut' });
@@ -347,6 +448,14 @@ const row = (l: Line) => `${CHAPTERS[l.chapter - 1].from} ${CHAPTERS[l.chapter -
 
 if (process.argv[1]?.endsWith('saga.ts')) {
   const args = process.argv.slice(2);
+  if (args[0] === 'heed') {
+    // npx tsx scripts/saga.ts heed <seed> [difficulty] [chapters] [show]
+    const s = createInitialState('saga', 'The Stanleys', { seed: args[1] ?? 'h1', setup: { ...PRESETS.saga.setup, difficulty: args[2] ?? 'gentle' }, createdAt: 0 });
+    const r = playHeeding(s, Number(args[3] ?? CHAPTERS.length), args[4] ? (x, text) => console.log(`${(1345 + x.tick / YEAR).toFixed(2)} h${homesIn(x)} ${busyHands(x)}/${totalHands(x)} ${money(x.silver)} food ${foodInStore(x)} oats ${inStore(x, 'oats')} | ${text}`) : undefined);
+    for (const l of r.lines) console.log(row(l));
+    console.log(`${args[1]} ${args[2]} ${r.lines.map(l => l.result[0]).join('')} silent ${((r.silent * 100) / r.looks).toFixed(0)}% dumb ${((r.dumb * 100) / r.looks).toFixed(1)}% mendable ${((r.mute * 100) / r.looks).toFixed(1)}% ${JSON.stringify(r.missed)} unpaid ${(r.unpaid / YEAR).toFixed(1)}y site stood ${(r.stood / YEAR).toFixed(1)}y did ${JSON.stringify(r.did)}`);
+    process.exit(0);
+  }
   const many = args[0] === 'many';
   if (many) args.shift();
   const plan: SagaPlan = { policy: (args[2] ?? 'turn') as SagaPlan['policy'], answers: (args[3] ?? 'sound') as Chooser, road: many ? 'turn' : ((args[4] ?? 'turn') as RoadPlan) };

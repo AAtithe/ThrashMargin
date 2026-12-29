@@ -56,7 +56,7 @@ function told(s: GameState, c: Own): string {
     fed ? `The nearest bread to them was from ${fed}.` : '',
     c.arm === 'bow' ? 'Their staves came out of your own timber.' : c.arm === 'arms' ? 'They had their own harness, and you had their word.' : forge ? `The nearest forge was ${forge}.` : 'Their arms were none of this dale’s making.',
     gate ? `They left your land by ${gate}.` : '',
-    c.men === c.went ? 'All of them came home.' : c.men ? `${c.men} came home with it, of ${c.went}.` : 'Nobody came home with it.',
+    c.men === c.went ? 'All of them came home.' : c.men ? `${c.men} of the ${c.went} came home.` : `None of the ${c.went} came home.`,
   ].filter(Boolean).join(' ');
 }
 const AFTER = {

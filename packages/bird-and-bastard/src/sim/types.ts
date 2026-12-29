@@ -276,6 +276,8 @@ export interface Review {
   did: Weighed[];
   /** The year's record was begun part way through it. */
   part?: boolean;
+  /** Loads of oats ground by hand at the hearth, half of them lost in the doing. */
+  quern?: number;
   /** Pence the wages of the two quarter days to come would take, as things stood. Only in a dale that has grown past a hamlet. */
   bill?: number;
 }
@@ -286,6 +288,8 @@ export interface Review {
  * is kept one year more, marked `old`, because what is begun in summer has done nothing by Michaelmas.
  */
 export interface YearBook {
+  /** Loads of oats ground by hand this year (Review.quern). */
+  quern?: number;
   /** The tick it was begun. */
   from: number;
   /** Things numbered from `first` were begun this year, and from `before` this year or last. */
