@@ -113,7 +113,7 @@ export class FieldPicture {
   }
   close(): void { for (const c of this.crowds.values()) c.body.width = c.shade.width = 0; this.crowds.clear(); this.still.close(); this.sprites.close(); this.figures.clear(); this.tags.clear(); this.hands.close(); this.shadow.width = this.shadow.height = 0; }
   /** Every picture thrown away and made again: the browser has lost what was on them. */
-  afresh(): void { this.crowds.clear(); kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
+  afresh(/** There was no room for them all: less is kept from now on. */ less = false): void { if (less) { this.still.less = this.sprites.less = true; this.figures.most = Math.min(this.figures.most, 20e6); } this.crowds.clear(); kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
   /** Nothing of the ground or the men is wanting. */
   get whole(): boolean { return this.still.lacking + this.figures.lacking + this.sprites.lacking === 0; }
   /** And nothing is still to be made finer. */

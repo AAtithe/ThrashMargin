@@ -3,6 +3,7 @@
  *
  *   node scripts/look/sound.cjs out/            every voice and bed: peak, loudness, a table, and pictures in out/
  *   node scripts/look/sound.cjs out/ axe horn   only those
+ *   node scripts/look/sound.cjs out/ --play       two minutes each of real play and of the three fields, second by second
  *
  * In the table: `peak` in dBFS; `loud` the loudest 0.4 s, weighted as an ear hears (K-weighting, as LUFS is); `centre`
  * where its middle lies in Hz; `long` seconds until it is 40 dB down. A picture is a waveform over a spectrogram.
@@ -10,7 +11,9 @@
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
-const [out, ...only] = process.argv.slice(2);
+const zlib = require('zlib');
+const play = process.argv.includes('--play');
+const [out, ...only] = process.argv.slice(2).filter(a => a !== '--play');
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const { createServer } = await import('vite');
@@ -56,11 +59,43 @@ const [out, ...only] = process.argv.slice(2);
         return { peak: db(peak), loud: 10 * Math.log10(Math.max(loud, 1e-12)) - 0.691, mean: 10 * Math.log10(Math.max(all / n, 1e-12)) - 0.691, centre: ((ce / cw) * RATE) / N, long: end / RATE - 0.1, dc: Math.abs(L.reduce((q, v) => q + v, 0) / L.length), png: c.toDataURL('image/png').slice(22) };
       };
     });
-    const [kinds, beds] = await page.evaluate(() => [window.KINDS, window.BEDS]);
+    if (play) {
+      await page.evaluate(() => {
+        const RATE = 44100;
+        /** Second by second: how loud, how long the longest unbroken note is, and how long the longest silence. */
+        window.hours = ([L, R]) => {
+          let peak = 0; let over = 0; for (let i = 0; i < L.length; i++) { const v = Math.max(Math.abs(L[i]), Math.abs(R[i])); peak = Math.max(peak, v); if (v >= 0.999) over++; }
+          const e = []; for (let s = 0; (s + 1) * RATE <= L.length; s++) e.push(window.look('', [L.subarray(s * RATE, (s + 1) * RATE), R.subarray(s * RATE, (s + 1) * RATE)], false).loud);
+          // A note: one narrow band standing well above those about it, looked at twelve times a second.
+          const N = 4096; const hop = Math.floor(RATE / 12); const bands = Array.from({ length: 60 }, (_, i) => 90 * 2 ** (i / 9)); const run = bands.map(() => 0); let best = [0, 0, 0];
+          for (let at = 0; at + N < L.length; at += hop) {
+            const pow = bands.map(f => { const w = (2 * Math.PI * f) / RATE; const c = 2 * Math.cos(w); let [a, b] = [0, 0]; for (let i = 0; i < N; i++) { const q = (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N)) * L[at + i] + c * a - b; b = a; a = q; } return (a * a + b * b - c * a * b) * f; });
+            for (let i = 2; i < bands.length - 2; i++) { const near = (pow[i - 2] + pow[i + 2]) / 2; run[i] = pow[i] > near * 40 && pow[i] > 1e-1 ? run[i] + 1 : 0; if (run[i] / 12 > best[0]) best = [run[i] / 12, bands[i], at / RATE]; }
+          }
+          let [quiet, most] = [0, 0]; for (const v of e) { quiet = v < -55 ? quiet + 1 : 0; most = Math.max(most, quiet); }
+          return { peak: 20 * Math.log10(Math.max(peak, 1e-6)), over, e, note: best, silent: most };
+        };
+      });
+      const save = (n, k) => { const s = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, `${n}.json.gz`)))); return k ? s[k] : s; };
+      const jobs = [
+        ['a small dale in summer', 'renderPlay', save('s_sum'), {}], ['the same, water and wind alone', 'renderPlay', save('s_sum'), { bare: true, long: 60 }], ['the same at Faster', 'renderPlay', save('s_sum'), { pace: 4 }], ['the largest dale, from high up', 'renderPlay', save('s_big'), { wide: 2600 }], ['the largest dale, close in', 'renderPlay', save('s_big'), { wide: 800 }],
+        ['a raid and a fight', 'renderPlay', save('war_fight'), {}], ['a burning', 'renderPlay', save('war_burn'), {}], ['a siege', 'renderPlay', save('war_siege'), {}],
+        ['Millom', 'renderField', 'millom', {}], ['the Solway', 'renderField', 'solway', {}], ['Bosworth from its beginning', 'renderField', 'bosworth', {}], ['Bosworth in the thick of it', 'renderField', 'bosworth', { from: 1100 }], ['Bosworth as loud as it goes', 'renderField', 'bosworth', { from: 1100, volume: 1, long: 60 }],
+      ].filter(j => !only.length || only.some(o => j[0].includes(o)));
+      for (const [name, how, what, o] of jobs) {
+        const r = await page.evaluate(async ([h, w, q]) => { const s = await window[h](w, q); return { ...window.hours(s), most: window.most, left: window.left, count: window.count }; }, [how, what, o]);
+        const e = [...r.e].sort((a, b) => a - b); const at = q => e[Math.min(e.length - 1, Math.floor(e.length * q))].toFixed(1);
+        console.log(`${name}\n  peak ${r.peak.toFixed(1)} dBFS${r.over ? `, ${r.over} CLIPPED` : ''} | by the second: quietest ${at(0)}, middle ${at(0.5)}, one in ten above ${at(0.9)}, loudest ${at(1)} | longest note ${r.note[0].toFixed(1)}s at ${Math.round(r.note[1])} Hz (${r.note[2].toFixed(0)}s in) | longest silence ${r.silent}s | ${r.most} at once`);
+        console.log(`  a minute: ${Object.entries(r.count).filter(q => typeof q[1] === 'number' && q[0] !== 'tick' && q[0] !== 'won').sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${(n / ((o.long ?? 120) / 60)).toFixed(0)}`).join(', ')}`);
+        console.log(`  ${r.e.map(v => Math.round(v)).join(' ')}`);
+        if (r.peak > -1) bad++;
+      }
+    }
+    const [kinds, beds] = play ? [[], []] : await page.evaluate(() => [window.KINDS, window.BEDS]);
     const put = (n, r) => { fs.writeFileSync(path.join(out, `${n}.png`), Buffer.from(r.png, 'base64')); console.log(`${n.padEnd(11)} peak ${r.peak.toFixed(1).padStart(6)}  loud ${r.loud.toFixed(1).padStart(6)}  mean ${r.mean.toFixed(1).padStart(6)}  centre ${String(Math.round(r.centre)).padStart(5)}  long ${r.long.toFixed(2)}${r.most ? `  at once ${r.most}` : ''}`); };
     for (const k of kinds) if (!only.length || only.includes(k)) put(k, await page.evaluate(async n => { let best = null; let top = -999; for (let i = 0; i < 3; i++) { const q = await window.renderSound(n); const r = window.look(n, q, false); if (r.loud > top) { top = r.loud; best = q; } } return window.look(n, best); }, k));
     for (const k of beds) if (!only.length || only.includes(k)) put(k, await page.evaluate(async n => ({ ...window.look(n, await window.renderBed(n)), most: window.most }), k));
-    if (!only.length || only.includes('worst')) for (const v of [0.6, 1]) put(`worst-${v}`, await page.evaluate(async q => ({ ...window.look(`worst at ${q}`, await window.renderWorst(q)), most: window.most }), v));
+    if (!play && (!only.length || only.includes('worst'))) for (const v of [0.6, 1]) put(`worst-${v}`, await page.evaluate(async q => ({ ...window.look(`worst at ${q}`, await window.renderWorst(q)), most: window.most }), v));
   } finally { await browser.close(); await server.close(); }
   process.exit(bad ? 1 : 0);
 })();

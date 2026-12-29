@@ -32,6 +32,7 @@ import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
+import { keepPictures } from '../game/memory';
 import { landOf } from '../sim/growth';
 import { siteProblem } from '../sim/build';
 import { findRoad, network, occupied } from '../sim/route';
@@ -399,6 +400,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     return () => window.removeEventListener('keydown', key);
   }, [placing, from, posting, panel, group, charted, front, waitingOn, full, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(keepPictures, []);
   // The dale is kept when the clock is stopped, and the clock is stopped when nobody is looking.
   const keeping = useRef(save);
   keeping.current = save;

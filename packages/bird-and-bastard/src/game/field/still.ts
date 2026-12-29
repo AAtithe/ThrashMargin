@@ -231,7 +231,7 @@ export class Still {
       for (const d of wanting) if (d.x > x0 - 34 && d.x < x1 + 34 && d.y > y0 - 34 && d.y < y1 + 34) lack++;
       return lack ? `${s}!${lack}` : s;
     };
-    const fitted = !moving && g.canvas.width * g.canvas.height < 7e6;
+    const fitted = !this.less && !moving && g.canvas.width * g.canvas.height < 7e6;
     if (fitted && this.rest && (this.rest = this.store.draw(null, scale, this.land.season, L, T, R, B, moving, small))) {
       this.plates.ready(g.canvas, scale, X, Y, sign, (h, ...q) => { this.past(h, q[0] - 1, q[1] - 1, q[2] + 1, q[3] + 1); this.store.lay(h, ...q); over(h, ...q); this.mist(h, ...q); });
       this.rough = this.store.rough;
@@ -249,6 +249,8 @@ export class Still {
   }
   /** The field lies in the mist of an early morning, and its edges are lost in it: for a screen of another shape than the ground, with all of it in view. */
   misty = false;
+  /** There is no room to keep it fitted to the screen as well. */
+  less = false;
   /** What there is past the ground: mist, paler close by and darker the further off, as it is where nobody has lit it. */
   private past(h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void {
     const near = beyond(this.land.season);

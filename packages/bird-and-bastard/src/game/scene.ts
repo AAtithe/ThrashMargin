@@ -8,7 +8,7 @@
  * felled tree is seen to fall and a finished house to settle.
  */
 import { drawCorn, drawFelling, drawFlag, drawSwaying, FIELD_ROOM, laid as layField, OUTCROP_ROOM, OUTCROP_VARIANTS, TREE_ROOM, treeLean, type Joined, type TreeKind } from './growing';
-import { kept, SHADE_ALPHA, stream, type P2, type Season } from './kit';
+import { rounded, kept, SHADE_ALPHA, stream, type P2, type Season } from './kit';
 import { HOLDER } from '../theme';
 import { around, step } from '../sim/lattice';
 import { manorsOf, WASTE, type Land } from '../sim/land';
@@ -165,6 +165,7 @@ export class Scene {
   /** The bare ground, and what lies on it, fitted to the screen. And whether each was all there and at rest when last looked at. */
   private readonly plates = { ground: new Plates(), laid: new Plates() };
   private rest = { ground: false, laid: false };
+  private less = false;
   private readonly laid: Laid;
   private wood: { of: string; at: Tree[] } = { of: '', at: [] };
   private sites: { key: string; at: [number, number][] } = { key: '', at: [] };
@@ -238,7 +239,8 @@ export class Scene {
   close(): void { this.plates.ground.clear(); this.plates.laid.clear(); this.store.close(); this.laid.close(); this.sprites.close(); dismiss(); }
 
   /** Every picture thrown away and made again: the browser has lost what was on them. */
-  afresh(): void {
+  afresh(/** There was no room for them all: from now on less is kept, though it takes longer to draw. */ less = false): void {
+    if (less) this.less = this.sprites.less = true;
     kept.forEach(f => f());
     this.plates.ground.clear(); this.plates.laid.clear(); this.store.clear(); this.laid.clear(); this.sprites.close();
     this.rest = { ground: false, laid: false };
@@ -1112,7 +1114,7 @@ export class Scene {
     const { rest, plates, store, laid } = this;
     const ground = (on: CanvasRenderingContext2D | null) => store.draw(on, scale, season, L, T, R, B, moving, small);
     // A very large sharp screen has a graphics card behind it, and fitting it would only take memory.
-    const fitted = !moving && width * height * dpr * dpr < 7e6;
+    const fitted = !this.less && !moving && width * height * dpr * dpr < 7e6;
     if (fitted && rest.ground && (rest.ground = ground(null))) { plates.ground.draw(g, scale, X, Y, (...q) => store.sign(...q), (c, ...q) => store.lay(c, ...q)); world(); }
     else rest.ground = ground(g);
     drawWater(g, this.ground, L, T, R, B, t, season);
@@ -1865,7 +1867,7 @@ export class Scene {
       if (held && x + w / 2 > held[0] && x - w / 2 < held[2] && y + tall / 2 > held[1] && y - tall / 2 < held[3]) y = held[1] - tall / 2 - 6 * u;
       const top = y - tall / 2;
       g.fillStyle = 'rgba(24,19,12,.8)';
-      g.beginPath(); g.roundRect(x - w / 2, top, w, tall, 4 * u); g.fill();
+      g.beginPath(); rounded(g, x - w / 2, top, w, tall, 4 * u); g.fill();
       g.fillStyle = HOLDER[o] ?? '#8c8c80';
       g.fillRect(x - w / 2, top + 4 * u, 3 * u, tall - 8 * u);
       g.font = big; g.fillStyle = '#fffdf2'; g.fillText(m.name, x + u, top + 16 * u);

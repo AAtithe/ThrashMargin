@@ -81,5 +81,52 @@
     const all = ['horn', 'gates', 'alarmbell', 'built', 'fell', 'chapel', 'account', 'sold'];
     return t => { go(t); if (t > 3 && all.length) m.play(all.shift(), 1, 0); };
   }, volume);
+  // ---- real play: the rules run on from a save, the ear hears what the page would, and a battle is fought by its own picture.
+  const count = {};
+  const counted = m => { const real = m.play.bind(m); m.play = (k, ...a) => { const yes = real(k, ...a); if (yes) count[k] = (count[k] ?? 0) + 1; return yes; }; };
+  /** `save` played for so many seconds at `pace`, with the view about the hall, `wide` pixels of the ground across. */
+  window.renderPlay = async (save, { long = 120, pace = 1, wide = 1100, volume = 0.6, bare = false } = {}) => {
+    const [{ migrateState }, { processAction }, { listen, whence, Tidings }, { groundFor }] = await Promise.all([import('/src/sim/state.ts'), import('/src/sim/orders.ts'), import('/src/game/hearing.ts'), import('/src/game/ground.ts')]);
+    let s = migrateState(save); const G = groundFor(s.seed, s.setup.size); const [hx, hy] = G.at(s.buildings[0].node);
+    const v = { w: wide / G.w, h: (wide * 0.62) / G.h, x: (hx - wide / 2) / G.w, y: (hy - wide * 0.31) / G.h };
+    const news = new Tidings(); news.ask(s); for (const k of Object.keys(count)) delete count[k];
+    let ahead = 0;
+    return samples(long, m => {
+      counted(m); const e = new Ear(m);
+      return t => {
+        ahead += 1.2 * pace; const n = Math.floor(ahead); ahead -= n;
+        if (n) { s = processAction(s, { type: 'ADVANCE', ticks: n }); for (const x of news.ask(s)) { const w = whence(s, v, x); if (w) m.play(x.kind, w.loud, w.x, t + 0.015 + (x.after ?? 0)); } }
+        e.tick(bare ? { ...listen(s, v, t), now: [], strokes: [] } : listen(s, v, t), t + 0.012, 0.12, t);
+      };
+    }, volume).then(q => { window.count = { ...count }; return q; });
+  };
+  /** A field handed to the captains and heard from close by the player's own men. */
+  window.renderField = async (id, { long = 120, from = 0, volume = 0.6, see = 700 } = {}) => {
+    const [{ newField, copyField, fight }, { FieldPicture }, { FieldNoise }] = await Promise.all([import('/src/sim/battle.ts'), import('/src/game/field/picture.ts'), import('/src/game/field/noise.ts')]);
+    const own = ['bill', 'bow', 'bill', 'horse', 'arms'].map((arm, i) => ({ id: i + 1, name: arm, manor: i, arm, men: 40, went: 40, from: [], fed: 0, forge: 0, gate: 0 }));
+    let f = newField(id, { own, seed: 7, difficulty: 'fair', practice: 50, open: false, trust: 60, wind: 90, heart: 70, late: false }); f.handed = true;
+    const p = new FieldPicture(id); const cv = document.createElement('canvas'); cv.width = 320; cv.height = 200; const g = cv.getContext('2d', { alpha: false });
+    p.pass(f); while (f.tick < from && f.won === null) { f = copyField(f); fight(f, 5); p.pass(f); }
+    for (const k of Object.keys(count)) delete count[k];
+    const real = performance.now.bind(performance); let now = real(); performance.now = () => now;
+    let clock = f.tick; let ahead = 0;
+    try {
+      return await samples(long, m => {
+        counted(m); const e = new Ear(m); let at = 0;
+        new FieldNoise(p, { awake: true, setStill: q => m.hush(q), tell: (k, l = 1, x = 0, after = 0) => m.play(k, l, x, at + 0.015 + after), tick: (look, sec) => { const h = look(); if (h) e.tick(h, at + 0.012, 0.15, sec); }, close() {} });
+        return t => {
+          at = t;
+          for (let k = 0; k < 2; k++) {
+            now += 60; ahead += 0.6; const n = Math.floor(ahead); ahead -= n; clock = f.tick + n;
+            if (n && f.won === null) { f = copyField(f); fight(f, n); }
+            const up = f.companies.filter(c => c.men > 0 && c.state !== 'gone'); const hot = up.filter(c => c.state === 'fight'); const mine = hot.length ? hot : up.filter(c => c.party === 0);
+            const [cx, cy] = [mine.reduce((q, c) => q + c.x, 0) / Math.max(1, mine.length) / 10, mine.reduce((q, c) => q + c.y, 0) / Math.max(1, mine.length) / 10];
+            const z = 320 / (see / 4);
+            p.draw(g, f, { x: cx - 160 / z, y: cy - 100 / z, z }, 320, 200, 1, f.tick + ahead, t + k * 0.06, { chosen: [], over: null, aiming: false });
+          }
+        };
+      }, volume);
+    } finally { performance.now = real; window.count = { ...count, won: f.won, tick: f.tick }; p.close(); }
+  };
   document.title = 'ok';
 </script>

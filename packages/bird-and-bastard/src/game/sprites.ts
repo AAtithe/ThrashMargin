@@ -27,6 +27,8 @@ export class Sprites {
   rough = 0;
   /** While what is asked for is only wanted for its shadow, and may well stand out of sight. */
   aside = false;
+  /** There is hardly room for them: the least that will do. */
+  less = false;
   /** Bytes of picture held before the longest unused are let go. */
   private most = 150e6;
 
@@ -40,7 +42,7 @@ export class Sprites {
   begin(scale: number, moving = false, small = false): void {
     this.frame++;
     this.lacking = this.rough = 0;
-    this.most = small ? 34e6 : 150e6;
+    this.most = this.less ? 14e6 : small ? 34e6 : 150e6;
     for (const s of this.gone) empty(s);
     this.gone = [];
     if (!moving) this.want = Math.max(LEAST, Math.min(MOST, Math.round(scale * 250) / 250));
