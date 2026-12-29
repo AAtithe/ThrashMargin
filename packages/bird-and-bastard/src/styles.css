@@ -1417,3 +1417,18 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-words dt { font-weight: 700; }
 .bb-side .bb-note { color: var(--ink-soft); }
 .bb-words dd { margin: 0; }
+/* The button that does it is never under the fold of a phone's sheet, whichever way the phone is held. */
+@media (max-width: 900px), (max-height: 480px) { .bb-advice-acts { position: sticky; bottom: calc(-14px - var(--sb)); background: var(--well); padding: 6px 0 calc(6px + var(--sb)); margin-bottom: -6px; } }
+/* Letters at twice the size on a phone, from the browser's own settings, which an em here follows: the bar takes three lines, and everything under the thumb grows with its words. */
+.bb-when-aims { max-width: 100%; overflow: hidden; }
+@media (max-width: 18em) {
+  .bb-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'back when' 'speed speed' 'people people'; }
+  .bb-people { flex-wrap: wrap; gap: 0 12px; }
+  .bb-trade-btn { width: 5.4rem; }
+  .bb-rail .bb-pinned .bb-trade-btn { width: 4.4rem; }
+  .bb-side { bottom: calc(30px + 1.7rem + var(--sb)); max-height: 60%; }
+  .bb-chart { bottom: calc(38px + 1.7rem + var(--sb)); }
+  .bb-views { flex-wrap: wrap; justify-content: flex-end; }
+  .bb-hint, .bb-hint:has(.kit-btn--primary) { flex-wrap: wrap; }
+  .bb-words > div { grid-template-columns: 1fr; gap: 0; }
+}

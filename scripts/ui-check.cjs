@@ -235,6 +235,8 @@ function worst(list, key, fmt, n = 3) {
 }
 
 const SKIP = Symbol('skip');
+/** What must have a name in the browser's accessibility tree. */
+const NAMED = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'textbox', 'combobox', 'slider', 'spinbutton', 'tab', 'dialog', 'alertdialog', 'application', 'image', 'meter', 'progressbar']);
 // The buttons that close a game's guided tour or first-run overlay, as the tours name them
 // (components/GuidedTour.tsx in each game; Banco di Niccolò's TutorialOverlay.tsx).
 const DISMISS = /^(Skip the tour|Skip the run|Explore on my own|Skip)$/;
@@ -283,6 +285,14 @@ async function auditScreen(browser, g, screen, open, flip = false) {
         const scope = had ? had.scope : await open(p);
         if (had) await p.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
         await settle(p);
+        if (flip && theme === THEMES[0]) {
+          // As the browser tells it to a screen reader: everything that can be used, and every sheet, picture and list of its own, has a name.
+          const cdp = await c.newCDPSession(p);
+          const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+          const bare = nodes.filter(n => !n.ignored && NAMED.has(n.role?.value) && !n.name?.value?.trim());
+          ok(g.key, `${tag}: every control has a name`, bare.length === 0, bare.length ? bare.slice(0, 4).map(n => `${n.role.value} ${JSON.stringify((n.properties ?? []).slice(0, 2).map(x => x.name))}`).join('; ') : `${nodes.filter(n => !n.ignored && NAMED.has(n.role?.value)).length} named`);
+          await cdp.detach();
+        }
         if (flip) had = { c, p, scope };
         if (scope === SKIP) { console.log(`SKIP  ${g.key.padEnd(15)} ${tag}: nothing showing to measure`); await c.close(); continue; }
         const r = await p.evaluate(audit, { minTarget: MIN_TARGET, targets: viewport.width < 600, scope: scope || null });
@@ -536,7 +546,7 @@ async function checkGame(browser, g) {
       'a flag': async p => { await openState(p, sum); await press(p, 'pause'); return choose(p, /^Flag/); },
       paused: async p => { await openState(p, sum); await p.locator(T('paused')).waitFor({ timeout: 5000 }); return T('paused'); },
       manor: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); return '.bb-build'; },
-      family: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); await p.locator('.bb-build').getByRole('button', { name: /Family/ }).or(p.locator('.bb-build').getByRole('tab', { name: /Family/ })).first().click({ timeout: 5000 }); return '.bb-build'; },
+      family: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); await p.locator('.bb-build').getByRole('button', { name: /family/i }).or(p.locator('.bb-build').getByRole('tab', { name: /family/i })).first().click({ timeout: 5000 }); return '.bb-build'; },
       valley: async p => { await openState(p, story['6-mid']); await press(p, 'valley-open'); await wait(700); return '.bb-build'; },
       guard: async p => { await openState(p, story['6-mid']); await press(p, 'guard-open'); await wait(700); return '.bb-build'; },
       'the aims again': async p => { await openState(p, story['6-mid']); await p.locator(small(p) ? T('when') : T('aims-open')).click({ timeout: 8000 }); return '[role="dialog"]'; },
@@ -546,7 +556,7 @@ async function checkGame(browser, g) {
       'the years between': async p => { await openState(p, story['2-close']); await p.locator('[data-pick=plant]').click({ timeout: 8000 }); await press(p, 'turn'); await p.locator(T('chronicle')).waitFor({ timeout: 30000 }); return '[role="dialog"]'; },
       succession: async p => { await openState(p, story['3-death']); await p.locator('[role="dialog"]').waitFor({ timeout: 8000 }); return '[role="dialog"]'; },
       'an alarm': async p => { await openState(p, kept('war_alarm')); await p.locator('.bb-war').waitFor({ timeout: 8000 }); return '.bb-war'; },
-      'signed out in the middle': async p => { await openState(p, sum, { status: 401, json: { message: 'expired' } }); if (small(p)) await p.locator('[data-testid=pause]').click(); await press(p, small(p) ? 'pause' : 'save').catch(() => {}); await p.locator(T('save-trouble')).waitFor({ timeout: 20000 }); return T('save-trouble'); },
+      'signed out in the middle': async p => { await openState(p, sum, { status: 401, json: { message: 'expired' } }); await press(p, 'pause'); await wait(1500); await press(p, 'pause'); await p.locator(T('save-trouble')).waitFor({ timeout: 20000 }); return T('save-trouble'); },
       'a fault': async p => { await p.route('**/src/components/Supply.tsx*', r => r.fulfill({ contentType: 'text/javascript', body: 'export function SupplyStrip() { throw new Error("made to fall over, to see what is shown"); }' })); await serveApi(p, { saves, state: sum }); await p.goto(`${base}/game/${sum.id}`); await p.locator(T('fault')).waitFor({ timeout: 20000 }); },
     };
     for (const [name, open] of Object.entries(screens)) await auditScreen(browser, g, name, open, true);

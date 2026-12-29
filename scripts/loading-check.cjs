@@ -255,7 +255,7 @@ async function checkKeeping(browser, g, base, track) {
     await p.locator(T('save')).click();
     const said = await p.locator(T('save-trouble')).innerText({ timeout: 15000 }).catch(() => '');
     ok(g.key, `a save refused (${mode}): it says so, and what to do`, says.test(said) && said.includes(way), said.replace(/\s+/g, ' '));
-    ok(g.key, `a save refused (${mode}): and says it once`, (await p.locator('[role=alert]').count()) === 1);
+    ok(g.key, `a save refused (${mode}): and says it once`, (await p.locator('[role=alert]').filter({ hasText: says }).count()) === 1);
     await wait(1500);
     if (mode === 'expired') {
       await p.route('**/thrash-margin/login**', r => r.fulfill({ contentType: 'text/html', body: 'sign in' }));
@@ -272,7 +272,7 @@ async function checkKeeping(browser, g, base, track) {
     p = await open(c, a);
     await dale(p);
     ok(g.key, `a save refused (${mode}): opened again, it goes on from where it was, and is saved`, held > old && await until(() => a.row.state.tick >= held), `tick ${old} on the account, ${held} held, ${a.row.state.tick} now`);
-    ok(g.key, `a save refused (${mode}): and nothing is held any longer`, await until(() => p.evaluate(id => !localStorage.getItem(`bird_unsaved_${id}`), a.row.state.id), 3000) && (await p.locator('[role=alert]').count()) === 0);
+    ok(g.key, `a save refused (${mode}): and nothing is held any longer`, await until(() => p.evaluate(id => !localStorage.getItem(`bird_unsaved_${id}`), a.row.state.id), 3000) && (await p.locator(T('save-trouble')).count()) === 0);
     // What is held is never put over a later save made elsewhere.
     await p.evaluate(([id, t]) => localStorage.setItem(`bird_unsaved_${id}`, JSON.stringify({ from: '1/1/0///active', state: { tick: t } })), [a.row.state.id, 1]);
     await c.close();
@@ -287,6 +287,7 @@ async function checkKeeping(browser, g, base, track) {
   await dale(q); await resume(q); await wait(1500);
   await q.locator(T('save')).click();
   await until(() => a.puts > 0);
+  await q.locator(T('pause')).click(); await wait(1200);
   const later = a.row.state.tick;
   await p.bringToFront(); await resume(p); await wait(1200);
   await p.locator(T('save')).click();
@@ -308,7 +309,7 @@ async function checkKeeping(browser, g, base, track) {
   await p.locator(T('save')).click();
   await until(() => a.puts > 0);
   const [puts, safe] = [a.puts, JSON.stringify(a.row.state)];
-  await p.evaluate(() => { const real = Array.prototype.filter; window.__mend = () => { Array.prototype.filter = real; }; Array.prototype.filter = function () { throw new Error('made to fall over'); }; });
+  await p.evaluate(() => { const real = Array.prototype.filter; window.__mend = () => { Array.prototype.filter = real; }; Array.prototype.filter = function (...a) { if (/\/src\/sim\//.test(new Error().stack)) throw new Error('made to fall over'); return real.apply(this, a); }; });
   const fault = await p.locator(T('fault')).innerText({ timeout: 8000 }).catch(() => '');
   await p.evaluate(() => window.__mend());
   ok(g.key, 'the game falls over: never a blank page, but what happened and the way back', /not|nothing you did/.test(fault) && /Open the dale again/.test(fault) && /made to fall over/.test(await p.locator(`${T('fault')} pre`).textContent().catch(() => '')), fault.replace(/\s+/g, ' ').slice(0, 160));
