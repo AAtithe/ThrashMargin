@@ -63,14 +63,12 @@ export function reach(s: GameState): Reach {
 
 /** What the dale goes without for so many men gone from the call until they are home: hands who have nothing to do this month in any case, hands who leave work, and the loads that go unmade for it. */
 export interface Missed { idle: number; hands: number; loads: number }
-/** The levy's own reckoning is of what a hand gets through who never waits for stuff. In a dale left to itself so many in a hundred of those loads are really made (measured, scripts/drive-bosworth.ts). */
-const BUSY = 75;
 export function missedFor(s: GameState): (n: number) => Missed {
   const by = new Map<number, Missed>();
   return n => {
     if (!by.has(n)) {
       const f = n > 0 ? levyForecast(s, { bill: n, bow: 0, horse: 0 }, null) : null;
-      by.set(n, f ? { idle: f.free, hands: n - f.free, loads: Math.round((f.season.reduce((k, x) => k + x[1], 0) * AWAY * BUSY) / (SEASON * 100)) } : { idle: 0, hands: 0, loads: 0 });
+      by.set(n, f ? { idle: f.free, hands: n - f.free, loads: Math.round((f.season.reduce((k, x) => k + x[1], 0) * AWAY) / SEASON) } : { idle: 0, hands: 0, loads: 0 });
     }
     return by.get(n)!;
   };

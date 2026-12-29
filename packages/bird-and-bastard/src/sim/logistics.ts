@@ -352,9 +352,9 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   };
   for (const f of s.flags) for (const l of f.goods) ahead(f.id, l);
   for (const r of s.roads) for (const l of [r.c?.load, r.c?.second]) if (l) ahead(r.c!.to === 0 ? r.a : r.b, l);
-  // In the story whoever comes free goes to the path that has had the least carrying done on it since the last season began, and so to one that has had none. Asked always from the
-  // oldest, a new path never got a carrier in a dale where every hand is busy, and a cottage stood three years for want of one board lying at the end of it.
-  const asked = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id)).sort((p, q) => p.w0 + p.w1 - q.w0 - q.w1 || p.id - q.id) : s.roads;
+  // In the story a path nobody has carried on since the last season began is called before those that have been served. Asked always from the oldest, a new path never got a carrier
+  // in a dale where every hand is busy, and a cottage stood three years for want of one board lying at the end of it.
+  const asked = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id)).sort((p, q) => Number(p.w0 + p.w1 > 0) - Number(q.w0 + q.w1 > 0)) : s.roads;
   for (const r of asked) if (free > 0 && called.has(r.id)) {
     // He comes by whichever end is nearer the store.
     const home = nearestStore(s, net, r.a, stores);
