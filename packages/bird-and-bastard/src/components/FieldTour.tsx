@@ -60,7 +60,7 @@ export const FIELD_STEPS: Step[] = [
     id: 'bows', title: 'And the bowmen', moot: n => !bowsOf(n.f), spot: n => (only(n, bowsOf(n.f)!) ? spotFor(n.f, true) : null),
     target: n => (only(n, bowsOf(n.f)!) ? SPOT : card(bowsOf(n.f)!)),
     done: (n, a) => { const b = bowsOf(a.f); return !!b && orderOf(n, b.id) !== orderOf(a, b.id); },
-    body: n => <p>{only(n, bowsOf(n.f)!) ? 'Tap the ground just in front of the others. They shoot of themselves at whoever comes within reach.' : `Choose ${bowsOf(n.f)!.name}.`} Send them back behind the rest before anybody closes with them.</p>,
+    body: n => <p>{only(n, bowsOf(n.f)!) ? 'Tap the ground just in front of the others. They shoot of themselves at whoever comes near.' : `Choose ${bowsOf(n.f)!.name}.`} Send them back behind the rest before anybody closes with them.</p>,
   },
   {
     id: 'run', title: 'Let time run, and stop it', target: n => (n.run ? '[data-testid="field-stop"]' : '[data-testid="field-normal"]'), done: (n, a) => !n.run && n.f.tick > a.f.tick,
