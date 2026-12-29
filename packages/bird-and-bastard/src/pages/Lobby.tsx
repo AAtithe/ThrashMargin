@@ -40,7 +40,7 @@ export const TITLE = 'Rise of The Bird and The Bastard';
 
 export default function Lobby() {
   const navigate = useNavigate();
-  const { saves, savesLoaded, error, createGame, deleteGame } = useDales();
+  const { saves, savesLoaded, lost, again, error, createGame, deleteGame } = useDales();
   const user = getStoredUser();
   const [preset, setPreset] = useState<Card>('saga');
   const [setup, setSetup] = useState<Setup>(PRESETS.saga.setup);
@@ -173,7 +173,12 @@ export default function Lobby() {
           </section>
           <section aria-labelledby="your-dales" data-testid="saves">
             <h2 id="your-dales">Your dales</h2>
-            {!savesLoaded ? <LoadingRows /> : saves.length === 0 ? (
+            {!savesLoaded ? <LoadingRows /> : lost && saves.length === 0 ? (
+              <div role="alert" data-testid="list-lost">
+                <p>Your dales could not be fetched just now. They are safe on your account. Check your connection, and try again.</p>
+                <Button onClick={again}>Try again</Button>
+              </div>
+            ) : saves.length === 0 ? (
               <p style={{ color: 'var(--ui-text-soft)' }}>None yet. A dale is kept on your account as you play, so you can stop at any moment and go on from there, on another device too. Times here are at Normal speed. The clock can be run at twice and four times that, and stopped whenever you like.</p>
             ) : (
               <ul className="bb-saves">

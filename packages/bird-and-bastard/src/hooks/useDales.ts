@@ -19,6 +19,9 @@ export const ENDPOINT = `${API}/api/play/bird-and-bastard`;
 export interface Dales {
   saves: SaveMeta[];
   savesLoaded: boolean;
+  /** The list would not come: whoever has dales is not to be told that he has none. And how to ask for it again. */
+  lost: boolean;
+  again: () => void;
   error: string | null;
   createGame: (name: string, setup: Setup, seed?: string, /** Bosworth by itself: the house of 1484, and not a dale of 1345. */ eve?: boolean) => Promise<string | null>;
   deleteGame: (gameId: string) => void | Promise<void>;
@@ -30,6 +33,7 @@ const RULES_LOST = 'The game could not be fetched, so nothing was begun. Check y
 function useAccount(on: boolean): Dales {
   const [saves, setSaves] = useState<SaveMeta[]>([]);
   const [savesLoaded, setSavesLoaded] = useState(false);
+  const [lost, setLost] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSaves = useCallback(async () => {
@@ -39,11 +43,12 @@ function useAccount(on: boolean): Dales {
         setError(SESSION_EXPIRED);
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) { setLost(true); return; }
       const data = await res.json();
       setSaves(data.saves ?? []);
+      setLost(false);
     } catch {
-      /* non-fatal: the lobby shows what it already has */
+      setLost(true);
     } finally {
       setSavesLoaded(true);
     }
@@ -94,14 +99,16 @@ function useAccount(on: boolean): Dales {
 
   const deleteGame = useCallback(async (gameId: string) => {
     try {
-      await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}`, { method: 'DELETE', headers: authHeaders() });
+      const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}`, { method: 'DELETE', headers: authHeaders() });
+      if (!res.ok) throw new Error();
       setSaves(prev => prev.filter(s => s.id !== gameId));
+      setError(null);
     } catch {
-      /* ignore */
+      setError('That dale could not be deleted just now. Check your connection, and try again.');
     }
   }, []);
 
-  return { saves, savesLoaded, error, createGame, deleteGame };
+  return { saves, savesLoaded, lost, again: () => { setSavesLoaded(false); void fetchSaves(); }, error, createGame, deleteGame };
 }
 
 /** In this browser's own storage, used only when the stored user has no server token (useGameLocal.ts). */
@@ -135,7 +142,7 @@ function useBrowser(): Dales {
     setSaves(readIndex());
   }, []);
 
-  return { saves, savesLoaded: true, error, createGame, deleteGame };
+  return { saves, savesLoaded: true, lost: false, again: () => setSaves(readIndex()), error, createGame, deleteGame };
 }
 
 export function useDales(): Dales {

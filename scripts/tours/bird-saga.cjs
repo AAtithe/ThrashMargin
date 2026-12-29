@@ -310,7 +310,9 @@ async function runOne(browser, run) {
     await page.locator(T('dale')).waitFor({ timeout: 30000 });
     await wait(1200);
     await expect('opening', ['opening-close']);
-    if (await page.locator('.bb-note summary').count()) { await page.click('.bb-note summary'); await wait(150); await shot('note'); }
+    // Its folds, opened both: the old words, and what is recorded.
+    const folds = page.locator(`${T('opening')} .bb-note summary`);
+    for (let i = 0; i < (await folds.count()); i++) { await folds.nth(i).click(); await wait(150); await shot(`note-${i}`); }
     await page.click(T('opening-close'));
     await gone('opening');
     if (!(await page.locator('[data-tour-step="welcome"]').waitFor({ timeout: 4000 }).then(() => true, () => false))) await fail('the guided start did not follow the opening');
@@ -428,7 +430,8 @@ async function runOne(browser, run) {
     await wait(150);
     await shot('heads');
     await page.click(T('valley-open'));
-    if (!(await page.locator(T('land-later-list')).count())) await fail('nothing says when the land beside yours opens');
+    // The panel is fetched when it is first asked for (components/parts.tsx).
+    if (!(await page.locator(T('land-later-list')).waitFor({ timeout: 15000 }).then(() => true, () => false))) await fail('nothing says when the land beside yours opens');
     else { await page.locator(T('land-later-list')).scrollIntoViewIfNeeded(); await wait(150); await shot('land'); }
     const wide = () => page.evaluate(() => { const p = document.querySelector('.bb-build'); return p ? p.scrollWidth - p.clientWidth : 0; });
     if (await wide() > 1) await fail('the valley panel scrolls sideways');

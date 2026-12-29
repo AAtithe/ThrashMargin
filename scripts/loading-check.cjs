@@ -244,6 +244,16 @@ async function checkKeeping(browser, g, base, track) {
   ok(g.key, 'and opened there it has its own name', (await p.locator('.bb-bar h1').innerText()) === name);
   await c.close();
 
+  // The list itself will not come: nobody with a dale is told he has none.
+  a.mode = 'offline';
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a, '/');
+  const lost = await p.locator(T('list-lost')).innerText({ timeout: 15000 }).catch(() => '');
+  a.mode = 'well';
+  await p.locator(T('list-lost')).getByRole('button', { name: 'Try again' }).click({ timeout: 5000 }).catch(() => {});
+  ok(g.key, 'the list will not come: it says so, and Try again brings it', /could not be fetched/.test(lost) && (await p.locator('.bb-saves li').waitFor({ timeout: 8000 }).then(() => true, () => false)), lost.replace(/\s+/g, ' '));
+  await c.close();
+
   // A save that will not go through, the page shut on it, and the dale opened again when all is well.
   for (const [mode, says, way] of [['offline', /could not be saved .* just now/, 'Try now'], ['expired', /sign-in has expired/, 'Sign in again'], ['full', /no room left/, 'Your dales']]) {
     a = account(read('s_sum'));
