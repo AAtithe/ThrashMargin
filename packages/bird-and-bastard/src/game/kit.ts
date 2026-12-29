@@ -108,6 +108,13 @@ export interface HouseShape {
   dormer?: number[];
   look?: Look;
 }
+/** A box with round corners, added to the path: the browser's own where it has one. */
+export function rounded(g: Ctx, x: number, y: number, w: number, h: number, r: number): void {
+  if (typeof g.roundRect === 'function') { g.roundRect(x, y, w, h, r); return; }
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
 /** The corners of a thing turned by `a` about its middle: along it, across it and up. */
 export function frame(x: number, y: number, a: number): (u: number, v: number, z: number) => P3 {
   const c = Math.cos(a);

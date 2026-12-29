@@ -1,6 +1,7 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Scene, type Overlay, type Picked } from '../game/scene';
 import { Ease } from '../game/ease';
+import { Trouble } from '../game/memory';
 import type { GameState } from '../sim/types';
 
 export interface DaleHandle {
@@ -218,11 +219,14 @@ const Dale = forwardRef<DaleHandle, {
     },
   }));
 
+  const [tries, setTries] = useState(0);
   const lastHover = useRef<number | null>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   useEffect(() => {
     const c = canvas.current!;
-    const g = c.getContext('2d')!;
+    const g = c.getContext('2d');
+    // No room for one canvas more: the dale goes on, and its picture is tried again in a while.
+    if (!g) { const t = window.setTimeout(() => setTries(n => n + 1), 2000); return () => window.clearTimeout(t); }
     const s = new Scene(live.current.state.seed, live.current.state.setup.size);
     scene.current = s;
     if (import.meta.env.DEV) (window as unknown as { __dale?: Scene }).__dale = s;
@@ -237,6 +241,7 @@ const Dale = forwardRef<DaleHandle, {
     let seconds = 7;
     let last = performance.now();
     const ease = new Ease();
+    const trouble = new Trouble(() => s.afresh(true));
     if (import.meta.env.DEV) (window as unknown as { __ease?: Ease }).__ease = ease;
     /** Milliseconds the last frame was in the drawing. */
     let work = 0;
@@ -290,9 +295,11 @@ const Dale = forwardRef<DaleHandle, {
       // The game goes on whatever becomes of its picture.
       try {
         s.draw(g, l.state, cam.current, w, h, dpr, l.clock(), seconds, l.overlay, grow.current !== null || fingers.current.size > 1, ease.plain);
+        trouble.drew();
       } catch (e) {
         if (faults++ < 3) console.error(e);
         g.reset?.();
+        trouble.failed(now);
       }
       work = performance.now() - began;
       if (whole !== 'full' && s.whole !== 'none') {
@@ -328,7 +335,7 @@ const Dale = forwardRef<DaleHandle, {
     };
     // One scene for one dale: the ground never changes within a game.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.id]);
+  }, [state.id, tries]);
 
   const at = (e: React.PointerEvent) => {
     const r = canvas.current!.getBoundingClientRect();

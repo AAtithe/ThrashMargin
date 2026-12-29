@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
 import { SAVE_TROUBLE } from '../hooks/useGameCloud';
+import { useDale, useNavigate } from '../hooks/route';
 import { SESSION_EXPIRED } from '../hooks/useDales';
 import { SPOILT } from '../hooks/useGameLocal';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
@@ -33,6 +33,7 @@ import { manorsOf } from '../sim/land';
 import { dales } from '../sim/realm';
 import { money } from '../sim/money';
 import type { Overlay, Picked, View } from '../game/scene';
+import { keepPictures } from '../game/memory';
 import { landOf } from '../sim/growth';
 import { siteProblem } from '../sim/build';
 import { findRoad, network, occupied } from '../sim/route';
@@ -49,7 +50,7 @@ const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Fa
 const AHEAD = 12_000;
 
 export default function GameScreen() {
-  const { id } = useParams<{ id: string }>();
+  const id = useDale();
   const navigate = useNavigate();
   const user = getStoredUser();
   const allowed = !!user && hasGameAccess(user, 'bird_bastard');
@@ -425,6 +426,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const lost = saveError === SAVE_TROUBLE.conflict || saveError === SAVE_TROUBLE.missing;
   useEffect(() => { if (lost) setPaused(true); }, [lost]);
 
+  useEffect(keepPictures, []);
   // The dale is kept when the clock is stopped, and the clock is stopped when nobody is looking.
   const keeping = useRef(save);
   keeping.current = save;

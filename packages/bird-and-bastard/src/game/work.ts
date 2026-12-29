@@ -54,7 +54,7 @@ let bare: { key: string; c: Pad } | null = null;
 
 /** What this browser lets a worker do: an old one has no canvas off the page, and can only reckon out the colours of the ground. */
 export function can(): 'all' | 'ground' | 'none' {
-  try { const c = pad(2, 2); const g = c.getContext('2d'); if (g && 'reset' in g && typeof createImageBitmap === 'function') return 'all'; } catch { /* no canvas */ }
+  try { const c = pad(2, 2); const g = c.getContext('2d'); if (g && typeof createImageBitmap === 'function') return 'all'; } catch { /* no canvas */ }
   return typeof createImageBitmap === 'function' ? 'ground' : 'none';
 }
 const inWorker = typeof document === 'undefined';
@@ -67,7 +67,11 @@ const lent: Lend = (w, h, use) => {
   if (!inWorker) return pad(w, h);
   let s = scratch[use];
   if (!s || s.c.width < w || s.c.height < h) scratch[use] = s = { c: pad(Math.max(SIDE, w, s?.c.width ?? 0), Math.max(SIDE, h, s?.c.height ?? 0)), w, h };
-  else (s.c.getContext('2d') as CanvasRenderingContext2D).reset();
+  else {
+    // Where a canvas cannot be told to begin again, giving it its own width does the same.
+    const g = s.c.getContext('2d') as CanvasRenderingContext2D;
+    if (typeof g.reset === 'function') g.reset(); else s.c.width = s.c.width;
+  }
   s.w = w;
   s.h = h;
   return s.c;

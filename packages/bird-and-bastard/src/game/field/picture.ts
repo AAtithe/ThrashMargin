@@ -58,11 +58,13 @@ const FAR = 0.62;
 const NEARER = 1.05;
 /** Milliseconds such a picture lasts while they move. Those who stand keep theirs until something changes. */
 const LASTS = 62;
-interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number; /** Where it was last laid, and whether it is a new picture since. */ lx: number; ly: number; fresh: boolean }
+interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number; /** Where it was last laid, and whether it is a new picture since. */ lx: number; ly: number; fresh: boolean; /** Which pieces of the picture, and of the shadow, have anything on them: across and down, two and two. */ spots: Set<number>; dim: Set<number> }
 /** Points along a side of a square of the canvas that is either drawn afresh or let lie. */
 const PATCH = 64;
 /** Points along a side of a square of the shadow layer. A whole number of the screen's at every size, so that no join shows. */
-const BIT = 68;
+const BIT = 34;
+/** The same of the pieces a company's own picture and its shadow are reckoned in: only where there is a man, or the shadow of one, is anything laid. */
+const SPOT = 32;
 
 export class FieldPicture {
   /** The size of the ground, in paces. */
@@ -105,12 +107,13 @@ export class FieldPicture {
     this.figures = new Figures(this.hands, this.land.season);
     if (phone()) this.figures.most = 48e6;
     this.still = new Still(this.land, this.hands, this.figures);
+    this.still.misty = true;
     this.ranks = new Ranks(this.land);
     this.air = new Air(this.land, this.still);
   }
   close(): void { for (const c of this.crowds.values()) c.body.width = c.shade.width = 0; this.crowds.clear(); this.still.close(); this.sprites.close(); this.figures.clear(); this.tags.clear(); this.hands.close(); this.shadow.width = this.shadow.height = 0; }
   /** Every picture thrown away and made again: the browser has lost what was on them. */
-  afresh(): void { this.crowds.clear(); kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
+  afresh(/** There was no room for them all: less is kept from now on. */ less = false): void { if (less) { this.still.less = this.sprites.less = true; this.figures.most = Math.min(this.figures.most, 20e6); } this.crowds.clear(); kept.forEach(f => f()); this.still.afresh(); this.sprites.close(); this.figures.clear(); this.tags.clear(); }
   /** Nothing of the ground or the men is wanting. */
   get whole(): boolean { return this.still.lacking + this.figures.lacking + this.sprites.lacking === 0; }
   /** And nothing is still to be made finer. */
@@ -239,7 +242,10 @@ export class FieldPicture {
         const [x, y] = [Math.round(whole.bx + (b.x - whole.x) * scale - X), Math.round(whole.by + (b.y - whole.y) * scale - Y)];
         const [u, v] = [Math.round(whole.sx + (b.x - whole.x) * q + ox) / part, Math.round(whole.sy + (b.y - whole.y) * q + oy) / part];
         o.x = Math.min(x, u); o.y = Math.min(y, v); o.w = Math.max(x + whole.body.width, u + whole.shade.width / part) - o.x; o.h = Math.max(y + whole.body.height, v + whole.shade.height / part) - o.y;
-        if (whole.fresh || whole.lx !== x || whole.ly !== y) touch(o.x - 4 * dpr, o.y - 4 * dpr, o.w + 8 * dpr, o.h + 8 * dpr);
+        if (whole.fresh || whole.lx !== x || whole.ly !== y) {
+          for (const k of whole.spots) touch(x + (k & 1023) * SPOT - 3, y + (k >> 10) * SPOT - 3, SPOT + 6, SPOT + 6);
+          for (const k of whole.dim) touch(u + ((k & 1023) * SPOT) / part - 3, v + ((k >> 10) * SPOT) / part - 3, SPOT / part + 6, SPOT / part + 6);
+        }
         whole.fresh = false; whole.lx = x; whole.ly = y;
       }
       else for (let i = 0; i < b.men.length; i++) { const m = b.men[i]; if (!seen(m.x, m.py, 45)) continue;
@@ -344,7 +350,7 @@ export class FieldPicture {
         const c = this.crowds.get(o.b!.id)!;
         const [x, y] = [Math.round(c.sx + (o.b!.x - c.x) * q + ox), Math.round(c.sy + (o.b!.y - c.y) * q + oy)];
         s.drawImage(c.shade, x, y);
-        shaded(x, y, c.shade.width, c.shade.height);
+        for (const k of c.dim) shaded(x + (k & 1023) * SPOT, y + (k >> 10) * SPOT, SPOT, SPOT);
         continue;
       }
       s.setTransform(q, 0, 0, q, ox, oy);
@@ -482,7 +488,7 @@ export class FieldPicture {
     if (c && c.key === key && (!stir || now - c.at < (this.plain ? LASTS * 1.8 : LASTS))) return c;
     const pages: Page[] = [];
     for (const m of b.men) { const p = this.figures.get(b.kit, m.act, m.face, res); if (!p || p.res !== res) return c && c.key.startsWith(`${res}/`) ? c : null; pages.push(p); }
-    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame, lx: 0, ly: 0, fresh: true }));
+    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame, lx: 0, ly: 0, fresh: true, spots: new Set(), dim: new Set() }));
     const r = pages[0].room;
     const [l, t, e, k] = [b.box[0], b.box[1], b.box[2], b.box[3]];
     c.bx = Math.floor((l - r.half * big) * scale) - 2; c.by = Math.floor((t - r.up * big) * scale) - 2;
@@ -490,15 +496,22 @@ export class FieldPicture {
     const size = (o: HTMLCanvasElement, w: number, h: number) => { if (o.width < w || o.height < h || o.width > w * 2 + 40) { o.width = w; o.height = h; } else o.getContext('2d')!.clearRect(0, 0, o.width, o.height); return o.getContext('2d')!; };
     const g = size(c.body, Math.ceil((e + r.half * big) * scale) - c.bx + 4, Math.ceil((k + r.low * big + 6) * scale) - c.by + 4);
     const s = size(c.shade, Math.ceil((e + r.right * big) * q) - c.sx + 4, Math.ceil((k + r.foot * big + 6) * q) - c.sy + 4);
+    c.spots.clear(); c.dim.clear();
+    const mark = (on: Set<number>, x: number, y: number, w: number, h: number) => { for (let j = Math.max(0, Math.floor(y / SPOT)); j * SPOT < y + h; j++) for (let i = Math.max(0, Math.floor(x / SPOT)); i * SPOT < x + w; i++) on.add(j * 1024 + i); };
     const order = b.men.map((_, i) => i).sort((i, j) => b.men[i].y - b.men[j].y);
     for (const i of order) {
       const m = b.men[i];
       const p = pages[i];
       const at = Math.min(m.frame, p.frames - 1);
       const row = m.id % FACES;
-      s.drawImage(p.shade, at * p.sw, row * p.sh, p.sw, p.sh, Math.round((m.x - r.left * big) * q) - c.sx, Math.round((m.py + m.deep * 0.4 - r.top * big) * q) - c.sy, p.sw, p.sh);
+      const [sx, sy] = [Math.round((m.x - r.left * big) * q) - c.sx, Math.round((m.py + m.deep * 0.4 - r.top * big) * q) - c.sy];
+      s.drawImage(p.shade, at * p.sw, row * p.sh, p.sw, p.sh, sx, sy, p.sw, p.sh);
+      const z = (row * p.frames + at) * 4;
+      mark(c.dim, sx + p.shade4[z], sy + p.shade4[z + 1], p.shade4[z + 2] - p.shade4[z], p.shade4[z + 3] - p.shade4[z + 1]);
       const tall = m.deep > 0.3 ? Math.min(p.h, Math.ceil((r.up - m.deep + 1.2) * p.res)) : p.h;
-      g.drawImage(p.body, at * p.w, row * p.h, p.w, tall, Math.round(m.x * scale) - Math.round(r.half * p.res) - c.bx, Math.round((m.py + m.deep) * scale) - Math.round(r.up * p.res) - c.by, p.w, tall);
+      const [x, y] = [Math.round(m.x * scale) - Math.round(r.half * p.res) - c.bx, Math.round((m.py + m.deep) * scale) - Math.round(r.up * p.res) - c.by];
+      g.drawImage(p.body, at * p.w, row * p.h, p.w, tall, x, y, p.w, tall);
+      mark(c.spots, x + p.body4[z], y + p.body4[z + 1], p.body4[z + 2] - p.body4[z], p.body4[z + 3] - p.body4[z + 1]);
     }
     c.fresh = true;
     c.key = key; c.at = now + (b.id % 5) * 3; c.x = b.x; c.y = b.y;

@@ -2,8 +2,9 @@
  * The field: one canvas, redrawn every frame from the latest state, as the dale's map is (Dale.tsx). Drag, the wheel or two
  * fingers move it; a tap chooses or orders; with the keyboard the arrow keys move a mark and Enter taps what is under it.
  */
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Ease } from '../game/ease';
+import { Trouble } from '../game/memory';
 import { FieldNoise } from '../game/field/noise';
 import { FieldPicture, type FieldShown } from '../game/field/picture';
 import { CELL, FIELDS } from '../sim/fields';
@@ -49,6 +50,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
   /** What the mark or the pointer is over. */
   onHover: (hit: Company | null) => void;
 }>(function FieldMap({ field, shown, lead, marker, clock, still, covered, onTap, onHover }, handle) {
+  const [tries, setTries] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cross = useRef<HTMLDivElement>(null);
   const spot = useRef<HTMLDivElement>(null);
@@ -155,9 +157,12 @@ const FieldMap = forwardRef<FieldMapHandle, {
 
   useEffect(() => {
     const c = canvas.current!;
-    const g = c.getContext('2d', { alpha: false })!;
+    const g = c.getContext('2d', { alpha: false });
+    // No room for one canvas more: the battle goes on, and its picture is tried again in a while.
+    if (!g) { const t = window.setTimeout(() => setTries(n => n + 1), 2000); return () => window.clearTimeout(t); }
     const p = new FieldPicture(live.current.field.id);
     const ease = new Ease();
+    const trouble = new Trouble(() => p.afresh(true));
     let work = 0;
     let from = -1;
     picture.current = p;
@@ -212,9 +217,11 @@ const FieldMap = forwardRef<FieldMapHandle, {
         if (from >= 0 && l.field.tick - from > 60) p.pass(l.field);
         from = l.field.tick;
         p.draw(g, l.field, cam.current, w, h, dpr, l.clock(), seconds, { ...l.shown, lead: at ? l.lead(byKey ? marked() : ground(...at), hit) : undefined, covered: l.covered() });
+        trouble.drew();
       } catch (e) {
         if (faults++ < 3) console.error(e);
         g.reset?.();
+        trouble.failed(now);
       }
       work = performance.now() - began;
     };
@@ -226,7 +233,7 @@ const FieldMap = forwardRef<FieldMapHandle, {
     if (import.meta.env.DEV) (window as unknown as { __field?: unknown }).__field = { at: (x: number, y: number) => { const q = p.shows(x, y); return [(q.x / 10 - cam.current.x) * cam.current.z, (q.y / 10 - cam.current.y) * cam.current.z]; }, hit: (px: number, py: number) => hitAt(px, py, 20)?.id ?? null, mark: () => marked(), picture: p };
     return () => { cancelAnimationFrame(raf); c.removeEventListener('wheel', wheel); c.removeEventListener('contextrestored', restored); noise.close(); p.close(); picture.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [field.id]);
+  }, [field.id, tries]);
 
   const local = (e: { clientX: number; clientY: number }): [number, number] => { const r = canvas.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const down = (e: React.PointerEvent) => {
