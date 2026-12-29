@@ -205,7 +205,7 @@ This one begins in the Lake District in 1345, with six households, a ford and a 
 
 Nothing in it moves unless somebody carries it. You lay the paths, and every log, sack and loaf goes along them on somebody's back, or later a pony's. When the bread runs short there is a reason, and the game will tell you what it is. There is also an account to make up every Michaelmas, which will surprise nobody who knows what I do for a living.
 
-There are eight chapters. The first takes about twenty-five minutes and teaches you the game as you play it, and all eight come to about four hours. It saves as you go, so you can stop at any point. If you would rather not have a story, there are dales with no end to them, and the plainest has no plague in it either.
+There are eight chapters. The first takes about half an hour and teaches you the game as you play it, and all eight come to between three and five hours. It saves as you go, so you can stop at any point. If you would rather not have a story, there are dales with no end to them, and the plainest has no plague in it either.
 
 Some of the history is on record and some of it is made up. Each chapter has a note saying which is which. The title comes from an old story about a baby and an eagle's nest, and I will leave the game to tell you that one.
 
