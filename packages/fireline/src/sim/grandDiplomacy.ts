@@ -122,7 +122,8 @@ export function startDiplomacy(s: GameState): void {
 // ---------------------------------------------------------------------------------------------
 // Changing stance (on a cloned state)
 
-function setPair(s: GameState, a: Owner, b: Owner, stance: 'w' | TreatyKind, ends: number): void {
+/** The pair's stance and its end, both ways (exported for the ransom's ceasefire, ransom.ts). */
+export function setPair(s: GameState, a: Owner, b: Owner, stance: 'w' | TreatyKind, ends: number): void {
   const g = s.grand!;
   const chars = g.stance!.split('');
   chars[idx(a, b)] = stance;
@@ -166,7 +167,7 @@ export function friendlyFire(s: GameState, by: Owner, victim: Owner): void {
 }
 // heroes:E6 end.
 
-function shiftTrust(s: GameState, a: Owner, b: Owner, by: number): void {
+export function shiftTrust(s: GameState, a: Owner, b: Owner, by: number): void {
   const t = s.grand!.trust!.slice();
   t[idx(a, b)] = Math.max(0, Math.min(100, t[idx(a, b)] + by));
   s.grand = { ...s.grand!, trust: t };
@@ -642,7 +643,7 @@ export function migrateDiplomacy(s: GameState): void {
 
 /** An unsound table: everyone back at war, trust at its start (a save is never trusted blind). */
 function dropDiplomacy(s: GameState, want: boolean): void {
-  const { stance: _a, ends: _b, trust: _c, cool: _d, temper: _e, offers: _f, met: _g, turned: _h, ...rest } = s.grand!;
+  const { stance: _a, ends: _b, trust: _c, cool: _d, temper: _e, offers: _f, met: _g, turned: _h, ransoms: _i, ...rest } = s.grand!;
   s.grand = rest;
   if (want) startDiplomacy(s);
 }

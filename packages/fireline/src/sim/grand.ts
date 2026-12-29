@@ -448,7 +448,7 @@ export function migrateGrand(raw: unknown, s: GameState): GameState['grand'] | n
       : null;
   // The diplomacy fields are copied as they are and checked by migrateDiplomacy (grandDiplomacy.ts).
   const out: NonNullable<GameState['grand']> = { dominion };
-  for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes', 'met', 'builds', 'turned'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
+  for (const k of ['stance', 'ends', 'trust', 'cool', 'temper', 'offers', 'routes', 'met', 'builds', 'turned', 'ransoms'] as const) if (r[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(r[k]));
   // heroes:D5. Renown: kept only when sound, and only with field Generals (renown.ts).
   if (r.renown !== undefined) {
     const renown = migrateRenown(r.renown, s);

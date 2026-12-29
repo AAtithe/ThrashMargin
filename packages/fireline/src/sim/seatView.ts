@@ -112,6 +112,8 @@ export function seatView(s: GameState, seat: number): GameState {
   if (s.reveals) v.reveals = tuples(s.reveals, 4);
   // Prisoners (prisoners.ts): whose man and who holds him, swapped with the sides.
   if (s.prisoners) v.prisoners = s.prisoners.map(p => ({ ...p, of: sw(p.of), by: sw(p.by) }));
+  // heroes:ransom. Ransom offers over them: who offers and who answers, swapped.
+  if (s.grand?.ransoms) v.grand = { ...s.grand, ransoms: s.grand.ransoms.map(r => ({ ...r, from: sw(r.from), to: sw(r.to) })) };
   // The Commando's remote charges (commandos.ts): the planting side swapped.
   if (s.charges) v.charges = s.charges.map(c => ({ ...c, side: sw(c.side) }));
   // heroes:E3. The Engineer's rigs (engineers.ts): the rigging side swapped.

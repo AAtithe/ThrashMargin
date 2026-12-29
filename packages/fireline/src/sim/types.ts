@@ -444,6 +444,8 @@ export interface GrandState {
    * first turned.
    */
   turned?: number[];
+  /** heroes:ransom. Ransom offers standing for the player's answer (ransom.ts). Absent while none stands. */
+  ransoms?: RansomOffer[];
   // ---- Trade (G3, grandTrade.ts): absent without setup.grand.trade ----------------------------
   routes?: TradeRoute[];
   // ---- Construction by workers (construction.ts): absent without setup.grand.construction -------
@@ -473,6 +475,22 @@ export interface TradeRoute {
 
 export type GrandTemper = 'expansionist' | 'mercantile' | 'defensive';
 export type TreatyKind = 'c' | 'p' | 'a';
+/**
+ * heroes:ransom (ransom.ts). A standing offer over prisoner `prisoner` (an id in s.prisoners) from side `from`
+ * to side `to`, one of them his side and the other his holder: his side pays `price` credits, or, with terms
+ * 'ceasefire', the two sign a ceasefire of RANSOM_CEASEFIRE_TICKS (price 0), and he is handed back.
+ */
+export interface RansomOffer {
+  id: number;
+  prisoner: number;
+  from: Owner;
+  to: Owner;
+  terms: 'credits' | 'ceasefire';
+  price: number;
+  /** The offer lapses at this tick. */
+  expires: number;
+}
+
 export interface GrandOffer {
   id: number;
   from: Owner;
@@ -1511,6 +1529,10 @@ export type GameAction =
   | { type: 'cancelSite'; id: number }
   /** Grand War diplomacy: answer a computer power's offer. */
   | { type: 'answer'; offer: number; accept: boolean }
+  /** heroes:ransom. Grand War: offer (for one of ours) or ask (for one we hold) a ransom for prisoner `prisoner`, in credits or a ceasefire (ransom.ts). */
+  | { type: 'ransom'; prisoner: number; terms: 'credits' | 'ceasefire' }
+  /** heroes:ransom. Answer a standing ransom offer made to us. */
+  | { type: 'ransomAnswer'; offer: number; accept: boolean }
   /** Return to base: aircraft to their Helipad (rearm, repair, stay parked), ships to their Naval Yard. */
   | { type: 'home'; ids: number[] }
   /** Standing orders (autoOrders.ts): recon aircraft scout the whole map, or armed units hunt the structures found. */

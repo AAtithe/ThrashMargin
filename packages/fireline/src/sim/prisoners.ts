@@ -64,7 +64,8 @@ export function prisonersOf(s: GameState, of: Owner): Prisoner[] {
 /** Side `of`'s field General, if he is held prisoner. */
 export const generalHeld = (s: GameState, of: Owner): Prisoner | undefined => s.prisoners?.find(p => p.of === of && p.kind === 'general');
 
-const nameOf = (p: Prisoner): string => (p.kind === 'general' ? 'General' : UNITS[p.kind].name);
+/** "General", or the hero's name without its "The" ("our Commando", never "our The Commando"). */
+export const nameOf = (p: Prisoner): string => (p.kind === 'general' ? 'General' : UNITS[p.kind].name.replace(/^The /, ''));
 
 /**
  * Takes `u` (a field General or a hero, alive or falling) prisoner for side `by`, in place, and true; false
@@ -137,11 +138,13 @@ function replaced(s: GameState, p: Prisoner): boolean {
  * Frees prisoner `p` (already taken off the list by the caller), in place: he walks out on the clear
  * ground nearest his prison at PRISON_FREED_HP of his health, a General taking command again, and both
  * sides hear `how`. Returns the unit, or null when his side has nothing left or there is no room.
+ * heroes:ransom: `home` puts him out beside that point instead of the prison (a ransomed man is handed
+ * back at his own side's structure, not shot at the prison door), and `theirs` is the holder's line.
  */
-function release(s: GameState, p: Prisoner, how: string): Unit | null {
+function release(s: GameState, p: Prisoner, how: string, home?: { x: number; y: number }, theirs?: string): Unit | null {
   if (!s.buildings.some(b => b.owner === p.of && b.hp > 0)) return null;
   const occ = occupancy(s);
-  const k = nearestPassable(s, occ, p.x, p.y, 8);
+  const k = nearestPassable(s, occ, home?.x ?? p.x, home?.y ?? p.y, 8);
   if (k < 0) return null;
   const u = addUnit(s, p.of, p.kind, (k % s.mapW) + 0.5, Math.floor(k / s.mapW) + 0.5);
   u.hp = Math.max(1, Math.round(maxHpOf(u) * PRISON_FREED_HP));
@@ -151,9 +154,46 @@ function release(s: GameState, p: Prisoner, how: string): Unit | null {
   if (p.kind === 'ace' && u.hero) aceFreed(s, u);
   const who = nameOf(p);
   tell(s, p.of, `Our ${who} is free: ${how}.${p.kind === 'general' ? ' He takes command again.' : ''}`, 'good');
-  for (const o of sidesOf(s)) if (o !== p.of && isAlly(s, o, p.by)) tell(s, o, `The enemy ${who} we held has got away: ${how}.`, 'bad');
+  for (const o of sidesOf(s)) if (o !== p.of && isAlly(s, o, p.by)) tell(s, o, theirs ?? `The enemy ${who} we held has got away: ${how}.`, theirs ? 'info' : 'bad');
   return u;
 }
+
+// heroes:ransom begin.
+/**
+ * Where a ransomed prisoner is handed back: beside his side's Command Yard nearest his prison, or failing
+ * that its structure nearest it; null when his side has none standing or no clear ground is near it.
+ */
+export function handBackAt(s: GameState, p: Prisoner): { x: number; y: number } | null {
+  let best: Building | null = null;
+  let bd = Infinity;
+  for (const b of s.buildings) {
+    if (b.owner !== p.of || b.hp <= 0) continue;
+    const d = distToBuilding(p.x, p.y, b) + (b.kind === 'hq' ? 0 : 1e6);
+    if (d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  if (!best) return null;
+  const c = buildingCentre(best);
+  return nearestPassable(s, occupancy(s), c.x, c.y, 8) < 0 ? null : c;
+}
+
+/**
+ * A ransom settled (ransom.ts): prisoner `id` leaves the list and walks free through `release`, handed back
+ * beside his own side's structure (handBackAt). Returns the unit, or null (nothing changed) when he is not
+ * held or cannot be handed back.
+ */
+export function ransomRelease(s: GameState, id: number, how: string, theirs: string): Unit | null {
+  const p = s.prisoners?.find(x => x.id === id);
+  const home = p && handBackAt(s, p);
+  if (!p || !home) return null;
+  const kept = s.prisoners!.filter(x => x !== p);
+  if (kept.length) s.prisoners = kept;
+  else delete s.prisoners;
+  return release(s, p, how, home, theirs);
+}
+// heroes:ransom end.
 
 /**
  * Once a tick, after removeDead: a prisoner whose side has trained another of him is given up; one whose

@@ -5387,6 +5387,36 @@ export const PRISON_RAID_EVERY = 1800;
 export const PRISON_AI_WAIT = 3600;
 // heroes:G0.5 end.
 
+// heroes:ransom begin. The Grand War ransom for a prisoner (fireline-heroes-design.md §1.7, ransom.ts).
+/** A General's ransom in credits, the fair price either side may offer or ask. */
+export const RANSOM = 2000;
+/** A hero's fair price: RANSOM times this, plus RANSOM_HERO_LEVEL for each level above the first (1000 at level 1, 3000 at level 5). */
+export const RANSOM_HERO_BASE = 0.5;
+export const RANSOM_HERO_LEVEL = 0.25;
+/** Prices are whole multiples of this. */
+export const RANSOM_ROUND = 50;
+/** A ceasefire given as a ransom runs this long (five minutes), in place of a ceasefire's usual TREATY_MINUTES. */
+export const RANSOM_CEASEFIRE_TICKS = 3000;
+/** An offer to the player stands this long (two minutes), then lapses. */
+export const RANSOM_OFFER_TICKS = 1200;
+/** The computer's price moves this share for each point its trust stands from 50: low trust asks more and pays less. */
+export const RANSOM_TRUST_SHARE = 0.01;
+/** A renowned (feared) holder asks this share more; a payer that fears its holder pays this share more. */
+export const RANSOM_FEARED = 0.25;
+/** A computer side will pay up to this times the fair price for its own General (its command back); a hero at the fair price. */
+export const RANSOM_NEED_GENERAL = 1.5;
+/** A computer side never pays a ransom that leaves it fewer credits than this. */
+export const RANSOM_RESERVE = 500;
+/** A ceasefire for a prisoner: the holder wants a ceasefire's score this much above TREATY_ACCEPT.c to give him up for it; the payer takes one this much below. */
+export const RANSOM_CEASEFIRE_PULL = 10;
+/** A refused offer is met with a counter only when the counter is at least this share of the fair price. */
+export const RANSOM_COUNTER_FLOOR = 0.5;
+/** The computer bargains over a prisoner first this long after he was taken (two minutes)... */
+export const RANSOM_AI_WAIT = 1200;
+/** ...and then on every this many diplomatic beats (three minutes), while no offer for him stands. */
+export const RANSOM_AI_BEATS = 3;
+// heroes:ransom end.
+
 /** Round 6, workstream D: the shapes a group can move in. */
 export type FormationShape = 'line' | 'column' | 'wedge' | 'box';
 export const FORMATION_SHAPES: FormationShape[] = ['line', 'column', 'wedge', 'box'];

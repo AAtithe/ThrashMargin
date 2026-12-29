@@ -471,7 +471,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   record, and he talks through the Spy's debrief path (`talks`, `spies.ts`). The prison destroyed or taken, or
   a Commando's attack order on it (`rescueErrandStep`, the hook `rescue`), frees him; another of him trained
   gives him up. The field General falling alone among enemy infantry is its first user (`takenOnFall`);
-  tested in `scripts/drive-prisoners.ts` (inside `npm run drive`).
+  tested in `scripts/drive-prisoners.ts` (inside `npm run drive`). In a Grand War with diplomacy he can be
+  ransomed (`src/sim/ransom.ts`, §1.7): credits or a five-minute ceasefire, offered by either side on the Diplomacy
+  panel, priced and answered by the computer; a ransomed man goes home only through `ransomRelease` (the module's
+  `release`), credits move purse to purse, and an offer is void once he is no longer held (`scripts/drive-ransom.ts`).
 - **Fireline's ground is held in chunks** (`src/game/terrainStore.ts`), on every map size: 512-pixel
   squares painted near the camera by a worker, the furthest dropped past a 96 MB budget, so memory
   follows the screen, not the map. `createTerrainPainter` (`terrain.ts`) paints any region; anything it

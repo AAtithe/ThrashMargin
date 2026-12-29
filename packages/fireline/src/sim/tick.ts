@@ -28,6 +28,8 @@ import { seasonsStep } from './seasons';
 import { holdStep } from './victory';
 import { grandStep } from './grand';
 import { diplomacyStep } from './grandDiplomacy';
+// heroes:ransom.
+import { ransomStep } from './ransom';
 import { tradeStep } from './grandTrade';
 import { constructionStep } from './construction';
 import { staffed, territoryOn, unstaffed } from './territory';
@@ -494,6 +496,8 @@ export function step(s: GameState): void {
     grandStep(s, log);
     // Grand War diplomacy (grandDiplomacy.ts): the beat. A no-op without it.
     diplomacyStep(s, log);
+    // heroes:ransom. Offers over prisoners voided or lapsed, and the computer's bargains (ransom.ts). A no-op without prisoners.
+    ransomStep(s);
     // Grand War trade (grandTrade.ts): convoys paid on arrival, lost ones replaced. A no-op without it.
     tradeStep(s);
     // Grand War construction (construction.ts): free workers build the sites laid. A no-op without it.
