@@ -110,8 +110,14 @@ export function billsAhead(s: GameState): number {
   return [next, next + 1].reduce((n, q) => n + wages + (q % 4 === 2 ? fixed : 0), 0);
 }
 
-/** What the packmen will take for all they have been told to bring, as the stores stand. */
-export const spentAhead = (s: GameState): number => (roadOpen(s) ? GOODS.reduce((n, g) => n + Math.max(0, s.trade[g].buy - inStore(s, g)) * priceOf(s, g).ask, 0) : 0);
+/** What the packmen will take in the next two seasons for what they have been told to bring: all of it, or as much as they can carry. */
+export function spentAhead(s: GameState): number {
+  if (!roadOpen(s)) return 0;
+  let loads = 0; let pence = 0;
+  for (const g of GOODS) { const n = Math.max(0, s.trade[g].buy - inStore(s, g)); loads += n; pence += n * priceOf(s, g).ask; }
+  const most = loadsAVisit(s) * 2;
+  return loads > most ? Math.floor((pence * most) / loads) : pence;
+}
 
 /** Wages at each quarter day. What the strongbox cannot cover goes unpaid, and is remembered for a season. */
 export function payWages(s: GameState): number {

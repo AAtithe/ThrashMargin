@@ -20,6 +20,8 @@ export type Way = { build: Kind } | { raise: Kind } | { make: Good } | { order: 
 /** Silver there is over what the next two quarter days want and what the packmen have been told to bring. */
 export const toSpare = (s: GameState): number => s.silver - billsAhead(s) - spentAhead(s);
 
+/** Pence for a point of a great man's favour. */
+const A_POINT = 480;
 const MADE: readonly string[] = ['ale', 'cloth', 'iron', 'wool'];
 const kindName = (k: Kind) => RULES[k].name.toLowerCase().replace('austhwaite ', '');
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -105,6 +107,12 @@ export function leadTo(s: GameState, aim: string): Way {
     return { make: 'hay' };
   }
   const w = wayTo(s, aim);
+  if (w && 'order' in w && w.order.type === 'GIFT' && w.order.house < 0) {
+    // Nor with what the packmen are already to be paid.
+    const n = Math.min(w.order.n, Math.floor(toSpare(s) / A_POINT) * A_POINT);
+    if (n < A_POINT) return null;
+    return n === w.order.n ? w : { order: { ...w.order, n }, label: w.label.replace(money(w.order.n), money(n)), cost: `${money(n)}, of the ${money(s.silver)} in the strongbox, and it is worth ${n / A_POINT} more of his good opinion.` };
+  }
   if (w && 'order' in w) {
     // Nothing the story asks for is bought with what the next quarter days want. For the manor a chapter is about, the coming one is enough, and in the last season nothing is kept back.
     const pence = spends(s, w.order);
@@ -179,7 +187,7 @@ export function comesFirst(s: GameState, aim: string): string {
     case 'law': return s.realm?.suits.some(x => x.by === 0 || x.against === 0) ? 'There is a suit of yours before the court. It sits at its own times.' : `A suit costs ${money(SUIT_COST)} each time the court sits. Bring one when there is silver to spare, or answer one when it is brought.`;
     case 'arms': return `Arms are ${money(priceOf(s, 'arms').ask)} a load from the packmen, and ${purse}, with ${money(billsAhead(s))} of it wanted by the next two quarter days. ${s.buildings.some(b => b.kind === 'smithy' && b.up) ? 'The smith can make them from iron.' : 'A smithy with iron would make them.'}`;
     case 'bows': return s.buildings.some(b => b.kind === 'butts' && b.up) ? `They shoot at the butts every Sunday, and it goes up a little every season. It stands at ${s.guard?.practice ?? 0}.` : stepsFor(s, 'butts');
-    case 'lord': case 'two': return `Favour is bought at ${money(480)} a point, or earned by an answer. The next two quarter days will want ${money(billsAhead(s))}, and ${purse}.`;
+    case 'lord': case 'two': return `Favour is bought at ${money(A_POINT)} a point, or earned by an answer. The next two quarter days will want ${money(billsAhead(s))}, and ${purse}.`;
     case 'food': case 'road': return `More must be grown, baked and caught than is eaten. The dale has ${h} households and ${totalHands(s)} hands.`;
     case 'kept': { const n = (6 - (s.guard?.kept?.men ?? 0)) * INDENTURE; return `Six men want ${money(n)} at the sealing, and ${purse}.`; }
     case 'purse': return `There is ${money(Math.max(0, 2400 - s.silver))} still to find: goods sold, and cottages let at a rent.`;
