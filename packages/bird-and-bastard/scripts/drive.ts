@@ -43,7 +43,9 @@ import { playWar } from './warplay';
 import { adviceSections } from './drive-advice';
 import { driveReview } from './drive-review';
 import { driveChapters } from './drive-chapters';
+import { driveBosworth } from './drive-bosworth';
 import { driveFamily } from './drive-family';
+import { driveBattle } from './drive-battle';
 import { lakesSections } from './drive-lakes';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
@@ -1599,7 +1601,9 @@ section('the Michaelmas account', () => {
 driveReview(section, check);
 adviceSections(section, check);
 driveChapters(section, check, invariants, deep, part, parts);
+driveBosworth(section, check, invariants, deep, part, parts, shuffle);
 lakesSections(section, check, deep, part, parts);
+driveBattle(section, check, shuffle, deep, part, parts);
 
 section('a save from before the manor', () => {
   const now = playBot(fresh('old', { ...PRESETS.plain.setup, size: 'hamlet' }), 2000);

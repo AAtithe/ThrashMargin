@@ -15,7 +15,9 @@ export type SoundKind =
   // What has happened.
   | 'chapel' | 'built' | 'begun' | 'sold' | 'come' | 'gone' | 'account' | 'refused' | 'order'
   // War.
-  | 'horn' | 'alarmbell' | 'feet' | 'hooves' | 'bow' | 'clash' | 'gates';
+  | 'horn' | 'alarmbell' | 'feet' | 'hooves' | 'bow' | 'clash' | 'gates'
+  // A field of battle: many at once.
+  | 'volley' | 'shock' | 'charge' | 'shout' | 'cheer' | 'gun';
 
 /** The noises everything is cut from, made once for a context. */
 export interface Noises { white: AudioBuffer; pink: AudioBuffer; crackle: AudioBuffer }
@@ -166,6 +168,18 @@ const bell = (v: Voice, at: number, f: number, loud: number, long: number) => v.
 /** A bird's note: a whistle that bends, with a softened edge. */
 const note = (v: Voice, at: number, f: readonly number[], long: number, loud: number) => v.slide(at, loud, 'sine', f, long, Math.min(0.07, long * 0.38), undefined, 0.4);
 
+/** Several men shouting together, no two on one note: each a buzz through an open mouth. `bend` is how the pitch goes, from the first to the last. */
+function throats(v: Voice, at: number, long: number, n: number, loud: number, [low, high]: readonly [number, number], [from, to]: readonly [number, number]): void {
+  const m = v.mouth([[620, 2.4, 0.8], [1120, 3, 0.5], [2450, 4, 0.12]]);
+  for (let i = 0; i < n; i++) {
+    const f = rnd(low, high);
+    const l = long * rnd(0.7, 1.05);
+    const o = v.slide(at + rnd(0, long * 0.22), (loud * 1.7) / Math.sqrt(n * 3), 'sawtooth', [f * from, f * (from + to) * 0.53, f * to], l, l * 0.18, m, 0.55);
+    if (i % 3 === 0) v.waver(o.frequency, rnd(19, 31), f * 0.06, at, l);
+  }
+  v.puff(at, loud * 0.35, 'bandpass', 950, 0.9, long * 0.2, long * 0.8, 'pink');
+}
+
 export const VOICES: Record<SoundKind, (v: Voice) => void> = {
   // Edge into green wood: a dull knock with a bite on top.
   axe: v => { v.puff(0, 0.55, 'lowpass', 1700, 0.7, 0.001, 0.045); v.puff(0, 0.2, 'bandpass', 2600, 1.2, 0.001, 0.02); v.struck(0, 0.5, [[176, 1, 0.12], [412, 0.6, 0.08], [705, 0.35, 0.05]]); },
@@ -290,6 +304,22 @@ export const VOICES: Record<SoundKind, (v: Voice) => void> = {
     if (k < 0.5) { const f = rnd(980, 1500); v.struck(0, 0.24, [[f, 0.9, 0.2], [f * 1.63, 0.7, 0.15], [f * 2.41, 0.4, 0.09], [f * 3.3, 0.14, 0.05]]); v.puff(0, 0.24, 'bandpass', 1900, 0.8, 0.001, 0.03); }
     else if (k < 0.8) tap(v, 0, 0.5, rnd(330, 520)); else { thud(v, 0, 0.45, 120, 0.12); v.puff(0, 0.2, 'lowpass', 800, 0.7, 0.002, 0.05); }
   },
+  // Thirty strings within half a second, and what they have sent going away overhead.
+  volley: v => { for (let i = 0; i < 9; i++) { const at = Math.random() * 0.42; v.drop(at, rnd(0.16, 0.3), rnd(170, 215), 112, 0.14, 'triangle'); v.puff(at, 0.08, 'bandpass', 1200, 1, 0.001, 0.03); } v.puff(0.12, 0.34, 'bandpass', [2300, 900], 1.1, 0.3, 0.95); v.puff(0.3, 0.16, 'bandpass', [3300, 1500], 2, 0.25, 0.7); },
+  // Two lines meet: weight first, then wood and iron all along it, and the breath knocked out of a great many men.
+  shock: v => {
+    for (let i = 0; i < 4; i++) thud(v, i * 0.07 + rnd(0, 0.05), rnd(0.4, 0.62), rnd(58, 92), 0.42);
+    for (let i = 0; i < 11; i++) { const at = 0.04 + Math.random() * 0.75; if (i % 3) tap(v, at, rnd(0.14, 0.3), rnd(240, 520)); else { const f = rnd(900, 1600); v.struck(at, 0.1, [[f, 0.9, 0.2], [f * 1.63, 0.7, 0.14], [f * 2.41, 0.35, 0.08]]); } }
+    throats(v, 0.05, 0.9, 7, 0.2, [118, 172], [1.25, 0.8]);
+    v.puff(0, 0.3, 'lowpass', [900, 260], 0.7, 0.03, 0.8, 'pink');
+  },
+  // Men running at other men, and all of them shouting: it rises as they come on.
+  charge: v => { throats(v, 0, 1.7, 9, 0.24, [122, 205], [0.8, 1.35]); for (let i = 0; i < 12; i++) v.puff(i * 0.12 + rnd(0, 0.05), 0.16, 'lowpass', rnd(260, 420), 0.8, 0.006, 0.09, 'pink'); },
+  // One voice, giving an order or answering it, with no words in it.
+  shout: v => throats(v, 0, rnd(0.3, 0.6), 2, 0.34, [150, 215], pick([[1.1, 0.8], [0.9, 1.25], [1.2, 1]] as const)),
+  cheer: v => { throats(v, 0, 1.2, 9, 0.24, [135, 230], [0.85, 1.3]); throats(v, 1.3, 1.5, 9, 0.24, [135, 230], [0.85, 1.35]); },
+  // Powder: a crack, the weight of it in the chest, and the country giving it back.
+  gun: v => { v.puff(0, 0.9, 'lowpass', [5200, 420], 0.6, 0.001, 0.2); v.drop(0, 0.95, 118, 34, 0.75); v.puff(0.02, 0.7, 'lowpass', [620, 120], 0.8, 0.01, 1.1, 'pink'); for (const [at, k] of [[0.55, 0.2], [0.95, 0.12], [1.5, 0.07]] as const) v.puff(at, k, 'lowpass', [420, 150], 0.7, 0.12, 0.9, 'pink'); },
   // Oak on iron pins, the leaves coming together, and the bar dropped behind them.
   gates: v => { creak(v, 0, 0.85, 0.045, 0.085, 410, 0.42); thud(v, 0.95, 0.8, 72, 0.4); v.struck(0.95, 0.3, [[196, 1, 0.13], [322, 0.5, 0.08]]); tap(v, 1.34, 0.45, 240); v.struck(1.34, 0.08, [[1130, 1, 0.16], [1870, 0.6, 0.1]]); },
 };

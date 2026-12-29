@@ -16,10 +16,14 @@ import { handsOf } from './manor';
 import { menOut } from './warmen';
 import { joinHouses, matchOf } from './family';
 import { RANSOM } from './warrules';
-import type { Building, GameState } from './types';
+import { buyBread, cottagesOf, countOf, loafCosts, loafWants, lostMost, openSmall, partyFor, sendSmall } from './bosworth';
+import { HALF_BREAD, KEPT_WORD, NO_BREAD, OUT, READY_MILES, SMALL, SMALL_BRINGS, type SmallField } from './roadrules';
+import { companiesOf } from './host';
+import { noted } from './warrules';
+import type { Building, GameState, Tone } from './types';
 
 export interface Answer { id: string; label: string; does: string; /** Silver it takes at once. */ cost?: number; /** Why it cannot be given today, whatever there is in the box. */ no?: string | null; act: (s: GameState) => void }
-export interface Put { id: string; chapter: number; at: number; when?: (s: GameState) => boolean; title: (s: GameState) => string; text: (s: GameState) => string; choices: (s: GameState) => Answer[] }
+export interface Put { id: string; chapter: number; at: number; /** Put on the road to Bosworth, when its stage is walked, and not by the calendar (bosworth.ts). */ road?: true; when?: (s: GameState) => boolean; title: (s: GameState) => string; text: (s: GameState) => string; choices: (s: GameState) => Answer[] }
 
 const on = (year: number, season: number, tick = 50) => (year - FIRST_YEAR) * YEAR + season * SEASON + tick;
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
@@ -53,6 +57,40 @@ const robbed = (s: GameState): Building | undefined => s.buildings.filter(b => b
 /** The pasture the abbey claims: whatever you hold by the worst title, and never the land round your hall. */
 const pasture = (s: GameState): number => { const l = manorsOf(s).manors; return (s.holds ?? []).filter(id => l[id].seat < 0 && landOpen(s, id) && !s.realm!.suits.some(x => x.manor === id) && !s.realm!.leases.some(x => x.manor === id)).sort((p, q) => l[q].doubt - l[p].doubt || p - q)[0] ?? -1; };
 const claim = (s: GameState, counsel: boolean) => ({ manor: pasture(s), by: 3, against: 0, counsel });
+
+/** What the array and the king's loan cost, and what comes of the hay. */
+const ARRAY = 960;
+const ARRAY_ARMS = 8;
+const LOAN = 960;
+const HAY = 8;
+const GIFT = 3;
+/** What a second king's having your word does to hearts on the road, and whether the first has it. */
+const TWICE = 8;
+const sworn = (s: GameState): boolean => !!s.saga!.marks['word:richard'];
+/** Said on the road, and what it does to those on it. */
+const road = (s: GameState, text: string, tone: Tone) => { s.march!.said.push({ day: s.march!.day, text, tone }); };
+const spirits = (s: GameState, by: number) => { s.march!.heart = clamp(s.march!.heart + by); };
+
+/** A field of your own to lead, with what it brings; and the same men, half as many, under somebody else. */
+function lead(s: GameState, id: SmallField, won: string): Answer {
+  const party = partyFor(s, id, true);
+  const n = party ? countOf(party) : 0;
+  const b = SMALL_BRINGS[id];
+  return {
+    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages. At most ${lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won} ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
+    no: party ? null : FEW, act: d => { openSmall(d, id); tell(d, `${n} men are gone with you ${id === 'millom' ? 'to Millom' : 'over the Solway'}.`); },
+  };
+}
+const FEW = 'There are not the men to spare for it.';
+function sent(s: GameState, id: SmallField, brings: string, act: (d: GameState) => void): Answer {
+  const party = partyFor(s, id, false);
+  const n = party ? countOf(party) : 0;
+  return {
+    id: 'sent', label: 'Send them under another', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages, under one of Hudleston’s. About one in ${NUMBER[SMALL[id].oneIn]} will not come back. ${brings}`, no: party ? null : FEW,
+    act: d => { sendSmall(d, id); act(d); tell(d, `${n} men are gone ${id === 'millom' ? 'to Millom' : 'over the Solway'}, under one of Hudleston’s.`); },
+  };
+}
+const NUMBER: Record<number, string> = { 6: 'six', 8: 'eight', 10: 'ten' };
 
 function france(s: GameState, which: 0 | 1, home: number): Answer[] {
   const f = FRANCE[which];
@@ -227,6 +265,15 @@ export const QUESTIONS: readonly Put[] = [
       { id: 'nothing', label: 'You have seen nobody', does: 'He goes on over the fell. Every heart falls 2, and nobody else hears of it.', act: d => { hearts(d, -2); tell(d, 'The shepherd has been told that he was mistaken.'); } },
     ],
   },
+  {
+    id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!partyFor(s, 'millom', true), title: plain('A rising near Millom'),
+    text: s => `Men are up near Millom: Roland Kirkby, and two Penningtons with him. Sir John Hudleston means to have them down again before anybody gives it a name. ${alive(s, 1) ? 'He has not asked Pennington. ' : ''}He writes that yours are the nearest men he would trust, and that he would like them this week.`,
+    choices: s => [
+      lead(s, 'millom', `Hudleston thinks ${SMALL_BRINGS.millom.house} better of you, and the king ${SMALL_BRINGS.millom.lord}${alive(s, 1) ? `; Pennington thinks ${-SMALL_BRINGS.millom.other} the worse` : ''}; and there is`),
+      sent(s, 'millom', alive(s, 1) ? 'Hudleston thinks 5 better of you, and Pennington 4 the worse.' : 'Hudleston thinks 5 better of you.', d => { deed(d, 2, 5, 'You sent men to him against the rising'); if (alive(d, 1)) deed(d, 1, -4, 'You sent men against his cousins'); }),
+      { id: 'none', label: 'Send nobody', does: `Nobody goes. Hudleston thinks 8 the worse of you${alive(s, 1) ? ', and Pennington 5 better' : ''}.`, act: d => { deed(d, 2, -8, 'You sent nobody against the rising'); if (alive(d, 1)) deed(d, 1, 5, 'You would not march against his cousins'); tell(d, 'You have written to Millom that your men are all busy. In February.', 'bad'); } },
+    ],
+  },
   // ---- 7. Gloucester's North. ----
   {
     id: 'fee', chapter: 7, at: on(1478, 1), title: plain('Gloucester’s fee'),
@@ -254,12 +301,98 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
+    id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!partyFor(s, 'solway', true), title: plain('Over the Solway'),
+    text: plain('Gloucester’s men are to be over the Solway this week, to burn Dumfries. Hudleston goes with them, and asks you to go beside him. The way there is across a mile of wet sand, between two tides, behind a guide. The way back is the same, supposing that nobody is standing on it.'),
+    choices: s => [
+      lead(s, 'solway', `Hudleston thinks ${SMALL_BRINGS.solway.house} better of you, and Gloucester ${SMALL_BRINGS.solway.lord}, and there is`),
+      sent(s, 'solway', 'Hudleston thinks 4 better of you, and Gloucester 4.', d => { deed(d, 2, 4, 'You sent men over the Solway with him'); pleased(d, 'gloucester', 4, 'Your men were at Dumfries', yearOf(d.tick)); }),
+      { id: 'none', label: 'Send nobody', does: 'Nobody goes. Hudleston thinks 6 the worse of you, and Gloucester 4.', act: d => { deed(d, 2, -6, 'You would not go over the Solway with him'); pleased(d, 'gloucester', -4, 'You sent nobody to Dumfries', yearOf(d.tick)); tell(d, 'You have told Hudleston that you do not care for sand.', 'bad'); } },
+    ],
+  },
+  {
     id: 'lathom', chapter: 7, at: on(1483, 1, 200), title: plain('What is written to Lathom'),
     text: plain('King Edward is dead, and Gloucester was crowned three weeks ago, with Lord Stanley walking in the procession. Now Lord Stanley writes to ask how many men there are in Eskdale, and who would lead them. He does not say why he wants to know.'),
     choices: () => [
       { id: 'tell', label: 'Tell him all of it', does: 'Lord Stanley thinks 14 better of you. Gloucester, who is king now, thinks 7 the worse.', act: d => { courts(d, 'stanley', 14, 'You wrote to him plainly'); tell(d, 'The letter to Lathom is gone, with every man in it.'); } },
       { id: 'show', label: 'Show the king the letter', does: 'Gloucester, who is king now, thinks 14 better of you, and Lord Stanley 7 the worse.', act: d => { courts(d, 'gloucester', 14, 'You showed him Lord Stanley’s letter'); tell(d, 'The king has read Lord Stanley’s letter, and given it back.'); } },
       { id: 'weather', label: 'Write about the weather', does: 'Neither thinks the better or the worse of you.', act: d => tell(d, 'You have told Lord Stanley that it has been a wet summer.') },
+    ],
+  },
+  // ---- 8. Bosworth. ----
+  {
+    id: 'array', chapter: 8, at: on(1484, 2, 500), title: plain('Every man’s name'),
+    text: plain('The king has had Cumberland arrayed again. The commissioners want the name of every man in Eskdale who can stand, and what he has to fight with. The lawful answer is a list. Lord Stanley has written to say that he hopes you are well, and that lists are easily lost.'),
+    choices: () => [
+      { id: 'list', label: 'Send every name', does: 'The king thinks 8 better of you, and Lord Stanley 4 the worse.', act: d => { pleased(d, 'crown', 8, 'You sent the commissioners every name', yearOf(d.tick)); pleased(d, 'stanley', -4, 'You sent the king every name', yearOf(d.tick)); tell(d, 'The list is gone to the commissioners, with every name in it.'); } },
+      { id: 'arms', label: 'Buy what they have not got', does: `${money(ARRAY)} for ${ARRAY_ARMS} loads of arms, which come today. The king thinks 3 better of you.`, cost: ARRAY, act: d => { pay(d, 'war', ARRAY); d.buildings[0].stock.arms += ARRAY_ARMS; d.book.arms.in += ARRAY_ARMS; pleased(d, 'crown', 3, 'You armed your men for the array', yearOf(d.tick)); tell(d, `${ARRAY_ARMS} loads of bills and jacks have come over from Kendal.`, 'good'); } },
+      { id: 'short', label: 'Lose half of it', does: 'The king thinks 5 the worse of you, and every heart rises 3.', act: d => { pleased(d, 'crown', -5, 'Your list was a short one', yearOf(d.tick)); hearts(d, 3); tell(d, 'The commissioners are surprised to hear how few men there are in Eskdale.'); } },
+    ],
+  },
+  {
+    id: 'loan', chapter: 8, at: on(1484, 3, 250), title: plain('Not a tax'),
+    text: plain('The king is short of money, and has sent men round to ask for it. It is not a tax, because nobody has voted one. They ask with prayers at first. There is a letter with a blank in it where the sum goes, and they will wait while you think.'),
+    choices: () => [
+      { id: 'whole', label: 'Write in a good sum', does: `${money(LOAN)}. The king thinks 10 better of you.`, cost: LOAN, act: d => { pay(d, 'tax', LOAN); pleased(d, 'crown', 10, 'You lent him what he asked', yearOf(d.tick)); tell(d, `The king has ${money(LOAN)} of yours. It is called a loan.`); } },
+      { id: 'part', label: 'Write in a small one', does: `${money(LOAN / 4)}. The king thinks 2 better of you.`, cost: LOAN / 4, act: d => { pay(d, 'tax', LOAN / 4); pleased(d, 'crown', 2, 'You lent him a little', yearOf(d.tick)); tell(d, `The king has ${money(LOAN / 4)} of yours, and his man has made a note of it.`); } },
+      { id: 'none', label: 'Say that there is none', does: 'Nothing is paid. The king thinks 8 the worse of you.', act: d => { pleased(d, 'crown', -8, 'You would lend him nothing', yearOf(d.tick)); tell(d, 'The king’s men have gone away with nothing, and have written down your name.', 'bad'); } },
+    ],
+  },
+  {
+    id: 'ready', chapter: 8, at: on(1485, 0, 580), when: s => s.tick < OUT - 80, title: plain('At an hour’s warning'),
+    text: plain('A proclamation has been read against one Henry Tydder, who is said to be a bastard on both sides and to have sold himself to the French. Every man is to be ready for the king at an hour’s warning. It is June, and the hay is down.'),
+    choices: () => [
+      { id: 'ready', label: 'Keep them ready', does: `Every heart falls 4. Whoever is called out this summer has ${READY_MILES} miles behind him on the first morning. The king thinks 2 better of you.`, act: d => { hearts(d, -4); mark(d, 'ready', 1); pleased(d, 'crown', 2, 'Your men were ready at an hour’s warning', yearOf(d.tick)); tell(d, 'The men of Eskdale are ready at an hour’s warning, and say so every hour.'); } },
+      { id: 'hay', label: 'Get the hay in', does: `${HAY} loads of hay come in, and every heart rises 2. The king thinks 3 the worse of you.`, act: d => { d.buildings[0].stock.hay += HAY; d.book.hay.made += HAY; hearts(d, 2); pleased(d, 'crown', -3, 'Your men were in the hay', yearOf(d.tick)); tell(d, `The hay is in, all ${HAY} loads of it. Nobody has landed.`, 'good'); } },
+    ],
+  },
+  // On the road. What each does to feet and hearts is on the page they are asked on.
+  {
+    id: 'sands', chapter: 8, at: OUT, road: true, title: plain('The sands'),
+    text: plain('The road from Furness to Lancaster goes over the sands of Leven and Kent, when the sea is not on it. The priories keep guides, who know where the river was yesterday. Or there is the road round by Kendal, which is dry, and ten miles longer.'),
+    choices: s => {
+      const n = Math.min(2, s.march?.bread ?? 0);
+      return [
+        { id: 'sands', label: 'Cross behind the guide', does: `One chance in five that the tide is early. Then ${n ? `${n} ${n === 1 ? 'load' : 'loads'} of bread ${n === 1 ? 'goes' : 'go'} out to sea, and ` : ''}hearts on the road fall 6. Nobody is drowned.`,
+          act: d => { if (dice(d, 5)) road(d, 'The sands were crossed at low water, behind a guide who did not look round.', 'plain'); else { d.march!.bread -= n; noted(d, 'lost', 'bread', n); spirits(d, -6); road(d, `The tide was early. Everybody is across, and most of them are wet.${n ? ' The bread is on its way to Ireland.' : ''}`, 'bad'); } } },
+        { id: 'kendal', label: 'Go round by Kendal', does: 'Ten miles more to walk, and nothing else.', act: d => { d.march!.miles += 10; road(d, 'They went round by Kendal, on the dry road.', 'plain'); } },
+      ];
+    },
+  },
+  {
+    id: 'king', chapter: 8, at: OUT, road: true, title: plain('A letter from the king'),
+    text: plain('The king’s messenger has found you on the road. Henry Tudor has landed in Wales. Every man who holds land is to come to King Richard, armed and in all haste, or lose it. You were arrayed for him in December. He is the king, and this is the law.'),
+    choices: () => [
+      { id: 'word', label: 'Give him your word', does: `The king thinks 10 better of you, and Lord Stanley 5 the worse. Fight for him and win, and there is ${money(KEPT_WORD)} more. If Henry wins, nobody will speak for you.`, act: d => { mark(d, 'word:richard', 1); pleased(d, 'crown', 10, 'You gave him your word on the road', 1485); pleased(d, 'stanley', -5, 'You gave the king your word', 1485); road(d, 'The king has your word that you are coming to him.', 'plain'); } },
+      { id: 'road', label: 'Say that you are coming', does: 'It is true, and it does not say to whom. Nobody thinks the better or the worse of you.', act: d => road(d, 'You have told the king that you are on the road. He can see that from where the letter was written.', 'plain') },
+      { id: 'none', label: 'Send no answer', does: 'The king thinks 10 the worse of you. The men think it was well done, and hearts on the road rise 4.', act: d => { pleased(d, 'crown', -10, 'You did not answer his letter', 1485); spirits(d, 4); road(d, 'The king’s messenger has gone back without an answer.', 'plain'); } },
+    ],
+  },
+  {
+    id: 'cousin', chapter: 8, at: OUT, road: true, title: plain('A letter from Lord Stanley'),
+    text: plain('Lord Stanley writes from Atherstone. His son Strange is in the king’s hands, and answers for him with his head. He does not say whose side he is on. You are to stand with his brother Sir William, whom the king calls a traitor, and do nothing in a hurry. You are to burn this.'),
+    choices: s => [
+      { id: 'stand', label: 'Do as he asks', does: 'Lord Stanley thinks 8 better of you, and Sir William is the likelier to listen. Hearts on the road fall 3: it is against the law, and they know it.', act: d => { pleased(d, 'stanley', 8, 'You came when he wrote', 1485); spirits(d, -3); road(d, 'The letter from Lord Stanley is burnt.', 'plain'); } },
+      { id: 'bread', label: 'Send him some bread as well', does: `${GIFT} loads of your bread. Lord Stanley thinks 14 better of you, and Sir William is the likelier to listen.`, no: (s.march?.bread ?? 0) < GIFT ? `There ${s.march?.bread === 1 ? 'is 1 load' : `are ${s.march?.bread ?? 0} loads`} left, and it wants ${GIFT}.` : null, act: d => { d.march!.bread -= GIFT; pleased(d, 'stanley', 14, 'You sent him bread on the road', 1485); road(d, `${GIFT} loads of bread are gone to Lord Stanley’s men, who had been living on assurances.`, 'plain'); } },
+      { id: 'show', label: 'Send it to the king', does: 'The king thinks 12 better of you, and Lord Stanley 25 the worse. Sir William will hardly listen to you after that.', act: d => { pleased(d, 'crown', 12, 'You sent him Lord Stanley’s letter', 1485); pleased(d, 'stanley', -25, 'You sent his letter to the king', 1485); road(d, 'Lord Stanley’s letter is with the king, not burnt.', 'plain'); } },
+    ],
+  },
+  {
+    id: 'tudor', chapter: 8, at: OUT, road: true, title: plain('A letter signed with an H'),
+    text: s => `It is signed with an H and nothing else, as if there were only one of them. Henry Tudor writes that he is king by right, and will remember who came to him. ${sworn(s) ? 'You gave King Richard your word four days ago, and your men were there when you did it.' : 'By the law as it stands this week it is treason to answer.'}`,
+    choices: s => [
+      sworn(s)
+        ? { id: 'word', label: 'Give him your word as well', does: `Hearts on the road fall ${TWICE}: the men can count kings. Whoever you fight for and win with, there is ${money(KEPT_WORD)} more. Whoever wins against you, nobody will speak for you.`, act: d => { mark(d, 'word:henry', 1); spirits(d, -TWICE); road(d, 'Two kings have your word now. Nobody on the road has said anything about it, and they have not said it several times.', 'bad'); } }
+        : { id: 'word', label: 'Give him your word', does: `Hearts on the road rise 3. Fight for him and win, and there is ${money(KEPT_WORD)} more. If Richard wins, nobody will speak for you.`, act: d => { mark(d, 'word:henry', 1); spirits(d, 3); road(d, 'Henry Tudor has your word. He has a good many, and would sooner have men.', 'plain'); } },
+      { id: 'keep', label: 'Say nothing, and keep it', does: 'Nothing comes of it.', act: d => road(d, 'Henry Tudor’s letter is in your saddlebag, under the bread.', 'plain') },
+      { id: 'send', label: 'Send it on to the king', does: 'The king thinks 10 better of you, and Lord Stanley 6 the worse.', act: d => { pleased(d, 'crown', 10, 'You sent him Tudor’s letter', 1485); pleased(d, 'stanley', -6, 'You sent Tudor’s letter to the king', 1485); road(d, 'The king has Henry Tudor’s letter. He has a drawer of them.', 'plain'); } },
+    ],
+  },
+  {
+    id: 'loaf', chapter: 8, at: OUT, road: true, title: plain('The bread is nearly gone'),
+    text: plain('There is not enough bread for the next two days. Several other people’s men have come this way already this week, and the country knows to a farthing what a loaf is worth.'),
+    choices: s => [
+      { id: 'buy', label: 'Buy what is wanted', does: `${money(loafCosts(s))} for ${loafWants(s)} ${loafWants(s) === 1 ? 'load' : 'loads'}, which is whole bread to the end of the road.`, cost: loafCosts(s), act: d => { const k = loafWants(d); buyBread(d); road(d, `${k} ${k === 1 ? 'load' : 'loads'} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
+      { id: 'half', label: 'Give out half', does: `Half bread from here on. Hearts fall ${HALF_BREAD} at every stage of it, or ${NO_BREAD} when there is not even that, and more men go home.`, act: d => { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } },
     ],
   },
 ];

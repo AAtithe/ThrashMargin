@@ -18,7 +18,7 @@
  *              Lease.until; Walling.until; sales; War.taken; House.wed and Person.wed; deeds and heads, which are years. These come due in the gap as the years do.
  *   begun anew Snapshot, accounts, idle, the year's book, news and reports, and a planner's memo, which is of plots that failed two years ago at most.
  */
-import { CHAPTERS, openChapter, overlord } from './chapters';
+import { CHAPTERS, openChapter, overlord, straightOn } from './chapters';
 import { snapshot } from './account';
 import { cropOf } from './farm';
 import { familyYear } from './family';
@@ -48,7 +48,7 @@ import type { Building, Chronicle, GameState, Good, Kind, Policy, PurseLine, Sto
  */
 export const RATES = {
   /** Households a sound dale has as each chapter opens and as it closes. Between the two dates it is in proportion. */
-  fit: [[6, 9], [16, 25], [32, 42], [48, 66], [74, 95], [97, 118], [128, 150]] as readonly (readonly [number, number])[],
+  fit: [[6, 9], [16, 25], [32, 42], [48, 66], [74, 95], [97, 118], [128, 150], [150, 152]] as readonly (readonly [number, number])[],
   close: 55,
   /** Increase in a thousand households a year, wherever there is food. A dale already a quarter over `fit` has the increase of one that size, and no more. */
   natural: 6,
@@ -154,7 +154,7 @@ export function fitOf(year: number): number {
 // Everything in hand is put down.
 
 /** Every load that is not in a building goes to the hall, and everybody at work or on the way to it goes home. */
-function sweep(d: GameState): void {
+export function sweep(d: GameState): void {
   const stock = hall(d).stock;
   for (const f of d.flags) { for (const l of f.goods) stock[l.g]++; f.goods = []; }
   for (const r of d.roads) { for (const l of [r.c?.load, r.c?.second]) if (l) stock[l.g]++; r.c = null; r.w1 = 0; }
@@ -557,6 +557,8 @@ const some = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 export function passYears(s: GameState, policy: Policy): void {
   const last = CHAPTERS[s.saga!.chapter - 1];
   const next = CHAPTERS[s.saga!.chapter];
+  // Straight on: no year is passed over, and nothing is changed but the page, and the tale of the years before the last chapter is told and done with. The books and everybody in the middle of his work go on.
+  if (straightOn(s)) { s.status = 'active'; s.result = null; openChapter(s, next.no); s.saga!.tale = null; return; }
   goBy(s, policy, next.from - yearOf(s.tick));
   s.saga!.tale = { ...s.saga!.tale!, from: last.to, to: next.from };
   openChapter(s, next.no);

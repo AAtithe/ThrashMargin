@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>wait</title>
+<!-- The figures of a field battle as they are kept: a page of them for each thing a man does. ?s=2 (scale) &arm=bill|bow|horse|arms|gun &house=0..15 &plate=1 &season=1 &face=1 (sixteenths of a turn) &acts=march,strike | &only=turn (every way he can face) | &only=kinds (everybody there is) -->
+<body style="margin:0;background:#5b6d3c"><canvas id="c" style="display:block"></canvas>
+<script type="module">
+import { paintFigures, FRAMES, FACES } from '/src/game/field/figures.ts';
+import { LIVERY } from '/src/game/field/dress.ts';
+import { pad } from '/src/game/picture.ts';
+import { SHADE_ALPHA } from '/src/game/kit.ts';
+const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
+const s = +get('s', 2), season = +get('season', 1), c = document.getElementById('c'); c.width = innerWidth; c.height = innerHeight;
+const g = c.getContext('2d'); g.fillStyle = season === 3 ? '#c3ccd0' : '#5b6d3c'; g.fillRect(0, 0, 9999, 9999);
+const kit = { arm: get('arm', 'bill'), house: +get('house', 0), plate: !!q.get('plate') };
+let took = 0, n = 0;
+function cell(p, i, j, x, y) { const r = p.room; g.globalAlpha = SHADE_ALPHA; g.drawImage(p.shade, i * p.sw, j * p.sh, p.sw, p.sh, x - r.left * s, y - r.top * s, (r.left + r.right) * s, (r.top + r.foot) * s); g.globalAlpha = 1; g.drawImage(p.body, i * p.w, j * p.h, p.w, p.h, x - r.half * s, y - r.up * s, p.w, p.h); }
+const page = a => { const t = performance.now(); const p = paintFigures({ kit, season, res: s, soft: 0.5, ...a }, pad); p.body.getContext('2d').getImageData(0, 0, 1, 1); took += performance.now() - t; n += FRAMES[a.act] * FACES; return p; };
+const wide = kit.arm === 'horse' ? 62 : 44, tall = kit.arm === 'horse' ? 50 : 40;
+if (q.get('only') === 'turn') for (let f = 0; f < 16; f++) { const p = page({ act: get('acts', 'march'), face: f }); for (let i = 0; i < 2; i++) cell(p, i * 3, i, ((f % 8) + 0.6) * wide * s, (Math.floor(f / 8) * 2 + i + 0.9) * tall * s); }
+else if (q.get('only') === 'kinds') { let k = 0; LIVERY.forEach((_, h) => ['bill', 'bow', 'arms', 'horse'].forEach((arm, a) => { const p = paintFigures({ kit: { arm, house: h, plate: arm === 'horse' && h > 4 }, season, res: s, soft: 0.5, act: ['stand', 'loose', 'brace', 'charge'][a], face: [1, 7, 2, 0][a] }, pad); for (let j = 0; j < 2; j++) cell(p, j, j, (30 + (h % 4) * 300 + a * 62 + j * 22) * s, (50 + Math.floor(h / 4) * 58 + j * 5) * s); k++; })); }
+else { let y = 0; for (const act of get('acts', Object.keys(FRAMES).join()).split(',')) { const p = page({ act, face: +get('face', 1) }); for (let j = 0; j < +get('rows', 1); j++) { y++; for (let i = 0; i < FRAMES[act]; i++) cell(p, i, j, (i + 0.6) * wide * s, (y - 0.12) * tall * s); } } }
+document.title = 'ok'; console.info('took', took, n);
+if (n) document.body.append(Object.assign(document.createElement('p'), { textContent: `${(took / n).toFixed(3)} ms a figure`, style: 'position:fixed;right:8px;bottom:0;color:#fff' }));
+</script>

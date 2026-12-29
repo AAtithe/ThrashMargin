@@ -6,6 +6,7 @@
 //   npm run check:ui                              everything
 //   npm run check:ui -- tea-race                  one game (or several: tea-race niccolo)
 //   npm run check:ui -- landing                   the landing page alone
+//   npm run check:ui -- --no-fonts tea-race       the same, as if its fonts had not loaded
 //   npm run check:ui -- --report out.json         also write every offender as JSON, by game
 //
 // Built on scripts/loading-check.cjs: it starts each game's Vite dev server itself (on its own
@@ -69,7 +70,9 @@ const MIN_TARGET = 40;
 const argv = process.argv.slice(2);
 let reportFile = null;
 const picked = [];
+const NO_FONTS = argv.includes('--no-fonts');
 for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--no-fonts') continue;
   if (argv[i] === '--report') reportFile = argv[++i];
   else if (argv[i].startsWith('--report=')) reportFile = argv[i].slice(9);
   else picked.push(argv[i]);
@@ -137,6 +140,8 @@ async function context(browser, { viewport = VIEWPORTS[1], theme = 'light', sign
   // (where most of the 40px tap-target work lives) apply as they do on a real one.
   const phone = viewport.width < 600;
   const c = await browser.newContext({ viewport, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce' });
+  // The game's own fonts never arrive: whatever stands in for them must not make a page wider than the phone.
+  if (NO_FONTS) await c.route(/\.woff2?(\?|$)/, r => r.abort());
   await c.addInitScript(([user, jwt, theme, signedIn]) => {
     localStorage.setItem('tm_user', user);
     localStorage.setItem('tm_theme', theme);
@@ -284,9 +289,11 @@ async function auditScreen(browser, g, screen, open) {
         bucket.targets.push(...r.targets.map(o => ({ ...where, ...o })));
         bucket.unmeasured.push(...r.unmeasuredItems.map(o => ({ ...where, ...o })));
 
-        const scrollOk = r.scroll.scrollWidth <= r.scroll.innerWidth;
+        // A sheet that has the screen may clip what is too wide for it, and then the page itself is no wider: the sheet is asked as well.
+        const over = scope === '[role="dialog"]' ? await p.evaluate(q => { const e = document.querySelector(q); return e ? e.scrollWidth - e.clientWidth : 0; }, scope) : 0;
+        const scrollOk = r.scroll.scrollWidth <= r.scroll.innerWidth && over <= 0;
         ok(g.key, `${tag}: no sideways scroll`, scrollOk,
-          scrollOk ? '' : `scrollWidth ${r.scroll.scrollWidth} > ${r.scroll.innerWidth}; ${worst(r.scroll.offenders.map(o => ({ ...o, neg: -o.right })), 'neg', fmtScroll)}`);
+          scrollOk ? '' : over > 0 ? `the sheet is ${over}px too wide` : `scrollWidth ${r.scroll.scrollWidth} > ${r.scroll.innerWidth}; ${worst(r.scroll.offenders.map(o => ({ ...o, neg: -o.right })), 'neg', fmtScroll)}`);
         ok(g.key, `${tag}: text contrast AA`, r.contrast.length === 0,
           r.contrast.length ? `${r.contrast.length} of ${r.measured}; worst: ${worst(r.contrast, 'ratio', fmtContrast)}` : `${r.measured} texts${r.unmeasured ? `; ${r.unmeasured} over images or canvas not measured` : ''}`);
         if (viewport.width < 600) {
@@ -465,6 +472,30 @@ async function checkGame(browser, g) {
         for (let i = 0; i < 3 && (await p.locator('.hn-side').getAttribute('data-snap')) !== 'full'; i++) { await handle.click(); await wait(400); }
       }
     });
+  }
+  // Rise of The Bird and The Bastard: the muster, a field (its brief, and its controls over the canvas) and the last account, on days
+  // the rules played themselves to (packages/bird-and-bastard/scripts/look/make-bosworth.ts). The tour bird-bosworth walks the rest.
+  if (g.key === 'bird-and-bastard') {
+    const days = JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(ROOT, g.dir, 'scripts/look/bosworth_days.json.gz'))));
+    const openDay = async (p, day) => {
+      await serveApi(p, { saves, state: days[day] });
+      await p.goto(`${base}/game/${days[day].id}`);
+      await p.locator('.bb-game').waitFor({ timeout: 30000 });
+    };
+    await auditScreen(browser, g, 'muster', async p => {
+      await openDay(p, 'muster');
+      await p.locator('[data-testid=alarm-told]').click({ timeout: 10000 });
+      await p.locator('[data-testid=muster-all]').click({ timeout: 5000 });
+      return '[role="dialog"]';
+    });
+    await auditScreen(browser, g, 'field brief', async p => { await openDay(p, 'field'); await p.locator('[data-testid=field-begin]').waitFor({ timeout: 15000 }); return '[role="dialog"]'; });
+    await auditScreen(browser, g, 'field', async p => {
+      await openDay(p, 'field');
+      await p.locator('[data-testid=field-begin]').click({ timeout: 15000 });
+      await p.locator('[data-testid=field-offer-no]').click({ timeout: 3000 }).catch(() => {});
+      await p.locator('.bb-company').first().click();
+    });
+    await auditScreen(browser, g, 'last account', async p => { await openDay(p, 'last'); await p.locator('[data-testid=carry-on]').waitFor({ timeout: 15000 }); return '[role="dialog"]'; });
   }
   // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.

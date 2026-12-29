@@ -42,6 +42,8 @@ export interface Setup {
   family: boolean;
   /** Great lords beside Percy, and what each thinks of you (lords.ts). */
   lords: boolean;
+  /** At Bosworth the crown itself is in play. Off, Richard falls as he did, whatever your house does (bosworth.ts). Only with chapters. */
+  open: boolean;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */
@@ -385,7 +387,7 @@ export interface Lord {
   deeds: Deed[];
 }
 export interface Saga {
-  /** 1 to 7. Its dates, aims and events are in chapters.ts. */
+  /** 1 to 8. Its dates, aims and events are in chapters.ts. */
   chapter: number;
   ask: Ask | null;
   /** Every answer given, oldest first: [ask, choice]. */
@@ -399,6 +401,14 @@ export interface Saga {
   lords: Lord[] | null;
   /** The last chapter there is has closed. */
   done: boolean;
+  /** How the story ended, once it has (bosworth.ts). Left out until then. */
+  ending?: Ending;
+  /** Your companies on one of the smaller fields. Left out when there is no such field. */
+  host?: Own[];
+  /** Every field men of yours were on, led by you or sent: who went on to it, and who was killed there. Left out until there is one. */
+  fields?: { of: FieldId; year: number; went: number; dead: number }[];
+  /** Men on their way home from a field or the road, party by party. Left out when nobody is. */
+  homeward?: Homeward[];
 }
 
 export type School = 'land' | 'law' | 'arms';
@@ -435,7 +445,7 @@ export interface Family {
 }
 
 export interface GameState {
-  schema: 6;
+  schema: 7;
   id: string;
   name: string;
   createdAt: number;
@@ -495,6 +505,184 @@ export interface GameState {
   saga: Saga | null;
   /** Your family. Null where the game has none, and in a neighbour's dale. */
   family: Family | null;
+  /** The battle being fought, in your own dale only. The dale's clock waits on it (battle.ts). */
+  field: Field | null;
+  /** The road to Bosworth, while you are on it. The dale's clock moves only as the days of it do (bosworth.ts). */
+  march: March | null;
+}
+
+// ---- Fields (D9): a battle on ground of its own. battle.ts runs it, fields.ts has the ground, captain.ts orders whoever you do not.
+
+export type FieldId = 'millom' | 'solway' | 'bosworth';
+/** Men at arms are your indentured men, and the households of the great. Only the king has guns. */
+export type FieldArm = Arm | 'arms' | 'gun';
+/** Whose victory a party fights for: one of the two that are at odds, or nobody's. At Bosworth 0 is Henry's and 1 is Richard's. On the other fields yours is 0. */
+export type FieldSide = 0 | 1 | -1;
+/** What a company has been told. Places are in tenths of a pace. */
+export type CompanyOrder =
+  | { do: 'hold' }
+  /** `fast` is at a run, for as long as they have the breath. */
+  | { do: 'go'; x: number; y: number; fast?: true }
+  /** At a company: archers and guns shoot at it, and anybody else makes for it at a walk. */
+  | { do: 'at'; foe: number }
+  | { do: 'charge'; foe: number }
+  /** Back toward its own edge, facing the enemy. */
+  | { do: 'back' }
+  /** Held out of it until it is sent. */
+  | { do: 'reserve' };
+export type CompanyState = 'stand' | 'walk' | 'run' | 'loose' | 'fight' | 'rout' | 'gone';
+export interface Company {
+  id: number;
+  /** Its place in Field.parties. */
+  party: number;
+  /** The township it was raised in, or whose men they are. */
+  name: string;
+  arm: FieldArm;
+  men: number;
+  /** Men it came with. */
+  began: number;
+  /** 0 to 100 each. */
+  heart: number;
+  wind: number;
+  /** The middle of its front, in tenths of a pace from the top left. */
+  x: number;
+  y: number;
+  /** The way it faces, in sixteenths of a turn: 0 to the right, 4 down the page, 8 left, 12 up. */
+  face: number;
+  /** Men in the front rank. */
+  files: number;
+  order: CompanyOrder;
+  state: CompanyState;
+  /** The company it is fighting or shooting at, or -1. */
+  foe: number;
+  /** Volleys left: arrows for bowmen, powder and shot for guns, nothing for anybody else. */
+  shafts: number;
+  /** The tick its state began. */
+  since: number;
+  /** Struck in the flank or the rear as things stand. */
+  turned: boolean;
+  /** Its charge still tells until this tick. Absent when it has not charged home. */
+  shock?: number;
+  /** Going round friends who are in the way: to the right of its road above nought and to the left below, until the tick that is its size. */
+  round?: number;
+  /** Somebody was in the way: it stands until this tick before it tries again. */
+  held?: number;
+  /** Told to hold its fire: it shoots at nobody until it is told to loose. */
+  still?: true;
+  /** It has broken once and come back. It will not do so twice. */
+  rallied?: true;
+}
+export interface Party {
+  key: string;
+  name: string;
+  side: FieldSide;
+  /** Its captain is on the field, and with which company. */
+  captain: { name: string; company: number; alive: boolean } | null;
+}
+export interface Field {
+  id: FieldId;
+  /** Ticks fought. 0 until the first of them. */
+  tick: number;
+  rng: number;
+  /** The first is yours. */
+  parties: Party[];
+  companies: Company[];
+  /** What has been said of it, for the screen. */
+  said: { t: number; text: string; tone: Tone }[];
+  /** Named hours that have struck, and other small counts, by name. */
+  marks: Record<string, number>;
+  /** Your orders are given by the captain now. */
+  handed: boolean;
+  /** Who has the field, once it is over: 0, 1, or -1 when nobody has. */
+  won: FieldSide | null;
+}
+export type FieldOrder =
+  | { do: 'company'; id: number; order: CompanyOrder }
+  /** Bowmen: shoot at nobody until told, or as they see fit again. It stands until it is changed, whatever else they are told but to loose. */
+  | { do: 'fire'; id: number; hold: boolean }
+  /** At Bosworth, for whoever has declared for neither king: all of yours off the field and home. It says that you are nobody's. */
+  | { do: 'leave' }
+  /** At Bosworth: whose you are. Once said it is not unsaid. */
+  | { do: 'cause'; side: FieldSide }
+  /** At Bosworth: a word to Sir William. */
+  | { do: 'counsel'; say: 'go' | 'wait' | 'home' };
+
+/** A company as it leaves the dale. The numbers are of buildings and manors, so that the last account can say who fed it, who armed it and which way it went. */
+export interface Own {
+  id: number;
+  name: string;
+  manor: number;
+  arm: Arm | 'arms';
+  /** Now, and as many as set out. */
+  men: number;
+  went: number;
+  /** Their cottages: [building, men]. Indentured men have none. */
+  from: [number, number][];
+  fed: number;
+  forge: number;
+  /** The building nearest to where its road leaves your land. */
+  gate: number;
+}
+/** So many men walking home, and what they bring with them. Each load here is out of the stores and in nobody's until they come. */
+export interface Homeward {
+  /** The tick they are home. */
+  at: number;
+  /** Which field they are from, or 'road' for men who left it. */
+  of: FieldId | 'road';
+  /** [cottage, men]. */
+  from: [number, number][];
+  /** Indentured men, who are of no cottage. */
+  kept: number;
+  arms: number;
+  timber: number;
+  bread: number;
+  ponies: number;
+  /** How many are not coming: they are told of when the rest are home. */
+  lost: number;
+}
+export type Pace = 'easy' | 'steady' | 'hard';
+export interface March {
+  /** Stages walked: 0 before the first, 6 when they have come. A stage is a page, and two days of the road. */
+  day: number;
+  /** Miles still to go. */
+  miles: number;
+  companies: Own[];
+  /** Loads of it left, on the ponies. */
+  bread: number;
+  /** Beasts with them: those that are ridden, and those that carry. */
+  ponies: number;
+  /** Half bread is given out from here on. */
+  half: boolean;
+  /** Men who have gone home from the road. */
+  strayed: number;
+  /** 0 to 100 each. */
+  feet: number;
+  heart: number;
+  paces: Pace[];
+  said: { day: number; text: string; tone: Tone }[];
+}
+export type EndingKey = 'honour' | 'thanks' | 'late' | 'home' | 'pardon' | 'attainted';
+export interface Ending {
+  key: EndingKey;
+  /** Who was king that night. */
+  king: 'henry' | 'richard';
+  /** Whose side your house ended on, and when it said so, in ticks of the field (-1: never, or never there). */
+  side: FieldSide;
+  at: number;
+  /** The companies as they came home. `men` are those who did. */
+  companies: Own[];
+  /** Men killed on the field, and those who went home from the road. */
+  dead: number;
+  strayed: number;
+  /** What came of it: pence given, or taken when below nought, and the manors granted or forfeited. 0 and none until the men are home and it is known. */
+  pence: number;
+  land: number[];
+  /** Men of yours who came to blows for the side you had declared for. Left out of endings from before it was kept. */
+  struck?: number;
+  /** Henry Tudor lost, and got away with his life. Left out when he did not. */
+  fled?: true;
+  /** Men of yours who fought the king's watch before you had said whose you were. Left out when there were none. */
+  tried?: number;
 }
 
 /** How a man is armed. Billmen hold, archers break a line before it meets, horse are quick and ride down whoever runs. */
@@ -760,4 +948,13 @@ export type GameAction =
   /** The years between: from a closed chapter to the opening of the next. */
   | { type: 'TURN'; policy: Policy }
   | { type: 'SCHOOL'; person: number; school: School }
+  /** Who goes to Bosworth, by manor and arm, or null for nobody. */
+  | { type: 'MUSTER'; send: { manor: number; arm: Own['arm']; men: number }[] | null }
+  /** A day on the road. */
+  | { type: 'MARCH'; pace: Pace }
+  /** On the field: an order, so many ticks, or the rest of it left to your captain. LEAVE when it is over and has been read. */
+  | { type: 'FIELD'; order: FieldOrder }
+  | { type: 'FIGHT'; ticks: number }
+  | { type: 'HAND_OVER' }
+  | { type: 'LEAVE' }
   | { type: 'CONTINUE' };

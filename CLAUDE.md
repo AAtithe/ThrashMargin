@@ -553,6 +553,10 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the clock does not run, so anything that advances must stop on it. `npx tsx scripts/saga.ts <seed> <difficulty>` plays the whole story by the scripted player, `saga.ts many 20 <difficulty>` counts; after any change to the rules, the planner or a figure, run 20 a difficulty (about 90 seconds a story).
   The seven chapters' screens (`Saga.tsx`, `Family.tsx`, `Lords.tsx`) take the screen in the one order written at the head of `src/components/front.ts`: anything new that wants the whole screen
   goes in `frontOf`, never in a state of its own. `npm run tours -- bird-saga` walks them all with every text as long as it may be.
+  **The field and Bosworth** (chapter eight; `battle.ts` the door to `field*.ts`, `captain.ts`, `fields.ts`; `bosworth.ts` the muster, march and endings, `lastaccount.ts`, `host.ts`): while a field, a march or a muster is open (`away(s)`) the dale's clock stops and only
+  FIGHT, HAND_OVER, LEAVE and the like move it. Screens and picture ask `battle.ts`'s readers, never the companies' own fields. After a change to the engine, a captain or a field run `npx tsx scripts/field-ladder.ts` over 150 seeds (handing over must stay within 5 points of
+  `competent`, fields-won in order of difficulty) and `scripts/drive.ts --deep --only bosworth` (every ending, every difficulty). The lone start's house is `src/data/eve.json`, made by `scripts/eve.ts`: make it again after a schema change or a change to its aims. Look at a field with
+  `scripts/look/field.html` and time it with `scripts/look/field-perf.cjs`. `npm run tours -- bird-bosworth` plays all three fields' screens, the muster, the march and the end.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.

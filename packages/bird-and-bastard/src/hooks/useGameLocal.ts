@@ -3,6 +3,7 @@ import { packState } from '../sim/pack';
 import { createInitialState, isCurrentShape, migrateState } from '../sim/state';
 import { processAction } from '../sim/orders';
 import { yearOf } from '../sim/rules';
+import { HOUSE_LOST, houseFor, seedOf } from './eveHouse';
 import type { GameAction, GameState, Setup } from '../sim/types';
 
 /** Said of a save that is there and cannot be played: spoilt, or made by a build whose ground is not this one's. Nothing is written over it. */
@@ -93,9 +94,16 @@ export function useGameLocal() {
     };
   }, [flush]);
 
-  const createGame = useCallback((name: string, setup: Setup, seed?: string): string | null => {
+  const createGame = useCallback(async (name: string, setup: Setup, seed?: string, eve?: boolean): Promise<string | null> => {
     const id = newId();
-    const s = createInitialState(id, name, { setup, seed, createdAt: Date.now() });
+    let s: GameState;
+    try {
+      const createdAt = Date.now();
+      s = eve ? await houseFor({ id, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt }) : createInitialState(id, name, { setup, seed, createdAt });
+    } catch {
+      setError(HOUSE_LOST);
+      return null;
+    }
     latest.current = s;
     write(s);
     setState(s);
@@ -120,7 +128,7 @@ export function useGameLocal() {
       const next = processAction(prev, action);
       if (next === prev) return prev;
       latest.current = next;
-      if (action.type === 'ADVANCE' && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
+      if ((action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
       else write(next);
       return next;
     });

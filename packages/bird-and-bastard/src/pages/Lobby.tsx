@@ -8,13 +8,17 @@ import { BusyLabel, LoadingRows } from '../lib/Loading';
 import PortalNav from '../components/PortalNav';
 import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
 import { chapterNotes } from '../hooks/chapterNote';
+import { NOT_READY, notReady } from '../hooks/eveHouse';
 import type { Difficulty, MapSize, Setup } from '../sim/types';
 
 /**
  * The Stanleys is first and is what a new player begins with. Its first chapter is The Heiress over again, with the same six years and the same
  * guided start, and whoever finishes it goes on in the same dale and not back to this page. The Heiress is for somebody who wants the one evening.
  */
-const NAMES: Record<PresetId, string> = { saga: 'The Stanleys', story: 'Austhwaite', long: 'The Long Dale', houses: 'Four Houses', plain: 'A new dale' };
+/** The presets of the rules, and the last chapter by itself, which is not begun from the beginning (sim/eve.ts). */
+type Card = PresetId | 'eve';
+const EVE = { label: 'Bosworth, 1484', blurb: 'The last chapter by itself. The house is ready made: it was grown from 1345 by the rules everybody plays by, but not by you. A year and a half to get ready, then the road, and the field.' };
+const NAMES: Record<Card, string> = { saga: 'The Stanleys', eve: 'The summer of 1485', story: 'Austhwaite', long: 'The Long Dale', houses: 'Four Houses', plain: 'A new dale' };
 
 export const TITLE = 'Rise of The Bird and The Bastard';
 
@@ -22,7 +26,7 @@ export default function Lobby() {
   const navigate = useNavigate();
   const { saves, savesLoaded, error, createGame, loadGame, deleteGame } = useGameHybrid();
   const user = getStoredUser();
-  const [preset, setPreset] = useState<PresetId>('saga');
+  const [preset, setPreset] = useState<Card>('saga');
   const [setup, setSetup] = useState<Setup>(PRESETS.saga.setup);
   const [name, setName] = useState('');
   const [seed, setSeed] = useState('');
@@ -66,7 +70,8 @@ export default function Lobby() {
     setBusy(true);
     setRefused(false);
     try {
-      const id = await createGame(name.trim() || NAMES[preset], setup, preset !== 'story' ? seed.trim() || undefined : undefined);
+      const called = name.trim() || NAMES[preset];
+      const id = await createGame(called, setup, preset !== 'story' ? seed.trim() || undefined : undefined, preset === 'eve');
       if (id) navigate(`/game/${id}`);
       else setRefused(true);
     } finally {
@@ -78,7 +83,8 @@ export default function Lobby() {
     navigate(`/game/${id}`);
   };
   const notes = chapterNotes();
-  const choose = (p: PresetId) => { setPreset(p); setSetup(PRESETS[p].setup); };
+  const choose = (p: Card) => { setPreset(p); setRefused(false); setSetup(PRESETS[p === 'eve' ? 'saga' : p].setup); };
+  const cards = (Object.keys(PRESETS) as PresetId[]).flatMap<Card>(p => (p === 'saga' ? [p, 'eve'] : [p]));
 
   return (
     <div className="bb-page">
@@ -95,10 +101,10 @@ export default function Lobby() {
           <section aria-labelledby="new-dale" className="bb-form" data-testid="new-game">
             <h2 id="new-dale">Begin</h2>
             <div className="bb-pick" role="group" aria-label="How to play">
-              {(Object.keys(PRESETS) as PresetId[]).map(p => (
-                <button key={p} type="button" aria-pressed={preset === p} onClick={() => choose(p)}>
-                  <b>{PRESETS[p].label}</b>
-                  <span>{PRESETS[p].blurb}</span>
+              {cards.map(p => (
+                <button key={p} type="button" aria-pressed={preset === p} data-testid={`preset-${p}`} onClick={() => choose(p)}>
+                  <b>{(p === 'eve' ? EVE : PRESETS[p]).label}</b>
+                  <span>{(p === 'eve' ? EVE : PRESETS[p]).blurb}</span>
                 </button>
               ))}
             </div>
@@ -124,27 +130,34 @@ export default function Lobby() {
               </div>
             )}
             {preset === 'houses' && <Toggle pressed={setup.family} onPressedChange={v => setSetup({ ...setup, family: v })} data-testid="family-switch">A family, with heirs and marriages</Toggle>}
+            {(preset === 'saga' || preset === 'eve') && (
+              <div>
+                <Toggle pressed={setup.open} onPressedChange={v => setSetup({ ...setup, open: v })} data-testid="open-switch">Open history</Toggle>
+                <p className="kit-hint">{setup.open ? 'Either king may be left standing at Bosworth, and it is decided on the field. Nothing before that day is changed.' : 'History holds: Richard falls at Bosworth and Henry is crowned, whatever you do. What becomes of your own house is not settled.'}</p>
+              </div>
+            )}
+            {preset === 'eve' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The house and the land are the same for everybody. The word sets the luck." onChange={e => setSeed(e.target.value)} />}
             {preset === 'saga' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The land is the same for everybody. The word sets the weather and the luck." onChange={e => setSeed(e.target.value)} />}
             {preset === 'houses' && <Field label="Seed (optional)" value={seed} maxLength={64} placeholder="Any word" hint="The same word makes the same valley. Your neighbours always begin with a full store, and are given nothing after. Difficulty is how much less you begin with." onChange={e => setSeed(e.target.value)} />}
             <Field label="Name this dale (optional)" value={name} maxLength={60} placeholder={NAMES[preset]} onChange={e => setName(e.target.value)} />
-            {error && refused && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
+            {refused && error && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
             <div>
               <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
-                {busy ? <BusyLabel>Settling</BusyLabel> : 'Begin the game'}
+                {busy ? <BusyLabel>Settling</BusyLabel> : refused && preset === 'eve' ? 'Try again' : 'Begin the game'}
               </Button>
             </div>
           </section>
           <section aria-labelledby="your-dales" data-testid="saves">
             <h2 id="your-dales">Your dales</h2>
             {!savesLoaded ? <LoadingRows /> : saves.length === 0 ? (
-              <p style={{ color: 'var(--ui-text-soft)' }}>None yet. A first chapter is six years, about twenty-five minutes at Normal speed. All seven of The Stanleys are about three hours and twenty minutes.</p>
+              <p style={{ color: 'var(--ui-text-soft)' }}>None yet. A first chapter is six years, about twenty-five minutes at Normal speed. All eight of The Stanleys are about three hours and three quarters. Bosworth by itself is about half an hour.</p>
             ) : (
               <ul className="bb-saves">
                 {saves.map(s => (
                   <li key={s.id}>
                     <div>
-                      <b>{s.name}</b>
-                      <small>{whereIs(s, notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
+                      <b>{notReady(s.name) ? s.name.slice(0, -NOT_READY.length) : s.name}</b>
+                      <small>{notReady(s.name) ? 'Bosworth, 1484. Its house is given to it when it is opened' : whereIs(s, notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
                     </div>
                     <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'active' ? 'Continue' : 'Open'}</Button>
                     {confirmDelete === s.id ? (

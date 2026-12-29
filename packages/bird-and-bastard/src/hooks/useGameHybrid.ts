@@ -10,7 +10,7 @@ export interface GameHook {
   error: string | null;
   saves: SaveMeta[];
   savesLoaded: boolean;
-  createGame: (name: string, setup: Setup, seed?: string) => string | null | Promise<string | null>;
+  createGame: (name: string, setup: Setup, seed?: string, /** Bosworth by itself: the house of 1484, and not a dale of 1345. */ eve?: boolean) => Promise<string | null>;
   loadGame: (gameId: string) => void | Promise<void>;
   dispatch: (action: GameAction) => void;
   deleteGame: (gameId: string) => void | Promise<void>;

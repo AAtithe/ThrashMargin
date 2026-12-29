@@ -2,13 +2,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useNavigate, useParams } from 'react-router-dom';
 import { SESSION_EXPIRED } from '../hooks/useGameCloud';
 import { SPOILT } from '../hooks/useGameLocal';
+import { NARROW, useNarrow } from '../hooks/useNarrow';
 import { useGameHybrid } from '../hooks/useGameHybrid';
 import { clearToken, getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
-import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, LastPage, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
+import { AimsBox, ChapterClose, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
+import FieldScreen from '../components/FieldScreen';
+import { EndingPage, endingRead, readEnding, MarchPage, MusterPage } from '../components/March';
+import { LastAccountPage } from '../components/LastAccount';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/Family';
 import { Succession, headsRead, readHeads } from '../components/Succession';
@@ -41,19 +45,6 @@ import { busyHands, totalHands } from '../sim/logistics';
 import { households } from '../sim/tick';
 import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, plagueOf, TICKS_PER_SECOND } from '../sim/rules';
 import type { GameAction, GameState, Kind } from '../sim/types';
-
-/** The narrow screen's layout: the rail along the foot, and the console a sheet over the map. As in styles.css. */
-const NARROW = '(max-width: 900px), (max-height: 480px)';
-function useNarrow(): boolean {
-  const [narrow, set] = useState(() => window.matchMedia(NARROW).matches);
-  useEffect(() => {
-    const q = window.matchMedia(NARROW);
-    const on = () => set(q.matches);
-    q.addEventListener('change', on);
-    return () => q.removeEventListener('change', on);
-  }, []);
-  return narrow;
-}
 
 const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
 
@@ -139,10 +130,12 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   /** The panel of the manor opened at the family, so many times, from a page that spoke of it. */
   const [manorAt, setManorAt] = useState(0);
   const [passing, setPassing] = useState(false);
-  const front = frontOf(state, { over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
-  const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' ? front : null;
+  /** What Bosworth meant has been read, on this device. Until it is, a dale opened again tells it again. */
+  const [toldEnd, setToldEnd] = useState(() => endingRead(state.id));
+  const front = frontOf(state, { fought: !!state.saga?.ending && !state.saga.done && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
+  const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' || front === 'muster' ? front : null;
   const [folded, setFolded] = useState<string | null>(null);
-  const choice = front === 'pestilence' || front === 'question';
+  const choice = front === 'pestilence' || front === 'question' || front === 'muster';
   const paged = front === 'opening' || front === 'again';
   /** A page or a card has the whole screen, and nothing is to be ordered under it. */
   const full = front !== null && front !== 'raid' && !(waitingOn && folded === waitingOn);
@@ -287,7 +280,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const mine = state.war?.fights.filter(f => f.sideA === 0 || f.sideB === 0) ?? [];
   const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
   // A question put while somebody is at the door waits folded under the alarm, and is not laid over it.
-  useLayoutEffect(() => { if (choice && trouble) setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Away on the road nobody can do anything about it, and the muster says itself who is coming.
+  useLayoutEffect(() => { if (choice && trouble && !state.march && front !== 'muster') setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // The end that was put away was that one: carried on, the dale may yet have another.
   useEffect(() => { if (state.status === 'active') setClosed(false); }, [state.status]);
   // A death waits, as the reeve does, until nobody is at the door.
@@ -445,6 +439,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     </>
   );
 
+  // A field has the whole window, and the dale is not drawn behind it.
+  if (front === 'field') return <FieldScreen key={state.field!.id} state={state} dispatch={dispatch} leave={leave} saveError={saveError} tools={<SoundToggle small />} />;
+
   return (
     <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
@@ -558,6 +555,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           )}
           {waitingOn && !full && (front === 'close'
             ? <Waiting title="The chapter has closed" text="Look round as long as you like. Nothing can be ordered until the page is turned." label="Back to the page" back={() => setFolded(null)} />
+            : front === 'muster' ? <Waiting title="The muster is called" text="Nobody goes and nothing goes on until you have said who is sent. You can look at anything meanwhile, but not give orders." label="To the muster" back={() => setFolded(null)} />
             : <Waiting title={front === 'question' ? questionOf(state)?.title ?? 'A question waits' : 'The pestilence is coming'} text="An answer is waited for. You can look at anything meanwhile, but not give orders." label="Answer it" back={() => setFolded(null)} />)}
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
@@ -610,10 +608,13 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         />
       )}
 
+      {front === 'muster' && full && <MusterPage state={state} act={act} fold={() => setFolded(waitingOn)} />}
+      {front === 'march' && <MarchPage key={state.march!.day} state={state} act={act} />}
+      {front === 'ending' && <EndingPage state={state} close={() => { readEnding(state.id); setToldEnd(true); }} />}
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}
-      {front === 'last' && <LastPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
+      {front === 'last' && <LastAccountPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
       {(front === 'lost' || front === 'end') && (
         <div className="bb-over">
           <Card labelledby="end-title" testid="ending">

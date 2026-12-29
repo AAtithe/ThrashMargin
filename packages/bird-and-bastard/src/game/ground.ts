@@ -63,6 +63,15 @@ export class Ground {
   readonly sand: Float32Array | null = null;
   readonly salt: Float32Array | null = null;
   readonly deep: Float32Array | null = null;
+  /** How much of the small swells of the turf the light is let find. Less on the ground of a battle, where the lie of the land has to be read at once. */
+  swells = 1;
+  /** How lately the tide has gone off its sand, 0 to 1: wet all over, ribbed deep, and the water standing in every hollow. */
+  ebb = 0;
+  /**
+   * The ground of a battle, which must be read at a glance: fords are pale and broken, and found from far off; a hill's far
+   * side is dark earth and never blue, which is water's colour; and what snow there is lies in patches.
+   */
+  battle = false;
   readonly becks: Beck[];
   readonly stones: Stone[];
 

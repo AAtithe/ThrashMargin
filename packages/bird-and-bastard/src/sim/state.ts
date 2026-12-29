@@ -1,4 +1,6 @@
 /** A new dale, and the check a loaded one must pass. */
+import { fieldShape } from './battle';
+import { awayShape, marchShape } from './bosworth';
 import { unpackState } from './pack';
 import { distance, within } from './lattice';
 import { mapFor } from './maps';
@@ -12,11 +14,12 @@ import { settle } from './tick';
 import { openingSilver } from './manor';
 import { money } from './money';
 import { newGuard } from './warrules';
-import { CHAPTERS, newSaga } from './chapters';
+import { CHAPTERS, newSaga, openChapter } from './chapters';
+import { CALLED } from './roadrules';
 import { LORDS } from './lords';
 import { QUESTIONS } from './questions';
 import { newFamily } from './family';
-import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
+import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS, SEASON } from './rules';
 import { seedFromString } from './rng';
 import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
 
@@ -40,9 +43,10 @@ export function setupFrom(raw: unknown): Setup {
     chapters: false,
     family: mode === 'plain' && r.family === true && (r.manor === true || r.neighbours === 3),
     lords: false,
+    open: false,
   };
   // The seven chapters are played on their own ground, with their own neighbours, and turn the rest on as they come to it.
-  if (mode === 'story' && r.chapters === true) return { ...setup, size: 'lakes', neighbours: 3, chapters: true, family: true, lords: true };
+  if (mode === 'story' && r.chapters === true) return { ...setup, size: 'lakes', neighbours: 3, chapters: true, family: true, lords: true, open: r.open === true };
   // Neighbours need the ground of four houses, and everything a house can do; that ground is of no use without them.
   if (mode === 'plain' && r.neighbours === 3) return { ...setup, size: 'houses', manor: true, growth: true, neighbours: 3, conflict: typeof r.conflict === 'boolean' ? r.conflict : true };
   return setup.size === 'houses' || setup.size === 'lakes' ? { ...setup, size: base.size } : setup;
@@ -79,7 +83,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
   for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, in: 0, used: 0, sold: 0 };
   const silver = openingSilver({ setup });
   const s: GameState = {
-    schema: 6, id, name, createdAt, seed, setup, mapSum: base.sum,
+    schema: 7, id, name, createdAt, seed, setup, mapSum: base.sum,
     tick: 0, rng: seedFromString(seat ? `${seed}/dice/${seat}` : `${seed}/dice`), nextId: 1, status: 'active', result: null,
     trees: base.trees, saplings: [], rocks: base.rocks.map(r => [r[0], r[1]]),
     flags: [], roads: [], buildings: [], walkers: [], book, harvest: 4,
@@ -89,7 +93,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
     since: { tick: 0, silver, purse: emptyPurse(), book: copyBook(book) }, accounts: [],
     tier: 0, ponies: 0, ale: false,
     orders: 0,
-    holds, seat, realm: null, guard: setup.conflict ? newGuard() : null, war: null, saga: null, family: null,
+    holds, seat, realm: null, guard: setup.conflict ? newGuard() : null, war: null, saga: null, family: null, field: null, march: null,
   };
   const m = landOf(s);
   // The hamlet as the marriage found it: raised by the player's own rules, then finished at once.
@@ -139,7 +143,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
 /** Whether a stored object is a game this build can play: right shape, and the ground it was made on. */
 export function isCurrentShape(raw: unknown): raw is GameState {
   const s = raw as Partial<GameState> | null;
-  if (!s || typeof s !== 'object' || s.schema !== 6 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
+  if (!s || typeof s !== 'object' || s.schema !== 7 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
   if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
   const m = mapFor(s.seed, s.setup.size);
@@ -154,6 +158,8 @@ function storyShape(s: GameState): boolean {
     if (![r.owner, r.sale, r.leases, r.suits, r.walling, r.houses].every(Array.isArray) || r.houses.length !== HOUSES.length || r.owner.length !== manorsOf(s).manors.length || !whole(r.standing) || !r.gained || !Array.isArray(s.holds)) return false;
     if (!r.houses.every((h, k) => h && h.key === HOUSES[k].key && whole(h.favour) && Array.isArray(h.deeds) && h.memo && isCurrentShape(h.dale)) || (setup.conflict && !s.war)) return false;
   }
+  if ((s.field && (!g || !fieldShape(s.field))) || (s.march && (!g || !marchShape(s.march)))) return false;
+  if (g && !awayShape(s)) return false;
   if (g) {
     if (!whole(g.chapter) || g.chapter < 1 || g.chapter > CHAPTERS.length || typeof g.done !== 'boolean') return false;
     if (g.ask !== null && !(g.ask && whole(g.ask.at) && QUESTIONS.some(q => q.id === g.ask!.id && q.chapter === g.chapter))) return false;
@@ -185,6 +191,7 @@ export function migrateState(raw: unknown): GameState {
   if (s.schema === 3) s = withRealm(s);
   if (s.schema === 4) s = withoutWar(s);
   if (s.schema === 5) s = withoutSaga(s);
+  if (s.schema === 6) s = beforeBosworth(s);
   return s as GameState;
 }
 /** Before the neighbours: nothing to add but the word that there are none, and the purse's new lines. */
@@ -211,6 +218,33 @@ function withoutSaga(old: Old): Old {
     realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: withoutSaga(h.dale as Old) as GameState })) },
   };
 }
+/** Before the field: nobody is on one, or on the road to one. A story that had closed after seven chapters has an eighth to turn to. */
+function beforeBosworth(old: Old): Old {
+  const to: Old = {
+    ...old, schema: 7, setup: { ...old.setup, open: false }, field: null, march: null,
+    saga: old.saga && old.saga.done && old.status === 'ended' && old.saga.chapter < CHAPTERS.length ? { ...old.saga, done: false } : old.saga,
+    realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: beforeBosworth(h.dale as Old) as GameState })) },
+  };
+  return to.saga?.done && to.status === 'active' && to.saga.chapter < CHAPTERS.length ? wentOn(to) : to;
+}
+/**
+ * A story that closed at Lady Day 1484 and was carried on. Before the summer of 1485 there is still time: the eighth chapter opens on the day it has come to, with
+ * whatever fell due before that day left unasked. After it the battle has been fought without anybody of this house, and the dale is told so, once.
+ */
+function wentOn(old: Old): Old {
+  const s = structuredClone(old) as unknown as GameState;
+  const word = (text: string) => { s.news = [...s.news, { tick: s.tick, text, tone: 'plain' as const }].slice(-40); };
+  if (s.status === 'active' && s.tick < CALLED - SEASON / 2 && isWhole(s)) {
+    s.saga!.done = false;
+    openChapter(s, CHAPTERS.length);
+    s.saga!.tale = null;
+    for (const q of QUESTIONS) if (q.chapter === CHAPTERS.length && !q.road && q.at < s.tick - 100) s.saga!.marks[`put:${q.id}`] = 1;
+    word('There is an eighth chapter now, and this dale is in time for it: Bosworth, to Michaelmas 1485.');
+  } else word('There is an eighth chapter now, Bosworth, but it is fought in August 1485 and this dale has gone by that without it. It can be played by itself, from Lady Day 1484: it is in the list of games to begin, as Bosworth, 1484.');
+  return s as unknown as Old;
+}
+/** Nothing is opened in a save that would not have opened itself. */
+const isWhole = (s: GameState): boolean => !!s.realm && !!s.saga?.marks && Array.isArray(s.saga.lords) && !!s.guard && !!s.war;
 function withManor(old: Old): Old {
   const book = {} as Record<Good, BookLine>;
   for (const g of FIRST_GOODS) book[g] = { open: old.book[g]?.open ?? 0, made: old.book[g]?.made ?? 0, in: 0, used: old.book[g]?.used ?? 0, sold: 0 };

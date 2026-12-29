@@ -17,8 +17,8 @@ const SLOW = 70;
 const LADEN = 8;
 /** Milliseconds of a frame the page gives to that. */
 const HELP = 22;
-/** By the first letter of its name: a picture, something laid on the ground, or the ground. */
-const WEIGHT: Record<string, number> = { p: 1, l: 3, g: 4 };
+/** By the first letter of its name: a picture, a page of figures, something laid on the ground, or the ground. */
+const WEIGHT: Record<string, number> = { p: 1, f: 2, l: 3, g: 4 };
 
 /** Milliseconds, counted only while frames are being drawn, that a worker may be silent: before the page stops waiting for one that is still starting, and before one is given up for dead. */
 const PATIENT = 3000;

@@ -123,6 +123,81 @@ const opacity = async (page, sel) => {
   }
 };
 
+async function checkEve(browser, g, base, track) {
+  for (const mode of ['slow', 'failed', 'failed and not deleted', 'left in between']) {
+    const c = await context(browser, { signedIn: true });
+    let row = null;
+    let puts = 0;
+    const seen = [];
+    /** The server as it is: a row made in 1345 from what it was asked, and a save refused when it is behind. */
+    const serveRow = async page => {
+      await page.route('**/api/play/**', async route => {
+        const req = route.request();
+        const at = new URL(req.url()).searchParams.get('id');
+        const m = req.method();
+        if (m === 'POST') {
+          const b = req.postDataJSON();
+          const state = await page.evaluate(async b => { const { createInitialState, setupFrom } = await import('/src/sim/state.ts'); return createInitialState('00000000-0000-4000-8000-000000001484', String(b.name).trim().slice(0, 40), { setup: setupFrom(b.setup), seed: b.seed?.slice(0, 64), createdAt: 1 }); }, b);
+          row = { state, version: 0 };
+          return route.fulfill({ status: 201, json: { gameId: state.id, state, version: 0 } });
+        }
+        if (m === 'DELETE') { if (mode === 'failed and not deleted') return route.abort(); row = null; return route.fulfill({ status: 200, json: { success: true } }); }
+        if (m === 'PUT') {
+          puts++;
+          if (mode === 'slow') await wait(1800);
+          if (mode.startsWith('failed') && puts === 1) return route.abort();
+          if (mode === 'left in between' && puts === 1) return; // never answered: the page is gone by then
+          const b = req.postDataJSON();
+          if (!row) return route.fulfill({ status: 404, json: {} });
+          if (b.version !== undefined && b.version !== row.version) return route.fulfill({ status: 409, json: {} });
+          row = { state: b.state, version: row.version + 1 };
+          return route.fulfill({ status: 200, json: { version: row.version } });
+        }
+        if (at) return row ? route.fulfill({ status: 200, json: { state: row.state, version: row.version } }) : route.fulfill({ status: 404, json: { message: 'Game not found' } });
+        return route.fulfill({ status: 200, json: { saves: row ? [{ id: row.state.id, name: row.state.name, turn: 1345 + Math.floor(row.state.tick / 2400), status: 'active', savedAt: 1 }] : [] } });
+      });
+    };
+    let p = await c.newPage();
+    track(p);
+    await serveRow(p);
+    /** What the page says the year is, looked at all the while: once it says 1345 it has shown the wrong dale. */
+    const watch = page => page.addInitScript(() => { window.__years = new Set(); setInterval(() => { const w = document.querySelector('[data-testid=when]')?.textContent; if (w) window.__years.add(w); }, 40); });
+    await watch(p);
+    await p.goto(base + '/');
+    await p.locator('[data-testid=preset-eve]').click();
+    await p.locator('[data-testid=begin]').click();
+    if (mode.startsWith('failed')) {
+      const said = await p.locator('[data-testid=refused]').waitFor({ timeout: 15000 }).then(() => p.locator('[data-testid=refused]').innerText(), () => '');
+      ok(g.key, `Bosworth by itself, ${mode}: it says so, and nobody goes anywhere`, /nothing was begun/.test(said) && !/\/game\//.test(p.url()), said);
+      await wait(400);
+      const list = await p.locator('[data-testid=saves]').innerText();
+      ok(g.key, `Bosworth by itself, ${mode}: no dale of 1345 is left in the list`, !/1345/.test(list), list.replace(/\s+/g, ' ').slice(0, 120));
+      if (mode === 'failed') { ok(g.key, 'Bosworth by itself, failed: Try again is offered', (await p.locator('[data-testid=begin]').innerText()) === 'Try again'); await p.locator('[data-testid=begin]').click(); } else await p.locator('[data-testid=saves]').getByRole('button', { name: 'Continue' }).click();
+    }
+    if (mode === 'left in between') {
+      for (let i = 0; i < 80 && !puts; i++) await wait(100);
+      await p.close();
+      p = await c.newPage();
+      track(p);
+      await serveRow(p);
+      await watch(p);
+      await p.goto(`${base}/game/${row.state.id}`);
+    }
+    const opened = await p.locator('[data-testid=when]').waitFor({ timeout: 30000 }).then(() => true, () => false);
+    await wait(1200);
+    seen.push(...(await p.evaluate(() => [...window.__years])));
+    ok(g.key, `Bosworth by itself, ${mode}: it opens in 1484, and never in 1345`, opened && seen.length > 0 && seen.every(x => /1484/.test(x)), seen.join(', '));
+    ok(g.key, `Bosworth by itself, ${mode}: the house is on the account, under its own name`, row !== null && row.state.tick > 0 && !/not ready/.test(row.state.name) && !/house of 1484/.test(row.state.seed), row && `${row.state.name}, tick ${row.state.tick}`);
+    await p.locator('[data-testid=opening-close]').click({ timeout: 8000 });
+    const from = row.version;
+    await wait(1500);
+    await p.locator('[data-testid=save]').click();
+    for (let i = 0; i < 60 && row.version === from; i++) await wait(100);
+    ok(g.key, `Bosworth by itself, ${mode}: and it goes on saving`, row.version > from && (await p.locator('.bb-alert').count()) === 0, `version ${from} to ${row.version}`);
+    await c.close();
+  }
+}
+
 async function checkGame(browser, g) {
   const base = `http://localhost:${g.port}`;
   const pageErrors = [];
@@ -310,6 +385,10 @@ async function checkGame(browser, g) {
   await wait(400);
   ok(g.key, 'Begin shows one busy ring while the game is created', (await p.locator('button .wsl-busy').count()) === 1);
   await c.close();
+
+  // Rise of The Bird and The Bastard: Bosworth by itself is begun as a row of 1345 and given its house after (src/hooks/eveHouse.ts). However
+  // slow that is, and wherever it is cut off, nobody is ever shown the dale of 1345.
+  if (g.key === 'bird-and-bastard') await checkEve(browser, g, base, track);
 
   // Banco di Niccolò loads in two stages (code chunk, then save): one fade-in, no blink between.
   if (g.key === 'niccolo') {

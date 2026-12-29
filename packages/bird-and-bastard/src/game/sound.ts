@@ -60,6 +60,7 @@ const LEVEL: Record<SoundKind, number> = {
   sheep: 0.3, cow: 0.21, hen: 0.28, dog: 0.17, pony: 0.34, songbird: 0.09, chaffinch: 0.16, cuckoo: 0.10, pigeon: 0.09, curlew: 0.09, rook: 0.37,
   chapel: 0.27, built: 0.27, begun: 0.57, sold: 0.71, come: 0.30, gone: 0.35, account: 0.30, refused: 0.40, order: 0.64,
   horn: 0.44, alarmbell: 0.53, feet: 0.50, hooves: 0.36, bow: 0.33, clash: 0.36, gates: 0.34,
+  volley: 0.34, shock: 0.36, charge: 1.1, shout: 0.55, cheer: 1.05, gun: 0.46,
 };
 /** The least time between two of the same, in seconds. What happens only now and then may not come in a crowd at Faster either. */
 const GAP: Record<SoundKind, number> = {
@@ -67,6 +68,7 @@ const GAP: Record<SoundKind, number> = {
   sheep: 0.9, cow: 4, hen: 1.4, dog: 9, pony: 0.4, songbird: 1.6, chaffinch: 4, cuckoo: 9, pigeon: 7, curlew: 9, rook: 1.6,
   chapel: 20, built: 2, begun: 0.3, sold: 6, come: 2.5, gone: 3, account: 8, refused: 0.35, order: 0.12,
   horn: 12, alarmbell: 12, feet: 0.28, hooves: 0.4, bow: 0.09, clash: 0.09, gates: 2.5,
+  volley: 0.35, shock: 0.8, charge: 2.2, shout: 0.7, cheer: 5, gun: 0.18,
 };
 /** Heard whether time runs or not: what answers a press, and the alarm and the account, which stop the clock themselves. */
 const PLAIN: ReadonlySet<SoundKind> = new Set<SoundKind>(['refused', 'order', 'begun', 'horn', 'alarmbell', 'gates', 'account']);

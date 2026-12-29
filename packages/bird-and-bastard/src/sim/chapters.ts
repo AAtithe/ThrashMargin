@@ -6,9 +6,11 @@
 import { homesIn } from './growth';
 import { FREEHOLD, manorsOf, tidal, type Manor } from './land';
 import { inStore } from './logistics';
-import { meanHeart, pay } from './manor';
+import { meanHeart, pay, priceOf as goodPrice } from './manor';
 import { money } from './money';
 import { comeHome } from './company';
+import { copyEnding, onTheRoad, year1485 } from './bosworth';
+import { cloneOwn, comeIn, copyHomeward } from './host';
 import { LORDS, lordOf, lordsYear, newLords, pleased } from './lords';
 import { QUESTIONS } from './questions';
 import { PAGES } from './chaptertext';
@@ -39,6 +41,8 @@ export interface Chapter {
   /** Lady Day of the first year, and of the year it closes. */
   from: number;
   to: number;
+  /** The quarter day of that year on which it closes: Lady Day, or for the last of them Michaelmas. */
+  closes: 'Lady Day' | 'Michaelmas';
   /** The page a chapter opens with: where the family stands and what the trouble is. Paragraphs are split by a blank line. */
   opening: string;
   /** What it opens, in a line each. */
@@ -50,10 +54,15 @@ export interface Chapter {
 }
 
 const DATES: readonly [string, number, number][] = [
-  ['The Heiress', 1345, 1351], ['Empty Tofts', 1362, 1370], ['Ponsonby', 1386, 1394], ['The Sea Gate', 1415, 1423], ['Dalegarth', 1452, 1460], ['The King on the Fell', 1461, 1467], ['Gloucester’s North', 1478, 1484],
+  ['The Heiress', 1345, 1351], ['Empty Tofts', 1362, 1370], ['Ponsonby', 1386, 1394], ['The Sea Gate', 1415, 1423], ['Dalegarth', 1452, 1460], ['The King on the Fell', 1461, 1467], ['Gloucester’s North', 1478, 1484], ['Bosworth', 1484, 1485],
 ];
-export const CHAPTERS: readonly Chapter[] = DATES.map(([title, from, to], i) => ({ no: i + 1, title, from, to, opening: PAGES[i].opening, opens: PAGES[i].opens, aim: PAGES[i].aim, note: PAGES[i].note }));
+export const CHAPTERS: readonly Chapter[] = DATES.map(([title, from, to], i) => ({ no: i + 1, title, from, to, closes: i === 7 ? 'Michaelmas' : 'Lady Day', opening: PAGES[i].opening, opens: PAGES[i].opens, aim: PAGES[i].aim, note: PAGES[i].note }));
 export const tickOf = (year: number) => (year - FIRST_YEAR) * YEAR;
+/** The tick a chapter closes on, and how the day is named. */
+export const endOf = (c: Chapter): number => tickOf(c.to) + (c.closes === 'Michaelmas' ? 2 * SEASON : 0);
+export const closesAt = (c: Chapter): string => `${c.closes}, ${c.to}`;
+/** The next chapter begins on the day this one closes: no years between, and nothing to choose. */
+export const straightOn = (s: GameState): boolean => !!s.saga && CHAPTERS[s.saga.chapter]?.from === CHAPTERS[s.saga.chapter - 1].to;
 export const chapterOf = (s: GameState): Chapter | null => (s.saga ? CHAPTERS[s.saga.chapter - 1] : null);
 /** The chapter a day of the story belongs to: for the neighbours, who have no saga of their own. */
 const chapterAt = (tick: number): number => { let n = 1; for (const [i, d] of DATES.entries()) if (tick >= tickOf(d[1])) n = i + 1; return n; };
@@ -68,7 +77,7 @@ export function openingOf(s: GameState): string {
 }
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
-  ...g, answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
+  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
 });
 const mark = (s: GameState, k: string): number => s.saga?.marks[k] ?? 0;
 
@@ -138,6 +147,8 @@ export function inTheField(s: GameState): number {
 /** The favour of the great, the best first: Percy, Penrith, Lathom and the king. */
 const great = (s: GameState): number[] => [s.realm?.standing ?? 0, ...LORDS.map(k => lordOf(s, k)?.favour ?? 0)].sort((p, q) => q - p);
 
+/** Loads of arms the eighth chapter asks for: bills for a company of twenty-four. */
+const ARMS_WANTED = 12;
 const AIMS: readonly (readonly Objective[])[] = [
   [],
   [
@@ -182,6 +193,12 @@ const AIMS: readonly (readonly Objective[])[] = [
     { id: 'purse', text: 'Have £10 in the strongbox', at: s => [Math.min(2400, s.silver), 2400] },
     { id: 'homes', text: 'Bring the dale to 135 households', at: homes(135) },
   ],
+  [
+    { id: 'men', text: 'Have 100 men who would answer a call', at: s => [Math.min(100, s.guard ? canCall(s) : 0), 100] },
+    { id: 'arms', text: `Hold ${ARMS_WANTED} loads of arms in store`, at: s => [Math.min(ARMS_WANTED, inStore(s, 'arms')), ARMS_WANTED] },
+    { id: 'road', text: 'Hold 40 loads of food in store, for the road', at: s => [Math.min(40, foodInStore(s)), 40] },
+    { id: 'ponies', text: 'Have 10 ponies, to ride or to carry', at: s => [Math.min(10, s.ponies), 10] },
+  ],
 ];
 /** What an aim wants doing next, for whoever advises (advice.ts): a building, one to be raised, or an order as it stands. Null where it is only time, or trade, or people. */
 export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kind } | { order: GameAction; label: string; cost: string } | null {
@@ -193,6 +210,8 @@ export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kin
   if (no === 4) return aim === 'market' ? { build: 'market' } : aim === 'haven' && promised(s) >= 0 ? { order: { type: 'BUY', manor: promised(s) }, label: `Buy ${nameOfPromised(s)}`, cost: `${money(priceOf(s, promised(s)))}.` } : null;
   if (no === 5) return aim === 'hall' ? { raise: 'hall' } : null;
   if ((no === 6 || no === 7) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
+  if (no === 8 && aim === 'arms') return { order: { type: 'TRADE', good: 'arms', sell: 60, buy: ARMS_WANTED }, label: 'Buy arms of the packmen', cost: `${money(goodPrice(s, 'arms').ask)} a load, for as many as there is silver for.` };
+  if (no === 8 && aim === 'ponies' && !s.buildings.some(b => b.kind === 'stable')) return { build: 'stable' };
   if (no === 7 && aim === 'kept') { const n = s.guard?.kept?.men ?? 0; return { order: { type: 'RETAIN', men: 6 }, label: 'Seal with 6 men', cost: `${money((6 - n) * INDENTURE)} now, and ${money(6 * INDENTURE)} each Michaelmas.` }; }
   return null;
 }
@@ -213,6 +232,8 @@ const people = (want: Last['want'], least: number): Last => ({
   told: (n, w) => `There ${n === 1 ? 'was 1 household' : `were ${n} households`}, against the ${w} you set out to have.`,
 });
 const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].goal])) as Record<Difficulty, number>;
+/** Households the eighth chapter asks for, which are those a house needs to be called thriving in its ending (bosworth.ts). */
+export const THRIVES_AT: Last['want'] = { gentle: 110, fair: 145, hard: 160 };
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
   people({ gentle: 16, fair: 17, hard: 18 }, 60),
@@ -238,13 +259,20 @@ const LAST: readonly Last[] = [
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {
-    want: { gentle: 135, fair: 175, hard: 215 }, at: inTheField, held: (n, w) => n * 2 >= w,
+    want: { gentle: 125, fair: 160, hard: 205 }, at: inTheField, held: (n, w) => n * 2 >= w,
     text: (w, y) => `Be able to put ${w} armed men in the field on Lady Day, ${y}`,
     told: (n, w) => `You could have put ${n} armed ${n === 1 ? 'man' : 'men'} in the field, against the ${w} you set out to have.`,
   },
+  {
+    // Households, below nought for a house the king has no cause to thank, and nothing for one that is excepted from his pardon.
+    want: THRIVES_AT, at: s => { const k = s.saga?.ending?.key; return k === 'attainted' ? 0 : k === 'honour' || k === 'thanks' || k === 'late' ? homesIn(s) : -homesIn(s); }, held: (n, w) => n * 100 >= w * 60 || -n * 100 >= w * 80,
+    text: (w, y) => `Be thanked by whoever is king, and have ${w} households, at Michaelmas, ${y}`,
+    told: (n, w, s) => (s.saga?.ending?.key === 'attainted' ? 'The king has your name on a list, and it is not a list of his friends. No number of households makes up for that.' : `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the king had ${n > 0 ? '' : 'not '}thanked you.`),
+  },
 ];
 const lastOf = (s: GameState): Last => LAST[(s.saga?.chapter ?? 1) - 1];
-const wantOf = (s: GameState): number => lastOf(s).want[s.setup.difficulty];
+/** The lone start asks a figure of its own, by the house it opens with (eve.ts). */
+const wantOf = (s: GameState): number => (s.saga?.chapter === 8 && s.saga.marks.asks) || lastOf(s).want[s.setup.difficulty];
 /** The last aim with its figure, as the list of aims shows it, and how it stands today. */
 export const aimText = (s: GameState): string => lastOf(s).text(wantOf(s), chapterOf(s)!.to);
 export const lastAim = (s: GameState): [number, number] => { const n = lastOf(s).at(s); return [Math.min(n < 0 ? wantOf(s) - 1 : wantOf(s), Math.abs(n)), wantOf(s)]; };
@@ -261,7 +289,7 @@ export function whyJudged(s: GameState): string {
   const c = s.saga?.past[s.saga.past.length - 1];
   if (!c) return '';
   const l = LAST[c.chapter - 1];
-  return l.told(c.reached ?? 0, l.want[s.setup.difficulty], s);
+  return l.told(c.reached ?? 0, (c.chapter === 8 && s.saga!.marks.asks) || l.want[s.setup.difficulty], s);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -289,6 +317,7 @@ export function answer(s: GameState, choice: string): void {
   g.ask = null;
   if (s.realm) s.realm = draftRealm(s.realm);
   c.act(s);
+  onTheRoad(s);
 }
 
 /** Nobody is at the door, or on the way to it: orders are refused while a question waits, and that is no time for one. */
@@ -305,11 +334,13 @@ export function chapterTick(s: GameState): void {
   if (g.marks['had:sales'] === undefined && g.chapter > 1) { for (const k of ['wool', 'ale', 'cloth', 'iron', 'arms'] as const) g.marks[`had:${k}`] = s.book[k].made; g.marks['had:sales'] = s.purse.sales; }
   if (s.tick % 10 || g.chapter < 2) return;
   if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
+  comeIn(s);
+  year1485(s);
   if (s.tick === CROWNED && g.lords) crowned(s);
-  if (g.chapter === 3 && s.tick === tickOf(c.to) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
+  if (g.chapter === 3 && s.tick === endOf(c) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
-  if (g.done || g.ask || s.tick >= tickOf(c.to) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
-  const q = QUESTIONS.find(x => x.chapter === g.chapter && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
+  if (g.done || g.ask || s.tick >= endOf(c) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
+  const q = QUESTIONS.find(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
   if (!q || !quiet(s)) return;
   g.marks[`put:${q.id}`] = 1;
   g.ask = { id: q.id, at: s.tick };
@@ -406,4 +437,4 @@ export const overlord = (s: GameState): string => (s.saga && s.saga.chapter < 3 
 /** How much likelier trouble is than it was, in hundredths, for what was said to Lord Egremont. */
 export const unrest = (s: GameState): number => (s.saga && s.tick < tickOf(1456) && mark(s, 'unrest')) || 100;
 export const nameOfPromised = (s: GameState): string => manorsOf(s).manors[promised(s)]?.name ?? 'Ponsonby';
-export const closesOn = (s: GameState): number => yearOf(tickOf(chapterOf(s)!.to));
+export const closesOn = (s: GameState): number => chapterOf(s)!.to;
