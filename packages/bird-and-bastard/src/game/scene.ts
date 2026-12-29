@@ -38,10 +38,10 @@ import { GroundStore } from './groundStore';
 import { TOP, TX, TY, groundFor, type Ground } from './ground';
 import { Laid, type Laying, type Plough, type Standing } from './laid';
 import { DONE, NEEDS, extras, type SceneKind } from './life';
-import { LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
+import { another, LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
 import { dismiss, hands } from './hands';
 import { Plates } from './plates';
-import { Spare } from './spare';
+import { SIDE as CELL, Spare } from './spare';
 import { Sprites, bounds, facing, lay, layShade, solidAt, type Kept } from './sprites';
 import { drawCloudShade, drawWater } from './water';
 import { DECK, WET, PER, Ways, along, stepsAt, trace, type Line } from './ways';
@@ -133,7 +133,7 @@ const STOOD = 40;
 const HOMES_TO_ONE = 3;
 /** A box in pixels of the world: left, top, right and foot. */
 type Box = readonly [number, number, number, number];
-interface Thing { box?: Box; d: number; draw: () => void; /** Whoever goes about, and not what stands. */ goes: boolean; /** Less than that, without its shadow. */ solid?: Box; of?: unknown }
+interface Thing { box?: Box; d: number; draw: () => void; /** Whoever goes about, and not what stands. */ goes: boolean; /** Less than that, without its shadow. */ solid?: Box; of?: unknown; /** Lay down his shadow. */ cast?: (on: CanvasRenderingContext2D) => void; /** How plain he is to be seen, if not wholly. */ fade?: number }
 /** Strides a second at the most. He steps out further as he goes quicker, but at the highest speed of the clock nobody could move his legs so fast. */
 const CADENCE = 4;
 const PONY = 19;
@@ -1105,22 +1105,24 @@ export class Scene {
     const scale = dpr * z;
     // At rest or going over the dale, the picture keeps to whole points of the screen, so that what has been fitted to it once will do again.
     const [X, Y] = moving ? [cam.x * scale, cam.y * scale] : [Math.round(cam.x * scale), Math.round(cam.y * scale)];
-    const [L, T] = [X / scale, Y / scale];
-    const R = L + width / z;
-    const B = T + height / z;
+    let [L, T] = [X / scale, Y / scale];
+    let [R, B] = [L + width / z, T + height / z];
     const dt = clamp(t - this.time, 0, 0.1);
     const still = dt === 0;
     const passed = clamp(clock - this.clock, 0, 20);
     this.clock = clock;
     this.time = t;
     this.frame++;
+    another();
     const small = Math.min(width, height) < 600;
     this.sprites.begin(scale, moving, small);
     let g = screen;
-    const world = () => g.setTransform(scale, 0, 0, scale, -X, -Y);
+    /** Where the corner of the canvas that is being drawn on lies. */
+    let [cx, cy] = [X, Y];
+    const world = () => g.setTransform(scale, 0, 0, scale, -cx, -cy);
     const ready = () => {
       world();
-      facing(g.canvas, scale, X, Y);
+      facing(g.canvas, scale, cx, cy);
       g.globalAlpha = 1;
       // The pictures are kept at nearly the size they are shown, so the plain way of fitting them is enough.
       g.imageSmoothingEnabled = true;
@@ -1133,6 +1135,8 @@ export class Scene {
     const fitted = !this.less && !moving && width * height * dpr * dpr < 7e6;
     /** Slow, and with no tents, wagons or banners of war in view: only what changes is drawn. */
     const armed = this.mustered > 0;
+    // What is kept is kept in squares, and those at the edge are drawn whole.
+    if (plain && fitted) { L = (Math.floor(X / CELL) * CELL) / scale; T = (Math.floor(Y / CELL) * CELL) / scale; R = L + ((Math.ceil((width * dpr) / CELL) + 1) * CELL) / scale; B = T + ((Math.ceil((height * dpr) / CELL) + 1) * CELL) / scale; }
     let sparing = plain && fitted && rest.ground && rest.laid && !this.before && over.view !== 'load' && !armed && (rest.ground = ground(null));
     const groundSign = (...q: [number, number, number, number]) => store.sign(...q);
     const groundLay = (c: CanvasRenderingContext2D, ...q: [number, number, number, number]) => store.lay(c, ...q);
@@ -1166,7 +1170,7 @@ export class Scene {
     const h = this.shadow.getContext('2d')!;
     const part = dpr > 1.4 ? 0.3 : 0.38;
     const q = scale * part;
-    const [sw, sh2] = [Math.ceil(width * dpr * part), Math.ceil(height * dpr * part)];
+    const [sw, sh2] = [Math.ceil((R - L) * q - 1e-6), Math.ceil((B - T) * q - 1e-6)];
     if (this.shadow.width !== sw || this.shadow.height !== sh2) { this.shadow.width = sw; this.shadow.height = sh2; }
     h.setTransform(1, 0, 0, 1, 0, 0);
     h.clearRect(0, 0, sw, sh2);
@@ -1200,10 +1204,8 @@ export class Scene {
     if (spare) {
       const own = land ? this.edges(s, land) && this.bounds.key : '';
       spare.begin(screen.canvas.width, screen.canvas.height, scale, X, Y, `${s.id}/${season}/${faded ? JSON.stringify(over.picked) : ''}/${s.saga?.chapter ?? ''}/${own}`);
-      g = spare.still;
-      ready();
-      plates.ground.ready(g.canvas, scale, X, Y, groundSign, groundLay);
-      plates.laid.ready(g.canvas, scale, X, Y, laidSign, laidLay);
+      plates.ground.ready(screen.canvas, scale, X, Y, groundSign, groundLay);
+      plates.laid.ready(screen.canvas, scale, X, Y, laidSign, laidLay);
       for (const l of [plates.ground, plates.laid]) for (const q of l.now) if (q.t.fresh) spare.points(q.x, q.y, 256, 256);
       for (const [x, y, w] of laid.recast) spare.box(x, y, x + w, y + w);
     } else {
@@ -1228,7 +1230,7 @@ export class Scene {
 
     const things: Thing[] = [];
     /** `name`, `a` and `b` say what it is and how it looks, for whoever only draws what has changed. Nothing said, and all of it is drawn. */
-    const add = (d: number, draw: () => void, box?: Box, name?: string, a?: unknown, b = 0, goes = false, solid?: Box) => { if (spare) { if (box) spare.note(!goes, name!, a, Math.round(b * 500), ...box); else spare.whole = true; } things.push({ d, draw, box, goes, solid, of: a }); };
+    const add = (d: number, draw: () => void, box?: Box, name?: string, a?: unknown, b = 0, goes = false, solid?: Box, cast?: Thing['cast'], fade?: number) => { if (spare) { if (box) spare.note(!goes, name!, a, Math.round(b * 500), ...box); else spare.whole = true; } things.push({ d, draw, box, goes, solid, of: a, cast, fade }); };
     const about = (x: number, y: number, half: number, up: number, low: number): Box => [x - half, y - up, x + half, y + low];
     const fits = (p: Kept | null, x: number, y: number, k = 1): Box => (p ? [x - p.w * k, y - p.up * k, x + p.w * k, y + (p.h - p.up) * k] : about(x, y, 90, 100, 60));
     /** As much of a tree as can hide anybody. */
@@ -1537,15 +1539,17 @@ export class Scene {
       beasts.forEach((a, i) => { if (!a.go) beasts[i] = { ...a, t: (a.t ?? t) + held(a.id + 5e8, a.kind === 'sheep' ? 7 : 4) - t }; });
     }
     const beastly = (a: Stray): Animal => ({ x: a.x, y: a.y, t: a.t ?? t, id: a.id, season, roam: a.roam, flip: a.flip, go: a.go, near });
-    const sh = spare ? spare.low : h;
-    for (const p of folk) { sh.globalAlpha = p.o.fade ?? 1; p.o.fine = fine || (scale > 0.8 && !plain && p.o.pace !== 1 && !p.o.as); p.o.rough = plain; castPerson(sh, p.o); }
-    for (const p of ponies) { sh.globalAlpha = p.fade ?? 1; pony(null, sh, p.o); }
-    for (const a of beasts) { sh.globalAlpha = a.fade ?? 1; animal(null, sh, a.kind, beastly(a)); }
-    sh.globalAlpha = 1;
+    for (const { o } of folk) { o.fine = fine || (scale > 0.8 && !plain && o.pace !== 1 && !o.as); o.rough = plain; }
+    if (!spare) {
+      for (const { o } of folk) { h.globalAlpha = o.fade ?? 1; castPerson(h, o); }
+      for (const p of ponies) { h.globalAlpha = p.fade ?? 1; pony(null, h, p.o); }
+      for (const a of beasts) { h.globalAlpha = a.fade ?? 1; animal(null, h, a.kind, beastly(a)); }
+      h.globalAlpha = 1;
+    }
     if (!faded && !plain) drawFlock(null, h, L, T, R, B, t, season);
-    for (const { d, o } of folk) { const k = o.k ?? 1; const works = !!o.act && (!o.pace || o.act === 'plough'); add(d, () => person(g, o), works ? about(o.x, o.y, 60 * k, 48 * k, 20 * k) : [o.x - 20 * k, o.y - 38 * k, o.x + 32 * k, o.y + 12 * k], `p${o.id}${o.role}`, o.act, o.t + o.walk, true, works || o.load ? undefined : [o.x - 10 * k, o.y - 28 * k, o.x + 24 * k, o.y + 7 * k]); }
-    for (const p of ponies) add(p.d, () => { g.globalAlpha = p.fade ?? 1; pony(g, null, p.o); g.globalAlpha = 1; }, about(p.o.x, p.o.y, 62, 50, 26), `y${p.o.id}`, null, p.o.t, true);
-    for (const a of beasts) add(a.d, () => { g.globalAlpha = a.fade ?? 1; animal(g, null, a.kind, beastly(a)); g.globalAlpha = 1; }, a.kind === 'ox' || a.kind === 'cow' || a.kind === 'pony' ? about(a.x, a.y, 52, 46, 24) : about(a.x, a.y, a.kind === 'hen' || a.kind === 'goose' ? 14 : 22, 20, 10), `e${a.id}${a.kind}`, a.fade, a.t ?? t, true);
+    for (const { d, o } of folk) { const k = o.k ?? 1; const works = !!o.act && (!o.pace || o.act === 'plough'); add(d, () => person(g, o), works ? about(o.x, o.y, 60 * k, 48 * k, 20 * k) : [o.x - 20 * k, o.y - 38 * k, o.x + 32 * k, o.y + 12 * k], `p${o.id}${o.role}`, o.act, o.t + o.walk, true, works || o.load ? undefined : [o.x - 10 * k, o.y - 28 * k, o.x + 24 * k, o.y + 7 * k], on => castPerson(on, o), o.fade); }
+    for (const p of ponies) add(p.d, () => { g.globalAlpha = p.fade ?? 1; pony(g, null, p.o); g.globalAlpha = 1; }, about(p.o.x, p.o.y, 62, 50, 26), `y${p.o.id}`, null, p.o.t, true, undefined, on => pony(null, on, p.o), p.fade);
+    for (const a of beasts) add(a.d, () => { g.globalAlpha = a.fade ?? 1; animal(g, null, a.kind, beastly(a)); g.globalAlpha = 1; }, a.kind === 'ox' || a.kind === 'cow' || a.kind === 'pony' ? about(a.x, a.y, 52, 46, 24) : about(a.x, a.y, a.kind === 'hen' || a.kind === 'goose' ? 14 : 22, 20, 10), `e${a.id}${a.kind}`, a.fade, a.t ?? t, true, undefined, on => animal(null, on, a.kind, beastly(a)), a.fade);
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       const age = (t - p.at) / p.long;
@@ -1561,15 +1565,19 @@ export class Scene {
       reeks.forEach((m, i) => { if (seen(m.x, m.y, 190)) spare.note(false, `k${i}`, null, t, m.x - 100, m.y - 190, m.x + 190, m.y + 30); });
     }
     const want = spare?.settle();
+    const turn = this.store.turn;
+    const [dawn, day] = turn < 1 ? [(season + 3) % 4, 1 + 0.4 * turn] : [season, through];
     const shade = SHADE_ALPHA * (faded ? 0.7 : 1) * (season === 3 ? 0.82 : 1);
+    if (spare) { g = spare.still; [cx, cy] = [spare.left, spare.top]; }
     g.save();
     if (spare && want) {
       spare.cut();
+      ready();
       const on = (x: number, y: number, w: number, h: number) => want((x + X) / scale, (y + Y) / scale, (x + w + X) / scale, (y + h + Y) / scale);
-      plates.ground.lay(g, on);
+      plates.ground.lay(g, on, X - cx, Y - cy);
       world();
       drawWater(g, this.ground, L, T, R, B, STOOD, season);
-      plates.laid.lay(g, on);
+      plates.laid.lay(g, on, X - cx, Y - cy);
       world();
       if (land && over.view === 'dale') this.merestones(g, h, s, land, season, seen);
       for (const f of later) f();
@@ -1577,7 +1585,7 @@ export class Scene {
     if (!spare || want) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = shade;
-      g.drawImage(this.shadow, 0, 0, sw / part, sh2 / part);
+      g.drawImage(this.shadow, L * scale - cx, T * scale - cy, sw / part, sh2 / part);
       g.globalAlpha = 1;
       world();
     }
@@ -1588,33 +1596,18 @@ export class Scene {
       if (want) for (const th of things) if (!th.goes && (!th.box || want(...th.box))) th.draw();
       if (want) for (const a of glows) if (seen(a.x, a.y)) { g.globalAlpha = a.a; glow(g, a.x, a.y, a.r * 1.5, STOOD); }
       g.restore();
-      // Whoever goes, from the furthest to the nearest; and whatever stands before any of them is taken out of him and his shadow.
-      const gone: { box: Box; solid: Box }[] = [];
-      const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-      const { move, low } = spare;
-      move.save();
-      g = move;
-      world();
-      for (const th of things) {
-        if (th.goes) { th.draw(); gone.push({ box: th.box!, solid: th.solid ?? th.box! }); continue; }
-        const p = th.of as Kept | null | undefined;
-        const q = th.box;
-        if (!q || !p?.body) continue;
-        // Its picture lies in its box as it was fitted there; of that, only as much as he covers.
-        const k = (q[2] - q[0]) / (p.w * 2);
-        const [x, y, wide, tall] = [(q[0] + q[2]) / 2 - p.bw * k, q[1], p.bw * 2 * k, p.bh * k];
-        const body = th.solid ?? [x, y, x + wide, y + tall];
-        const [fx, fy] = [p.body.width / wide, p.body.height / tall];
-        const take = (on: CanvasRenderingContext2D, b: Box) => {
-          const [x0, y0, x1, y1] = [Math.max(b[0], body[0]), Math.max(b[1], body[1]), Math.min(b[2], body[2]), Math.min(b[3], body[3])];
-          if (x1 - x0 < 0.5 || y1 - y0 < 0.5) return;
-          on.globalCompositeOperation = 'destination-out';
-          on.drawImage(p.body, (x0 - x) * fx, (y0 - y) * fy, (x1 - x0) * fx, (y1 - y0) * fy, x0, y0, x1 - x0, y1 - y0);
-          on.globalCompositeOperation = 'source-over';
-        };
-        for (const o of gone) { if (!meet(o.box, body)) continue; take(low, o.box); if (meet(o.solid, body)) take(move, o.solid); }
-      }
-      g = move;
+      // What is chosen is drawn over the light, so with anything chosen the whole screen is made up again.
+      const lit = `${dawn}/${lightStep(day)}`;
+      const busy = over.picked !== null || over.placing !== null || over.from !== null || over.posting || over.view !== 'dale';
+      // And once more when it no longer is, to be rid of it.
+      const all = busy || this.lit !== lit;
+      this.lit = busy ? '' : lit;
+      g = screen;
+      [cx, cy] = [X, Y];
+      g.save();
+      const shown = spare.show(g, all, lit, (c, rects) => { c.setTransform(dpr, 0, 0, dpr, 0, 0); drawLight(c, width, height, dawn, 0, day, false, rects); });
+      ready();
+      this.goers(g, spare.move, c => { g = c; }, things, shown, shade);
       world();
     }
 
@@ -1628,28 +1621,16 @@ export class Scene {
     if (!plain) drawCloudShade(g, L, T, R, B, t, season, clamp((z - 0.55) / 0.2));
     if (land && s.saga) this.veil(g, s, land, L, T, R, B, season);
     g.restore();
-    const turn = this.store.turn;
-    const [from, far] = turn < 1 ? [(season + 3) % 4, 1 + 0.4 * turn] : [season, through];
-    g = screen;
-    if (spare) {
-      // What is chosen is drawn over the light, so with anything chosen the whole screen is made up again.
-      const lit = `${from}/${lightStep(far)}`;
-      const busy = over.picked !== null || over.placing !== null || over.from !== null || over.posting || over.view !== 'dale';
-      // And once more when it no longer is, to be rid of it.
-      const all = busy || this.lit !== lit;
-      this.lit = busy ? '' : lit;
-      spare.show(g, all, lit, shade, (c, rects) => { c.setTransform(dpr, 0, 0, dpr, 0, 0); drawLight(c, width, height, from, 0, far, false, rects); });
-    } else {
+    if (!spare) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const air = plain ? 0 : faded ? 0.4 : close ? 1 : 0.65;
       // The first snow comes a little before the ground is white.
       const early = season === 2 ? ease((through - 0.965) / 0.035) : 0;
       if (air) drawWeather(g, width, height, season === 2 ? t + 1554 : t, season, air * (1 - early * 0.7));
       if (air && early > 0) drawWeather(g, width, height, t, 3, air * early);
-      drawLight(g, width, height, from, plain ? 0 : t, far);
+      drawLight(g, width, height, dawn, plain ? 0 : t, day);
     }
     world();
-    if (spare) facing(g.canvas, scale, X, Y);
 
     // What is chosen, and what is being chosen, over the light so that it is always plain.
     if (over.picked?.type === 'road') {
@@ -1664,6 +1645,62 @@ export class Scene {
     askAbout(this.hands);
     if (this.hands.help && this.whole !== 'none') this.hands.help = false;
     this.hands.turn();
+  }
+
+  /**
+   * Whoever goes about, over what stands, which has been drawn already: their shadows, and then themselves from the furthest to the nearest. He that has something
+   * before him is drawn on `aside` first, and whatever hides him taken out of him there.
+   */
+  private goers(g: CanvasRenderingContext2D, aside: CanvasRenderingContext2D, /** Have them draw on this one. */ on: (c: CanvasRenderingContext2D) => void, things: readonly Thing[], shown: (x0: number, y0: number, x1: number, y1: number) => boolean, shade: number): void {
+    const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const open: Thing[] = [];
+    const behind: { th: Thing; by: [Kept, Box, Box][] }[] = [];
+    things.forEach((th, i) => {
+      if (!th.goes || !shown(...th.box!)) return;
+      const by: [Kept, Box, Box][] = [];
+      for (let j = i + 1; j < things.length; j++) {
+        const q = things[j];
+        if (q.goes || !q.box || !meet(q.box, th.box!)) continue;
+        const p = q.of as Kept | null | undefined;
+        if (!p?.body) continue;
+        // Its picture lies in its box as it was fitted there.
+        const k = (q.box[2] - q.box[0]) / (p.w * 2);
+        const x = (q.box[0] + q.box[2]) / 2 - p.bw * k;
+        const all: Box = [x, q.box[1], x + p.bw * 2 * k, q.box[1] + p.bh * k];
+        const body = q.solid ?? all;
+        if (meet(body, th.solid ?? th.box!)) by.push([p, all, body]);
+      }
+      if (by.length) behind.push({ th, by }); else open.push(th);
+    });
+    for (const th of open) if (th.cast) { g.globalAlpha = shade * (th.fade ?? 1); th.cast(g); }
+    g.globalAlpha = 1;
+    if (behind.length) {
+      const { canvas } = aside;
+      aside.setTransform(1, 0, 0, 1, 0, 0);
+      aside.clearRect(0, 0, canvas.width, canvas.height);
+      aside.setTransform(g.getTransform());
+      const at = g.getTransform();
+      on(aside);
+      for (const { th, by } of behind) {
+        if (th.cast) { aside.globalAlpha = shade * (th.fade ?? 1); th.cast(aside); aside.globalAlpha = 1; }
+        th.draw();
+        const b = th.box!;
+        aside.globalCompositeOperation = 'destination-out';
+        for (const [p, all, body] of by) {
+          // Of what hides him, only as much as he covers.
+          const [x0, y0, x1, y1] = [Math.max(b[0], body[0]), Math.max(b[1], body[1]), Math.min(b[2], body[2]), Math.min(b[3], body[3])];
+          if (x1 - x0 < 0.5 || y1 - y0 < 0.5) continue;
+          const [fx, fy] = [p.body.width / (all[2] - all[0]), p.body.height / (all[3] - all[1])];
+          aside.drawImage(p.body, (x0 - all[0]) * fx, (y0 - all[1]) * fy, (x1 - x0) * fx, (y1 - y0) * fy, x0, y0, x1 - x0, y1 - y0);
+        }
+        aside.globalCompositeOperation = 'source-over';
+      }
+      on(g);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(canvas, 0, 0);
+      g.setTransform(at);
+    }
+    for (const th of open) th.draw();
   }
 
   /** The way out to a tree, a rock or the water, ending beside it and not in it. */

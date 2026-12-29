@@ -132,11 +132,17 @@ export class GroundStore {
       if (!some) { this.lacking++; this.ask(kind, cx, cy, season, RANK.draft + far, true); }
       if (!moving || !some) this.ask(kind, cx, cy, season, (q?.canvas ? RANK.better : RANK.ground) + far);
     }
-    // What is about to come into view is painted while there is time.
+    const cost = (q: Square) => COST[q.kind] * (q.next ? 2 : 1);
+    // Squares of a megabyte each: so many screens of them, and never so few that a turn of the season cannot be held.
+    const inView = (x1 - x0 + 1) * (y1 - y0 + 1) * COST[kind];
+    const budget = lean ? Math.max(10, Math.ceil(inView * (waiting || this.turn < 1 ? 2.1 : 1.5))) : Math.max(20, Math.ceil(inView * 2.5));
+    // What is about to come into view is painted while there is time, and as far as there is room to hold it: more, and it would be dropped and painted again for ever.
     if (!moving) {
+      let room = budget - inView * (waiting ? 2 : 1);
       const [a0, b0, a1, b1] = this.cells(kind, l - AHEAD, t - AHEAD, r + AHEAD, b + AHEAD);
       for (let cy = b0; cy <= b1; cy++) for (let cx = a0; cx <= a1; cx++) {
         if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) continue;
+        if ((room -= COST[kind]) < 0) continue;
         const q = this.squares.get(`${kind}/${cx}/${cy}`);
         if (q) q.used = this.frame - 1;
         if (!q?.canvas || (q.season !== season && q.nextSeason !== season)) this.ask(kind, cx, cy, season, RANK.ahead);
@@ -179,11 +185,7 @@ export class GroundStore {
     }
 
     let held = 0;
-    const cost = (q: Square) => COST[q.kind] * (q.next ? 2 : 1);
     for (const q of this.squares.values()) held += cost(q);
-    // Squares of a megabyte each: so many screens of them, and never so few that a turn of the season cannot be held.
-    const inView = (x1 - x0 + 1) * (y1 - y0 + 1) * COST[kind];
-    const budget = lean ? Math.max(10, Math.ceil(inView * (waiting || this.turn < 1 ? 2.1 : 1.5))) : Math.max(20, Math.ceil(inView * 2.5));
     if (held > budget) {
       for (const [key, q] of [...this.squares].sort((p, o) => p[1].used - o[1].used)) {
         if (held <= budget || q.used >= this.frame) break;

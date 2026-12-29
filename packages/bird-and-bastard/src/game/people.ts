@@ -973,6 +973,9 @@ const wanted = new Map<string, () => void>();
 forget.push(() => { sheets.length = held.length = next = 0; cells.clear(); wanted.clear(); });
 /** The nearest of so many ways to face, in sixteenths of the round. */
 const turned = (a: number, of: number): number => ((Math.round(a * of) + of) % of) * (16 / of);
+/** How many more may be made in this frame for a slow machine. */
+let few = 2;
+export const another = (): void => { few = 2; };
 function kept(g: Ctx, o: Person): void {
   const l = lookOf(o.id, o.role, o.season, null, o.as, o.arms);
   const n = Math.hypot(o.dx, o.dy);
@@ -984,14 +987,19 @@ function kept(g: Ctx, o: Person): void {
   const beat = walks ? (o.rough ? (Math.floor(step * 8) + 0.5) * 1.5 - 0.5 : Math.floor(step * 12)) : Math.floor(hash(Math.floor(o.t / 2.6 + l.off * 9), 5) * 3);
   const pull = walks ? (o.rough ? ((o.stretch ?? 1) > 1.4 ? 2 : 0) : Math.round(clamp(((o.stretch ?? 1) - 1) / 0.35, 0, 3))) : 0;
   const rush = walks && (o.rush ?? 0) > 0.2 ? 1 : 0;
-  const key = `${o.arms ? o.arms.arm + o.arms.house : o.as ?? o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
+  const named = (beat: number) => `${o.arms ? o.arms.arm + o.arms.house : o.as ?? o.role}${o.season}${((o.id % VARIANTS) + VARIANTS) % VARIANTS},${face},${walks ? `w${pull}${rush}/` : `s${l.stand}`}${beat},${o.load ?? ''}${o.tired ? '!' : ''}`;
+  let key = named(beat);
   let c = cells.get(key);
+  if (c === undefined && o.rough && walks && few < 1) {
+    // As many as there is time for have been made in this frame: the nearest step to it that there is will do.
+    for (const n of [1, -1, 2, -2]) { const near = named(((beat + 0.5 + n * 1.5 + 12) % 12) - 0.5); if (cells.has(near)) { key = near; c = cells.get(near); break; } }
+  }
   if (c === undefined) {
     const a = (face / 16) * TAU;
     const like: Person = { ...o, dx: Math.cos(a), dy: Math.sin(a), pace: walks ? 1 : 0, walk: ((beat + 0.5) / 12 - l.off) * stride * l.step, stretch: 1 + pull * 0.35, rush: rush * 0.7, t: beat * 3.7, act: null, slope: 0, heed: 0, wait: false, near: undefined };
     const make = () => keep(key, { ...like, x: 0, y: 0, k: 1 / l.size });
     // A slow machine draws him the once, into the store, and takes him from there.
-    if (o.rough) { make(); c = cells.get(key)!; }
+    if (o.rough) { few--; make(); c = cells.get(key)!; }
     else {
     wanted.set(key, make);
     if (wanted.size >= 8) { wanted.forEach(make => make()); wanted.clear(); }

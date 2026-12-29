@@ -161,7 +161,8 @@ const FieldMap = forwardRef<FieldMapHandle, {
     // No room for one canvas more: the battle goes on, and its picture is tried again in a while.
     if (!g) { const t = window.setTimeout(() => setTries(n => n + 1), 2000); return () => window.clearTimeout(t); }
     const p = new FieldPicture(live.current.field.id);
-    const ease = new Ease();
+    // Every man on the field is painted anew for each size, and at the least of the sizes that is more than it saves.
+    const ease = new Ease(1);
     const trouble = new Trouble(() => p.afresh(true));
     let work = 0;
     let from = -1;
