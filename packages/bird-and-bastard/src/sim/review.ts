@@ -10,7 +10,7 @@
  */
 import { manorsOf } from './land';
 import { busyHands, totalHands } from './logistics';
-import { handsOf, heartWord, kindRentOf, meanHeart, priceOf, rentOf, type Dealt } from './manor';
+import { handsOf, heartWord, kindRentOf, meanHeart, priceOf, rentOf, wageBill, type Dealt } from './manor';
 import { money } from './money';
 import { houseName, the } from './realm';
 import { ENTRY_FINE, FOOD, GOODS, GOOD_NAME, IDLE_EVERY, KIND_RENT, PRICE, RECIPES, RENTS, RULES, SILVER_RENT, TOOLS, WAGES, YEAR } from './rules';
@@ -321,6 +321,7 @@ export function reviewOf(s: GameState, a: Account): Review | undefined {
     eaten: y.eaten, cold: y.cold, dead: died(s) - y.dead, burnt: (s.guard?.burnt ?? 0) - y.burnt, did: did.length && Math.abs(did[0].worth) * 15 >= all ? did.slice(0, 4) : [],
   };
   if (y.from > s.since.tick) r.part = true;
+  if (s.setup.manor && s.tier > 0) r.bill = wageBill(s) * 2;
   return r;
 }
 /** The book for the year to come. What was begun this year is followed one year more. */
@@ -372,7 +373,10 @@ export function figuresOf(s: GameState, a: Account, before?: Account): Figure[] 
     out.push(f);
   };
   row('homes', 'Households', a.households, before?.households, String);
-  if (s.setup.manor) row('silver', 'Silver at the close', a.closed, before?.closed, money, { say: money, ...(a.owed ? { under: `the king is owed ${money(a.owed)}` } : {}), ...(before?.owed ? { thenUnder: `the king was owed ${money(before.owed)}` } : {}) });
+  // The king first; then whether there is enough in the box to pay everybody until Lady Day.
+  const wants = (x: Account, was: boolean) => (x.owed ? `the king ${was ? 'was' : 'is'} owed ${money(x.owed)}` : x.review?.bill && x.closed < x.review.bill ? `${money(x.review.bill - x.closed)} short of the wages to Lady Day` : '');
+  const [under, thenUnder] = [wants(a, false), before ? wants(before, true) : ''];
+  if (s.setup.manor) row('silver', 'Silver at the close', a.closed, before?.closed, money, { say: money, ...(under ? { under } : {}), ...(thenUnder ? { thenUnder } : {}) });
   const food = foodOf(a);
   const fed = before && foodOf(before);
   row('food', 'Food made, less eaten', food.made - food.eaten, fed && fed.made - fed.eaten, n => (n ? `${Math.abs(n)} ${n > 0 ? 'over' : 'short'}` : 'level'), { flow: true, under: `${food.made} made, ${food.eaten} eaten`, ...(fed ? { thenUnder: `${fed.made} made, ${fed.eaten} eaten` } : {}) });

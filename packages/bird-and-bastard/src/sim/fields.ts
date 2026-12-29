@@ -153,7 +153,7 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
   }
   const king = STOUT[h.difficulty];
   // Those sent to watch you are as many as you would seem to need.
-  const n = (own * { gentle: 78, fair: 92, hard: 106 }[h.difficulty]) / 100;
+  const n = (own * { gentle: 70, fair: 92, hard: 114 }[h.difficulty]) / 100;
   const watch: Row[] = own ? [
     { party: 'watch', name: 'The bowmen of the watch', arm: 'bow', men: men(n, 22), heart: 64 + king, x: 6000, y: 2950, face: 4 },
     { party: 'watch', name: 'The bills of the watch', arm: 'bill', men: men(n, 34), heart: 68 + king, x: 5900, y: 3250, face: 4 },

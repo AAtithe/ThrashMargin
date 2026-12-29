@@ -5,7 +5,7 @@
  * at Bosworth history holds unless it is told not to, and Sir William is as likely to heed you as the screen says.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
+import { arrows, briefOf, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
 import { bodyAt, dry, gap, straight } from '../src/sim/fieldbody';
 import { up } from '../src/sim/fieldfight';
 import { SURE, shotTo } from '../src/sim/fieldstep';
@@ -115,6 +115,19 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
     check(fidgets * 100 <= spells, `a company keeps to what it is doing (${fidgets} of ${spells} spells of ten seconds had more than five changes)`);
     check(within * 50 <= pairs, `companies do not stand in one another (${within} of ${pairs} pairs)`);
     check(lost * 100 <= strides * 3, `companies that walk get somewhere (${lost} of ${strides} did not)`);
+  });
+
+  section('the field: the page before it says what the difficulty has sent', () => {
+    for (const id of IDS) for (const open of id === 'bosworth' ? [false, true] : [false]) {
+      const pages = HARD.map(d => { const f = newField(id, hostOf(id, 3, d, { open })); return { f, text: briefOf(f) }; });
+      const foe = { millom: 'risen', solway: 'scots', bosworth: 'watch' }[id];
+      const men = pages.map(({ f }) => f.companies.filter(c => f.parties[c.party].key === foe).reduce((n, c) => n + c.men, 0));
+      const own = pages[0].f.companies.filter(c => c.party === 0).reduce((n, c) => n + c.men, 0);
+      check(men[0] < men[1] && men[1] < men[2] && new Set(pages.map(p => p.text)).size === 3, `${id}: more of them each time, and another page (${men.join()})`);
+      pages.forEach(({ text }, i) => check(text.startsWith(FIELDS[id].brief) && text.includes(`${men[i]} `) && text.includes(`${own}`) && /[.]$/.test(text) && !/undefined|NaN|—/.test(text) && /Sir William will do/.test(text) === open, `${id}: ${text.slice(-220)}`));
+    }
+    const alone = briefOf(newField('bosworth', { ...hostOf('bosworth', 1, 'fair'), own: [] }));
+    check(alone === FIELDS.bosworth.brief, 'and nothing of a watch where there is nobody to watch');
   });
 
   section('the field: however it is cut up', () => {

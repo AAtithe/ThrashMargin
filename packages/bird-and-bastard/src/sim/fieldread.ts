@@ -1,11 +1,28 @@
 /** What the screens and the picture ask of a field. Nothing here changes it. */
 import { FILE, RANK, bodyAt, ranksOf } from './fieldbody';
 import { FLIGHT, LOOSE, RELEASE, calledOf, captainBy, foesTouching, mark, shoots, up } from './fieldfight';
+import { FIELDS } from './fields';
 import { BLOWN, foeOf, meant, rangeOf, shotTo } from './fieldstep';
 import type { Company, Field, FieldSide } from './types';
 
 export { captainBy };
 const lower = (t: string): string => t.replace(/^The /, 'the ');
+const HARSH = ['gentle', 'fair', 'hard'] as const;
+/** What the difficulty comes to on this field, in words and in men: who has been sent against you, and what sort they are. Every figure is of those who stand there. */
+const SORT = {
+  gentle: { king: 'They are not the best he has.', risen: 'Few of them are sure that they ought to be here.', scots: 'They came in haste, and fewer of them than they would like.', william: 'Whichever king you choose, what he does is the likelier to suit you.' },
+  fair: { king: 'They know their business.', risen: 'They know their business.', scots: 'They know the ford better than you do.', william: 'Whichever king you choose, he may suit you or he may not.' },
+  hard: { king: 'They are picked men, and in good heart.', risen: 'They have done this before, and are in good heart.', scots: 'They have come to be paid for Dumfries, and are in good heart.', william: 'Whichever king you choose, he is the likelier to disappoint you.' },
+};
+/** The page before a field: how it lies and what it asks, and what you will find on it today. */
+export function briefOf(f: Field): string {
+  const men = (key: string) => { const p = f.parties.findIndex(x => x.key === key); return f.companies.reduce((n, c) => n + (c.party === p ? c.began : 0), 0); };
+  const sort = SORT[HARSH[mark(f, 'hard')] ?? 'fair'];
+  const own = men('you');
+  const them = f.id === 'millom' ? `There are about ${men('risen')} of them, and you are ${own}. ${sort.risen}` : f.id === 'solway' ? `There are about ${men('scots')} of them. You are ${own}, and Hudleston has ${men('hudleston')}. ${sort.scots}`
+    : `${men('watch') ? `The king has ${men('watch')} men to spare for watching the Stanleys, and you have ${own}. ${sort.king}` : ''}${mark(f, 'open') ? `${men('watch') ? ' ' : ''}What Sir William will do when the king rides is not settled. ${sort.william}` : ''}`;
+  return them ? `${FIELDS[f.id].brief}\n\n${them}` : FIELDS[f.id].brief;
+}
 /** The ground a company covers, in tenths of a pace: breadth and depth, with `x`, `y` the middle of its front. */
 export const footprint = (c: Company): { across: number; deep: number } => ({ across: c.files * FILE[c.arm], deep: ranksOf(c) * RANK[c.arm] });
 /** What a company is doing, in words. */

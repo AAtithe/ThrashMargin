@@ -6,7 +6,7 @@ import { DIFFICULTY, ENTRY_FINE, GOODS, HAVEN_LOADS, HAVEN_PRICE, KIND_RENT, LOA
 import { distance } from './lattice';
 import { landOf } from './growth';
 import { money } from './money';
-import { SERVICE } from './warrules';
+import { INDENTURE, SERVICE } from './warrules';
 import { havens, woolOver } from './chapters';
 import { taxed } from './lords';
 import { WARD_TAKES, headGives, toOverlord, withHead } from './family';
@@ -97,6 +97,17 @@ export function drift(s: GameState): Building[] {
 // Silver by the season and the year.
 
 export const wageBill = (s: GameState) => s.buildings.reduce((n, b) => n + handsOf(b), 0) * WAGES[s.terms.wage].pence;
+
+/**
+ * What the next two quarter days will want, for whoever would have something by him: wages at each, and at Michaelmas the rent of leased land and the fees of indentured
+ * men as well. The king's tax is left out: that day's own rents come in before it.
+ */
+export function billsAhead(s: GameState): number {
+  const next = Math.floor(s.tick / SEASON) + 1;
+  const wages = wageBill(s);
+  const fixed = (s.realm?.leases.reduce((n, x) => n + x.rent, 0) ?? 0) + (s.guard?.kept?.men ?? 0) * INDENTURE;
+  return [next, next + 1].reduce((n, q) => n + wages + (q % 4 === 2 ? fixed : 0), 0);
+}
 
 /** Wages at each quarter day. What the strongbox cannot cover goes unpaid, and is remembered for a season. */
 export function payWages(s: GameState): number {

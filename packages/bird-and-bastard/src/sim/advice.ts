@@ -16,7 +16,7 @@ import { findRoad, network, occupied, type Net, type Occupied } from './route';
 import { roadLoad } from './roads';
 import { busyHands, isStore, onTheWay, staffWanted, totalHands } from './logistics';
 import { cropOf } from './farm';
-import { loadsAVisit, meanHeart, nextPackmen, priceOf, roadOpen, wageBill } from './manor';
+import { billsAhead, loadsAVisit, meanHeart, nextPackmen, priceOf, roadOpen, wageBill } from './manor';
 import { isWanted, roadName } from './account';
 import { closed, refusal, spots, toolsFor, trackCost } from './orders';
 import { spotFor, wayToHall } from './suggest';
@@ -462,6 +462,7 @@ function cases(l: Look): Case[] {
     else {
       // No room for a flag and no way round: what comes along it must have somewhere nearer to go, or less must be sent.
       const by = l.sites.some(b => b.kind === 'store') || worth < 60 ? undefined : s.buildings.filter(b => b.up && b.kind !== 'cottage' && !isStore(b) && off(b.node) > 5 && leads(l, b.flag, r)).sort((p, q) => off(q.node) - off(p.node) || p.id - q.id)[0];
+      if (r.track && !r.pony && !l.count('stable') && s.ponies < s.roads.length) build('stable', { ...c, grade: 'held', title: 'Breed ponies for the paths', brings: 'A pony on an overworked path carries a second load at every trip. It wants hay in the winter, and leather for its harness.' });
       if (by && holds.length < 2 + h / 8) build('store', { ...c, grade: 'held', brings: `What is made on the far side of it need come no farther. Set it down by the ${nameOf(by.kind)}.`, more: at(by), at: beside(by) });
       const b = still > h / 25 + (corn ? 4 : 0) ? undefined : s.buildings.filter(x => x.up && x.on && x.staff > 0 && (LESSER.includes(x.kind) || (x.kind === 'peat' && warmWithout(x) && l.has('peat') > hearths)) && enough(l, x, corn) && l.net.next(x.flag, s.buildings[0].flag) !== null && leads(l, x.flag, r)).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
       if (b) add({ ...c, id: `stop:${b.id}`, title: `Stop work at the ${nameOf(b.kind)}`, brings: `Room on the path for what is wanted more. ${there(l.has(RULES[b.kind].gives ?? 'timber'), RULES[b.kind].gives ?? 'timber')} in store.`, want: { how: 'order', order: { type: 'WORK', id: b.id, on: false }, label: 'Stop work there', cost: 'No more from it until you start it again.' }, more: { type: 'building', id: b.id } });
@@ -505,6 +506,12 @@ function cases(l: Look): Case[] {
     const buying = GOODS.filter(g => s.trade[g].buy > 0 && s.trade[g].buy > l.has(g));
     const needless = buying.find(g => (FOOD.includes(g) ? gap <= 0 && food > h * 1.5 : g === 'peat' ? cold <= 0 : l.has(g) >= 6));
     if (needless && s.silver < bill * 3 + 60) add({ id: `end:${needless}`, grade: 'held', title: `Buy no more ${GOOD_NAME[needless]}`, cause: `The strongbox holds ${money(s.silver)}, wages take ${money(bill)} a quarter, and ${needless === 'peat' && l.has('peat') < hearths ? 'there is time to cut enough peat before the winter' : `there is enough ${FOOD.includes(needless) ? 'food' : GOOD_NAME[needless]} without buying`}.`, called: 'silver going out', brings: `Up to ${money(Math.max(1, s.trade[needless].buy - l.has(needless)) * priceOf(s, needless).ask)} saved at each visit.`, worth: 130, want: { how: 'order', order: { type: 'TRADE', good: needless, sell: s.trade[needless].sell, buy: 0 }, label: 'Stop buying it', cost: 'Nothing. You can order it again.' } });
+    // A grown dale that has nothing by it at a quarter day does not pay its people, and one bad harvest or one lost suit is then a disaster. What is being bought and could wait is said first.
+    const ahead = billsAhead(s);
+    if (s.setup.growth && s.tier > 0 && s.silver < ahead && !needless) {
+      const g = buying.filter(x => (FOOD.includes(x) ? gap <= 0 : x !== 'peat' || cold <= 0)).sort((p, q) => (s.trade[q].buy - l.has(q)) * priceOf(s, q).ask - (s.trade[p].buy - l.has(p)) * priceOf(s, p).ask || GOODS.indexOf(p) - GOODS.indexOf(q))[0];
+      if (g) add({ id: `keep:${g}`, grade: 'held', title: `Buy no ${GOOD_NAME[g]} until there is silver by`, cause: `The strongbox holds ${money(s.silver)}, and the next two quarter days will want ${money(ahead)}.`, called: 'having nothing laid by', brings: `Up to ${money((s.trade[g].buy - l.has(g)) * priceOf(s, g).ask)} kept at each visit of the packmen. Wages that are not paid cost more goodwill than they are worth.`, worth: 140, want: { how: 'order', order: { type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 }, label: 'Buy no more of it', cost: `No ${GOOD_NAME[g]} but what the dale makes.` } });
+    }
     const rented = s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
     // Before there is trade to speak of, rent is all that ever comes in: a small dale is told of it while there is still a year's wages and tax in the box.
     if (s.silver < bill * 4 + 24 + (s.setup.growth ? 0 : h * 5) && (l.free > 1 || (!s.setup.growth && s.silver < bill * 3)) && rented * (s.setup.growth ? 3 : 4) < h) {
@@ -539,6 +546,8 @@ function enough(l: Look, b: Building, bare = false): boolean {
   const { s } = l;
   const g = RULES[b.kind].gives;
   if (b.kind === 'coppice') return treesBy(s, b.node) > 20;
+  // Ponies are what a path wants that is stoned already and still cannot keep up.
+  if (b.kind === 'stable') return !s.roads.some(r => r.track && !r.pony && r.w0 * 100 > SEASON * 85);
   if (!g) return true;
   if (g === 'peat') return true;
   // With nothing to eat, everything else can wait that there is any of.

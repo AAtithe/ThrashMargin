@@ -58,8 +58,8 @@ const SAYS: Record<string, string[]> = {
   egremont: ['egremont', 'none'], abbey: ['serjeant', 'attorney'], guests: ['open', 'plain'], match: ['feast', 'quiet'], badge: ['stanley'], henry: ['shelter'], fee: ['ask'], berwick: ['kept', 'men'], lathom: ['weather'],
   millom: ['lead', 'none'], solway: ['lead', 'none'], array: ['list'], loan: ['none'], ready: ['ready'], sands: ['sands'], loaf: ['buy', 'some', 'half'],
 };
-/** Households under which a dale has none to spare for the planner’s way of doing things. */
-const SMALL = 12;
+/** Households under which a dale has none to spare for the planner’s way of doing things, and does as the game itself advises. */
+const SMALL = 20;
 /** The years between, by what the chapter to come will ask for. */
 const TURNS: readonly Policy[] = ['plant', 'plant', 'save', 'plant', 'plant', 'arm', 'save'];
 
@@ -164,12 +164,8 @@ function aimTurn(s: GameState): GameState {
   if (no === 5 && !s.buildings.some(b => b.kind === 'hall' && b.level > 2)) for (const [good, n] of [['stone', 14], ['slate', 8], ['boards', 12]] as const) if (s.silver > 200) order({ type: 'TRADE', good, sell: Math.max(n, s.trade[good].sell), buy: n });
   if (no === 6 && s.silver > 500) order({ type: 'TRADE', good: 'arms', sell: 12, buy: 10 });
   if (no >= 6 && no < 8 && s.saga!.lords) {
-    // In the sixth chapter the two who like him best, up to what the last aim asks; in the seventh both of those who are at odds.
-    const want = no === 6 ? lastAim(s)[1] + 1 : 52;
-    const all = [[-1, s.realm!.standing] as const, ...LORDS.map((k, i) => [-2 - i, lordOf(s, k)!.favour] as const)].sort((p, q) => q[1] - p[1]);
-    // Percy's good opinion wears back to 70, and is not to be leaned on over that.
-    const court = no === 6 ? all.filter(x => x[0] !== -1 || want <= 70).slice(0, 2) : all.filter(x => x[0] === -2 || x[0] === -3);
-    if (s.silver > 1200) for (const [house, favour] of court) if (favour < want) order({ type: 'GIFT', house, good: null, n: s.silver > 3300 ? 2400 : 960 });
+    // Whom the great are to be courted, and with what, as the game itself says (chapters.ts, wayTo): never with what the next two quarter days will want.
+    for (let k = 0; k < 4; k++) { const w = wayTo(s, no === 6 ? 'last' : 'two'); if (!w || !('order' in w) || !order(w.order)) break; }
   }
   if (no === 8) {
     // Bread first, and never the last pounds: what the road would cost to feed is kept by from the first day. Bills with what is over that.

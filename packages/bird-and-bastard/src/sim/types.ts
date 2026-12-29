@@ -276,6 +276,8 @@ export interface Review {
   did: Weighed[];
   /** The year's record was begun part way through it. */
   part?: boolean;
+  /** Pence the wages of the two quarter days to come would take, as things stood. Only in a dale that has grown past a hamlet. */
+  bill?: number;
 }
 
 /**

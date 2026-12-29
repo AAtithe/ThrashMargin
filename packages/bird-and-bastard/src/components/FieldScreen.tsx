@@ -16,7 +16,7 @@ import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
-import { captainWill, clockOf, heartOf, heeds, holding, inReach, outcome, watchWill, whyNot } from '../sim/battle';
+import { briefOf, captainWill, clockOf, heartOf, heeds, holding, inReach, outcome, watchWill, whyNot } from '../sim/battle';
 import { lostMost } from '../sim/bosworth';
 import { FIELDS } from '../sim/fields';
 import { dead } from '../sim/host';
@@ -380,7 +380,7 @@ function Brief({ state, close, again }: { state: GameState; close: () => void; a
         <h2 id="brief-title">{p.title}</h2>
         <p className="bb-leaf-when">{p.where}</p>
         <div className="bb-brief-two">
-          <div className="bb-prose">{paragraphs(p.brief)}</div>
+          <div className="bb-prose">{paragraphs(briefOf(f))}</div>
           <FieldChart f={f} />
         </div>
         <h3>Who is on it</h3>

@@ -19,11 +19,12 @@ export const isStore = (b: Building) => b.kind === 'hall' || (b.kind === 'store'
 /** Loads of each good already on their way to each building, on flags or on backs. */
 export function onTheWay(s: GameState): (building: number, g: Good) => number {
   const n = new Map<number, number>();
-  const count = (l: Load) => { const k = l.to * GOODS.length + PLACE[l.g]; n.set(k, (n.get(k) ?? 0) + 1); };
+  const count = (l: Load) => { const k = l.to * SORTS + PLACE[l.g]; n.set(k, (n.get(k) ?? 0) + 1); };
   for (const f of s.flags) for (const l of f.goods) count(l);
   for (const r of s.roads) if (r.c) { if (r.c.load) count(r.c.load); if (r.c.second) count(r.c.second); }
-  return (b, g) => n.get(b * GOODS.length + PLACE[g]) ?? 0;
+  return (b, g) => n.get(b * SORTS + PLACE[g]) ?? 0;
 }
+const SORTS = GOODS.length;
 const PLACE = {} as Record<Good, number>;
 GOODS.forEach((g, i) => { PLACE[g] = i; });
 
@@ -59,14 +60,16 @@ export function served(s: GameState): Building[] {
   return [...by[0], ...by[1], ...by[2]];
 }
 
-/** The nearest store by road from a flag, or null. */
-export function nearestStore(s: GameState, net: Net, flag: number): Building | null {
-  const d = net.to(flag);
+/**
+ * The nearest store by road from a flag, or null. A way is as long there as back, so it is asked from the doors, of which there are few and always the same, and not from
+ * wherever somebody happens to stand.
+ */
+export function nearestStore(s: GameState, net: Net, flag: number, stores: readonly Building[] = s.buildings): Building | null {
   let best: Building | null = null;
   let bd = Infinity;
-  for (const b of s.buildings) {
+  for (const b of stores) {
     if (!isStore(b)) continue;
-    const v = d.get(b.flag);
+    const v = net.to(b.flag).get(flag);
     if (v !== undefined && v < bd) { best = b; bd = v; }
   }
   return best;
@@ -75,7 +78,6 @@ export function nearestStore(s: GameState, net: Net, flag: number): Building | n
 /** Where a new load should go: to whoever is short of it, else to the nearest store. */
 export function destination(s: GameState, net: Net, from: number, g: Good): Building | null {
   let coming: ReturnType<typeof onTheWay> | null = null;
-  const d = net.to(from);
   let best: Building | null = null;
   let bd = Infinity;
   let firstOnly = false;
@@ -83,7 +85,7 @@ export function destination(s: GameState, net: Net, from: number, g: Good): Buil
     if ((b.up && !b.pile && !RULES[b.kind].takes[g]) || (b.flag === from && isStore(b))) continue;
     const most = wants(b, g);
     if (holds(b, g) >= most) continue;
-    const v = d.get(b.flag);
+    const v = net.to(b.flag).get(from);
     if (v === undefined || holds(b, g) + (coming ??= onTheWay(s))(b.id, g) >= most) continue;
     if (b.first && !firstOnly) { firstOnly = true; best = b; bd = v; }
     else if (b.first === firstOnly && v < bd) { best = b; bd = v; }
@@ -99,7 +101,7 @@ export function sendGoods(s: GameState, net: Net): void {
     for (let i = 0; i < f.goods.length; i++) {
       const b = net.building(f.goods[i].to);
       if (b && (b.flag === f.id || net.to(b.flag).has(f.id))) continue;
-      const home = nearestStore(s, net, f.id);
+      const home = nearestStore(s, net, f.id, stores);
       if (home) f.goods[i] = net.laid(f.id, { g: f.goods[i].g, to: home.id });
     }
   }
@@ -268,6 +270,7 @@ export function downTools(s: GameState, n: number): number {
 /** Give free hands work: roads with loads waiting, then sites, then workplaces. Take it away when there are too few. */
 export function findWork(s: GameState, m: DaleMap, net: Net): void {
   for (const b of s.buildings) if (b.up && b.kind === 'watch') { b.staff = b.on ? 1 : 0; if (s.walkers.some(w => w.to === b.id && w.role === 'worker')) s.walkers = s.walkers.filter(w => w.to !== b.id || w.role !== 'worker'); }
+  const stores = s.buildings.filter(isStore);
   let free = totalHands(s) - busyHands(s);
   // Too many jobs held (deaths, or a household gone): the least pressing are left first.
   if (free < 0 && s.guard) free += downTools(s, -free);
@@ -288,7 +291,7 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   const levied = (x: GameState) => !!x.guard && count(x.guard.men) + count(x.guard.away) > 0;
   // Seed-time and harvest come first: a farm short of hands takes them from the woods, the saw and the quarry.
   for (const farm of s.buildings) {
-    if (farm.kind !== 'farm' || !farm.up || farm.staff + Math.max(0, free) >= staffWanted(s, farm) || nearestStore(s, net, farm.flag) === null) continue;
+    if (farm.kind !== 'farm' || !farm.up || farm.staff + Math.max(0, free) >= staffWanted(s, farm) || nearestStore(s, net, farm.flag, stores) === null) continue;
     const walking = s.walkers.filter(w => w.role === 'worker' && w.to === farm.id).length;
     for (let n = farm.staff + walking + Math.max(0, free); n < staffWanted(s, farm); n++) {
       const from = s.buildings.filter(b => b.up && b.staff > 0 && !b.first && LENDS.includes(b.kind) && !(b.kind === 'peat' && fuelShort)).sort((a, b) => LENDS.indexOf(a.kind) - LENDS.indexOf(b.kind) || b.id - a.id)[0];
@@ -309,7 +312,7 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   for (const w of s.walkers) if (w.role === 'carrier' || w.role === 'builder' || w.role === 'worker') add(w.role, w.to);
   const inOrder = served(s);
   const send = (role: 'carrier' | 'builder' | 'worker', to: number, flag: number): boolean => {
-    const home = nearestStore(s, net, flag);
+    const home = nearestStore(s, net, flag, stores);
     const path = home && walkByRoad(net, home.flag, flag);
     if (!path) return false;
     const t1 = path.length > 1 ? s.tick + stepTicks(m, path[0], path[1]) : s.tick + 1;
@@ -349,9 +352,12 @@ export function findWork(s: GameState, m: DaleMap, net: Net): void {
   };
   for (const f of s.flags) for (const l of f.goods) ahead(f.id, l);
   for (const r of s.roads) for (const l of [r.c?.load, r.c?.second]) if (l) ahead(r.c!.to === 0 ? r.a : r.b, l);
-  for (const r of s.roads) if (free > 0 && called.has(r.id)) {
+  // In the story whoever comes free goes to the path that has had the least carrying done on it since the last season began, and so to one that has had none. Asked always from the
+  // oldest, a new path never got a carrier in a dale where every hand is busy, and a cottage stood three years for want of one board lying at the end of it.
+  const asked = s.saga && s.setup.growth ? s.roads.filter(r => called.has(r.id)).sort((p, q) => p.w0 + p.w1 - q.w0 - q.w1 || p.id - q.id) : s.roads;
+  for (const r of asked) if (free > 0 && called.has(r.id)) {
     // He comes by whichever end is nearer the store.
-    const home = nearestStore(s, net, r.a);
+    const home = nearestStore(s, net, r.a, stores);
     if (!home) continue;
     const d = net.to(home.flag);
     send('carrier', r.id, (d.get(r.b) ?? Infinity) < (d.get(r.a) ?? Infinity) ? r.b : r.a);

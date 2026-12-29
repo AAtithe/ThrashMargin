@@ -6,12 +6,12 @@
 import { homesIn } from './growth';
 import { FREEHOLD, manorsOf, tidal, type Manor } from './land';
 import { inStore } from './logistics';
-import { meanHeart, pay, priceOf as goodPrice } from './manor';
+import { billsAhead, meanHeart, pay, priceOf as goodPrice } from './manor';
 import { money } from './money';
 import { comeHome } from './company';
 import { copyEnding, onTheRoad, year1485 } from './bosworth';
 import { cloneOwn, comeIn, copyHomeward } from './host';
-import { LORDS, lordOf, lordsYear, newLords, pleased } from './lords';
+import { LORDS, lordName, lordOf, lordsYear, newLords, pleased } from './lords';
 import { QUESTIONS } from './questions';
 import { PAGES } from './chaptertext';
 import { deed, draftRealm, priceOf } from './realm';
@@ -212,8 +212,28 @@ export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kin
   if ((no === 6 || no === 7) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
   if (no === 8 && aim === 'arms') return { order: { type: 'TRADE', good: 'arms', sell: 60, buy: ARMS_WANTED }, label: 'Buy arms of the packmen', cost: `${money(goodPrice(s, 'arms').ask)} a load, for as many as there is silver for.` };
   if (no === 8 && aim === 'ponies' && !s.buildings.some(b => b.kind === 'stable')) return { build: 'stable' };
+  if ((no === 6 && (aim === 'lord' || aim === 'last')) || (no === 7 && aim === 'two')) return courting(s, aim);
   if (no === 7 && aim === 'kept') { const n = s.guard?.kept?.men ?? 0; return { order: { type: 'RETAIN', men: 6 }, label: 'Seal with 6 men', cost: `${money((6 - n) * INDENTURE)} now, and ${money(6 * INDENTURE)} each Michaelmas.` }; }
   return null;
+}
+/** Pence for a point of a great man's favour, and the most points a gift can buy (realm.ts, giftBuys). */
+const A_POINT = 480;
+/**
+ * Whom of the great to send silver to, and how much, or null when there is none to spare. The two who like you best are brought up to the figure, the nearer of them last. Percy's
+ * good opinion of you wears back to 70 every Michaelmas, so what is over that is bought after the last of them and not before; and what the next two quarter days want is never sent.
+ */
+function courting(s: GameState, aim: string): ReturnType<typeof wayTo> {
+  if (!s.realm || !s.saga?.lords) return null;
+  const last = s.tick >= endOf(CHAPTERS[s.saga.chapter - 1]) - 2 * SEASON;
+  const all = [{ house: -1, name: 'Percy', favour: s.realm.standing }, ...LORDS.map((k, i) => ({ house: -2 - i, name: lordName(s, k), favour: lordOf(s, k)!.favour }))];
+  const want = aim === 'last' ? lastOf(s).want[s.setup.difficulty] + 1 : aim === 'lord' ? 60 : 50;
+  const best = aim === 'two' ? all.filter(x => x.house === -2 || x.house === -3) : all.sort((p, q) => q.favour - p.favour || q.house - p.house).slice(0, aim === 'lord' ? 1 : 2);
+  const to = best.filter(x => x.favour < want && (x.house !== -1 || last || x.favour < 70)).sort((p, q) => p.favour - q.favour || q.house - p.house)[0];
+  if (!to) return null;
+  const most = Math.min(5, to.house === -1 && !last ? 70 - to.favour : 5, want - to.favour, Math.floor((s.silver - billsAhead(s)) / A_POINT));
+  if (most < 1) return null;
+  const n = most * A_POINT;
+  return { order: { type: 'GIFT', house: to.house, good: null, n }, label: `Send ${money(n)} to ${to.name.replace(/^The /, 'the ')}`, cost: `${money(n)}, of the ${money(s.silver)} in the strongbox. He thinks ${to.favour} of you, and it is worth ${most} more.` };
 }
 /** The aims of the chapter in hand. In the first they are the first chapter's own (objectives.ts). */
 export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
@@ -236,7 +256,7 @@ const goals = Object.fromEntries((Object.keys(DIFFICULTY) as Difficulty[]).map(d
 export const THRIVES_AT: Last['want'] = { gentle: 110, fair: 145, hard: 160 };
 const LAST: readonly Last[] = [
   { ...people(goals, 0), held: n => n >= 5 },
-  people({ gentle: 16, fair: 17, hard: 18 }, 60),
+  people({ gentle: 16, fair: 17, hard: 19 }, 60),
   {
     want: PONSONBY, at: s => (s.holds?.includes(promised(s)) ? PONSONBY[s.setup.difficulty] : Math.min(PONSONBY[s.setup.difficulty] - 1, s.silver + mark(s, 'paid'))), held: (n, w) => n * 2 >= w,
     text: (w, y) => `Buy Ponsonby before Lady Day, ${y}, for ${money(w)} in all`,
