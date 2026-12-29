@@ -440,6 +440,12 @@ function cases(l: Look): Case[] {
         add({ id: `stop:${spare.id}`, grade: bare || (gap > 0 && lasts < SEASON * 2) ? 'danger' : 'held', title: `Stop work at the ${nameOf(spare.kind)}`, cause: unmanned ? `The ${nameOf(unmanned.kind)} waits for what lies on a path with nobody to carry it, and every one of the ${totalHands(s)} hands is busy.` : cause, called: 'hands at work that can wait', brings: `${many(spare.staff, 'hand')} for work that cannot wait.${g ? ` ${there(l.has(g), g)} in store.` : ''}`, worth: worth * (room ? 0.6 : 0.9), want: { how: 'order', order: { type: 'WORK', id: spare.id, on: false }, label: 'Stop work there', cost: `No more ${g ? GOOD_NAME[g] : 'from it'} until you start it again.` }, more: at(spare) });
       }
     }
+    // Where the plague has left few hands and many farms, the farms may have them all, with more corn cut than anybody can carry in.
+    if (l.tight && unmanned && farms.length > 1 && farms.every(b => b.on || !b.up)) {
+      const cut = l.has('oats') + s.flags.reduce((n, f) => n + f.goods.filter(x => x.g === 'oats').length, 0);
+      const last = cut > eats * 2 ? oats.filter(b => b.up && b.staff > 0).slice(1).pop() : undefined;
+      if (last) add({ id: `stop:${last.id}`, grade: 'held', title: `Stop work at the ${nameOf('farm')}`, cause: `The ${nameOf(unmanned.kind)} waits for what lies on a path with nobody to carry it, and every one of the ${totalHands(s)} hands is busy. ${loads(cut, 'oats')} are cut already, and much of it lies where it was set down.`, called: 'more corn than can be carried', brings: `${many(last.staff, 'hand')} for work that cannot wait.`, worth: worth + 60, want: { how: 'order', order: { type: 'WORK', id: last.id, on: false }, label: 'Stop work there', cost: 'Its fields lie fallow until you start it again.' }, more: at(last) });
+    }
     // Silver comes of tenants and work of cottars. A dale that has let a third of its cottages and has nobody to spare for the rest has let too many: one goes back to the lord's work.
     if (s.setup.growth && l.tight && h < 40 && savingFor(s) <= s.silver && !s.terms.unpaid && s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0) * 3 >= h) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'customary' && b.heart >= 55 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'cottar' }) === null).sort((p, q) => q.homes - p.homes || p.id - q.id)[0];

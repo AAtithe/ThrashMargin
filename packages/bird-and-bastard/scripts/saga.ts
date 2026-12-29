@@ -342,7 +342,8 @@ export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: G
     if (owed) r.unpaid = Math.max(r.unpaid, s.tick - owed);
     let still = 0;
     for (const b of s.buildings) {
-      if (b.up && !b.pile) { site.delete(b.id); continue; }
+      // A cottage that lost its path with the land about it is not raised, and the household lives there as it did: nothing is held up, and no order would mend it.
+      if (b.up && (!b.pile || (b.kind === 'cottage' && !network(s).to(s.buildings[0].flag).has(b.flag)))) { site.delete(b.id); continue; }
       const at = `${b.done}/${b.mason}/${FOOD.length && Object.values(b.up ? b.pile! : b.stock).join()}`;
       const was = site.get(b.id);
       if (!was || was.at !== at) site.set(b.id, { at, since: s.tick }); else still = Math.max(still, s.tick - was.since);
