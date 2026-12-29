@@ -6,7 +6,7 @@ import { copyField, fight, giveOrder, newField, orderRefusal } from './battle';
 import { THRIVES_AT, landOpen } from './chapters';
 import { homesIn } from './growth';
 import {
-  MOST as MOST_MEN, LEAST, beasts, bringBack, cloneOwn, companiesOf, copyHomeward, dead, drawn, lose, lostGear, menIn, reach, rowsOf, sentRefusal, setOut, takeOut, type Sent,
+  MOST as MOST_MEN, LEAST, beasts, bringBack, cloneOwn, companiesOf, copyHomeward, dead, drawn, lose, lostGear, menIn, missedFor, reach, rowsOf, sentRefusal, setOut, takeOut, type Sent,
 } from './host';
 import { FREEHOLD, WASTE, manorsOf } from './land';
 import { inStore } from './logistics';
@@ -18,7 +18,6 @@ import { roll } from './rng';
 import { CALLED, CALLED_LAST, EATS, GIVEN, HALF_BREAD, HOME, KEPT_WORD, KNOWN, MARCH_DAYS, MILES, NO_BREAD, OUT, PACES, PACK, READY_MILES, SMALL, SMALL_BRINGS, STAGE, THE_DAY, WAYPOINTS, WET, dayOf, type SmallField } from './roadrules';
 import { QUERN, yearOf } from './rules';
 import { foodInStore, tell } from './tick';
-import { harvestLost } from './warread';
 import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Good, Homeward, March, Own, Pace, Tone } from './types';
 
 export type AwayOrder = Extract<GameAction, { type: 'MUSTER' | 'MARCH' | 'FIELD' | 'FIGHT' | 'HAND_OVER' | 'LEAVE' }>;
@@ -180,7 +179,7 @@ function smallEnds(s: GameState, id: SmallField, won: Field['won']): void {
 
 /** What could be sent, by manor and arm, with what each would cost the harvest: the muster page. */
 export interface Muster {
-  /** `loads`: corn that would stand uncut if none of these were home by harvest. */
+  /** `loads`: work that goes unmade at home while so many are away. The corn is not cut until they are back. */
   rows: { manor: number; name: string; arm: Own['arm']; most: number; loads: number }[];
   /** Loads of bread, cheese, fish, meat and oatmeal that could be spared for the road, and ponies there are to ride or to carry them. */
   bread: number;
@@ -202,7 +201,7 @@ export function musterOf(s: GameState): Muster {
   const r = reach(s);
   return {
     rows: rowsOf(s), bread: breadToGo(s), ponies: s.ponies, men: r.men, most: r.most,
-    says: `A letter from Lathom, the first week of August. Lord Stanley calls out his friends, and will not say for whom. They are to join his brother, Sir William.\n\nYou are arrayed already, for the king. Since December the law has been that Cumberland’s men are King Richard’s to call, and since June that they be ready at an hour’s warning. To go to a Stanley on a Stanley’s word is to go for kin against the law, unless the Stanleys are for the king. They have not said that they are not.\n\nWhoever goes sets out on the tenth: ${MILES} miles in twelve days, and home early in September, before the corn is cut. ${s.setup.open ? 'Who will be king at the end of it is not settled.' : 'History holds: Richard will fall, whatever you do. What becomes of your own house is not settled.'} You may send nobody.`,
+    says: `A letter from Lathom, the first week of August. Lord Stanley calls out his friends, and will not say for whom. They are to join his brother, Sir William.\n\nYou are arrayed already, for the king. Since December the law has been that Cumberland’s men are King Richard’s to call, and since June that they be ready at an hour’s warning. To go to a Stanley on a Stanley’s word is to go for kin against the law, unless the Stanleys are for the king. They have not said that they are not.\n\nWhoever goes sets out on the tenth: ${MILES} miles in twelve days, and home early in September, before the corn is cut. What they cost the dale is the work they leave for five weeks, and whoever does not come back is a hand the fewer in his cottage from then on.\n\n${s.setup.open ? 'Who will be king at the end of it is not settled.' : 'History holds: Richard will fall, whatever you do. What becomes of your own house is not settled.'} You may send nobody.`,
   };
 }
 export const breadFor = (men: number): number => Math.ceil(men / EATS);
@@ -214,7 +213,8 @@ function baggage(s: GameState, men: number, ridden: number): { bread: number; pa
   const packs = Math.min(Math.max(0, s.ponies - ridden), Math.ceil(Math.max(0, have - each) / PACK));
   return { bread: Math.min(have, each + packs * PACK), packs, want };
 }
-export interface MusterForecast { men: number; companies: Own[]; loads: number; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number; /** Loads that would have to be bought on the way, and about what they would cost. */ short: number; costs: number; /** All of that in words, with what is in the strongbox and what comes of having neither. */ says: string }
+export interface MusterForecast { men: number; companies: Own[]; /** Loads that go unmade at home while they are away, and that in words. */ loads: number; work: string; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number; /** Loads that would have to be bought on the way, and about what they would cost. */ short: number; costs: number; /** All of that in words, with what is in the strongbox and what comes of having neither. */ says: string }
+const worksOut = (m: { idle: number; hands: number; loads: number }): string => (!m.hands ? 'None of them has work at home this month that anybody else would miss.' : `${m.idle ? `${m.idle} of them have nothing to do at home this month. ` : ''}${m.hands} leave work standing for five weeks, and about ${m.loads === 1 ? '1 load goes' : `${m.loads} loads go`} unmade.`);
 /** What a choice of men comes to, before it is ordered, or null while it is refused. */
 export function musterForecast(s: GameState, send: readonly Sent[]): MusterForecast | null {
   if (sentRefusal(s, send) !== null) return null;
@@ -223,12 +223,13 @@ export function musterForecast(s: GameState, send: readonly Sent[]): MusterForec
   const d = drawn(companies);
   const b = baggage(s, men, d.ridden);
   const levied = companies.reduce((n, c) => n + c.from.reduce((t, r) => t + r[1], 0), 0);
+  const missed = missedFor(s)(levied);
   const stages = Math.floor(b.bread / breadFor(men));
   const short = b.want - b.bread;
   const costs = roadPrice(s, short);
   const many = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
   const says = !short ? `The road wants ${many(b.want)}, and that is what they have.` : `The road wants ${many(b.want)}. The other ${short} would have to be bought on the way, for about ${money(costs)}, and the strongbox holds ${s.silver ? money(s.silver) : 'nothing'}. ${stages ? `What they have does for ${stages * 2} days.` : 'What they have will not do for the first two days.'} After that, without silver, it is half bread and then none: hearts fall ${HALF_BREAD} every two days on the one and ${NO_BREAD} on the other, and men go home.`;
-  return { short, costs, says, men, companies, loads: levied ? harvestLost(s)(levied) : 0, arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
+  return { short, costs, says, men, companies, loads: levied ? missed.loads : 0, work: worksOut(missed), arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
 }
 
 function muster(s: GameState, send: Sent[] | null): void {
@@ -408,25 +409,25 @@ function leave(s: GameState): void {
   s.march = null;
   const king = !s.setup.open || f.won === 0 ? 'henry' : 'richard';
   goHome(s, 'bosworth', own, live, took, lost, HOME, breadHome(s, m), riders(live, took.ponies) + m.ponies - took.ponies);
-  g.ending = { key: endingKey(s, king, r, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [], ...(r.tried ? { tried: r.tried } : {}), ...(king === 'richard' && r.fled ? { fled: true as const } : {}) };
+  g.ending = { key: endingKey(s, king, r, went + m.strayed, went, lost), king, side: r.side, at: r.at, companies: own, dead: lost, strayed: m.strayed, pence: 0, land: [], struck: r.struck, ...(r.tried ? { tried: r.tried } : {}), ...(king === 'richard' && r.fled ? { fled: true as const } : {}) };
   tell(s, `Bosworth is fought. ${came(g.ending)}`);
 }
 
 // ---------------------------------------------------------------------------------------------
 // The endings.
 
-/** Of those who stood there, so many in a hundred must leave it alive for a house to call it a good day. */
+/** Of all who set out, so many in a hundred must be on the field and leave it alive for a house to call it a good day. Those who went home from the road are not among them: a hungry march is seen. */
 export const MOST_HOME = 75;
 /** Somebody speaks for you when he thinks so well of you: Lord Stanley to Henry, and the king himself when it is Richard. */
 export const SPEAKS = 60;
 /** Households that make a dale thriving: the figure of the last aim as well. */
-export const thrives = (s: GameState): number => THRIVES_AT[s.setup.difficulty];
+export const thrives = (s: GameState): number => s.saga?.marks.asks || THRIVES_AT[s.setup.difficulty];
 
-function endingKey(s: GameState, king: Ending['king'], r: ReturnType<typeof readField>, went: number, lost: number): EndingKey {
+function endingKey(s: GameState, king: Ending['king'], r: ReturnType<typeof readField>, out: number, went: number, lost: number): EndingKey {
   if (r.side === -1) return 'home';
   if ((r.side === 0) === (king === 'henry')) {
     if (r.at >= r.sure || !r.struck) return 'late';
-    return r.at >= r.charge && (went - lost) * 100 >= went * MOST_HOME && homesIn(s) >= thrives(s) ? 'honour' : 'thanks';
+    return r.at >= r.charge && (went - lost) * 100 >= out * MOST_HOME && homesIn(s) >= thrives(s) ? 'honour' : 'thanks';
   }
   return r.struck * 4 < went || spoken(s, king) ? 'pardon' : 'attainted';
 }
@@ -482,7 +483,7 @@ export function reckoning(s: GameState): void {
   // There is no Gloucester at Penrith any more, and nobody in his place to pay a fee or take one.
   if (e.king === 'henry') { const x = lordOf(s, 'gloucester')!; x.favour = 45; x.deeds = []; }
   if (GIVEN[e.key] > 0) {
-    const word = g.marks[e.king === 'henry' ? 'word:henry' : 'word:richard'] && e.key !== 'late' ? KEPT_WORD : 0;
+    const word = g.marks[e.king === 'henry' ? 'word:henry' : 'word:richard'] && (e.key !== 'late' || e.struck) ? KEPT_WORD : 0;
     e.pence = GIVEN[e.key] + word;
     pay(s, 'received', e.pence);
     if (e.key === 'honour') {

@@ -80,14 +80,14 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
         )}
         <div className="bb-muster-all">
           <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button><Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
-          <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'The harvest keeps every hand.' : no ? <span data-tone="bad">{no}</span> : f!.loads ? <>If they are not home by harvest it loses <b>{many(f!.loads, 'load')}</b>.</> : 'The harvest would not miss them.'}</p>
+          <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'Nobody leaves his work.' : no ? <span data-tone="bad">{no}</span> : f!.work}</p>
         </div>
         {!m.rows.length && <p>There is nobody who could be sent.</p>}
         <ul className="bb-muster-list">
           {places.map(p => (
             <li key={p.id}>
               <h3>{p.name}</h3>
-              {p.men > 0 && <p>Can spare {p.men}. {p.loads ? `If none of them were home by harvest, ${many(p.loads, 'load')} of corn would stand uncut.` : 'The harvest would not miss them.'}</p>}
+              {p.men > 0 && <p>Can spare {p.men}. {p.loads ? `All of them away for five weeks is about ${many(p.loads, 'load')} of work not done.` : 'Their work can be done without them for five weeks.'}</p>}
               <ul>{p.arms.map(r => (
                 <li key={r.arm}><FieldArmIcon arm={r.arm} size={24} /><span><b>{upper(armName(r.arm))}</b>{r.arm === 'arms' && <small>Kept by indenture. No cottage misses them.</small>}</span>
                   <Counter label={`${p.name}, ${armName(r.arm)}`} value={send[keyOf(r)] ?? 0} most={most(p, r)} onChange={v => { setSure(false); setSend(q => ({ ...q, [keyOf(r)]: v })); }} testid={`muster-${r.manor}-${r.arm}`} /></li>

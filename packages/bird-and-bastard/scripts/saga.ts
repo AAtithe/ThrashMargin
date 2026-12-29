@@ -288,6 +288,24 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   s = aimTurn(s);
   return s.guard ? warTurnOf(s, 'ready', memo) : s;
 }
+/**
+ * The eighth chapter by somebody who has read what it asks: cottages begun and the low ones raised on the first morning, bread and iron bought for them and no
+ * bills until there are the households. For the lone start, to show that its figure can be met.
+ */
+export function keenOpening(s: GameState): GameState {
+  for (let k = 0; k < 4; k++) s = build(s, 'cottage', true);
+  for (const b of s.buildings.filter(x => x.kind === 'cottage' && x.up && x.level < 3).slice(0, 3)) s = processAction(s, { type: 'RAISE', id: b.id });
+  return s;
+}
+export function keenTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): GameState {
+  s = sagaTurn(s, memo, plan);
+  if (waits(s) || s.status !== 'active' || s.tick >= tickOf(1485) + SEASON || homesIn(s) > lastAim(s)[1]) return s;
+  const order = (a: GameAction) => { if (refusal(s, a) === null) s = processAction(s, a); };
+  order({ type: 'TRADE', good: 'iron', sell: 12, buy: 6 });
+  order({ type: 'TRADE', good: 'bread', sell: 99, buy: 90 });
+  for (const good of ['arms', 'stone', 'boards', 'timber'] as const) order({ type: 'TRADE', good, sell: s.trade[good].sell, buy: 0 });
+  return s;
+}
 /** A chapter to its close. */
 export function playChapter(s: GameState, memo: Memo = {}, plan: SagaPlan = SOUND, each?: (s: GameState) => void, until = Infinity): GameState {
   while (s.status === 'active' && s.tick < until) {

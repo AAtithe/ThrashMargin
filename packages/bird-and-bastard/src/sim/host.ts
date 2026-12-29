@@ -12,7 +12,9 @@ import { roll } from './rng';
 import { network, type Net } from './route';
 import { tell } from './tick';
 import { bowmen, canCall, fromStores, offThePaths } from './warmen';
-import { harvestLost } from './warread';
+import { AWAY } from './roadrules';
+import { levyForecast } from './warread';
+import { SEASON } from './rules';
 import { MEN_A_LOAD, noted } from './warrules';
 import type { Building, GameState, Good, Homeward, Own } from './types';
 
@@ -57,12 +59,24 @@ export function reach(s: GameState): Reach {
   return { townships, men, most: { bill: armed, bow: s.guard ? Math.min(men, bowmen(s), inStore(s, 'timber') * MEN_A_LOAD) : 0, horse: Math.min(armed, s.ponies), arms: s.guard?.kept?.men ?? 0 } };
 }
 
-/** Rows the muster page shows: each township by each arm, with the most it could send and the corn that would stand uncut if none of those were home by harvest. */
+/** What the dale goes without for so many men gone from the call until they are home: hands who have nothing to do this month in any case, hands who leave work, and the loads that go unmade for it. */
+export interface Missed { idle: number; hands: number; loads: number }
+export function missedFor(s: GameState): (n: number) => Missed {
+  const by = new Map<number, Missed>();
+  return n => {
+    if (!by.has(n)) {
+      const f = n > 0 ? levyForecast(s, { bill: n, bow: 0, horse: 0 }, null) : null;
+      by.set(n, f ? { idle: f.free, hands: n - f.free, loads: Math.round((f.season.reduce((k, x) => k + x[1], 0) * AWAY) / SEASON) } : { idle: 0, hands: 0, loads: 0 });
+    }
+    return by.get(n)!;
+  };
+}
+/** Rows the muster page shows: each township by each arm, with the most it could send and the loads of work that would go unmade while so many were away. */
 export function rowsOf(s: GameState): { manor: number; name: string; arm: OwnArm; most: number; loads: number }[] {
   const r = reach(s);
   if (!r.men && !r.most.arms) return [];
-  const lost = harvestLost(s);
-  const rows = r.townships.flatMap(x => (['bill', 'bow', 'horse'] as const).map(arm => ({ manor: x.manor, name: x.name, arm: arm as OwnArm, most: Math.min(x.men, r.most[arm]) })).filter(x2 => x2.most > 0).map(x2 => ({ ...x2, loads: lost(x2.most) })));
+  const lost = missedFor(s);
+  const rows = r.townships.flatMap(x => (['bill', 'bow', 'horse'] as const).map(arm => ({ manor: x.manor, name: x.name, arm: arm as OwnArm, most: Math.min(x.men, r.most[arm]) })).filter(x2 => x2.most > 0).map(x2 => ({ ...x2, loads: lost(x2.most).loads })));
   if (r.most.arms) rows.push({ manor: hallManor(s), name: manorsOf(s).manors[hallManor(s)].name, arm: 'arms', most: r.most.arms, loads: 0 });
   return rows;
 }

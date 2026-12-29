@@ -13,6 +13,8 @@ export const loadEve = (): Promise<unknown> => import('../data/eve.json').then(m
 /** What is in the strongbox and the armoury over what the file has, by difficulty. */
 const MORE: Record<Difficulty, { silver: number; arms: number }> = { gentle: { silver: 7200, arms: 12 }, fair: { silver: 4800, arms: 6 }, hard: { silver: 2400, arms: 0 } };
 
+/** Households it asks for at Michaelmas 1485, by difficulty: more than the house comes to if it is left to itself, and no more than a year and a half of building will bring. */
+const ASKS: Record<Difficulty, number> = { gentle: 158, fair: 159, hard: 160 };
 /** The kept house as a game of its own. `raw` is what loadEve gives. */
 export function fromEve(raw: unknown, o: { id: string; name: string; difficulty: Difficulty; open: boolean; seed: string; createdAt: number }): GameState {
   const s = migrateState(structuredClone(raw));
@@ -36,6 +38,7 @@ export function fromEve(raw: unknown, o: { id: string; name: string; difficulty:
     return e;
   };
   const e = of(s, 0);
+  e.saga = { ...e.saga!, marks: { ...e.saga!.marks, asks: ASKS[o.difficulty] } };
   return {
     ...e, id: o.id, name: o.name, createdAt: o.createdAt,
     realm: { ...e.realm!, houses: e.realm!.houses.map((h, i) => ({ ...h, dale: { ...of(h.dale, i + 1), createdAt: o.createdAt } })) },

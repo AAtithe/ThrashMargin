@@ -14,11 +14,12 @@ import { settle } from './tick';
 import { openingSilver } from './manor';
 import { money } from './money';
 import { newGuard } from './warrules';
-import { CHAPTERS, newSaga } from './chapters';
+import { CHAPTERS, newSaga, openChapter } from './chapters';
+import { CALLED } from './roadrules';
 import { LORDS } from './lords';
 import { QUESTIONS } from './questions';
 import { newFamily } from './family';
-import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS } from './rules';
+import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS, SEASON } from './rules';
 import { seedFromString } from './rng';
 import type { BookLine, Difficulty, GameState, Good, Kind, MapSize, Mode, Purse, Setup } from './types';
 
@@ -219,12 +220,31 @@ function withoutSaga(old: Old): Old {
 }
 /** Before the field: nobody is on one, or on the road to one. A story that had closed after seven chapters has an eighth to turn to. */
 function beforeBosworth(old: Old): Old {
-  return {
+  const to: Old = {
     ...old, schema: 7, setup: { ...old.setup, open: false }, field: null, march: null,
     saga: old.saga && old.saga.done && old.status === 'ended' && old.saga.chapter < CHAPTERS.length ? { ...old.saga, done: false } : old.saga,
     realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: beforeBosworth(h.dale as Old) as GameState })) },
   };
+  return to.saga?.done && to.status === 'active' && to.saga.chapter < CHAPTERS.length ? wentOn(to) : to;
 }
+/**
+ * A story that closed at Lady Day 1484 and was carried on. Before the summer of 1485 there is still time: the eighth chapter opens on the day it has come to, with
+ * whatever fell due before that day left unasked. After it the battle has been fought without anybody of this house, and the dale is told so, once.
+ */
+function wentOn(old: Old): Old {
+  const s = structuredClone(old) as unknown as GameState;
+  const word = (text: string) => { s.news = [...s.news, { tick: s.tick, text, tone: 'plain' as const }].slice(-40); };
+  if (s.status === 'active' && s.tick < CALLED - SEASON / 2 && isWhole(s)) {
+    s.saga!.done = false;
+    openChapter(s, CHAPTERS.length);
+    s.saga!.tale = null;
+    for (const q of QUESTIONS) if (q.chapter === CHAPTERS.length && !q.road && q.at < s.tick - 100) s.saga!.marks[`put:${q.id}`] = 1;
+    word('There is an eighth chapter now, and this dale is in time for it: Bosworth, to Michaelmas 1485.');
+  } else word('There is an eighth chapter now, Bosworth, but it is fought in August 1485 and this dale has gone by that without it. It can be played by itself, from Lady Day 1484: it is in the list of games to begin, as Bosworth, 1484.');
+  return s as unknown as Old;
+}
+/** Nothing is opened in a save that would not have opened itself. */
+const isWhole = (s: GameState): boolean => !!s.realm && !!s.saga?.marks && Array.isArray(s.saga.lords) && !!s.guard && !!s.war;
 function withManor(old: Old): Old {
   const book = {} as Record<Good, BookLine>;
   for (const g of FIRST_GOODS) book[g] = { open: old.book[g]?.open ?? 0, made: old.book[g]?.made ?? 0, in: 0, used: old.book[g]?.used ?? 0, sold: 0 };

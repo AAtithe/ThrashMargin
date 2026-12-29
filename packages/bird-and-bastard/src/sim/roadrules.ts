@@ -17,6 +17,8 @@ export const THE_DAY = SUMMER + 390;
 /** Early in September: whoever is coming home is home. By Michaelmas, when the king's pardon to these counties is out, it is known what he thinks. */
 export const HOME = THE_DAY + 90;
 export const KNOWN = HOME + 70;
+/** Ticks a man is missed for: from the call, when he goes home to find his bill, until he is back at work. About five weeks, and all of them before the corn is cut. */
+export const AWAY = HOME - CALLED;
 /** The day of August a stage ends on. */
 export const dayOf = (stage: number) => 9 + stage * 2;
 
