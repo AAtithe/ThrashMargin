@@ -21,6 +21,8 @@ export interface AdviceProps {
   begin: (k: Kind, node?: number) => void;
   /** A plot or a path is being chosen: it waits, and answers to nothing till that is done. */
   aside?: boolean;
+  /** There is a siege, which comes before all of it. */
+  second?: boolean;
 }
 
 /** What each dale's player has been told: the look it was worked out at, and the dale as it stood when the word was first given. */
@@ -50,7 +52,7 @@ function settled(old: Told | undefined, kept: Kept, s: GameState): Told {
 
 const HEAD: Record<Said['grade'], string> = { danger: 'Before anything else', held: 'Put this right first', aim: 'Nothing is badly held up. Next' };
 
-export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProps) {
+export function Advice({ state: s, act, choose, lead, begin, aside, second }: AdviceProps) {
   const [, again] = useState(0);
   const now = adviceFor(s);
   const word = now.done;
@@ -87,7 +89,7 @@ export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProp
   return (
     <section className="bb-advice" data-grade={x.grade} data-testid="advice" data-advice={x.id} aria-label="Advice" {...(aside ? { inert: '' } : {})}>
       {said}
-      <p className="bb-advice-head">{HEAD[x.grade]}</p>
+      <p className="bb-advice-head">{second ? 'Meanwhile, besides the siege' : HEAD[x.grade]}</p>
       <div className="bb-advice-what">
         {x.action.do === 'build' && <span className="bb-thumb"><BuildingIcon kind={x.action.kind} width={58} /></span>}
         <h3>{x.title}</h3>

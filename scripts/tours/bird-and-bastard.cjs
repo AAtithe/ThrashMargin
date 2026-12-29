@@ -31,6 +31,7 @@ const RUNS = QUICK
   ? [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }]
   : [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }, { vp: 'desktop', dark: true, rerun: true, heiress: true }, { vp: 'phone', dark: false, heiress: true }];
 
+const kept = name => JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, `../../packages/bird-and-bastard/scripts/look/${name}.json.gz`))));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 
@@ -191,6 +192,34 @@ async function runOne(browser, run) {
       await wait(800);
       if (await page.locator('[data-tour-step]').count()) await fail('the tour was offered again on reopening');
     }
+    // Afterwards, in dales kept for looking at. A building whose door falls on a path is joined by it, and no path is asked for.
+    const open = async name => {
+      const s = kept(name);
+      await page.evaluate(([id, text]) => localStorage.setItem(`bird_save_${id}`, text), [s.id, JSON.stringify(s)]);
+      await page.goto(`${BASE}/game/${s.id}`);
+      await page.locator('[data-testid="dale"]').waitFor({ timeout: 30000 });
+      await wait(1200);
+    };
+    await open('war_burn');
+    const had = (await readSave(page)).buildings.length;
+    if (await page.locator('[data-testid="alarm-told"]').count()) await page.click('[data-testid="alarm-told"]');
+    await page.click('[data-testid="rail-timber"]');
+    await page.click('[data-build="sawpit"]');
+    await wait(900);
+    const r = await page.locator('[data-testid="map-target"]').boundingBox();
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    await wait(500);
+    const after = await readSave(page);
+    if (after.buildings.length !== had + 1) await fail('the sawpit was not placed where the ring was');
+    else if (await page.locator('[data-testid="hint"]').count()) await fail('a building joined by its door is asked where its path is to go');
+    // Whatever is chosen, what to do next stays in sight.
+    await open('s_sum');
+    if (await page.locator('[data-testid="resume"]').count()) await page.click('[data-testid="resume"]');
+    await page.click('[data-chain="bread"]');
+    await page.locator('.bb-side[data-chosen]').waitFor({ timeout: 8000 });
+    const line = page.locator('.bb-side [data-testid="next"]');
+    if (!(await line.isVisible())) await fail('a building is chosen, and what to do next is out of sight');
+    else { await line.click(); if (!(await page.locator('[data-testid="advice"]').waitFor({ timeout: 5000 }).then(() => true, () => false))) await fail('the line that says what to do next does not lead to it'); }
   } catch (e) {
     await fail(`crashed: ${e.message.split('\n')[0]}`);
   }

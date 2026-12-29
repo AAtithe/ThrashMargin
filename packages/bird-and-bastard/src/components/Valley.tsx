@@ -155,7 +155,7 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
         {[480, 2400].map(n => { const a: GameAction = { type: 'GIFT', house: -1, good: null, n }; return <Button key={n} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>Send Percy {money(n)}, +{giftBuys(n, true)}</Button>; })}
       </div>}
       {overlord(s) === 'Percy' && refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 }) !== null && <p className="bb-soft">{refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 })}</p>}
-      <p className="bb-soft">Paying the king’s tax in full and raising a fine church lift it. So it is the courts listen.</p>
+      <p className="bb-soft">It rises each Michaelmas that the king’s tax is paid in full, and faster with a fine church. The higher it stands, the better your chances at law.</p>
       {(r.suits.length > 0 || r.leases.length > 0 || r.walling.some(w => w.by === 0)) && (
         <>
           <h3>In hand</h3>
@@ -167,7 +167,7 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
         </>
       )}
       <h3>Land to be had</h3>
-      {!landMoves(s) ? <p data-testid="land-near">Land passes from nobody to anybody by the wall or the purse before {CHAPTERS[2].from}, when {CHAPTERS[2].title} begins.</p> : <ul className="bb-lines" data-testid="land-near">
+      {!landMoves(s) ? <p data-testid="land-near">No land can be walled in or bought, by you or by your neighbours, before {CHAPTERS[2].from}, when {CHAPTERS[2].title} begins.</p> : <ul className="bb-lines" data-testid="land-near">
         {forSale.map(m => go(m.id, `${m.name}: for sale at ${money(priceOf(s, m.id))}`))}
         {waste.map(m => go(m.id, `${m.name}: waste, to wall in for ${WALL_STONE} stone and ${money(wallFee(s, m.id))}`))}
         {forSale.length + waste.length === 0 && <li>Nothing is to be had just now but from the other houses.</li>}

@@ -43,6 +43,7 @@ import { spotFor, wayToHall } from '../sim/suggest';
 import { busyHands, totalHands } from '../sim/logistics';
 import { households } from '../sim/tick';
 import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, plagueOf, TICKS_PER_SECOND } from '../sim/rules';
+import { processAction } from '../sim/orders';
 import type { GameAction, GameState, Kind } from '../sim/types';
 
 const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
@@ -252,13 +253,15 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       if (no) { say(no); return; }
       // How far a beacon would see is what it is chosen by, and a finger shows nothing until it touches: the first touch tells it.
       if (touch && placing === 'watch' && hover !== node) { setHover(node); return; }
-      if (!act({ type: 'PLACE', kind: placing, node })) return;
-      // Straight on to its path, from the flag at its door.
-      const door = occupied(s).flag.get(doorNode(node, map.w));
-      const reached = network(s).to(s.buildings[0].flag);
+      const order: GameAction = { type: 'PLACE', kind: placing, node };
+      if (!act(order)) return;
+      // Straight on to its path, from the flag at its door: as the dale is with it there, for a door on a path sets its own flag in that path.
+      const after = processAction(s, order);
+      const door = occupied(after).flag.get(doorNode(node, map.w));
+      const reached = network(after).to(after.buildings[0].flag);
       setPlacing(null);
       setHover(null);
-      if (!door || !reached.has(door.id)) setFrom(doorNode(node, map.w)); else say('It stands at a flag that is joined already.');
+      if (!door || !reached.has(door.id)) setFrom(doorNode(node, map.w)); else say('It stands on a path already.');
       return;
     }
     if (from !== null) {
@@ -314,6 +317,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   running.current.x = held || paused ? 0 : speed;
   /** Advice is one voice among several, and gives way to a lesson, a first alarm and anybody at the door. */
   const advised = !trouble && !told && !taught && !choice && state.status === 'active' && (!guiding || STEPS[tour!].id === 'ask');
+  /** Round a tower of yours, whatever else is wanted comes after. */
+  const besieged = !!state.war?.sieges.some(x => x.against === 0);
   /** The console says that people will go hungry or cold. */
   const pressing = advised && !state.guard?.shut && state.status === 'active' && adviceFor(state).kept.now?.grade === 'danger';
   /** What of the map lies under a panel, and under what stands along its foot. */
@@ -616,7 +621,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           <div className="bb-foot">
             {state.war && (state.war.reports.length > 0 || Reckoning.here()) && <Reckoning state={state} look={see} brief={narrow} />}
             {!told && <Feed state={state} most={trouble || narrow ? 1 : 3} fresh={trouble ? 80 : undefined} />}
-            {narrow && !shown && !panel && !charted && advised && <NextLine state={state} open={() => { setPicked(null); setSheet(true); }} />}
+            {narrow && !shown && !panel && !charted && advised && !besieged && <NextLine state={state} open={() => { setPicked(null); setSheet(true); }} />}
             <SupplyStrip state={state} go={id => choose({ type: 'building', id }, true)} build={begin} />
           </div>
         </div>
@@ -625,12 +630,14 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           <aside ref={side} className="bb-side bb-panel" data-testid="side" aria-label="The dale, and what is chosen" data-chosen={picked ? '' : undefined}>
             {narrow && <button type="button" className="bb-handle" aria-label="Close" onClick={() => { setSheet(false); setPicked(null); }} />}
             {saveError && !narrow && <SaveTrouble said={saveError} id={state.id} save={save} leave={leave} />}
+            {/* Whatever is chosen, what to do next is not lost sight of: three years once went by behind the name of a mill. */}
+            {picked && advised && !besieged && <NextLine state={state} open={() => setPicked(null)} />}
             <div className="bb-boxes">
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
             {(!picked || !narrow) && saga && <AimsBox state={state} open={() => setAgain(true)} />}
-            {!picked && advised && <Advice aside={aiming} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
+            {!picked && advised && <Advice aside={aiming} second={besieged} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
             <section className="bb-goingup">
               <h2 className="bb-rule">Building</h2>
