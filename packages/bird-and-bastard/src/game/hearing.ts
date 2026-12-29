@@ -12,7 +12,7 @@ import { cropOf } from '../sim/farm';
 import { dales } from '../sim/realm';
 import { households } from '../sim/tick';
 import { count, inView } from '../sim/war';
-import { fires } from './host';
+import { fires } from './hosted';
 import { TX, TY, groundFor, type Ground } from './ground';
 import { offOf } from './people';
 import { rainAt } from './fx';

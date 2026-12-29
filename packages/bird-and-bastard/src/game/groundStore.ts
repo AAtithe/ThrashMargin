@@ -12,11 +12,11 @@
  * and must finish even when the player has motion turned off or the game is paused. Everything else that turns with the
  * year takes its time from here (`turn`), so the picture is never of two seasons at once.
  */
+import type { Painted } from './pad';
+import { CHUNK } from './patch';
 import type { MapSize } from '../sim/types';
 import type { Ground } from './ground';
 import { RANK, type Hands } from './hands';
-import { CHUNK } from './paint';
-import type { Painted } from './picture';
 import { shut } from './sprites';
 
 type Kind = 'near' | 'mid' | 'far';

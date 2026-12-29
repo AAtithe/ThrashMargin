@@ -1,5 +1,6 @@
 /** The gear of each trade, set down where the hand that uses it stands. */
-import { K, SNOW, Stage, WALL, lit, mix, up, type P2, type P3 } from '../kit';
+import { K, lit, mix, SNOW, up, WALL, type P2, type P3 } from '../kit';
+import { Stage } from '../stage';
 import { CUT, LOG, type Pen } from './pen';
 
 const IRON = '#6f767a';

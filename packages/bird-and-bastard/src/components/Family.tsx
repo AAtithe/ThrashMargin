@@ -1,23 +1,16 @@
 /** The family, beside the manor in one panel: who heads the house, what he is worth to it, who comes after, and who came before. */
 import { Button } from '../lib/Kit';
 import { SCHOOLS, TRAITS, headOf, heirOf, schoolRefusal } from '../sim/family';
+import { nameIn } from './familywords';
 import { money } from '../sim/money';
 import { yearOf } from '../sim/rules';
-import type { Family, GameAction, GameState, Person, School } from '../sim/types';
+import type { GameAction, GameState, Person, School } from '../sim/types';
 
 const he = (p: Person) => (p.sex === 'm' ? 'He' : 'She');
 const his = (p: Person) => (p.sex === 'm' ? 'his' : 'her');
 /** From when a child may be schooled, and until when. */
 const SCHOOL_FROM = 12;
 const SCHOOL_TO = 20;
-const COUNT = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
-/** Which of the name a head is, where there has been more than one: fathers and grandsons here are called alike. */
-function ofTheName(f: Family, p: Person): string {
-  const same = f.heads.map(h => f.people.find(x => x.id === h.id)).filter(x => x?.name === p.name);
-  const i = same.findIndex(x => x!.id === p.id);
-  return same.length > 1 && i >= 0 ? `the ${COUNT[i] ?? `${i + 1}th`} of the name` : '';
-}
-export const nameIn = (f: Family, p: Person): string => { const n = ofTheName(f, p); return n ? `${p.name}, ${n}` : p.name; };
 const healthWord = (n: number) => (n >= 75 ? 'In good health' : n >= 50 ? 'In fair health' : n >= 25 ? 'Ailing' : 'Near death');
 
 /** The two halves of a panel that has two. */
@@ -27,12 +20,6 @@ export function Tabs<T extends string>({ of, at, set, label }: { of: readonly { 
       {of.map(t => <button key={t.id} type="button" aria-pressed={at === t.id} onClick={() => set(t.id)} data-testid={`tab-${t.id}`}>{t.name}{t.bad && <><i className="bb-lamp" data-tone="bad" aria-hidden="true" /><span className="kit-sr-only">, wants looking at</span></>}</button>)}
     </div>
   );
-}
-
-/** Whether the family wants a word: nobody to come after a head who is old or ailing. */
-export function familyWants(s: GameState): boolean {
-  const head = headOf(s);
-  return !!s.family && !!head && !heirOf(s) && (yearOf(s.tick) - head.born >= 40 || s.family.health < 50);
 }
 
 /** The school a man has been to, or is at, as it tells today: a head gives all of what he learned, an heir half of it once he is home. */

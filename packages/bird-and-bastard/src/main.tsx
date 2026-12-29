@@ -1,9 +1,9 @@
-import React, { Suspense, lazy } from 'react';
+import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Lobby from './pages/Lobby';
-import { LoadingScreen } from './lib/Loading';
-import { Button } from './lib/Kit';
+import { later } from './components/later';
+import { quietly } from './hooks/fetched';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 // Served from the portal itself: its security policy allows no outside fonts. Both are under the SIL Open Font License.
@@ -18,13 +18,10 @@ import './styles.css';
 applyScheme(initialScheme());
 initMotion();
 
-/** The dale and all its drawing are a separate script, so the lobby opens without waiting for them. */
-const Lost = () => <LoadingScreen motif="ledger" caption="Opening the dale" error="The dale could not be fetched. Check the connection." actions={<Button tone="primary" onClick={() => window.location.reload()}>Try again</Button>} />;
-const fetchDale = () => import('./pages/GameScreen');
-const GameScreen = lazy(() => fetchDale().catch(() => ({ default: Lost })));
+/** The rules, the dale and all its drawing are a separate script, so the lobby opens without waiting for them. */
+const GameScreen = later(() => import('./pages/GameScreen').then(m => m.default), 'window', 'Opening the dale');
 // It is sent for once the first page has settled, and is there by the time a dale is chosen.
-const soon = () => { void fetchDale().catch(() => {}); };
-if ('requestIdleCallback' in window) window.requestIdleCallback(soon, { timeout: 4000 }); else setTimeout(soon, 1500);
+quietly([GameScreen.fetch], 0);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -33,7 +30,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <BrowserRouter basename={import.meta.env.BASE_URL} useTransitions={false}>
       <Routes>
         <Route path="/" element={<Lobby />} />
-        <Route path="/game/:id" element={<Suspense fallback={<LoadingScreen motif="ledger" caption="Opening the dale" />}><GameScreen /></Suspense>} />
+        <Route path="/game/:id" element={<GameScreen />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,

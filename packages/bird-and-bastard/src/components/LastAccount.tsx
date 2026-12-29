@@ -10,7 +10,7 @@ import { CHAPTERS } from '../sim/chapters';
 import { lastAccount } from '../sim/lastaccount';
 import { money } from '../sim/money';
 import { yearOf } from '../sim/rules';
-import { JUDGED } from './Saga';
+import { JUDGED } from './Close';
 import type { GameState } from '../sim/types';
 
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);

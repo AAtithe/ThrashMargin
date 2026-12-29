@@ -8,15 +8,15 @@
  * worker (layer.ts); the shadows of what stands are put together here from the pictures of the things themselves. They are
  * solid, and laid down together with the shadows of people at one darkness, so two that meet are no darker than one.
  */
+import { FIELD_ROOM, type FieldState, type Joined } from './growing';
 import type { Season } from './kit';
+import type { Painted } from './pad';
+import { SIDE, touches, type Patch, type Way } from './patch';
 import { TOP, TX, TY, type Ground } from './ground';
 import { RANK, type Hands } from './hands';
-import { SIDE, touches, type Patch, type Way } from './layer';
-import type { Painted } from './picture';
 import type { MapSize } from '../sim/types';
 import { layShade, shut, type Kept, type Sprites } from './sprites';
 import type { Ways } from './ways';
-import { FIELD_ROOM, type FieldState, type Joined } from './flora';
 
 export interface Plough { state: FieldState; v: number; bits: number; edge: 'wall' | 'balk' }
 /** Something that stands and throws a shadow: how to lay it, and what its picture depends on. */
@@ -111,6 +111,8 @@ export class Laid {
   }
   private empty(q: Square): void { shut(q.c); shut(q.brush); shut(q.s); shut(q.was); }
 
+  /** Whether it has been told of anything yet. */
+  get begun(): boolean { return this.now !== null; }
   /** Take in what there is now. Cheap when nothing has changed. */
   set(l: Laying): void {
     if (this.now?.key === l.key) return;

@@ -3,7 +3,8 @@
  * remembers where the houses, the smoke, the fires, the workers and the moving parts are. So the building, a site
  * going up, the scaffolding round it and everything that moves are always worked out from the one plan.
  */
-import { K, OAK, SNOW, Stage, WALL, lit, mix, stream, sun, up, type HouseShape, type P2, type P3, type Season } from '../kit';
+import { K, lit, mix, OAK, SNOW, stream, sun, up, WALL, type HouseShape, type P2, type P3, type Season } from '../kit';
+import { Stage } from '../stage';
 
 export type Act = 'saw' | 'chop' | 'pick' | 'dig' | 'hammer' | 'knead' | 'fish' | 'carry' | 'rake' | 'stir' | 'none';
 export interface Anchors {

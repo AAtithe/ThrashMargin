@@ -3,16 +3,15 @@
  * that have come down, and the fallen, who lie where they fell. It is fitted to the screen in tiles (plates.ts); prints,
  * arrows and the fallen are laid on top of the tiles as they come, and a tile is painted afresh only when a tree in it is.
  */
-import type { Hands } from '../hands';
+import { TREE_ROOM } from '../growing';
 import { SHADE_ALPHA } from '../kit';
+import { pad, type Painted } from '../pad';
+import { SIDE } from '../patch';
+import type { Hands } from '../hands';
 import { noise } from '../ground';
 import { hash } from '../people';
-import { pad, type Painted } from '../picture';
 import { Plates } from '../plates';
 import { GroundStore } from '../groundStore';
-import { lend } from '../work';
-import { SIDE } from '../layer';
-import { TREE_ROOM } from '../flora';
 import { shut } from '../sprites';
 import { FACES, type Figures } from './figures';
 import { SCRUB_SEED, type Land } from './land';
@@ -64,7 +63,6 @@ export class Still {
 
   constructor(private readonly land: Land, private readonly hands: Hands, private readonly figures: Figures) {
     this.seed = `field/${land.plan.id}/${land.plan.title}`;
-    lend(this.seed, 'dale', land.ground);
     const { stones } = land.ground;
     const own = stones.length;
     stones.push(...land.strewn);

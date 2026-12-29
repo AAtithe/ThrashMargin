@@ -1,34 +1,10 @@
 /** The head of the house is dead, and another follows him: told once, by itself, with what the house loses by it and what it gains. */
 import { useDialog } from './dialog';
-import { nameIn } from './Family';
+import { nameIn } from './familywords';
 import { Button } from '../lib/Kit';
 import { SCHOOLS, TRAITS, heirOf } from '../sim/family';
 import { money } from '../sim/money';
-import { yearOf } from '../sim/rules';
 import type { GameState, Person } from '../sim/types';
-
-const KEY = 'bird_heads';
-function kept(): Record<string, number> {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-  } catch {
-    return {};
-  }
-}
-/** How many heads there have been that the player knows of. Where this device has kept no count, a man who has headed the house for a year is no news. */
-export function headsRead(s: GameState): number {
-  if (!s.family) return 0;
-  const n = s.family.heads.length;
-  const had = kept()[s.id];
-  if (typeof had === 'number' && had >= 1 && had <= n) return had;
-  return n > 1 && s.family.heads[n - 1].from === yearOf(s.tick) ? n - 1 : n;
-}
-export function readHeads(id: string, n: number): void {
-  const all = kept();
-  delete all[id];
-  try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(all), [id, n]].slice(-60)))); } catch { /* private mode: it may be told again on opening the dale */ }
-}
 
 /** What a man is worth to the house while he heads it. */
 const gifts = (p: Person) => [

@@ -3,8 +3,10 @@
  * three belong to the border as it was: a square tower with beasts below and people above, an iron basket of wood on a
  * high place, and a bank of turf for every man of sixteen to shoot at.
  */
-import { K, SNOW, Stage, WALL, lit, up, type P2, type P3 } from '../kit';
+import { K, lit, SNOW, up, WALL, type P2, type P3 } from '../kit';
+import { Stage } from '../stage';
 import type { Pen } from './pen';
+import { LANES, lanesOf } from './sorts';
 import { coil, sawhorse } from './trades';
 import { billets, faggots, pails, settle, stool, tools } from './yard';
 
@@ -266,11 +268,6 @@ export function beacon(p: Pen, e: number, v: number): void {
 }
 
 // --------------------------------------------------------------------------------------------------------- the butts
-
-/** Where each archer stands and which mark he shoots at, by level: from, then the middle of the mark and its height. */
-export const LANES: readonly { from: P2; to: P3 }[] = [{ from: [32, 30], to: [-27, -9, 8] }, { from: [19, 37], to: [-38, 0, 8] }, { from: [43, 22], to: [-13, -19, 8] }, { from: [6, 42], to: [-46, 9, 7] }];
-/** How many can shoot at once. */
-export const lanesOf = (level: number): number => Math.min(4, level < 2 ? 2 : level < 3 ? 3 : 4);
 
 export function butts(p: Pen, e: number, v: number): void {
   const { st } = p;
