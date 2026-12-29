@@ -2,11 +2,16 @@
  * What can be painted and kept: every building, tree, field, bridge and flag, each told in a few plain words (a Recipe)
  * so that a worker can be asked for it. Sprites (sprites.ts) decides which are wanted and holds them.
  */
+import { drawField, drawOutcrop, drawScrub, drawTree } from './flora';
+import { drawFlag, type FieldState, type Joined, type ScrubKind, type TreeKind } from './growing';
+import type { P2 } from './kit';
+import { paint, type Canvas, type Lend, type Picture } from './pad';
+import { Stage } from './stage';
+import { drawCannon, drawGear, drawTent } from './tents';
 import type { Kind } from '../sim/types';
-import { drawBridge, drawBridgeRail, drawBuilding, drawRuin, drawSite, drawWorks } from './buildings';
-import { drawCannon, drawGear, drawTent } from './camp';
-import { drawField, drawFlag, drawOutcrop, drawScrub, drawTree, type FieldState, type Joined, type ScrubKind, type TreeKind } from './flora';
-import { Stage, type Ctx, type P2, type Season } from './kit';
+import { drawBridge, drawBridgeRail, drawBuilding, drawLive, drawRuin, drawSite, drawWorks } from './buildings';
+
+export { pad, type Lend, type Pad, type Painted, type Picture, type Room } from './pad';
 
 type Stock = Partial<Record<string, number>>;
 export type Recipe =
@@ -23,35 +28,9 @@ export type Recipe =
   | { t: 'gear'; v: number }
   /** For a hedge on the ground of a battle, which men stand behind. */
   | { t: 'scrub'; kind: ScrubKind; v: number }
-  | { t: 'cannon'; face: number };
-
-/** Half the width there must be room for, and how far above and below the place it stands on. */
-export type Room = readonly [number, number, number];
-export interface PictureAsk {
-  of: Recipe | ((st: Stage) => void);
-  room: Room;
-  seed: number;
-  season: Season;
-  /** Pixels to one pixel of the world. */
-  res: number;
-  /** Half the width of the body, and how far below, where only the shadow needs the whole room. */
-  slim?: readonly [number, number];
-}
-export type Pad = HTMLCanvasElement | OffscreenCanvas;
-/** Something painted, from a canvas of the page's or out of a worker. */
-export type Painted = Pad | ImageBitmap;
-export interface Picture { body: Painted; shade: Painted; w: number; bw: number; bh: number; up: number; h: number; res: number }
-
-export function pad(w: number, h: number): Pad {
-  if (typeof document === 'undefined') return new OffscreenCanvas(w, h);
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
-
-/** Where to get a canvas to paint on. `use` names what it is for, so that whoever lends them can lend the same again. */
-export type Lend = (w: number, h: number, use: 'body' | 'shade') => Pad;
+  | { t: 'cannon'; face: number }
+  /** A building as it first stands, at work, to be shown small on a panel. */
+  | { t: 'icon'; kind: Kind };
 
 function draw(st: Stage, r: Recipe): void {
   switch (r.t) {
@@ -68,23 +47,10 @@ function draw(st: Stage, r: Recipe): void {
     case 'tent': drawTent(st, r.v, r.house, r.lord); break;
     case 'gear': drawGear(st, r.v); break;
     case 'scrub': drawScrub(st, r.kind, r.v); break;
+    case 'icon': drawBuilding(st, r.kind, 1, 1); st.at(1e9, () => drawLive(st.g as CanvasRenderingContext2D, r.kind, 1, 1, { on: true, t: 3, season: 1, wind: 0.6 })); break;
     case 'cannon': drawCannon(st, r.face); break;
   }
 }
 
-export function paintPicture(a: PictureAsk, lend: Lend = pad): Picture {
-  const { res, room: [w, up, down] } = a;
-  const [bw, low] = a.slim ?? [w, down];
-  const make = (r: number, half: number, under: number, use: 'body' | 'shade') => {
-    const g = lend(Math.ceil(half * 2 * r), Math.ceil((up + under) * r), use).getContext('2d') as Ctx;
-    g.setTransform(r, 0, 0, r, half * r, up * r);
-    return g;
-  };
-  const g = make(res, bw, low, 'body');
-  // A shadow is soft, and wants no more than half the points.
-  const h = make(Math.max(0.4, res * 0.55), w, down, 'shade');
-  const st = new Stage(g, h, a.seed, a.season);
-  if (typeof a.of === 'function') a.of(st); else draw(st, a.of);
-  st.flush();
-  return { body: g.canvas as Pad, shade: h.canvas as Pad, w, bw, bh: up + low, up, h: up + down, res };
-}
+export interface PictureAsk extends Canvas { of: Recipe }
+export const paintPicture = (a: PictureAsk, lend?: Lend): Picture => paint(a, (body, shade) => { const st = new Stage(body, shade, a.seed, a.season); draw(st, a.of); st.flush(); }, lend);

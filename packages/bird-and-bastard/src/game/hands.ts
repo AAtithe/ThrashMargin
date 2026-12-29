@@ -1,12 +1,13 @@
 /**
  * The hands that paint off the page's own thread: a few workers, and one list of what is wanted. Everybody who wants
  * something painted asks for it afresh every frame, with how much it matters; what nobody asks for again is forgotten,
- * so a view that has moved on never waits for the one before. Where a browser cannot paint in a worker, the page does it
- * itself, one thing a frame.
+ * so a view that has moved on never waits for the one before. Where a browser cannot paint in a worker, the page fetches
+ * the means and does it itself, one thing a frame.
  */
 import type { MapSize } from '../sim/types';
 import type { Ground } from './ground';
-import { doJob, type Done, type Job, type can } from './work';
+import { mend } from '../hooks/fetched';
+import type { Done, Job, can } from './work';
 
 /** What comes first. The bare ground before anything that stands on it, and nothing finer until all of it is there. */
 export const RANK = { draft: 0, missing: 1, paths: 2, ground: 3, better: 4, ahead: 6 } as const;
@@ -18,7 +19,7 @@ const LADEN = 8;
 /** Milliseconds of a frame the page gives to that. */
 const HELP = 22;
 /** By the first letter of its name: a picture, a page of figures, something laid on the ground, or the ground. */
-const WEIGHT: Record<string, number> = { p: 1, f: 2, l: 3, g: 4 };
+const WEIGHT: Record<string, number> = { a: 1, p: 1, f: 2, l: 3, v: 3, g: 4 };
 
 /** Milliseconds, counted only while frames are being drawn, that a worker may be silent: before the page stops waiting for one that is still starting, and before one is given up for dead. */
 const PATIENT = 3000;
@@ -82,8 +83,11 @@ export class Hands {
     if (a.seen === Infinity && n < TRIES && !this.asks.has(id)) this.asks.set(id, a);
   }
   /** Give each a copy of the ground, which takes far longer to build than to copy. */
-  lend(seed: string, size: MapSize, g: Ground): void { for (const s of this.slots) s.w.postMessage({ lend: [seed, size, { ...g }] }); }
+  lend(seed: string, size: MapSize, g: Ground): void { this.lands.push([seed, size, g]); for (const s of this.slots) s.w.postMessage({ lend: [seed, size, { ...g }] }); }
+  private lands: [string, MapSize, Ground][] = [];
+  private shutUp = false;
   close(): void {
+    this.shutUp = true;
     for (const s of this.slots) s.w.terminate();
     this.slots = [];
     this.asks.clear();
@@ -98,6 +102,9 @@ export class Hands {
   /** Ask once for something that will be wanted whatever is on the screen by then. A later order of the same name takes its place. */
   order(id: string, rank: number, job: () => Job, done: (d: Done) => void): void { this.failed.delete(id); this.asks.set(id, { rank, job, done, seen: Infinity }); this.give(); }
 
+  /** What has been ordered and not done. */
+  owed(): [string, Ask][] { return [...this.asks, ...[...this.sent].map(([id, s]) => [id, s.ask] as [string, Ask])].filter(q => q[1].seen === Infinity); }
+
   /** At the end of every frame: what was not asked for in it is forgotten, and the rest is given out. */
   turn(): void {
     const now = performance.now();
@@ -108,7 +115,7 @@ export class Hands {
     if (now - this.forgave > AGAIN) { this.failed.clear(); this.forgave = now; }
     for (const [id, a] of this.asks) if (a.seen < this.frame) this.asks.delete(id);
     this.give();
-    if (this.help) this.pitchIn();
+    if (this.help && ready) this.pitchIn();
     this.frame++;
   }
   private pitchIn(): void {
@@ -118,7 +125,11 @@ export class Hands {
   private alone(id: string, a: Ask): void {
     this.asks.delete(id);
     this.sent.set(id, { ask: a, slot: null, weight: 0 });
-    doJob(a.job(), d => this.back(id, d, 0)).catch(e => { console.error(e); this.back(id, null, 0); });
+    brushes().then(w => {
+      if (this.shutUp) return;
+      for (const l of this.lands.splice(0)) w.lend(...l);
+      return w.doJob(a.job(), d => this.back(id, d, 0));
+    }).catch(e => { console.error(e); this.back(id, null, 0); });
   }
   private back(id: string, done: Done | null, ms: number): void {
     const s = this.sent.get(id);
@@ -164,10 +175,23 @@ export class Hands {
   }
 }
 
+/** How to paint, for the page itself: a script as large as the rest of the game, which the workers have of their own and the page fetches only where there is no worker to ask. */
+let ready = false;
+let coming: Promise<typeof import('./work')> | null = null;
+function brushes(): Promise<typeof import('./work')> {
+  return (coming ??= import('./work').then(w => { ready = true; return w; }, async e => { coming = null; await mend(); throw e; }));
+}
+
 let one: Hands | null = null;
 /** The page's own, one fewer than would leave the page alone on its processor: the browser wants one too, to put the picture on the screen, and where it has none every frame waits. A small screen is a phone, with less memory to give to each of them. */
 export function hands(): Hands {
-  return (one ??= new Hands(Math.max(1, Math.min(small() ? 2 : 3, (navigator.hardwareConcurrency || 2) - 2))));
+  if (!one) {
+    one = new Hands(Math.max(1, Math.min(small() ? 2 : 3, (navigator.hardwareConcurrency || 2) - 2)));
+    for (const [id, a] of left.splice(0)) one.order(id, a.rank, a.job, a.done);
+  }
+  return one;
 }
-export function dismiss(): void { one?.close(); one = null; }
+/** Orders given once are not lost with them: whoever is next has them. */
+export function dismiss(): void { if (one) left = one.owed(); one?.close(); one = null; }
+let left: ReturnType<Hands['owed']> = [];
 export const small = (): boolean => Math.min(window.innerWidth, window.innerHeight) < 600;

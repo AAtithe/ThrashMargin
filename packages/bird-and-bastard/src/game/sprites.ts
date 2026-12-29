@@ -3,9 +3,10 @@
  * itself on the other, at the size it is wanted. They are painted by the workers (hands.ts). When the view is moved in or
  * out, or the season turns, the old picture is shown until the new one comes, so the movement never stops for them.
  */
+import type { Ctx, Season } from './kit';
+import { paint, type Painted, type Picture, type Room } from './pad';
 import { RANK, type Hands } from './hands';
-import type { Season, Stage } from './kit';
-import { paintPicture, type Painted, type Picture, type Recipe, type Room } from './picture';
+import type { Recipe } from './picture';
 
 export interface Kept extends Picture { bounds?: [number, number, number, number]; solid?: Uint8ClampedArray }
 /** The least and the most points to one pixel of the world. */
@@ -29,8 +30,7 @@ export class Sprites {
   /** Bytes of picture held before the longest unused are let go. */
   private most = 150e6;
 
-  /** Without hands to ask, everything is painted by the page as it is wanted: for a picture or two in a panel. */
-  constructor(private readonly hands?: Hands) {}
+  constructor(private readonly hands: Hands) {}
 
   /**
    * Called at the start of every frame, with the points there are to one pixel of the world. Pictures are made at just that
@@ -56,10 +56,10 @@ export class Sprites {
 
   /**
    * The picture under this name, or what will do for it until it is painted. `other` is a name to show meanwhile. Null when
-   * there is nothing to show yet. `now` has the page paint it at once whatever the cost, and so does a drawing given instead
-   * of a recipe, which no worker could be told: only for what is small.
+   * there is nothing to show yet. A drawing given instead of a recipe, which no worker could be told, the page paints at once
+   * whatever the cost: only for what is small.
    */
-  get(key: string, room: Room, seed: number, season: Season, of: Recipe | ((st: Stage) => void), o: { res?: number; other?: string; now?: boolean; /** It has something else to show meanwhile, and nothing waits for it. */ idle?: boolean; slim?: readonly [number, number] } = {}): Kept | null {
+  get(key: string, room: Room, seed: number, season: Season, of: Recipe | ((body: Ctx, shade: Ctx) => void), o: { res?: number; other?: string; /** It has something else to show meanwhile, and nothing waits for it. */ idle?: boolean; slim?: readonly [number, number] } = {}): Kept | null {
     const res = o.res ?? this.want;
     const e = this.all.get(key);
     if (e) {
@@ -69,8 +69,8 @@ export class Sprites {
     }
     const near = e && this.nearest(e, res) || (o.other !== undefined && this.old(o.other, res)) || null;
     const id = `p${res}/${key}`;
-    const ask = { of, room, seed, season, res, slim: o.slim };
-    if (!this.hands || o.now || typeof of === 'function') return this.keep(key, paintPicture(ask));
+    const ask = { room, seed, season, res, slim: o.slim };
+    if (typeof of === 'function') return this.keep(key, paint(ask, of));
     if (o.idle) { /* not counted */ } else if (near || this.aside) this.rough++; else this.lacking++;
     this.hands.ask(id, o.idle ? RANK.ahead : near ? RANK.better : this.aside ? RANK.ground : RANK.missing, () => ({ t: 'picture', ask: { ...ask, of } }), d => { if (d.t === 'picture') this.keep(key, d.p); });
     return near;

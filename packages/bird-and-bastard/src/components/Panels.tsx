@@ -2,9 +2,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
-import { Household } from './Manor';
-import { HoldingPanel } from './Valley';
-import { WarBuilding } from './War';
+import { HoldingPanel, Household, WarBuilding } from './parts';
 import { houseName } from '../sim/realm';
 import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';

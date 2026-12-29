@@ -12,14 +12,14 @@
  *   marks.ts    what is chosen and where it is going
  *   tags.ts     the plates
  */
+import { GUN_ROOM } from '../camp';
+import { drawSwaying, SCRUB_ROOM, TREE_ROOM, treeLean } from '../growing';
+import { kept, SHADE, SHADE_ALPHA } from '../kit';
 import { FIELDS, CELL } from '../../sim/fields';
 import type { Company, Field, FieldId } from '../../sim/types';
 import { drawLight, drawSplash, drawWeather, rain, wind } from '../fx';
-import { SCRUB_ROOM, TREE_ROOM, drawSwaying, treeLean } from '../flora';
 import { Hands, small as phone } from '../hands';
-import { SHADE, SHADE_ALPHA, kept } from '../kit';
 import { animal, hash } from '../people';
-import { GUN_ROOM } from '../camp';
 import { Sprites, facing, lay, layShade } from '../sprites';
 import { drawCloudShade, drawWater } from '../water';
 import { Air } from './air';

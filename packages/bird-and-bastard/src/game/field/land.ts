@@ -5,12 +5,12 @@
  *
  * A place in the rules is in tenths of a pace. A place on the flat of the picture is in pixels; it shows at its height.
  */
+import { scrubAt, type ScrubKind, type TreeKind } from '../growing';
+import { stream, type Season } from '../kit';
 import type { FieldId } from '../../sim/types';
 import { CELL, groundAt, heightAt, type FieldPlan, type Ground as Under } from '../../sim/fields';
 import type { DaleMap, Ground as Letter } from '../../sim/maps';
-import { scrubAt, type ScrubKind, type TreeKind } from '../flora';
 import { Ground, TOP, TX, TY, noise } from '../ground';
-import { stream, type Season } from '../kit';
 import { WET, type Line } from '../ways';
 
 /** Pixels of the flat to a pace, the same across the picture as up it. */

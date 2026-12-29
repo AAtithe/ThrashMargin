@@ -11,41 +11,11 @@
  * It is off until somebody turns it on, as dalegarth-design.md §15 has it and as The Tea Race does.
  * Nothing here is read by the rules, so chance is Math.random.
  */
+import { onSoundChoice, player, pressedAlready, primed, soundChoice } from './soundchoice';
 import { VOICES, Voice, makeNoises, type Noises, type SoundKind } from './voices';
 
 export type { SoundKind } from './voices';
-
-// -------------------------------------------------------------------------------------------------------- the choice
-
-const KEY = 'bird_sound';
-export interface SoundChoice { on: boolean; volume: number }
-/** Off, and quiet when it is not. */
-const FIRST: SoundChoice = { on: false, volume: 0.6 };
-
-let choice: SoundChoice | null = null;
-const hearers = new Set<(pressed: boolean) => void>();
-export function soundChoice(): SoundChoice {
-  if (choice) return choice;
-  choice = FIRST;
-  try {
-    const p = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<SoundChoice> | null;
-    if (p) choice = { on: p.on === true, volume: typeof p.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : FIRST.volume };
-  } catch { /* closed storage, or not ours: as it is at first */ }
-  return choice;
-}
-export function chooseSound(p: Partial<SoundChoice>): void {
-  choice = { ...soundChoice(), ...p };
-  try { localStorage.setItem(KEY, JSON.stringify(choice)); } catch { /* it lasts as long as the page */ }
-  hearers.forEach(f => f(true));
-}
-/** `pressed` is false when it was changed elsewhere, and nobody has touched this page. */
-export function onSoundChoice(f: (pressed: boolean) => void): () => void {
-  // Changed in another window of the same browser.
-  const other = (e: StorageEvent) => { if (e.key === KEY) { choice = null; f(false); } };
-  hearers.add(f);
-  window.addEventListener('storage', other);
-  return () => { hearers.delete(f); window.removeEventListener('storage', other); };
-}
+export { chooseSound, onSoundChoice, soundChoice, type SoundChoice } from './soundchoice';
 
 // ---------------------------------------------------------------------------------------------------------- the desk
 
@@ -274,6 +244,8 @@ export class Sounds {
   private readonly undo: (() => void)[] = [];
 
   constructor() {
+    player(1);
+    this.undo.push(() => player(-1));
     // Browsers let nothing sound until the page has been pressed, and nothing is made here until then either.
     const press = () => { if (soundChoice().on) safely(() => this.wake(), undefined); };
     for (const e of ['pointerdown', 'pointerup', 'keydown'] as const) { window.addEventListener(e, press, true); this.undo.push(() => window.removeEventListener(e, press, true)); }
@@ -281,14 +253,15 @@ export class Sounds {
     document.addEventListener('visibilitychange', seen);
     this.undo.push(() => document.removeEventListener('visibilitychange', seen));
     this.undo.push(onSoundChoice(pressed => safely(() => this.turned(pressed), undefined)));
+    // It was switched on, by a press, before this script was here: that press is kept.
+    if (pressedAlready() && soundChoice().on) safely(() => { this.wake(); this.tell('order'); }, undefined);
   }
 
   /** Only ever from inside a press. */
   private wake(): void {
     if (!this.c) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC || this.failed > 1) return;
-      try { this.c = new AC(); this.mix = new Mix(this.c); } catch { this.failed++; this.c?.close().catch(() => {}); this.c = null; this.mix = null; return; }
+      if (this.failed > 1) return;
+      try { this.c = primed(); if (!this.c) return; this.mix = new Mix(this.c); } catch { this.failed++; this.c?.close().catch(() => {}); this.c = null; this.mix = null; return; }
       this.ear = new Ear(this.mix);
       this.mix.master.gain.value = loudness(soundChoice().volume);
       this.mix.hush(this.still);

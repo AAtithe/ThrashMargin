@@ -2,7 +2,7 @@
  * What moves at a building, drawn each frame over its cached picture. Everything here is worked out from the time and
  * the wind handed in, so with the time stood still it is a still picture, and a good one.
  */
-import { K, OAK, SNOW, Stage, mix, shone as lit, type P2, type Season } from '../kit';
+import { frame, K, mix, OAK, shone as lit, SNOW, type P2, type Season } from '../kit';
 import { blaze } from '../fx';
 import type { Live } from './pen';
 
@@ -315,7 +315,7 @@ function boat(g: G, l: Of<'boat'>, { t, wind }: LiveState): void {
   const roll = Math.sin(t * sp * 1.27 + l.seed) * 0.075 * w * (big ? 0.6 : 1);
   const pitch = Math.sin(t * sp * 0.8 + l.seed * 3) * 0.03 * w;
   const a = l.a + Math.sin(t * 0.31 + l.seed) * 0.035;
-  const F = Stage.frame(l.x, l.y, a);
+  const F = frame(l.x, l.y, a);
   const [half, beam, high] = [l.l / 2, l.l * (big ? 0.155 : 0.19), big ? 5.4 : 3.4];
   const at = (s: number, k: number, z: number): P2 => { const v = k * beam * Math.pow(Math.max(0, 1 - s * s), 0.55); const [x, y] = F(s * half * (0.86 + 0.14 * Math.min(1, z / high)), v, 0); return [x, y - (z + z * 0.5 * s * s + heave + v * roll * 2 + s * half * pitch) * K]; };
   const ring = (k: number, z: number): P2[] => [...Array.from({ length: 13 }, (_, i) => at(-1 + i / 6, k, z)), ...Array.from({ length: 13 }, (_, i) => at(1 - i / 6, -k, z))];

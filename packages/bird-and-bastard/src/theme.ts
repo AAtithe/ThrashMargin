@@ -41,3 +41,6 @@ export const RADAR = {
   site: '#b89a78',
   wall: '#4a3724',
 };
+
+/** The colour each holder's land is drawn in, on this map and the great one: yours, Pennington, Hudleston, the abbey. */
+export const HOLDER: Record<number, string> = { 0: '#86b6ff', 1: '#c8553d', 2: '#e0b13c', 3: '#efe9da' };

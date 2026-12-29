@@ -1,6 +1,6 @@
 /** What the screen has drawn on the ground of a field: who is chosen, what they have been told, whom they might go against. */
-import { FILE, footprint } from '../../sim/battle';
 import type { Ctx } from '../kit';
+import { FILE, footprint } from '../../sim/battle';
 import { PX, type Land } from './land';
 import type { Body } from './ranks';
 

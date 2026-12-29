@@ -8,12 +8,11 @@
  *
  * Everything is placed from where it is on the ground, never from the square, so squares meet without a join.
  */
-import { NOISE, TOP, noise, type Ground } from './ground';
 import { stream } from './kit';
+import { CHUNK, type Res } from './patch';
+import { NOISE, TOP, noise, type Ground } from './ground';
 
 /** Pixels along a side of a square. At `res` 1 it covers as many pixels of the world, at 2 half as many. */
-export const CHUNK = 512;
-export type Res = 1 | 2;
 
 const smooth = (t: number) => { const k = t < 0 ? 0 : t > 1 ? 1 : t; return k * k * (3 - 2 * k); };
 type Rgb = readonly [number, number, number];

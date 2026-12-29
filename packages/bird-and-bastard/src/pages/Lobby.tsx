@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useGameHybrid } from '../hooks/useGameHybrid';
+import { useDales } from '../hooks/useDales';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';
 import { Button, Field, SelectField, Toggle } from '../lib/Kit';
@@ -40,7 +40,7 @@ export const TITLE = 'Rise of The Bird and The Bastard';
 
 export default function Lobby() {
   const navigate = useNavigate();
-  const { saves, savesLoaded, error, createGame, loadGame, deleteGame } = useGameHybrid();
+  const { saves, savesLoaded, error, createGame, deleteGame } = useDales();
   const user = getStoredUser();
   const [preset, setPreset] = useState<Card>('saga');
   const [setup, setSetup] = useState<Setup>(PRESETS.saga.setup);
@@ -94,10 +94,7 @@ export default function Lobby() {
       setBusy(false);
     }
   };
-  const open = async (id: string) => {
-    await loadGame(id);
-    navigate(`/game/${id}`);
-  };
+  const open = (id: string) => navigate(`/game/${id}`);
   const notes = chapterNotes();
   const choose = (p: Card) => { setPreset(p); setRefused(false); setSetup(PRESETS[p === 'eve' ? 'saga' : p].setup); };
 

@@ -3,10 +3,10 @@
  * light on them. Shared by the screen (where does a house stand?) and by the painting worker, so what is
  * drawn and what stands on it always agree. Rendering only: the rules never read this.
  */
+import { stream } from './kit';
 import { around } from '../sim/lattice';
 import { mapFor, type DaleMap } from '../sim/maps';
 import type { MapSize } from '../sim/types';
-import { stream } from './kit';
 
 export const TX = 64;
 export const TY = 55;
