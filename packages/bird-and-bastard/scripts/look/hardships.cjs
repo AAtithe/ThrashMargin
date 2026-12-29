@@ -3,6 +3,23 @@
  * Each is made by taking the thing away before the page loads, on a built game. Not part of npm run check (it needs Playwright); run it after
  * touching how scripts are fetched (components/later.tsx, hooks/fetched.ts), who paints (game/hands.ts, work.ts) or what is kept (game/memory.ts).
  *
+ * What the game leans on, who may lack it (Safari before, Firefox before), and what is done then:
+ *   a module worker            15, 114    the page fetches the painters and paints, one thing a frame (hands.ts)
+ *   OffscreenCanvas, its 2D    16.4, 105  the same; the bare ground still comes from the workers
+ *   context.reset              17, 113    the canvas is given its own width again (work.ts)
+ *   createImageBitmap          15, 42     the page paints
+ *   context.roundRect          16, 112    drawn by hand (rounded, kit.ts)
+ *   contextrestored            17.4, 125  a canvas of our own is looked at when the page comes back (memory.ts)
+ *   :has                       15.4, 121  only room and spacing hang by it, and no rule that matters names it in a list with others
+ *   color-mix                  16.2, 113  no tint under the pointer (kit.css, the portal's)
+ *   dvh, overflow: clip        15.4 and 16, 101 and 81    vh and hidden are written first where it matters
+ *   inert                      15.5, 112  the advice may be pressed while a plot is chosen, which only changes one's mind
+ *   requestIdleCallback        never, 55  a timer
+ *   text-wrap, scrollbar-*     17.4, 121  plainer lines
+ *   AudioContext in a press    always     the press that turns sound on makes it, though its script comes after (soundchoice.ts)
+ * Wanted outright, and in every browser of the last three years: structuredClone (15.4, 94), ResizeObserver, Path2D, class fields, aspect-ratio.
+ * Canvas filters, conic gradients, letterSpacing on a canvas, container queries and Object.hasOwn are not used.
+ *
  *   node scripts/look/hardships.cjs                    everything (about three minutes)
  *   node scripts/look/hardships.cjs --only old         fetch, old, memory, styles or sound
  *   node scripts/look/hardships.cjs --shots DIR        a picture of each
