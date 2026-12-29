@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import Lobby from './pages/Lobby';
 import { later } from './components/later';
+import Fault from './components/Fault';
 import { quietly } from './hooks/fetched';
 import { useDale } from './hooks/route';
 import { applyScheme, initialScheme } from './lib/colorScheme';
@@ -25,4 +26,4 @@ quietly([GameScreen.fetch], 0);
 
 const Page = () => (useDale() === null ? <Lobby /> : <GameScreen />);
 
-ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><Page /></React.StrictMode>);
+ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><Fault><Page /></Fault></React.StrictMode>);

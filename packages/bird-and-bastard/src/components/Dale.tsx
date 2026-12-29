@@ -53,7 +53,9 @@ const Dale = forwardRef<DaleHandle, {
   covered?: () => { left: number; foot: number };
   onTap: (node: number, picked: Picked, /** By a finger, which showed nothing before it touched. */ touch: boolean) => void;
   onHover: (node: number | null) => void;
-}>(function Dale({ state, overlay, clock, still, marker, covered, onTap, onHover }, handle) {
+  /** The id of what says in words what the picture shows. */
+  described?: string;
+}>(function Dale({ state, overlay, clock, still, marker, covered, onTap, onHover, described }, handle) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cross = useRef<HTMLDivElement>(null);
   // Moved about by the keyboard: what is under the middle of the view is what the pointer would be over.
@@ -434,6 +436,7 @@ const Dale = forwardRef<DaleHandle, {
         data-aim={overlay.placing || overlay.posting || overlay.from !== null ? '' : undefined}
         tabIndex={0}
         role="application"
+        aria-describedby={described}
         aria-label="The dale. Drag or use the arrow keys to move, plus and minus to zoom. Tap to choose, or press Enter for whatever is at the mark in the middle."
         onPointerDown={down}
         onPointerMove={move}

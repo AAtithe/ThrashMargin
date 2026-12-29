@@ -438,3 +438,9 @@ export const overlord = (s: GameState): string => (s.saga && s.saga.chapter < 3 
 export const unrest = (s: GameState): number => (s.saga && s.tick < tickOf(1456) && mark(s, 'unrest')) || 100;
 export const nameOfPromised = (s: GameState): string => manorsOf(s).manors[promised(s)]?.name ?? 'Ponsonby';
 export const closesOn = (s: GameState): number => chapterOf(s)!.to;
+
+/** The chapter a story has reached, in the words the list of dales uses. */
+export const chapterWord = (s: GameState): string | null => {
+  const c = chapterOf(s);
+  return !c ? null : s.saga!.done ? 'All eight chapters' : `Chapter ${c.no}, ${c.title}`;
+};

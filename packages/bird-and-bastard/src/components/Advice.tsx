@@ -34,7 +34,9 @@ export function adviceFor(s: GameState): Told {
   if (had?.look === look) return had;
   // The same dale opened again from an older save starts afresh.
   const old = had && had.since && had.since.tick > s.tick ? undefined : had;
-  const kept = keepTo(s, old?.kept ?? nothingKept());
+  // What has been done is not said a moment longer: a second mill could be built where the first was asked for, and so it would linger.
+  const did = !!old?.kept.now && !!old.since && done(old.since, s, old.kept.now) !== null;
+  const kept = keepTo(s, did ? { ...old!.kept, now: null } : old?.kept ?? nothingKept());
   const now = settled(old, kept, s);
   told.set(s.id, { ...now, look });
   return told.get(s.id)!;
@@ -101,5 +103,17 @@ export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProp
       </div>
       {x.more && x.action.do !== 'look' && <button type="button" className="bb-advice-show" onClick={() => choose(x.more, true)}>Show me the place</button>}
     </section>
+  );
+}
+
+/** The same in a line, over the stores of a phone, where the card is behind a button: what to do next is never out of sight. */
+export function NextLine({ state: s, open }: { state: GameState; open: () => void }) {
+  const x = adviceFor(s).kept.now;
+  if (!x || s.status !== 'active' || s.guard?.shut) return null;
+  return (
+    <button type="button" className="bb-next-line bb-panel" data-grade={x.grade} data-testid="next" onClick={open}>
+      <small>{x.grade === 'danger' ? 'First of all' : 'Next'}</small><b>{x.title}</b>
+      <svg viewBox="0 0 12 16" width="10" height="14" aria-hidden="true"><path d="M3 2l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </button>
   );
 }

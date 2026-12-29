@@ -16,7 +16,7 @@ import {
   COUNSEL_COST, FEAST, HOUSES, LEASE_YEARS, SUIT_COST, SUIT_TERMS, WALL_STONE, askingPrice, borders, dowryOf, giftBuys, giftWorth, houseName, leaseRent, oddsOf, priceOf, standing, suitCost, unwilling, wallFee,
 } from '../sim/realm';
 import { foodInStore } from '../sim/tick';
-import { GOOD_NAME, yearOf } from '../sim/rules';
+import { someOf, yearOf } from '../sim/rules';
 import type { GameAction, GameState, Good, House } from '../sim/types';
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -116,7 +116,7 @@ function HouseCard({ state: s, act, i, h, look, see, plan }: Props & { i: number
       <div className="bb-row">
         {gifts.map(g => {
           const a: GameAction = { type: 'GIFT', house: i, ...g };
-          return <Button key={`${g.good}${g.n}`} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>{g.good && <GoodIcon good={g.good} size={18} />}Send {g.good ? `${g.n} ${GOOD_NAME[g.good]}` : money(g.n)}, +{giftBuys(giftWorth(s, a), false)}</Button>;
+          return <Button key={`${g.good}${g.n}`} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>{g.good && <GoodIcon good={g.good} size={18} />}Send {g.good ? someOf(g.n, g.good) : money(g.n)}, +{giftBuys(giftWorth(s, a), false)}</Button>;
         })}
         <Button size="small" onClick={() => look(manorsOf(s).manors.find(m => m.seat === i)!.id)}>Show me</Button>
       </div>

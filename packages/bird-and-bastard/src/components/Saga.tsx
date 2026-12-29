@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDialog } from './dialog';
 import { nameIn } from './familywords';
 import { Vignette } from './Vignette';
+import { OldWords } from './OldWords';
 import { Button } from '../lib/Kit';
 import { answerRefusal, chapterOf, closesAt, openingOf, questionOf } from '../sim/chapters';
 import { POLICIES } from '../sim/between';
@@ -138,6 +139,7 @@ function Opening({ state: s, on }: { state: GameState; on: ReactNode }) {
           </section>
         )}
       </div>
+      {c.no === 1 && <OldWords />}
       {c.note && <details className="bb-note"><summary><span>What is recorded, and what is invented</span></summary>{paragraphs(c.note)}</details>}
       <div className="bb-leaf-foot"><div className="bb-row">{on}</div></div>
     </section>
@@ -226,8 +228,3 @@ export function Waiting({ title, text, label, back }: { title: string; text: str
   );
 }
 
-/** A year, and the chapter it belongs to, for the saves list. */
-export const chapterWord = (s: GameState): string | null => {
-  const c = chapterOf(s);
-  return !c ? null : s.saga!.done ? 'All eight chapters' : `Chapter ${c.no}, ${c.title}`;
-};

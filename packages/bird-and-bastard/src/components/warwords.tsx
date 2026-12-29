@@ -5,7 +5,7 @@ import { HOLDER } from '../game/scene';
 import { TICKS_PER_SECOND, YEAR } from '../sim/rules';
 import { ARMS_KINDS, RIDERS, WAR_LOOK, count } from '../sim/war';
 import type { Arm, Band, GameState, Good, Men, Side } from '../sim/types';
-import { GOOD_NAME } from '../sim/rules';
+import { someOf } from '../sim/rules';
 
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 export const upper = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -17,8 +17,8 @@ export const days = (ticks: number) => Math.round((ticks * 365) / YEAR);
 
 const ARM_ONE: Record<Arm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['border horseman', 'border horse'] };
 export const menWords = (m: Men) => said(ARMS_KINDS.filter(a => m[a] > 0).map(a => many(m[a], ...ARM_ONE[a]))) || 'no men';
-export const lootWords = (b: Pick<Band, 'loot' | 'beasts'>) => said([...(b.beasts ? [many(b.beasts, 'beast')] : []), ...b.loot.filter(([, n]) => n > 0).map(([g, n]) => `${n} ${GOOD_NAME[g]}`)]);
-export const goodsWords = (list: readonly [Good, number][]) => said(list.filter(([, n]) => n > 0).map(([g, n]) => `${n} ${GOOD_NAME[g]}`));
+export const lootWords = (b: Pick<Band, 'loot' | 'beasts'>) => said([...(b.beasts ? [many(b.beasts, 'beast')] : []), ...b.loot.filter(([, n]) => n > 0).map(([g, n]) => someOf(n, g))]);
+export const goodsWords = (list: readonly [Good, number][]) => said(list.filter(([, n]) => n > 0).map(([g, n]) => someOf(n, g)));
 
 /** How long, as a watchman would shout it, at Normal speed. */
 export function soon(ticks: number): string {
