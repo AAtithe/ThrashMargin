@@ -5,7 +5,7 @@
  * at Bosworth history holds unless it is told not to, and Sir William is as likely to heed you as the screen says.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { TICKS_MOST, arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
+import { arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
 import { bodyAt, dry, gap, straight } from '../src/sim/fieldbody';
 import { up } from '../src/sim/fieldfight';
 import { SURE, shotTo } from '../src/sim/fieldstep';
@@ -13,6 +13,8 @@ import { FIELDS, SQUARE, START, groundAt, heightAt, others } from '../src/sim/fi
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder } from '../src/sim/types';
 import { HARD, IDS, PLANS, busy, hostOf, playField, type PlanName } from './field-plans';
 
+/** Nothing on any field lasts longer than this. */
+const TICKS_MOST = 7200;
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
 const json = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -265,6 +267,28 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
     }
     for (let i = 0; i < (deep ? 120 : 7); i++) kings[playField('bosworth', { ...hostOf('bosworth', 700 + i, 'fair', { open: true, trust: 40 }), ...(i % 3 === 2 ? { own: [] } : {}) }, i % 3 === 2 ? 'none' : 'king').won as 0 | 1]++;
     check(kings[0] > 0 && kings[1] > 0, `with the crown in play either may fall (${kings[0]} and ${kings[1]})`);
+    // Whoever is at blows with the watch when he says whose he is, and stays at it, has struck for somebody. Whoever is let be has not.
+    for (let i = 0, seen = 0; i < 12 && seen < (deep ? 8 : 3); i++) {
+      const h = hostOf('bosworth', 1300 + i, HARD[i % 3]);
+      let f = newField('bosworth', { ...h, own: h.own.filter(o => o.arm !== 'bow') });
+      const foe = () => f.companies.find(c => f.parties[c.party].key === 'watch' && c.arm === 'bill')!;
+      while (f.tick < 2400 && !f.companies.some(c => !c.party && c.state === 'fight')) { if (f.tick % 60 === 0) for (const c of f.companies) if (!c.party) f = given(f, { do: 'company', id: c.id, order: { do: 'charge', foe: foe().id } }); f = on(f, 1); }
+      f = on(f, 3);
+      const at = f.companies.filter(c => !c.party && c.state === 'fight');
+      if (!at.length || !f.companies.some(c => c.id === at[0].foe && up(c))) continue;
+      seen++;
+      check(!f.marks.struck && f.marks.tried > 0, 'to answer the watch is not to strike for a king');
+      const henry = on(given(f, { do: 'cause', side: 0 }), 2);
+      check(henry.marks.struck >= at[0].began, `declared for Henry with blows going on, they have struck for him (${henry.marks.struck})`);
+      for (const side of [1, -1] as const) check(!on(given(f, { do: 'cause', side }), 2).marks.struck, 'and let be by the watch, they have struck for nobody yet');
+    }
+    // To be told to wait costs nothing that is not said: nothing of it is kept but the word itself, and the time when the king has ridden.
+    {
+      const f = newField('bosworth', hostOf('bosworth', 9, 'fair', { open: true, trust: 100 }));
+      const told = [...Array(40).keys()].map(i => given({ ...f, rng: i * 7919 }, { do: 'counsel', say: 'wait' })).find(x => x.marks.heeded)!;
+      const { word, heeded, until, ...rest } = told.marks;
+      check(word > 0 && heeded === 1 && until === 0 && isDeepStrictEqual(rest, f.marks), 'Sir William told to wait is as likely to come in afterwards as he was');
+    }
     // What is said of Sir William is so.
     for (const open of [false, true]) for (const trust of [5, 50, 95]) for (const side of [-1, 0, 1] as const) for (const ticks of deep ? [10, 2000, 3000] : [10, 2700]) {
       let f = newField('bosworth', hostOf('bosworth', 9, 'fair', { open, trust }));

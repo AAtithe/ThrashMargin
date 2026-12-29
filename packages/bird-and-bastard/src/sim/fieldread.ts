@@ -1,6 +1,5 @@
 /** What the screens and the picture ask of a field. Nothing here changes it. */
-import { heightAt } from './fields';
-import { FILE, RANK, bodyAt, planOf, ranksOf } from './fieldbody';
+import { FILE, RANK, bodyAt, ranksOf } from './fieldbody';
 import { FLIGHT, LOOSE, RELEASE, calledOf, captainBy, foesTouching, mark, shoots, up } from './fieldfight';
 import { BLOWN, foeOf, meant, rangeOf, shotTo } from './fieldstep';
 import type { Company, Field, FieldSide } from './types';
@@ -63,7 +62,6 @@ export function arrows(f: Field): Flight[] {
 }
 /** Seconds into it, as minutes and seconds. */
 export const clockOf = (f: Field): string => { const s = Math.floor(f.tick / 10); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-export const standsOn = (f: Field, c: Company): number => heightAt(planOf(f.id), c.x, c.y);
 
 export interface Outcome {
   won: FieldSide | null;

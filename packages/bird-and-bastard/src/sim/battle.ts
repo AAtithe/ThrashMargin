@@ -32,7 +32,6 @@ export interface Host {
   /** Came late to it. */
   late: boolean;
 }
-export const TICKS_MOST = 7200;
 /** Once it is decided it goes on so long, for whoever is running and whoever is after them. */
 export const AFTER = 200;
 const HARD = { gentle: 0, fair: 1, hard: 2 };
@@ -180,8 +179,10 @@ function tick(f: Field): void {
     beaten(f, c);
     if (best >= 0) {
       const foe = f.companies[best];
-      if (c.state !== 'fight') { chargesHome(f, c); setState(f, c, 'fight'); hasStruck(f, c); }
+      if (c.state !== 'fight') { chargesHome(f, c); setState(f, c, 'fight'); }
       c.foe = foe.id;
+      // At every tick of it: a cause may be declared in the middle of a fight, and what follows is struck for somebody.
+      hasStruck(f, c);
       if (c.order.do === 'back' || (goesAt(c) === foe.id && gap(bodies[i], bodies[best]) > REACH)) {
         if (c.order.do !== 'back' || f.tick % 2) { const m = meant(f, i, bodies); c.x = m.x; c.y = m.y; }
       } else if ((f.tick + i) % 9 === 0) {
@@ -297,7 +298,6 @@ export function decided(f: Field, won: FieldSide): void {
 }
 /** A field as a save keeps it. */
 export const fieldShape = (f: Field): boolean => Array.isArray(f.companies) && Array.isArray(f.parties) && Array.isArray(f.said) && !!f.marks && Number.isInteger(f.tick) && Number.isInteger(f.rng);
-export const wonBy = (f: Field): FieldSide | null => f.won;
 export { BRINK, heeds };
 export { watchWill } from './fieldhours';
 export { SURE } from './fieldstep';
