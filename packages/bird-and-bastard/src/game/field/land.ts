@@ -105,7 +105,8 @@ export class Land {
       shade[i] = shade[i] * 3.4 + Math.min(0.12, up * 0.0011);
     }
     this.ground.swells = 0.42;
-    if (letters.includes('d')) this.ground.ebb = 1;
+    this.ground.wade = true;
+    if (letters.includes('d')) { this.ground.ebb = 1; this.flats(); if (!how.sand) this.strew(ford); }
     for (const r of how.roads ?? ROADS[plan.id] ?? []) this.roads.push({ r: { path: [7, 11], wear: r.wear, track: r.track }, l: this.line(r.at) });
     this.plant(plan);
   }
@@ -168,6 +169,52 @@ export class Land {
     this.hedges.sort((a, b) => a.d - b.d);
   }
 
+  /** Stones across the fords, thick enough to be seen for what they are. They are for whoever paints the ground (still.ts), and not for the water, which would stroke a ripple round each of them in every frame. */
+  readonly strewn: Ground['stones'] = [];
+  private strew(ford: readonly boolean[]): void {
+    const g = this.ground;
+    ford.forEach((is, n) => {
+      if (!is) return;
+      const r = stream(n * 47 + 3);
+      const [x, y] = g.flat(n);
+      for (let i = 0; i < 12; i++) { const s = { x: x + (r() - 0.5) * 66, y: y + (r() - 0.5) * 58, r: 1.5 + r() * r() * 3.4, seed: Math.floor(r() * 9999) }; if (g.shore(s.x, s.y) > 2) this.strewn.push(s); }
+    });
+  }
+  /** The sands lie under the river as well as beside it, and the turf comes down to them by degrees, over a good many paces. */
+  private flats(): void {
+    const g = this.ground;
+    const across = Math.ceil(g.w / GRID) + 2;
+    const down = g.sand!.length / across;
+    let a = Float32Array.from(g.sand!, (v, i) => Math.min(1, v + g.water[i]));
+    for (let k = 0; k < 26; k++) a = a.map((v, i) => { const x = i % across; const y = (i - x) / across; const of = (p: number, q: number) => a[Math.max(0, Math.min(down - 1, q)) * across + Math.max(0, Math.min(across - 1, p))]; return (v * 2 + of(x - 1, y) + of(x + 1, y) + of(x, y - 1) + of(x, y + 1)) / 6; });
+    g.sand!.set(a);
+  }
+  /** Where feet and hooves come down to a ford and go up from it, on the flat of the picture: places, thickest at the water. None on the road, where the ford is as wide as the picture. */
+  *approaches(): Generator<[number, number]> {
+    const { plan: p } = this;
+    if (this.how.over !== undefined) return;
+    const is = (i: number, j: number) => groundAt(p, (i + 0.5) * CELL * 10, (j + 0.5) * CELL * 10);
+    const wet = (i: number, j: number) => { const u = is(i, j); return u === 'ford' || u === 'water'; };
+    for (let j = 0; j < p.h; j++) for (let i = 1; i < p.w - 1; i++) {
+      if (is(i, j) !== 'ford') continue;
+      for (const way of [-1, 1]) {
+        if (wet(i + way, j)) continue;
+        // The middle of this ford, for the trodden way narrows to it.
+        let [a, b] = [j, j];
+        while (a > 0 && [-1, 0, 1].some(k => is(i + k, a - 1) === 'ford')) a--;
+        while (b < p.h - 1 && [-1, 0, 1].some(k => is(i + k, b + 1) === 'ford')) b++;
+        const mid = (a + b + 1) / 2;
+        const r = stream(j * 71 + i * 13 + way);
+        for (let n = 0; n < 260; n++) {
+          const u = r() ** 1.7;
+          const v = mid + (j + r() - mid) * (0.8 - u * 0.56) + Math.sin(u * 5 + mid) * u * 0.9;
+          const [x, y] = this.flat((i + 0.5 + way * (0.35 + u * 12)) * CELL, v * CELL);
+          if (!this.inWater(x, y)) yield [x, y];
+        }
+      }
+    }
+  }
+
   private trods: Map<number, Path2D> | null = null;
   /**
    * Sheep tread every bank into little steps that go round it on the level, and they tell a rise from flat ground sooner
@@ -190,7 +237,7 @@ export class Land {
         const at: [number, number][] = [];
         const lo = Math.min(...c);
         const hi = Math.max(...c);
-        if (lo > level || hi <= level || hi - lo < 1.1 || noise(i * 0.33 + level, j * 0.33) < 0.3) continue;
+        if (lo > level || hi <= level || hi - lo < 1.1 || noise(i * 0.33 + level, j * 0.33) < 0.3 || (this.ground.sand && this.ground.read(this.ground.sand, i * s, j * s) > 0.3)) continue;
         for (let k = 0; k < 4; k++) {
           const [a, b] = [c[k], c[(k + 1) % 4]];
           if ((a > level) === (b > level)) continue;
@@ -226,7 +273,7 @@ export class Land {
   deep(x: number, y: number): number {
     if (!this.wet && this.ground.read(this.ground.moss, x, y) < 0.3) return 0;
     const s = this.ground.shore(x, y);
-    if (s > 1) return Math.min(5.4, 2 + s * 0.12);
+    if (s > 1) return Math.min(6.8, 2.4 + s * 0.2);
     const m = this.ground.read(this.ground.moss, x, y) + (noise(x * 0.03, y * 0.04) - 0.5) * 0.5;
     return m > 0.5 ? Math.min(4, (m - 0.5) * 9) : 0;
   }

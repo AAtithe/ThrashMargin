@@ -10,7 +10,7 @@ import type { Armed } from '../arms';
 import { BUILDING_ROOM } from '../buildings';
 import { TENT_ROOM } from '../camp';
 import { SCRUB_ROOM, TREE_ROOM, type TreeKind } from '../flora';
-import { drawLight, glow, smoke, wind } from '../fx';
+import { drawLight, drawSplash, glow, smoke, wind } from '../fx';
 import { Hands } from '../hands';
 import { SHADE, SHADE_ALPHA, type Season } from '../kit';
 import { castPerson, hash, person, pony, type Person } from '../people';
@@ -38,7 +38,7 @@ export const LEGS: readonly Leg[] = [
   },
   {
     title: 'sands', from: 34, season: 1, guide: true, trees: ['thorn'], roads: [], sand: (x, y) => y > 1.2 + Math.sin(x * 0.3) * 0.8 && x > 3 + Math.sin(y * 0.9) && x < 61,
-    ground: (x, y) => { const b = x - 30 - Math.round(Math.sin(y * 0.4) * 2); return b >= 0 && b < 6 ? (y >= 3 && y <= 12 ? 'f' : '~') : x > 6 && near(x, y, 16, 13, 4) ? '~' : '.'; },
+    ground: (x, y) => { const b = x - 30 - Math.round(Math.sin(y * 0.4) * 2); return b >= 0 && b < 6 ? 'f' : x > 6 && near(x, y, 16, 13, 4) ? '~' : '.'; },
     height: (_, y) => (y < 1 ? 2 : 0),
   },
   {
@@ -157,6 +157,19 @@ export class RoadPicture {
     const lit: { d: number; draw: () => void }[] = [];
     const live = (o: Person, d: number) => { castPerson(s, o); (leg.night ? lit : things).push({ d, draw: () => person(g, o) }); };
     const fires: [number, number][] = [];
+    /** Whoever is drawn whole is cut off where the water has him. */
+    const sunk = (x: number, y: number, deep: number, draw: () => void) => { if (deep < 0.5) { draw(); return; } g.save(); g.beginPath(); g.rect(x - 60, y - 90, 120, 91.5); g.clip(); draw(); g.restore(); };
+    /** The water parts about his legs, trails behind him, and is thrown up at every other step or so. */
+    const wading = (x: number, y: number, deep: number, id: number, horse: boolean) => {
+      if (deep < 1.5) return;
+      const k = horse ? 2 : 1;
+      const beat = Math.sin(seconds * 5 + id * 1.9);
+      g.lineCap = 'round'; g.lineWidth = 0.9;
+      g.strokeStyle = 'rgba(240,247,246,.55)'; g.beginPath(); g.ellipse(x, y + 0.4, (3.6 + beat * 0.5) * k, 1.4 * k, 0, 0.2, Math.PI - 0.2); g.stroke();
+      g.strokeStyle = 'rgba(240,247,246,.42)'; g.beginPath(); for (const v of [-1, 1]) { g.moveTo(x - 3 * k, y + 0.6 + v * 1.2 * k); g.lineTo(x - (9 + beat) * k, y + 0.6 + v * 2.7 * k); } g.stroke();
+      const u = (seconds * 0.9 + hash(id, 11) * 3) % 3;
+      if (u < 0.7) drawSplash(g, x + 3 * k, y, 0.06 + u, 0.75 * Math.sqrt(k), id);
+    };
     if (leg.night) this.camp(live, fires, kinds, seconds);
     else {
       kinds.forEach((kit, i) => {
@@ -172,17 +185,20 @@ export class RoadPicture {
         const frame = Math.floor((((head - back) / (kit.arm === 'horse' ? ROUND.horse : ROUND.march) + hash(i, 5)) % 1) * 8);
         const [cxp, cyp] = [frame * page.w, (i % FACES) * page.h];
         const r = page.room;
-        s.drawImage(page.shade, frame * page.sw, (i % FACES) * page.sh, page.sw, page.sh, x - r.left, py - r.top, page.sw / page.dim, page.sh / page.dim);
+        // What he throws on the water is broken up by it.
+        if (deep < 2) s.drawImage(page.shade, frame * page.sw, (i % FACES) * page.sh, page.sw, page.sh, x - r.left, py - r.top, page.sw / page.dim, page.sh / page.dim);
         const tall = deep > 0.3 ? Math.min(page.h, Math.ceil((r.up - deep + 1.2) * page.res)) : page.h;
-        things.push({ d: y, draw: () => { g.setTransform(1, 0, 0, 1, 0, 0); const u = scale / page.res; g.drawImage(page.body, cxp, cyp, page.w, tall, Math.round(x * scale - X) - r.half * scale, Math.round((py + deep) * scale - Y) - r.up * scale, page.w * u, tall * u); world(); } });
+        things.push({ d: y, draw: () => { g.setTransform(1, 0, 0, 1, 0, 0); const u = scale / page.res; g.drawImage(page.body, cxp, cyp, page.w, tall, Math.round(x * scale - X) - r.half * scale, Math.round((py + deep) * scale - Y) - r.up * scale, page.w * u, tall * u); world(); wading(x, py, deep, i, kit.arm === 'horse'); } });
       });
       for (let i = 0; i < ponies; i++) {
         const p = this.along(head - long - 26 - i * 24);
         const o = { x: p.x, y: land.high(p.x, p.y), dx: Math.cos(p.a), dy: Math.sin(p.a), walk: head + i * 7, loads: ['bread', 'bread'] as const, t: seconds, id: i * 3 + 1, season: leg.season, pace: 1, k: 1.05 };
-        pony(null, s, o); things.push({ d: p.y, draw: () => pony(g, null, o) });
+        const deep = land.deep(p.x, p.y);
+        if (deep < 2) pony(null, s, o);
+        things.push({ d: p.y, draw: () => { sunk(o.x, o.y, deep, () => pony(g, null, { ...o, y: o.y + deep })); wading(o.x, o.y, deep, 90 + i, true); } });
       }
       // Nobody crosses the sands without one who crossed them yesterday.
-      if (leg.guide) { const p = this.along(head + 58); live({ x: p.x, y: land.high(p.x, p.y), dx: Math.cos(p.a), dy: Math.sin(p.a), walk: head, pace: 1, t: seconds, id: 3, role: 'worker', as: 'elder', season: leg.season, k: 1.12, load: 'tools' }, p.y); }
+      if (leg.guide) { const p = this.along(head + 58); const [y, deep] = [land.high(p.x, p.y), land.deep(p.x, p.y)]; const o: Person = { x: p.x, y: y + deep, dx: Math.cos(p.a), dy: Math.sin(p.a), walk: head, pace: 1, t: seconds, id: 3, role: 'worker', as: 'elder', season: leg.season, k: 1.12, load: 'tools' }; if (deep < 2) castPerson(s, o); things.push({ d: p.y, draw: () => { sunk(p.x, y, deep, () => person(g, o)); wading(p.x, y, deep, 7, false); } }); }
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = leg.night ? 0.2 : SHADE_ALPHA; g.drawImage(this.shadow, 0, 0, sw * 2, sh * 2); g.globalAlpha = 1;
