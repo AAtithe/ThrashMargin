@@ -67,6 +67,8 @@ export class Ground {
   swells = 1;
   /** How lately the tide has gone off its sand, 0 to 1: wet all over, ribbed deep, and the water standing in every hollow. */
   ebb = 0;
+  /** Fords to be found from far off: pale, over a clean bed, and broken. */
+  wade = false;
   readonly becks: Beck[];
   readonly stones: Stone[];
 
