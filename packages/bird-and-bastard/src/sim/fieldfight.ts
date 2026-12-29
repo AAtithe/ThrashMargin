@@ -149,6 +149,7 @@ export function breakUp(f: Field, c: Company, why: string, quiet = false): void 
   c.turned = false;
   c.heart = 0;
   c.order = { do: 'hold' };
+  delete f.marks[`off${c.id}`];
   delete c.shock;
   if (!quiet) say(f, `${calledOf(c)} broke: ${why}.${c.party ? '' : ` ${c.began - c.men} of ${c.began} were down.`}`, toneOf(f, c, true));
   for (const o of f.companies) {

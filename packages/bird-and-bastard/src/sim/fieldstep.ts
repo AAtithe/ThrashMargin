@@ -39,14 +39,20 @@ export function noShot(f: Field, c: Company, o: Company): string | null {
   if (shotTo(c, bodyAt(o)) > rangeOf(f, c, o) + (c.state === 'loose' && c.foe === o.id ? 60 : 0)) return 'It is too far.';
   return null;
 }
+/**
+ * Yours, left to themselves, keep their arrows for men within SURE, or who are coming at them, or who are shooting at them.
+ * Farther than that they shoot when they are told to. Everybody else has a captain who says when.
+ */
+export const SURE = 850;
+const worth = (f: Field, c: Company, o: Company, far: number): boolean => c.party > 0 || f.handed || far <= SURE || o.foe === c.id || ((o.state === 'walk' || o.state === 'run') && Math.abs(turnBy(o.face, faceTo(c.x - o.x, c.y - o.y, o.face))) <= 2);
 /** Whom a company that shoots would shoot at, left to itself: whom it has begun on, and then the nearest it can. */
 export function aimFor(f: Field, c: Company): Company | null {
-  if (!shoots(c) || c.shafts <= 0) return null;
+  if (!shoots(c) || c.shafts <= 0 || c.still) return null;
   const now = foeOf(f, c.foe);
-  if (now && against(f, c, now) && !noShot(f, c, now)) return now;
+  if (now && against(f, c, now) && !noShot(f, c, now) && worth(f, c, now, shotTo(c, bodyAt(now)) - 80)) return now;
   let best: Company | null = null;
   let far = 1e9;
-  for (const o of f.companies) if (against(f, c, o) && up(o)) { const g = shotTo(c, bodyAt(o)); if (g < far && !noShot(f, c, o)) { far = g; best = o; } }
+  for (const o of f.companies) if (against(f, c, o) && up(o)) { const g = shotTo(c, bodyAt(o)); if (g < far && !noShot(f, c, o) && worth(f, c, o, g)) { far = g; best = o; } }
   return best;
 }
 export interface Meant {

@@ -1,6 +1,5 @@
 /** What the screens and the picture ask of a field. Nothing here changes it. */
-import { heightAt } from './fields';
-import { FILE, RANK, bodyAt, planOf, ranksOf } from './fieldbody';
+import { FILE, RANK, bodyAt, ranksOf } from './fieldbody';
 import { FLIGHT, LOOSE, RELEASE, calledOf, captainBy, foesTouching, mark, shoots, up } from './fieldfight';
 import { BLOWN, foeOf, meant, rangeOf, shotTo } from './fieldstep';
 import type { Company, Field, FieldSide } from './types';
@@ -20,7 +19,7 @@ export function doing(f: Field, c: Company): string {
   const at = o.do === 'at' || o.do === 'charge' ? foeOf(f, o.foe) : undefined;
   if (c.state === 'run') return at ? `Charging ${lower(calledOf(at))}.` : 'Going at a run.';
   if (c.state === 'walk') return at ? `Making for ${lower(calledOf(at))}.` : o.do === 'back' ? (mark(f, `off${c.id}`) ? 'Leaving the field.' : 'Falling back.') : 'Going where they were told.';
-  return o.do === 'reserve' ? 'Held in reserve.' : 'Standing.';
+  return `${o.do === 'reserve' ? 'Held in reserve' : 'Standing'}${c.still ? ', and holding their fire' : ''}.`;
 }
 /** Why a company is not doing what it was told, or null when it is. */
 export function whyNot(f: Field, c: Company): string | null {
@@ -63,12 +62,11 @@ export function arrows(f: Field): Flight[] {
 }
 /** Seconds into it, as minutes and seconds. */
 export const clockOf = (f: Field): string => { const s = Math.floor(f.tick / 10); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-export const standsOn = (f: Field, c: Company): number => heightAt(planOf(f.id), c.x, c.y);
 
 export interface Outcome {
   won: FieldSide | null;
   /** Your companies: how many came, are dead, were hurt and live, and whether they broke or left. */
-  companies: { id: number; name: string; came: number; home: number; dead: number; hurt: number; stood: boolean }[];
+  companies: { id: number; name: string; came: number; home: number; dead: number; hurt: number; stood: boolean; /** Told to go home, and went. */ left: boolean }[];
   came: number;
   dead: number;
   /** Why it went as it did, in sentences. */
@@ -77,13 +75,15 @@ export interface Outcome {
 /** What became of it. While it lasts, everybody who is down is counted as dead; once it is over, the hurt are known. */
 export function outcome(f: Field): Outcome {
   const mine = f.companies.filter(c => c.party === 0);
-  const companies = mine.map(c => ({ id: c.id, name: c.name, came: c.began, home: c.men, dead: c.began - c.men, hurt: mark(f, `hurt${c.id}`), stood: up(c) }));
+  // Whoever was told to go home and went has not broken.
+  const companies = mine.map(c => ({ id: c.id, name: c.name, came: c.began, home: c.men, dead: c.began - c.men, hurt: mark(f, `hurt${c.id}`), stood: up(c) || (c.state === 'gone' && c.men > 0 && !!mark(f, `off${c.id}`)), left: c.state === 'gone' && c.men > 0 && !!mark(f, `off${c.id}`) }));
   const dead = companies.reduce((n, c) => n + c.dead, 0);
   const came = companies.reduce((n, c) => n + c.came, 0);
   const why: string[] = [];
   const side = f.parties[0].side;
   const tell = (k: string, text: (n: number) => string) => { const n = mark(f, k); if (n) why.push(text(n)); };
   if (f.id !== 'bosworth' && f.won !== null) why.push(mark(f, 'dusk') && f.won === side ? 'The light went, and there were more of yours left than of theirs.' : f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
+  if (mark(f, 'left')) why.push('You took your men home before it was decided.');
   if (f.id === 'bosworth' && f.won !== null) {
     why.push(f.won === 0 ? (mark(f, 'joined') ? 'The king rode at Henry, and Sir William Stanley came in against him.' : 'The king rode at Henry, and did not reach him or did not beat him.') : 'Henry Tudor’s cause was lost with the men about him.');
     if (mark(f, 'cause') && side !== -1) why.push(mark(f, 'early') ? 'Yours struck before the vans had met.' : mark(f, 'charge') && mark(f, 'cause') >= mark(f, 'charge') ? 'You declared when the king had ridden.' : 'You declared before the king rode.');
@@ -98,6 +98,8 @@ export function outcome(f: Field): Outcome {
   return { won: f.won, companies, came, dead, why };
 }
 
+/** Whether a company can be told to hold its fire, and whether it is holding it: null for whoever has nothing to shoot, or nobody to hear. */
+export const holding = (c: Company): boolean | null => (!shoots(c) || !up(c) || (c.shafts <= 0 && !c.still) ? null : !!c.still);
 /** What your captain will do if the field is handed over, in a sentence for the screen that asks. */
 export function captainWill(f: Field): string {
   if (f.id === 'millom') return 'He will take the hill with bowmen in front, keep somebody back if there are enough of you, and come down when theirs are broken.';

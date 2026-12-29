@@ -12,7 +12,7 @@
  * buttons; no step moves while left alone for 1.5 s; the clock is held but in the step that runs it; ring on the target, card on the screen and not over it.
  * The pages: each has the screen by itself, holds the keyboard, scrolls no way but down, and is read as check:ui reads one. The field: orders by tap, by key and
  * by button are in the save, several at once, while time is stopped; the clock runs, stops, and stops when the tab is hidden; whose you are is said once; the rest
- * handed over ends it. The muster: nobody is asked twice, a choice that is refused says why, and whoever is sent is on the road. No page errors.
+ * handed over ends it; bowmen hold their fire and are let shoot again; whoever is for nobody may go home (on the walk with the screen on its side). The muster: nobody is asked twice, a choice that is refused says why, and whoever is sent is on the road. No page errors.
  */
 const { chromium } = require('playwright');
 const { audit } = require('../ui-check/audit.cjs');
@@ -115,7 +115,7 @@ async function runOne(browser, run) {
     const { migrateState } = await import('/src/sim/state.ts');
     const s = migrateState(JSON.parse(localStorage.getItem(`bird_save_${location.pathname.split('/game/')[1]}`)));
     const f = s.field;
-    return { tick: s.tick, status: s.status, march: s.march && { day: s.march.day, men: s.march.companies.reduce((n, c) => n + c.men, 0) }, ending: s.saga.ending?.key ?? null, done: s.saga.done, homeward: s.saga.homeward?.length ?? 0, field: f && { tick: f.tick, won: f.won, handed: f.handed, side: f.parties[0].side, cause: f.marks.cause ?? 0, mine: f.companies.filter(c => c.party === 0).map(c => ({ id: c.id, arm: c.arm, order: c.order })) } };
+    return { tick: s.tick, status: s.status, march: s.march && { day: s.march.day, men: s.march.companies.reduce((n, c) => n + c.men, 0) }, ending: s.saga.ending?.key ?? null, done: s.saga.done, homeward: s.saga.homeward?.length ?? 0, field: f && { tick: f.tick, won: f.won, handed: f.handed, side: f.parties[0].side, cause: f.marks.cause ?? 0, mine: f.companies.filter(c => c.party === 0).map(c => ({ id: c.id, arm: c.arm, order: c.order, still: !!c.still })) } };
   });
   const tap = async (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   const middleOf = async sel => { await page.locator(sel).first().scrollIntoViewIfNeeded().catch(() => {}); const b = await page.locator(sel).first().boundingBox(); return b && [b.x + b.width / 2, b.y + b.height / 2]; };
@@ -214,6 +214,26 @@ async function runOne(browser, run) {
     await page.keyboard.press('Escape');
     if (await page.locator('.bb-company[aria-pressed="true"]').count()) await fail('Escape chooses nobody');
     await page.keyboard.press('Escape');
+    // Bowmen hold their fire, by the button and by the key, and nobody else is asked to.
+    const archer = s.field.mine.find(c => c.arm === 'bow');
+    const other = s.field.mine.find(c => c.arm !== 'bow');
+    if (!archer) await fail('there are no bowmen to hold their fire');
+    else {
+      await page.locator(`[data-company="${other.id}"]`).click();
+      if (await page.locator(T('field-fire')).count()) await fail('men with nothing to shoot are asked to hold their fire');
+      await page.keyboard.press('Escape');
+      await page.locator(`[data-company="${archer.id}"]`).click();
+      const stands = await middleOf(T('field-fire'));
+      if (!stands || stands[0] < 0 || stands[0] > VIEWPORTS[run.vp].width) await fail('Hold fire is off the screen');
+      await page.click(T('field-fire'));
+      await wait(300);
+      if (!(await saved()).field.mine.find(c => c.id === archer.id).still || await page.locator(T('field-fire')).getAttribute('aria-pressed') !== 'true') await fail('Hold fire does not hold it');
+      await shot('hold-fire', T('field'));
+      await page.keyboard.press('k');
+      await wait(300);
+      if ((await saved()).field.mine.find(c => c.id === archer.id).still) await fail('K does not let them shoot again');
+      await page.keyboard.press('Escape');
+    }
     // It runs and it stops.
     const was = s.field.tick;
     await page.click(T('field-fast'));
@@ -312,6 +332,25 @@ async function runOne(browser, run) {
       await page.click('[data-pick="wait"]');
       await page.click(T('counsel-say'));
       await gone('field-counsel-sheet');
+      // Home, for nobody: looked at here, and done on the walk that has the screen on its side.
+      await page.click(T('field-home'));
+      await expect('field-home-sheet', ['home-end', 'home-watch']);
+      if (!/for neither/.test(await page.locator(T('field-home-sheet')).innerText())) await fail('nothing says what going home means');
+      const goes = run.vp === 'side';
+      if (goes) {
+        await page.click(T('home-end'));
+        await expect('field-reckoned', ['field-leave']);
+        if (!/who left it/.test(await page.locator(T('field-reckoned')).innerText())) await fail('the reckoning does not say that they left');
+        await page.click(T('field-leave'));
+        await expect('ending-page', ['ending-close']);
+        const e = (await saved()).ending;
+        if (e !== 'home') await fail(`going home ends as ${e}`);
+        await page.click(T('ending-close'));
+        await gone('ending-page');
+      }
+      if (!goes) {
+      await page.click(T('home-stay'));
+      await gone('field-home-sheet');
       await page.click(T('field-cause'));
       await expect('field-cause-sheet', ['cause-say']);
       if (!(await page.locator(T('cause-say')).isDisabled())) await fail('a cause is chosen beforehand');
@@ -329,6 +368,7 @@ async function runOne(browser, run) {
       await page.click(T('ending-close'));
       await gone('ending-page');
       if (!(await saved()).ending) await fail('the ending is not in the save');
+      }
 
       // Michaelmas.
       await put(days.last);

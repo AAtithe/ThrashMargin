@@ -1219,7 +1219,9 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-field-one > i[data-wind] > i { background: #7fb0d4; }
   .bb-field-one > i[data-low] > i { background: #ec7a62; }
   .bb-field-orders { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 3px; width: 100%; box-sizing: border-box; }
+  .bb-field-orders[data-bows] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .bb-field-orders .kit-btn { padding: 0 2px; }
+  .bb-field-orders [data-testid="field-fire"] { white-space: normal; line-height: 1.05; }
   .bb-field-cards { gap: 4px; }
   .bb-field-strip { flex: 1; margin: 0; gap: 4px; padding: 1px; }
   .bb-company[data-line] { width: auto; min-width: 104px; max-width: 170px; min-height: 42px; padding: 4px 8px 5px; gap: 4px; }

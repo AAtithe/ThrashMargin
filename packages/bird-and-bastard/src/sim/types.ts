@@ -567,6 +567,8 @@ export interface Company {
   round?: number;
   /** Somebody was in the way: it stands until this tick before it tries again. */
   held?: number;
+  /** Told to hold its fire: it shoots at nobody until it is told to loose. */
+  still?: true;
   /** It has broken once and come back. It will not do so twice. */
   rallied?: true;
 }
@@ -596,6 +598,10 @@ export interface Field {
 }
 export type FieldOrder =
   | { do: 'company'; id: number; order: CompanyOrder }
+  /** Bowmen: shoot at nobody until told, or as they see fit again. It stands until it is changed, whatever else they are told but to loose. */
+  | { do: 'fire'; id: number; hold: boolean }
+  /** At Bosworth, for whoever has declared for neither king: all of yours off the field and home. It says that you are nobody's. */
+  | { do: 'leave' }
   /** At Bosworth: whose you are. Once said it is not unsaid. */
   | { do: 'cause'; side: FieldSide }
   /** At Bosworth: a word to Sir William. */

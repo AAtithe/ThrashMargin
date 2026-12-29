@@ -73,6 +73,8 @@ function forRichard(f: Field, mine: Company[], foes: Company[]): void {
     if (c.state === 'fight') continue;
     const o = foes.filter(x => near(c, x) < 1500).sort((a, b) => (b.state === 'fight' ? 1 : 0) - (a.state === 'fight' ? 1 : 0) || near(c, a) - near(c, b))[0] ?? closest(c, foes);
     if (!o) continue;
+    // A long way with nobody near is gone at a run while they have the breath.
+    if (near(c, o) > 1300 && c.wind > 60) { tell(f, c, { do: 'go', x: o.x, y: o.y, fast: true }); continue; }
     if (shoots(c)) tell(f, c, c.state === 'loose' || !c.shafts ? { do: 'hold' } : { do: 'at', foe: o.id }); else if (o.state === 'fight') goRound(f, c, o); else tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id });
   }
 }
@@ -124,8 +126,10 @@ function soundly(f: Field, mine: Company[], foes: Company[], cause: 0 | 1 | -1):
     // The arrows first, unless it has come to blows already.
     const told = f.tick > f.marks.away + 180 || foot.some(c => c.state === 'fight') || !bows.length;
     // Bowmen with nothing left to shoot are men with knives, and go in at whoever is held.
-    bows.forEach(c => { if (!c.shafts) { if (c.state !== 'fight') round(c, 900); return; } const o = closest(c, foes); if (o && c.state !== 'loose') tell(f, c, near(c, o) > 1150 ? { do: 'at', foe: o.id } : { do: 'hold' }); });
-    foot.forEach(c => { if (c.state !== 'fight' && !(told && round(c, 1100))) { const o = closest(c, foes.filter(x => !foot.some(y => y !== c && (y.order.do === 'at' || y.order.do === 'charge') && y.order.foe === x.id))) ?? closest(c, foes); if (o && ((!told && near(c, o) < 1400) || (!held.length && foot.some(x => near(x, o) > near(c, o) + 350)))) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
+    bows.forEach(c => { if (!c.shafts) { if (c.state !== 'fight' && !round(c, 1800) && !foot.length) attack(f, c, foes); return; } const o = closest(c, foes); if (o && c.state !== 'loose') tell(f, c, near(c, o) > 1150 ? { do: 'at', foe: o.id } : { do: 'hold' }); });
+    // Blown men with nobody near them get their breath, while there is time.
+    const spent = (c: Company) => c.wind < (c.order.do === 'reserve' ? 34 : 12) && f.tick < FIELDS.solway.limit - 1500 && !foes.some(o => near(c, o) < 500);
+    foot.forEach(c => { if (c.state !== 'fight' && spent(c)) return tell(f, c, { do: 'reserve' }); if (c.state !== 'fight' && !(told && round(c, 1100))) { const o = closest(c, foes.filter(x => !foot.some(y => y !== c && (y.order.do === 'at' || y.order.do === 'charge') && y.order.foe === x.id))) ?? closest(c, foes); if (o && ((!told && near(c, o) < 1400) || (!held.length && foot.some(x => near(x, o) > near(c, o) + 350)))) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
     horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 && held.length ? prey(f, c, 2200) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
 }
 export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field) => void): Field {
@@ -139,7 +143,9 @@ export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field
   }
   return f;
 }
-export { arrows, copyField, foesOf, outcome };
+/** One look of a plan's at the field. */
+export const turnOf = (plan: Exclude<PlanName, 'handed'>, f: Field, mine: Company[]): void => TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === (f.parties[0].side === 1 ? 0 : 1) && (f.parties[0].side !== -1 || f.parties[o.party].key === 'watch')));
+export { arrows, copyField, foesOf, near, outcome };
 
 /** What a player has had to do: the share of his men who struck or were tried, in hundredths, and the longest run of ticks, before it was decided, with nothing of the enemy's near enough to answer and none of his own on the move; and the longest the plan went without a new order (`quiet`). */
 export function busy(id: FieldId, h: Host, plan: PlanName): { f: Field; share: number; idle: number; quiet: number } {

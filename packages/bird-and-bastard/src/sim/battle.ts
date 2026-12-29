@@ -14,7 +14,7 @@ import { captainsLook } from './captain';
 import { FIELDS, SQUARE, START, others } from './fields';
 import { FILE, bodyAt, dry, faceTo, farFrom, filesFor, gap, inField, sideOn, turnBy, type Body } from './fieldbody';
 import { APART, FLIGHT, LOOSE, PARTED, REACH, RELEASE, ROUND, SHAFTS, against, breakUp, count, dice, foesTouching, mark, rideDown, round, say, shoots, sideOf, up, volley } from './fieldfight';
-import { counselled, declared, heeds, hours, orderAtBosworth } from './fieldhours';
+import { counselled, declared, heeds, hours, leaves, orderAtBosworth } from './fieldhours';
 import { BRINK, chargesHome, filesWanted, foeOf, meant, runHome, setState } from './fieldstep';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder, FieldSide, GameState, Own } from './types';
 
@@ -32,7 +32,6 @@ export interface Host {
   /** Came late to it. */
   late: boolean;
 }
-export const TICKS_MOST = 7200;
 /** Once it is decided it goes on so long, for whoever is running and whoever is after them. */
 export const AFTER = 200;
 const HARD = { gentle: 0, fair: 1, hard: 2 };
@@ -101,22 +100,43 @@ export function companyRefusal(f: Field, c: Company | undefined, o: CompanyOrder
     default: return 'That is not an order.';
   }
 }
+/** Why a company cannot be told to hold its fire, or to shoot as it sees fit, or null. */
+function fireRefusal(c: Company | undefined, hold: boolean): string | null {
+  if (!c) return 'There is no such company.';
+  if (typeof hold !== 'boolean') return 'That is not an order.';
+  if (!shoots(c)) return 'They have nothing to shoot with.';
+  if (c.state === 'gone') return c.men ? 'They have left the field.' : 'There is nobody left of them.';
+  if (c.state === 'rout') return 'They are running, and hear nobody.';
+  if (hold && c.shafts <= 0) return 'They have no arrows left to keep.';
+  return hold === !!c.still ? (hold ? 'They are holding their fire already.' : 'They shoot as they see fit already.') : null;
+}
 /** Why an order cannot be given on this field, in words for the screen, or null. */
 export function orderRefusal(f: Field, o: FieldOrder): string | null {
   if (f.won !== null || mark(f, 'turn')) return 'It is over.';
   if (f.handed) return 'Your captain has the field.';
   if (!o || typeof o !== 'object') return 'That is not an order.';
-  if (o.do === 'cause' || o.do === 'counsel') return orderAtBosworth(f, o);
-  if (o.do !== 'company') return 'That is not an order.';
+  if (o.do === 'cause' || o.do === 'counsel' || o.do === 'leave') return orderAtBosworth(f, o);
+  if (o.do !== 'company' && o.do !== 'fire') return 'That is not an order.';
   const c = foeOf(f, o.id);
-  return c && c.party ? 'Those are not your men to order.' : companyRefusal(f, c, o.order);
+  if (c && c.party) return 'Those are not your men to order.';
+  return o.do === 'fire' ? fireRefusal(c, o.hold) : companyRefusal(f, c, o.order);
 }
 /** An order that has not been refused, on a draft. */
 export function giveOrder(f: Field, o: FieldOrder): void {
   if (o.do === 'cause') return declared(f, o.side);
   if (o.do === 'counsel') return counselled(f, o.say);
+  if (o.do === 'leave') return leaves(f);
   const c = foeOf(f, o.id)!;
+  if (o.do === 'fire') {
+    if (!o.hold) { delete c.still; return; }
+    c.still = true;
+    // Whoever was told to loose at somebody stops, and stands.
+    if (c.order.do === 'at') c.order = { do: 'hold' };
+    return;
+  }
   const t = o.order;
+  // Told whom to loose at, they loose.
+  if (t.do === 'at') delete c.still;
   const off = `off${c.id}`;
   delete c.held;
   // Told to fall back when it can go no farther without leaving, it leaves.
@@ -159,8 +179,10 @@ function tick(f: Field): void {
     beaten(f, c);
     if (best >= 0) {
       const foe = f.companies[best];
-      if (c.state !== 'fight') { chargesHome(f, c); setState(f, c, 'fight'); hasStruck(f, c); }
+      if (c.state !== 'fight') { chargesHome(f, c); setState(f, c, 'fight'); }
       c.foe = foe.id;
+      // At every tick of it: a cause may be declared in the middle of a fight, and what follows is struck for somebody.
+      hasStruck(f, c);
       if (c.order.do === 'back' || (goesAt(c) === foe.id && gap(bodies[i], bodies[best]) > REACH)) {
         if (c.order.do !== 'back' || f.tick % 2) { const m = meant(f, i, bodies); c.x = m.x; c.y = m.y; }
       } else if ((f.tick + i) % 9 === 0) {
@@ -276,8 +298,9 @@ export function decided(f: Field, won: FieldSide): void {
 }
 /** A field as a save keeps it. */
 export const fieldShape = (f: Field): boolean => Array.isArray(f.companies) && Array.isArray(f.parties) && Array.isArray(f.said) && !!f.marks && Number.isInteger(f.tick) && Number.isInteger(f.rng);
-export const wonBy = (f: Field): FieldSide | null => f.won;
 export { BRINK, heeds };
+export { watchWill } from './fieldhours';
+export { SURE } from './fieldstep';
 export * from './fieldread';
 export { FILE, RANK } from './fieldbody';
 export { FLIGHT, LOOSE, RANGE, RELEASE, ROUND, calledOf } from './fieldfight';
