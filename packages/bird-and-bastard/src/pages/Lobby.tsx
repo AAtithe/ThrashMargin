@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from '../hooks/route';
+import { useNavigate, wanted } from '../hooks/route';
 import { useDales } from '../hooks/useDales';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';
@@ -50,7 +50,7 @@ export default function Lobby() {
         <main style={{ maxWidth: 520, textAlign: 'center' }}>
           <h1>{TITLE}</h1>
           <p className="bb-lede" style={{ marginInline: 'auto' }}>Sign in to keep your dales on your account.</p>
-          <Button tone="primary" onClick={() => { window.location.href = '/thrash-margin/login?next=/bird-and-bastard/'; }}>
+          <Button tone="primary" onClick={() => { const dale = wanted(); window.location.href = `/thrash-margin/login?next=/bird-and-bastard/${dale ? `game/${encodeURIComponent(dale)}` : ''}`; }}>
             Sign in / Register
           </Button>
         </main>
