@@ -524,8 +524,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the state is a whole number, any number of ticks at once equals the same ticks one by one, a save plays on the same
   with its keys in any order, and a dale that has stopped for a season always gives a reason (`src/sim/why.ts`: a new
   building or good needs its sentence there). `npm run ladder:bird` plays the chapter by four plans at each difficulty
-  (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **any
-  change to `src/sim/maps.ts` makes every existing save unopenable**, so after release it needs a versioned maker.
+  (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **never
+  change what `src/sim/maps.ts`, `lakes.ts` or the dividing in `land.ts` makes**: a save names its maker (`Setup.maker`, `makers.ts`; none is the first), and other ground is a second maker added beside the first in files of its own, its sums recorded in
+  `scripts/drive-makers.ts`, and `NEWEST` moved to it. Ask for the ground with `mapOf(s)`. A tick late in the story is held under 8 ms at p99 (`npx tsx scripts/pace.ts`).
   Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. Silver moves only through
   `pay` (`manor.ts`), so the Michaelmas account (`account.ts`) can be made up from the purse; it and everything else of the
   manor is off in Plain and in saves from before it (`migrateState`, schema 1). The harness checks the reeve's finding against
