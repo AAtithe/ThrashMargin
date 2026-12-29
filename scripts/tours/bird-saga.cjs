@@ -455,6 +455,8 @@ async function runOne(browser, run) {
 
     // 7. A question with riders at the door waits folded, under the alarm.
     await put(page, 'alarm');
+    await page.locator('.bb-war').first().waitFor({ timeout: 15000 });
+    await wait(300);
     if (await page.locator(T('alarm-first')).count()) await page.locator(T('alarm-first')).getByRole('button').last().click();
     await page.locator(T('waiting')).waitFor({ timeout: 4000 }).catch(() => fail('the question did not wait under the alarm'));
     if (await page.locator(T('question')).count()) await fail('the question lies over the alarm');

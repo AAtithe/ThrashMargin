@@ -1436,3 +1436,5 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-hint, .bb-hint:has(.kit-btn--primary) { flex-wrap: wrap; }
   .bb-words > div { grid-template-columns: 1fr; gap: 0; }
 }
+/* In a wider letter than ours the year's figures would run off the side of a phone: the word under the figure, and not after it. */
+@media (max-width: 520px) { .bb-yr-figures .change small { display: block; white-space: normal; } .bb-yr-figures .bb-yr-n small { white-space: normal; max-width: 9.5em; margin-left: auto; } }

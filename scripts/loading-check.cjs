@@ -452,12 +452,14 @@ async function checkGame(browser, g) {
   await c.close();
 
   // Reduced motion: the loader appears, after its delay, and nothing in it moves.
+  // What it was when it first stood on the page is written down by the page itself: asked for from here, on a busy machine, the answer came after the delay.
   c = await context(browser, { signedIn: true, reduced: true });
   p = await c.newPage();
+  await p.addInitScript(() => { const look = () => { const e = document.querySelector('.wsl-loader'); if (e) window.__first = Number(getComputedStyle(e).opacity); else requestAnimationFrame(look); }; requestAnimationFrame(look); });
   await serve(p, { delay: 3000, game: served });
   await p.goto(`${base}/game/${id}`);
   await wait(120);
-  const rmEarly = await opacity(p, '.wsl-loader');
+  const rmEarly = await p.waitForFunction(() => window.__first !== undefined, null, { timeout: 5000 }).then(() => p.evaluate(() => window.__first), () => null);
   await wait(700);
   const rm = await p.evaluate(() => {
     const els = [...document.querySelectorAll('[data-testid=loading-screen] svg *')];
