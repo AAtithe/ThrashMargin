@@ -221,9 +221,10 @@ export default function Lobby() {
   );
 }
 
-/** How far a dale has got: its chapter where it has them and this device has seen it, and its year. */
-function whereIs(s: { status: string; turn: number }, chapter?: string): string {
+/** How far a dale has got: its chapter where it has them and this device has seen it, its year, and what it was left in the middle of. */
+function whereIs(s: { status: string; turn: number }, note?: string): string {
+  const [chapter, left] = (note ?? '').split('; ');
   if (s.status === 'defeated') return chapter ? `Lost in ${s.turn}, ${chapter}` : 'Lost';
   if (s.status === 'victory') return chapter ? `${chapter}, closed in ${s.turn}` : 'Chapter finished';
-  return chapter ? `${chapter}, in ${s.turn}` : `In ${s.turn}`;
+  return chapter ? `${chapter}, in ${s.turn}${left ? `, and ${left}` : ''}` : `In ${s.turn}`;
 }
