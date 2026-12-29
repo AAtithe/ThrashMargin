@@ -20,6 +20,8 @@ export const GOOD_NAME: Record<Good, string> = {
   timber: 'timber', boards: 'boards', stone: 'stone', oats: 'oats', meal: 'meal', bread: 'havver bread', fish: 'fish', peat: 'peat',
   slate: 'slate', barley: 'barley', hay: 'hay', wool: 'wool', hides: 'hides', ore: 'iron ore', charcoal: 'charcoal', malt: 'malt', web: 'cloth web', cloth: 'cloth', leather: 'leather', iron: 'iron', dairy: 'butter and cheese', meat: 'meat', ale: 'ale', tools: 'tools', arms: 'arms',
 };
+/** So much of a good, as it is said in a list: "8 boards", and of one, "1 load of boards". Whatever counts goods for a reader goes through this. */
+export const someOf = (n: number, g: Good): string => (n === 1 ? `1 load of ${GOOD_NAME[g]}` : `${n} ${GOOD_NAME[g]}`);
 /** Eaten in this order. Meal is boiled as pottage when there is nothing better: it keeps a house alive, but not for so long. */
 export const FOOD: readonly Good[] = ['bread', 'fish', 'dairy', 'meat', 'meal'];
 export const noStock = (): Stock => { const s = {} as Stock; for (const g of GOODS) s[g] = 0; return s; };

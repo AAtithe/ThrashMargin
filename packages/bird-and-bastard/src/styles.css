@@ -1409,3 +1409,6 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-fault-acts .kit-btn, .bb-acts a.kit-btn { min-height: 42px; text-decoration: none; }
 .bb-fault summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--ui-text-soft); }
 .bb-fault pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; padding: 10px; background: var(--ui-panel); border: 1px solid var(--ui-rule); border-radius: 5px; }
+/* The loader where a part of the screen is still on its way (components/later.tsx): on the panel's own paper, and as tall as a few lines. */
+.bb-fetching { display: grid; min-height: 180px; }
+.bb-fetching > div { background: transparent !important; }

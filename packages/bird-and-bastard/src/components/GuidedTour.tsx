@@ -8,7 +8,7 @@
  * is being read.
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Button } from '../lib/Kit';
+import { Button, LiveRegion } from '../lib/Kit';
 import { insets } from './dialog';
 import { homesIn } from '../sim/growth';
 import { network } from '../sim/route';
@@ -128,6 +128,24 @@ export default function GuidedTour({ screen, index, setIndex, hidden, narrow = f
     return () => window.clearTimeout(t);
   }, [finished, index, setIndex]);
 
+  // The keyboard and whoever hears the screen go along with it. A card to be read takes the focus; one that asks for a button gives it to that
+  // button, unless something else has it, and its words are said.
+  const [heard, setHeard] = useState({ text: '', n: 0 });
+  useEffect(() => {
+    if (!step || hidden) return;
+    const t = window.setTimeout(() => {
+      const c = card.current;
+      if (!c) return;
+      // The map has it when a button that had it is gone (GameScreen.tsx), and is nobody's choice.
+      const at = document.activeElement;
+      const free = !at || at === document.body || c.contains(at) || at.matches('canvas.bb-dale');
+      if (step.manual) { c.focus({ preventScroll: true }); return; }
+      if (free) { const el = [step.target ?? []].flat().map(q => document.querySelector<HTMLElement>(q)).find(Boolean); el?.focus({ preventScroll: true }); }
+      setHeard(p => ({ text: `${c.querySelector('h2')?.textContent}. ${c.querySelector('p')?.textContent}`, n: p.n + 1 }));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [step, hidden]);
+
   if (!step || hidden || index === null) return null;
   const words = (t: string | ((s: GameState, narrow: boolean) => string)) => (typeof t === 'string' ? t : t(screen.s, narrow));
   const last = index === STEPS.length - 1;
@@ -146,11 +164,14 @@ export default function GuidedTour({ screen, index, setIndex, hidden, narrow = f
   };
   return (
     <>
+      <LiveRegion message={heard.text} nonce={heard.n} politeness="polite" />
       {step.target === null && <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 58, background: 'var(--ui-scrim)' }} />}
       {rect && <div aria-hidden="true" data-tour-ring style={{ position: 'fixed', zIndex: 59, pointerEvents: 'none', top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, border: '3px solid var(--mark)', borderRadius: 8, boxShadow: '0 0 0 2px var(--on-mark)' }} />}
       <div
         ref={card}
         role="dialog"
+        tabIndex={-1}
+        aria-describedby="tour-body"
         aria-label={words(step.title)}
         className="bb-panel bb-tour"
         data-tour-step={step.id}
@@ -159,7 +180,7 @@ export default function GuidedTour({ screen, index, setIndex, hidden, narrow = f
         style={{ position: 'fixed', zIndex: 60, width, padding: 16, borderRadius: 8, boxShadow: '0 6px 26px rgba(0, 0, 0, 0.5)', ...place() }}
       >
         <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{words(step.title)}</h2>
-        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{words(step.body)}</p>
+        <p id="tour-body" style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{words(step.body)}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {step.manual && <Button tone="primary" data-testid="tour-next" onClick={() => (last ? end() : setIndex(index + 1))}>{last ? 'Begin' : index === 0 ? 'Show me' : 'Next'}</Button>}
           {!last && <Button tone="quiet" data-testid="tour-skip" onClick={end}>Skip the tour</Button>}

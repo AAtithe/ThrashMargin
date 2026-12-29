@@ -1,5 +1,5 @@
 /** What the console says: of whatever is chosen, or of the whole place when nothing is. */
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
 import { HoldingPanel, Household, WarBuilding } from './parts';
@@ -13,7 +13,7 @@ import { closed, refusal, toolsFor, trackCost } from '../sim/orders';
 import { levelCap, needsFor, raiseCost, tierName } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck, type Why } from '../sim/why';
-import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
+import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, someOf, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
@@ -40,7 +40,7 @@ function Head({ name, kind, tone, children }: { name: string; kind?: Kind; tone?
 function Goods({ list }: { list: [Good, string][] }) {
   return (
     <ul className="bb-goods">
-      {list.map(([g, text]) => <li key={g}><GoodIcon good={g} /> {text} {GOOD_NAME[g]}</li>)}
+      {list.map(([g, text]) => <li key={g}><GoodIcon good={g} /> {text === '1' ? someOf(1, g) : `${text} ${GOOD_NAME[g]}`}</li>)}
     </ul>
   );
 }
@@ -176,6 +176,24 @@ function TheirsPanel({ state: s, house, id }: { state: GameState; house: number;
   );
 }
 
+/** Everything that stands, by name: the map in words, and the way to any of it without the map. Looked into only while it is open. */
+function Standing({ state: s, choose }: { state: GameState; choose: (p: Picked, go?: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const look = open ? `${s.id}/${s.orders}/${Math.floor(s.tick / TICKS_PER_SECOND)}` : '';
+  const list = useMemo(() => {
+    if (!open) return [];
+    const net = network(s);
+    return s.buildings.map(b => ({ id: b.id, name: RULES[b.kind].name, why: whyBuilding(s, b, net) })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id - b.id));
+  }, [look]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <details className="bb-rest" onToggle={e => setOpen(e.currentTarget.open)} data-testid="standing">
+      <summary>Ask after anything <b>{many(s.buildings.length, 'building')}</b></summary>
+      <p className="bb-soft">Tap it on the map, or choose it here.</p>
+      <ul className="bb-lines">{list.map(x => <li key={x.id}><button type="button" onClick={() => choose({ type: 'building', id: x.id }, true)}><b>{x.name}</b>: {x.why.text}</button></li>)}</ul>
+    </details>
+  );
+}
+
 export function SidePanel(props: Props) {
   const { state: s, picked, act, choose, lead } = props;
   const net = useMemo(() => network(s), [s]);
@@ -244,7 +262,7 @@ export function SidePanel(props: Props) {
           </ul>
         </details>
       )}
-      <p className="bb-soft">Tap a building, a path or a flag to ask after it.</p>
+      <Standing state={s} choose={choose} />
       {story && (!s.setup.growth || (s.saga && !s.saga.done)) && (
         <>
           <h3 className="bb-rule">Aims</h3>
@@ -304,7 +322,7 @@ export function BuildList({ state: s, group, pick }: { state: GameState; group: 
                 <span className="bb-what"><b>{r.name}</b><span>{r.does}{r.staff ? `. ${many(r.staff, 'hand').replace(' ', '\u00a0')}` : ''}</span></span>
                 <span className="bb-cost">
                   {gear > 0 && <i data-short={gear > s.silver ? '' : undefined}>{money(gear)}</i>}
-                  {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}><GoodIcon good={g} size={18} />{r.cost[g]} {GOOD_NAME[g]}{have[g] < (r.cost[g] ?? 0) ? `, have ${have[g]}` : ''}</i>)}
+                  {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}><GoodIcon good={g} size={18} />{someOf(r.cost[g]!, g)}{have[g] < (r.cost[g] ?? 0) ? `, have ${have[g]}` : ''}</i>)}
                 </span>
               </button>
             </li>

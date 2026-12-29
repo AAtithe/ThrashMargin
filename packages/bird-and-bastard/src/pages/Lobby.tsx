@@ -47,6 +47,7 @@ export default function Lobby() {
   const [name, setName] = useState('');
   const [seed, setSeed] = useState('');
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   // The last start was refused: the reason shows beside the button, not only at the top of the page.
   const [refused, setRefused] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -161,9 +162,9 @@ export default function Lobby() {
                     <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
                       {busy ? <BusyLabel>Settling</BusyLabel> : refused && preset === 'eve' ? 'Try again' : 'Begin the game'}
                     </Button>
-                    <details>
+                    <details open={more} onToggle={e => setMore(e.currentTarget.open)}>
                       <summary data-testid="settings"><span>Settings: <b>{DIFFICULTY[setup.difficulty].label}</b>{preset === 'houses' && !setup.conflict && ', no raids'}{setup.open && ', Bosworth undecided'}</span></summary>
-                      <div className="bb-form">{settings}</div>
+                      {more && <div className="bb-form">{settings}</div>}
                     </details>
                   </div>
                 )}

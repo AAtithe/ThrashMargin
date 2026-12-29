@@ -23,7 +23,7 @@ import { useDialog } from '../components/dialog';
 import { SoundToggle } from '../components/SoundToggle';
 import GuidedTour, { STEPS, noteTour, stepAt, tourAt, unjoined } from '../components/GuidedTour';
 import { BuildList, GROUPS, SidePanel, goodsSeen, groupsOpen, when } from '../components/Panels';
-import { Feed, Hands, Rail, RailButton, Works } from '../components/Console';
+import { Feed, Hands, Heard, Rail, RailButton, Works } from '../components/Console';
 import { SupplyStrip } from '../components/Supply';
 import Radar, { type RadarView } from '../components/Radar';
 import { onPlace, placeAt, useAlarms } from '../components/trouble';
@@ -461,6 +461,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const onStep = useCallback((i: number | null) => { if (i === null) { setView('dale'); stopAiming(); setPanel(null); if (atEnd.current) setSheet(true); } setTour(i); }, [stopAiming]);
   const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setPaused(false); setTour(0); };
   const keep = () => { save(); say(saveError ? 'Trying to save it again.' : 'Saving the dale as it stands.'); };
+  const [up, begun] = [state.buildings.filter(b => b.up).length, state.buildings.filter(b => !b.up).length];
+  const inWords = `${when(state.tick)}. ${homes} ${homes === 1 ? 'household' : 'households'}, ${busy} of ${all} hands at work. ${up} ${up === 1 ? 'building stands' : 'buildings stand'}${begun ? ` and ${begun} ${begun === 1 ? 'is' : 'are'} going up` : ''}. ${placing ? `The mark is on a good place for the ${RULES[placing].name.toLowerCase()}. Press Enter to build it there.` : from !== null ? 'A path is being led. Press Escape to leave it, or use the button to join it to the nearest path.' : advised && adviceFor(state).kept.now ? `To do next: ${adviceFor(state).kept.now!.title.toLowerCase()}. Every building can be asked after by name in the panel, under Ask after anything.` : ''}`;
   const radar = <Radar state={state} dale={dale as RefObject<RadarView | null>} />;
   const foot = (
     <>
@@ -547,7 +549,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel key={manorAt} first={manorAt ? 'family' : 'manor'} state={state} act={act} /></section>}
           {panel === 'valley' && state.realm && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} call={callMen} /></section>}
           {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} teach={trouble ? undefined : () => { stopAiming(); setPaused(false); setLesson(n => n + 1); }} /></section>}
-          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : placing && best !== null ? best : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} />
+          <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : placing && best !== null ? best : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} described="dale-told" />
+          {/* The picture in words, for whoever cannot see it: read when the map takes the focus, and not said again each time it changes. */}
+          <p id="dale-told" className="kit-sr-only">{inWords}</p>
           <div className="bb-glass">
             <div className="bb-group bb-views bb-oak" role="group" aria-label="What to show">
               {([['dale', 'Dale'], ['load', 'Path load'], ['ground', 'Ground'], ...(state.realm ? [['land', 'Land']] : [])] as [View, string][]).map(([v, label]) => (
@@ -567,7 +571,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           )}
           {(placing || from !== null) && (
             <div className="bb-hint bb-oak" data-testid="hint">
-              <p>{placing ? `${RULES[placing].name}: tap a white mark${best !== null ? '. The ringed one is a good place' : ''}${placing === 'watch' && hover !== null ? `. From here it would see ${wouldSee(state, hover)} steps${finger ? '. Tap again to build it here' : ''}` : ''}` : 'Where is its path to go? Tap a flag, a path, or open ground'}</p>
+              <p role="status">{placing ? `${RULES[placing].name}: tap a white mark${best !== null ? '. The ringed one is a good place' : ''}${placing === 'watch' && hover !== null ? `. From here it would see ${wouldSee(state, hover)} steps${finger ? '. Tap again to build it here' : ''}` : ''}` : 'Where is its path to go? Tap a flag, a path, or open ground'}</p>
               {from !== null && home && <Button tone="primary" size="small" data-testid="join" onClick={() => layTo(home)}>Join it to the nearest path</Button>}
               <Button tone="quiet" size="small" onClick={stopAiming}>{placing ? 'Cancel' : 'Leave it'}</Button>
             </div>
@@ -593,6 +597,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             : <Waiting title={front === 'question' ? questionOf(state)?.title ?? 'A question waits' : 'The pestilence is coming'} text="An answer is waited for. You can look at anything meanwhile, but not give orders." label="Answer it" back={() => setFolded(null)} />)}
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
+          <Heard state={state} />
           <div className="bb-foot">
             {state.war && (state.war.reports.length > 0 || Reckoning.here()) && <Reckoning state={state} look={see} brief={narrow} />}
             {!told && <Feed state={state} most={trouble || narrow ? 1 : 3} fresh={trouble ? 80 : undefined} />}

@@ -25,7 +25,7 @@ import { lastAim, wayTo } from './chapters';
 import { alarms } from './warread';
 import { underArms } from './warmen';
 import { waits } from './tick';
-import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TAX_EACH, TIERS, YEAR, makes, noStock, plagueOf, seasonOf } from './rules';
+import { DIFFICULTY, FOOD, GOODS, GOOD_NAME, someOf, LEVEL_NAME, MAX_LEVEL, PRICE, RECIPES, RULES, SEASON, TAX_EACH, TIERS, YEAR, makes, noStock, plagueOf, seasonOf } from './rules';
 import type { Building, GameAction, GameState, Good, Kind, Road, Stock } from './types';
 
 export type AdviceAction =
@@ -78,7 +78,7 @@ const nameOf = (k: Kind) => RULES[k].name.toLowerCase().replace('austhwaite ', '
 const a = (k: Kind) => `${/^[aeiou]/.test(nameOf(k)) ? 'an' : 'a'} ${nameOf(k)}`;
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const list = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}`);
-const listGoods = (c: Partial<Stock>) => list(GOODS.filter(g => c[g]).map(g => `${c[g]} ${GOOD_NAME[g]}`));
+const listGoods = (c: Partial<Stock>) => list(GOODS.filter(g => c[g]).map(g => someOf(c[g]!, g)));
 const seasons = (ticks: number) => (ticks < SEASON * 0.75 ? 'within the season' : ticks < SEASON * 1.5 ? 'in about a season' : ticks < SEASON * 2.5 ? 'in about two seasons' : 'within the year');
 
 /** How much an order to keep so many in store will bring, in one figure for the whole of a card: what is wanting, and no more than they carry at a time. */
@@ -727,7 +727,7 @@ function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction
   const node = l.plot(w.kind, w.at, w.at ? c.more ? `@${c.more.id}` : '' : '');
   if (node < 0 || refusal(s, { type: 'PLACE', kind: w.kind, node }) !== null) return null;
   const parts = [...(tools ? [`${money(tools)} for ${w.kind === 'mill' ? 'its stones' : w.kind === 'market' ? 'its charter' : 'its gear'}`] : []), ...(rule.staff ? [many(rule.staff, 'hand')] : [])];
-  return { action: { do: 'build', kind: w.kind, node, label: `Build ${/another/.test(c.title) ? 'it' : a(w.kind)}` }, cost: `${cap(list([...GOODS.filter(g => rule.cost[g]).map(g => `${rule.cost[g]} ${GOOD_NAME[g]}`), ...parts]))}.` };
+  return { action: { do: 'build', kind: w.kind, node, label: `Build ${/another/.test(c.title) ? 'it' : a(w.kind)}` }, cost: `${cap(list([...GOODS.filter(g => rule.cost[g]).map(g => someOf(rule.cost[g]!, g)), ...parts]))}.` };
 }
 
 /** Two sentences: what is wrong, and why it comes before the rest. */
@@ -773,7 +773,7 @@ function save(l: Look, c: Case, kind: Kind): Advice | null {
   return {
     id: `save:${kind}`, grade: c.grade === 'aim' ? 'aim' : 'held', title: `Save for ${a(kind)}`, worth: c.worth,
     why: `${c.cause} Build nothing else with ${GOOD_NAME[g]} until there is enough for it${soonest ? `, which should be ${soonest}` : ''}.`,
-    cost: `${cap(listGoods(cost))}. ${cap(list(short.map(x => `${Math.max(0, l.spare(x))} ${GOOD_NAME[x]}`)))} ${short.length > 1 || l.spare(g) !== 1 ? 'are' : 'is'} to spare.`, brings: c.brings,
+    cost: `${cap(listGoods(cost))}. ${cap(list(short.map(x => someOf(Math.max(0, l.spare(x)), x))))} ${short.length > 1 || l.spare(g) !== 1 ? 'are' : 'is'} to spare.`, brings: c.brings,
     action: { do: 'look', at: { type: 'building', id: maker.id }, label: `See how the ${nameOf(maker.kind)} does` }, more: { type: 'building', id: maker.id },
   };
 }

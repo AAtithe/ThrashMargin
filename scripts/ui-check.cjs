@@ -270,16 +270,20 @@ async function dismissTours(p) {
   }
 }
 
-async function auditScreen(browser, g, screen, open) {
+/** `flip`: opened once at each width, and measured in both modes by changing them under it, for a game with many screens to get through. */
+async function auditScreen(browser, g, screen, open, flip = false) {
   for (const viewport of VIEWPORTS) {
+    let had = null;
     for (const theme of THEMES) {
       const tag = `${screen} ${viewport.width} ${theme}`;
-      const c = await context(browser, { viewport, theme });
-      const p = await c.newPage();
-      p.on('pageerror', e => pageErrorsFor[g.key].push(`${tag}: ${e}`));
+      const c = had?.c ?? await context(browser, { viewport, theme });
+      const p = had?.p ?? await c.newPage();
+      if (!had) p.on('pageerror', e => { if (!/made to fall over/.test(String(e))) pageErrorsFor[g.key].push(`${tag}: ${e}`); });
       try {
-        const scope = await open(p);
+        const scope = had ? had.scope : await open(p);
+        if (had) await p.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
         await settle(p);
+        if (flip) had = { c, p, scope };
         if (scope === SKIP) { console.log(`SKIP  ${g.key.padEnd(15)} ${tag}: nothing showing to measure`); await c.close(); continue; }
         const r = await p.evaluate(audit, { minTarget: MIN_TARGET, targets: viewport.width < 600, scope: scope || null });
         const where = { screen, viewport: viewport.width, theme };
@@ -308,7 +312,7 @@ async function auditScreen(browser, g, screen, open) {
       } catch (e) {
         ok(g.key, `${tag}: screen opened and measured`, false, String(e.message || e).split('\n')[0]);
       }
-      await c.close();
+      if (!had || theme === THEMES[THEMES.length - 1]) { await c.close(); had = null; }
     }
   }
 }
@@ -496,6 +500,56 @@ async function checkGame(browser, g) {
       await p.locator('.bb-company').first().click();
     });
     await auditScreen(browser, g, 'last account', async p => { await openDay(p, 'last'); await p.locator('[data-testid=carry-on]').waitFor({ timeout: 15000 }); return '[role="dialog"]'; });
+
+    // Every panel and page a player meets besides those: from dales kept for looking at, and from the new one above.
+    const kept = name => JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(ROOT, g.dir, `scripts/look/${name}.json.gz`))));
+    const [sum, story] = [kept('s_sum'), kept('saga_story')];
+    const small = p => p.viewportSize().width < 600;
+    const T = id => `[data-testid=${id}]`;
+    const press = (p, id) => p.locator(T(id)).first().click({ timeout: 8000 });
+    const openState = async (p, s, answer) => {
+      await serveApi(p, { saves, state: s });
+      if (answer) await p.route('**/api/**', r => (r.request().method() === 'PUT' ? r.fulfill(answer) : r.fallback()));
+      await p.goto(`${base}/game/${s.id}`);
+      await p.locator('.bb-game').waitFor({ timeout: 30000 });
+      await wait(900);
+    };
+    /** Taps about the map until what is wanted is chosen: the picture is a canvas, and a path in it has no name to be asked for by. */
+    const choose = async (p, what) => {
+      const b = await p.locator('canvas.bb-dale').boundingBox();
+      for (let i = 0; i < 260; i++) {
+        const [x, y] = [b.x + b.width * (0.2 + 0.6 * ((i * 0.618) % 1)), b.y + b.height * (0.2 + (small(p) ? 0.2 : 0.55) * ((i * 0.3819) % 1))];
+        await p.mouse.click(x, y);
+        if (what.test(await p.locator('.bb-chosen .bb-head h2').innerText({ timeout: 120 }).catch(() => ''))) return T('side');
+      }
+      throw new Error(`nothing chosen like ${what}`);
+    };
+    const beginNew = async p => { await openGame(p); await pastFirst(p); await dismissTours(p); await wait(500); };
+    const screens = {
+      'lobby settings': async p => { await serveApi(p, { saves, state }); await p.goto(`${base}/`); await press(p, 'settings'); await press(p, 'open-switch'); },
+      'lobby houses': async p => { await serveApi(p, { saves, state }); await p.goto(`${base}/`); await press(p, 'preset-houses'); await press(p, 'settings'); },
+      'to do': async p => { await beginNew(p); if (small(p) && !(await p.locator(T('side')).count())) await press(p, 'sheet-open'); return T('side'); },
+      'build list': async p => { await beginNew(p); await press(p, 'rail-food'); return '.bb-build'; },
+      placing: async p => { await beginNew(p); await press(p, 'rail-food'); await p.locator('[data-build=mill]').click(); await wait(400); return T('hint'); },
+      'a building': async p => { await openState(p, sum); await press(p, 'pause'); return choose(p, /^(?!Path|Flag|Stoned)./); },
+      'a path': async p => { await openState(p, sum); await press(p, 'pause'); return choose(p, /^(Path|Stoned)/); },
+      'a flag': async p => { await openState(p, sum); await press(p, 'pause'); return choose(p, /^Flag/); },
+      paused: async p => { await openState(p, sum); await p.locator(T('paused')).waitFor({ timeout: 5000 }); return T('paused'); },
+      manor: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); return '.bb-build'; },
+      family: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); await p.locator('.bb-build').getByRole('button', { name: /Family/ }).or(p.locator('.bb-build').getByRole('tab', { name: /Family/ })).first().click({ timeout: 5000 }); return '.bb-build'; },
+      valley: async p => { await openState(p, story['6-mid']); await press(p, 'valley-open'); await wait(700); return '.bb-build'; },
+      guard: async p => { await openState(p, story['6-mid']); await press(p, 'guard-open'); await wait(700); return '.bb-build'; },
+      'the aims again': async p => { await openState(p, story['6-mid']); await p.locator(small(p) ? T('when') : T('aims-open')).click({ timeout: 8000 }); return '[role="dialog"]'; },
+      account: async p => { await openState(p, story['6-mid']); if (small(p)) await press(p, 'sheet-open'); await press(p, 'account-open'); return '[role="dialog"]'; },
+      question: async p => { await openState(p, story['2-ask-terms']); await p.locator(T('question')).waitFor({ timeout: 8000 }); return '[role="dialog"]'; },
+      close: async p => { await openState(p, story['2-close']); await p.locator(T('close')).waitFor({ timeout: 8000 }); return '[role="dialog"]'; },
+      'the years between': async p => { await openState(p, story['2-close']); await p.locator('[data-pick=plant]').click({ timeout: 8000 }); await press(p, 'turn'); await p.locator(T('chronicle')).waitFor({ timeout: 30000 }); return '[role="dialog"]'; },
+      succession: async p => { await openState(p, story['3-death']); await p.locator('[role="dialog"]').waitFor({ timeout: 8000 }); return '[role="dialog"]'; },
+      'an alarm': async p => { await openState(p, kept('war_alarm')); await p.locator('.bb-war').waitFor({ timeout: 8000 }); return '.bb-war'; },
+      'signed out in the middle': async p => { await openState(p, sum, { status: 401, json: { message: 'expired' } }); if (small(p)) await p.locator('[data-testid=pause]').click(); await press(p, small(p) ? 'pause' : 'save').catch(() => {}); await p.locator(T('save-trouble')).waitFor({ timeout: 20000 }); return T('save-trouble'); },
+      'a fault': async p => { await p.route('**/src/components/Supply.tsx*', r => r.fulfill({ contentType: 'text/javascript', body: 'export function SupplyStrip() { throw new Error("made to fall over, to see what is shown"); }' })); await serveApi(p, { saves, state: sum }); await p.goto(`${base}/game/${sum.id}`); await p.locator(T('fault')).waitFor({ timeout: 20000 }); },
+    };
+    for (const [name, open] of Object.entries(screens)) await auditScreen(browser, g, name, open, true);
   }
   // Thrash Margin's Research tab, on a game partway through the expanded tree: one choice of
   // one taken (so a closed option shows), prerequisites met and unmet, and money to spend.

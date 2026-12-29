@@ -11,7 +11,7 @@ import { handsOf, pay } from './manor';
 import { money } from './money';
 import { draftRealm, passTo, placeName, the, The } from './realm';
 import { roll } from './rng';
-import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
+import { FOOD, GOODS, GOOD_NAME, someOf, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
 import { landOpen, lookouts } from './chapters';
 import { mapFor } from './maps';
@@ -198,7 +198,7 @@ function remove(t: Turn, b: Band): void {
 }
 
 const listGoods = (loot: readonly [Good, number][], beasts: number): string => {
-  const l = [...(beasts ? [`${beasts} ${beasts === 1 ? 'beast' : 'beasts'}`] : []), ...loot.map(([g, n]) => (n === 1 ? `a load of ${GOOD_NAME[g]}` : `${n} ${GOOD_NAME[g]}`))];
+  const l = [...(beasts ? [`${beasts} ${beasts === 1 ? 'beast' : 'beasts'}`] : []), ...loot.map(([g, n]) => (n === 1 ? `a load of ${GOOD_NAME[g]}` : someOf(n, g)))];
   return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0] ?? '';
 };
 /** Back at their own door: goods to the store and through the book, beasts to the slaughter, men to where they stood. */
