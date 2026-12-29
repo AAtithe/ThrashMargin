@@ -123,6 +123,23 @@ const opacity = async (page, sel) => {
   }
 };
 
+/**
+ * How far a loader had come up in the first quarter of a second it stood on the page, written down frame by frame by the page itself: asked for from
+ * here, on a busy machine, the answer came after the delay it was asking about. Call before the page is opened; the function it gives waits for the answer.
+ */
+async function firstLook(page, sel) {
+  await page.addInitScript(sel => {
+    let since = 0;
+    const look = now => {
+      const e = document.querySelector(sel);
+      if (e) { since ||= now; if (now - since > 250) { window.__early ??= 0; window.__looked = true; return; } window.__early = Math.max(window.__early ?? 0, Number(getComputedStyle(e).opacity)); }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, sel);
+  return () => page.waitForFunction(() => window.__looked, null, { timeout: 6000 }).then(() => page.evaluate(() => window.__early), () => null);
+}
+
 async function checkEve(browser, g, base, track) {
   for (const mode of ['slow', 'failed', 'failed and not deleted', 'left in between']) {
     const c = await context(browser, { signedIn: true });
@@ -371,10 +388,10 @@ async function checkGame(browser, g) {
     c = await context(browser, { theme, signedIn: true });
     p = await c.newPage();
     track(p);
+    const looked = await firstLook(p, '[data-testid=loading-screen] .wsl-loader');
     await serve(p, { delay: 2500, game: served });
     await p.goto(`${base}/game/${id}`);
-    await wait(120);
-    const early = await opacity(p, '[data-testid=loading-screen] .wsl-loader');
+    const early = await looked();
     ok(g.key, `[${theme}] loader hidden for the first 300ms`, early !== null && early < 0.2, `opacity ${early}`);
     await wait(900);
     const late = await opacity(p, '[data-testid=loading-screen] .wsl-loader');
@@ -452,14 +469,12 @@ async function checkGame(browser, g) {
   await c.close();
 
   // Reduced motion: the loader appears, after its delay, and nothing in it moves.
-  // What it was when it first stood on the page is written down by the page itself: asked for from here, on a busy machine, the answer came after the delay.
   c = await context(browser, { signedIn: true, reduced: true });
   p = await c.newPage();
-  await p.addInitScript(() => { const look = () => { const e = document.querySelector('.wsl-loader'); if (e) window.__first = Number(getComputedStyle(e).opacity); else requestAnimationFrame(look); }; requestAnimationFrame(look); });
+  const rmLooked = await firstLook(p, '.wsl-loader');
   await serve(p, { delay: 3000, game: served });
   await p.goto(`${base}/game/${id}`);
-  await wait(120);
-  const rmEarly = await p.waitForFunction(() => window.__first !== undefined, null, { timeout: 5000 }).then(() => p.evaluate(() => window.__first), () => null);
+  const rmEarly = await rmLooked();
   await wait(700);
   const rm = await p.evaluate(() => {
     const els = [...document.querySelectorAll('[data-testid=loading-screen] svg *')];
