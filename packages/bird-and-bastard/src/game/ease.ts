@@ -2,13 +2,15 @@
  * How finely the dale is drawn on a sharp screen that cannot keep up. It goes by the time from one frame to the next, as
  * it is seen, over a few seconds at once, and by how much of that the page itself was at work: where the page is what is
  * slow the smallest things are left out, and where it is the laying of so many points, there are fewer of them. It comes
- * down a step soon and goes up again late, and never while a hand is on the map. It is never fewer than three points to two
- * pixels, which is as few as cannot be seen, and at rest, with time and the view both standing, there are always as many as
+ * down a step soon and goes up again late, and never while a hand is on the map. It is hardly ever fewer than three points to
+ * two pixels, which is as few as cannot be seen, and at rest, with time and the view both standing, there are always as many as
  * there can be. A machine that keeps up is never touched,
  * nor a screen with one point to each pixel: everything would only be blurred.
  */
 /** Points of the picture to each pixel of the page. */
-const POINTS = [2, 1.5];
+const POINTS = [2, 1.5, 1.2];
+/** The last of them can be seen, if it is looked for: it is only for a machine that draws fewer than sixteen frames in a second with everything else done. */
+const CRAWL = 62;
 /** Frames slower than this (in milliseconds, the middle one of a second and a half) are too slow, and quicker than this leaves room for more. */
 const SLOW = 36;
 const QUICK = 21;
@@ -63,8 +65,8 @@ export class Ease {
       if (this.quick < 0) this.wait *= 2;
       this.quick = 0;
       this.slow = 1;
-      if (!this.spare && (own > OWN || this.fewer === POINTS.length - 1)) this.spare = true;
-      else if (this.fewer < POINTS.length - 1) this.fewer++;
+      if (!this.spare && (own > OWN || this.fewer > 0)) this.spare = true;
+      else if (!this.fewer || (this.fewer < POINTS.length - 1 && mid > CRAWL)) this.fewer++;
     } else if (mid < QUICK && (this.fewer || this.spare)) {
       if (this.quick <= 0) this.quick = now;
       else if (now - this.quick > this.wait) { if (this.fewer) this.fewer--; else this.spare = false; this.quick = -1; }
