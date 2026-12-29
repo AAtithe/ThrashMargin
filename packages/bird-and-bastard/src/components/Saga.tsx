@@ -14,6 +14,7 @@ import { POLICIES } from '../sim/between';
 import { headOf, heirOf } from '../sim/family';
 import { money } from '../sim/money';
 import { finalAim, objectives, type Objective } from '../sim/objectives';
+import { comesFirst } from '../sim/aims';
 import { yearOf } from '../sim/rules';
 import type { Chronicle, GameState } from '../sim/types';
 
@@ -30,7 +31,8 @@ export function AimsList({ state: s, last = true }: { state: GameState; /** With
     <ul className="bb-lines" data-testid="aims">
       {objectives(s).map(o => {
         const met = s.chapter.met.includes(o.id);
-        return <li key={o.id} className="bb-aim"><span>{o.text}</span><b data-tone={met ? 'good' : undefined}>{met ? 'Done' : farOn(o, o.at(s))}</b></li>;
+        const first = met || !last || !s.saga || s.saga.chapter < 2 ? '' : comesFirst(s, o.id);
+        return <li key={o.id} className="bb-aim"><span>{o.text}{first && <small className="bb-first">{first}</small>}</span><b data-tone={met ? 'good' : undefined}>{met ? 'Done' : farOn(o, o.at(s))}</b></li>;
       })}
       {last && <li>{finalAim(s)}</li>}
     </ul>

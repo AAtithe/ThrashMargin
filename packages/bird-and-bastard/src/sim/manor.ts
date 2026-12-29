@@ -5,6 +5,7 @@
 import { DIFFICULTY, ENTRY_FINE, GOODS, HAVEN_LOADS, HAVEN_PRICE, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, plagueOf, seasonOf } from './rules';
 import { distance } from './lattice';
 import { landOf } from './growth';
+import { inStore } from './logistics';
 import { money } from './money';
 import { INDENTURE, SERVICE } from './warrules';
 import { havens, woolOver } from './chapters';
@@ -108,6 +109,9 @@ export function billsAhead(s: GameState): number {
   const fixed = (s.realm?.leases.reduce((n, x) => n + x.rent, 0) ?? 0) + (s.guard?.kept?.men ?? 0) * INDENTURE;
   return [next, next + 1].reduce((n, q) => n + wages + (q % 4 === 2 ? fixed : 0), 0);
 }
+
+/** What the packmen will take for all they have been told to bring, as the stores stand. */
+export const spentAhead = (s: GameState): number => (roadOpen(s) ? GOODS.reduce((n, g) => n + Math.max(0, s.trade[g].buy - inStore(s, g)) * priceOf(s, g).ask, 0) : 0);
 
 /** Wages at each quarter day. What the strongbox cannot cover goes unpaid, and is remembered for a season. */
 export function payWages(s: GameState): number {

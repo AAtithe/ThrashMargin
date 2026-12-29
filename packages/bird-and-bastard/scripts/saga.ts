@@ -9,7 +9,7 @@
  *       so many stories, and what they came to by chapter
  */
 import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
-import { keepTo, notNow, nothingKept, wayOn, type Kept } from '../src/sim/advice';
+import { given, keepTo, notNow, nothingKept, wayOn, type Kept } from '../src/sim/advice';
 import { MARCH_DAYS, PACES, TOO_LATE, fedOnly, musterForecast, musterOf } from '../src/sim/bosworth';
 import type { Sent } from '../src/sim/host';
 import type { Company, Field, Pace } from '../src/sim/types';
@@ -307,8 +307,29 @@ export interface Heeded {
   /** The longest stretch of quarter days in which wages were not paid in full, and the longest any site stood with nothing done to it, in ticks. */
   unpaid: number;
   stood: number;
+  /** Times what was ordered on advice was taken back on advice within the year, buildings pulled down on advice, and orders after which the strongbox held less than the next two quarter days want, though it had held enough. */
+  undone: number;
+  undoing: string[];
+  down: number;
+  under: number;
   /** Times each piece of advice was taken. */
   did: Record<string, number>;
+}
+const lately = new WeakMap<Heeded, Map<string, number>>();
+/** What an advised order did that no advice should: see `undone`, `down` and `under`. Worked out from the orders alone, and not from what the advice remembers. */
+function count(r: Heeded, was: GameState, s: GameState, k: Kept): void {
+  const act = k.now!.action;
+  if (was.silver >= billsAhead(was) && s.silver < was.silver && s.silver < billsAhead(s)) { r.under++; r.undoing.push(`under the bills: ${k.now!.title}, ${money(was.silver)} to ${money(s.silver)}, and ${money(billsAhead(s))} wanted`); }
+  if (act.do !== 'order') return;
+  const o = act.order;
+  if (o.type === 'DEMOLISH') r.down++;
+  let at = lately.get(r);
+  if (!at) lately.set(r, (at = new Map()));
+  const [is, undo] = o.type === 'WORK' ? [`w${o.id}${o.on}`, `w${o.id}${!o.on}`] : o.type === 'TENURE' ? [`t${o.id}${o.tenure}`, `t${o.id}${was.buildings.find(b => b.id === o.id)!.tenure}`]
+    : o.type === 'TRADE' && o.buy !== was.trade[o.good].buy ? (o.buy > was.trade[o.good].buy ? [`${o.good}+`, `${o.good}-`] : [`${o.good}-`, `${o.good}+`]) : ['', ''];
+  if (!is) return;
+  if (s.tick - (at.get(undo) ?? -YEAR) < YEAR) { r.undone++; r.undoing.push(`${k.now!.title}, ${((s.tick - at.get(undo)!) / YEAR).toFixed(2)} years after`); }
+  at.set(is, s.tick);
 }
 /**
  * The whole story by somebody who does nothing but press the one decision and answer what is put to him: no eye of his own for the dale. It is what the advice must be good
@@ -316,7 +337,7 @@ export interface Heeded {
  */
 export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: GameState, text: string) => void, every = 60, look?: (s: GameState, k: Kept) => void): Heeded {
   let s = from;
-  const r: Heeded = { s, lines: [], looks: 0, silent: 0, dumb: 0, mute: 0, missed: {}, unpaid: 0, stood: 0, did: {} };
+  const r: Heeded = { s, lines: [], looks: 0, silent: 0, dumb: 0, mute: 0, missed: {}, unpaid: 0, stood: 0, undone: 0, undoing: [], down: 0, under: 0, did: {} };
   let k = nothingKept();
   let owed = 0;
   let opened = homesIn(s);
@@ -360,7 +381,7 @@ export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: G
       const t = k.now.action.do === 'lead' ? joinUp(s, k.now.action.flag, false) : follow(s, k.now);
       // What is only to be looked at is read, and stays there until there is something better.
       if (t === s) { if (k.now.action.do !== 'look') k = notNow(s, k); }
-      else { const id = k.now.id.split(':')[0]; r.did[id] = (r.did[id] ?? 0) + 1; log?.(s, `${k.now.title} | ${k.now.why}`); s = t; }
+      else { const id = k.now.id.split(':')[0]; r.did[id] = (r.did[id] ?? 0) + 1; log?.(s, `${k.now.title} | ${k.now.why}`); count(r, s, t, k); k = given(s, t, k); s = t; }
     }
     const t = processAction(s, { type: 'ADVANCE', ticks: every });
     if (t === s) throw new Error(`the clock has stopped: ${refusal(s, { type: 'ADVANCE', ticks: 1 })}`);
@@ -454,7 +475,8 @@ if (process.argv[1]?.endsWith('saga.ts')) {
     const s = createInitialState('saga', 'The Stanleys', { seed: args[1] ?? 'h1', setup: { ...PRESETS.saga.setup, difficulty: args[2] ?? 'gentle' }, createdAt: 0 });
     const r = playHeeding(s, Number(args[3] ?? CHAPTERS.length), args[4] ? (x, text) => console.log(`${(1345 + x.tick / YEAR).toFixed(2)} h${homesIn(x)} ${busyHands(x)}/${totalHands(x)} ${money(x.silver)} food ${foodInStore(x)} oats ${inStore(x, 'oats')} | ${text}`) : undefined);
     for (const l of r.lines) console.log(row(l));
-    console.log(`${args[1]} ${args[2]} ${r.lines.map(l => l.result[0]).join('')} silent ${((r.silent * 100) / r.looks).toFixed(0)}% dumb ${((r.dumb * 100) / r.looks).toFixed(1)}% mendable ${((r.mute * 100) / r.looks).toFixed(1)}% ${JSON.stringify(r.missed)} unpaid ${(r.unpaid / YEAR).toFixed(1)}y site stood ${(r.stood / YEAR).toFixed(1)}y did ${JSON.stringify(r.did)}`);
+    console.log(`${args[1]} ${args[2]} ${r.lines.map(l => l.result[0]).join('')} silent ${((r.silent * 100) / r.looks).toFixed(0)}% dumb ${((r.dumb * 100) / r.looks).toFixed(1)}% mendable ${((r.mute * 100) / r.looks).toFixed(1)}% ${JSON.stringify(r.missed)} unpaid ${(r.unpaid / YEAR).toFixed(1)}y site stood ${(r.stood / YEAR).toFixed(1)}y undone ${r.undone} down ${r.down} under ${r.under} did ${JSON.stringify(r.did)}`);
+    if (args[4]) console.log(r.undoing.join('\n'));
     process.exit(0);
   }
   const many = args[0] === 'many';

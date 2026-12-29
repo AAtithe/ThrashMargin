@@ -12,7 +12,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
-import { advise, done, keepTo, notNow, nothingKept, possible, wayOn, type Advice, type Kept } from '../src/sim/advice';
+import { advise, done, everything, given, keepTo, notNow, nothingKept, possible, wayOn, type Advice, type Kept } from '../src/sim/advice';
+import { comesFirst, leadTo } from '../src/sim/aims';
+import { aimsOf } from '../src/sim/chapters';
+import { billsAhead } from '../src/sim/manor';
+import { canJoin, goodPlot, wayToHall } from '../src/sim/suggest';
 import { siteProblem } from '../src/sim/build';
 import { landOf, raiseCost } from '../src/sim/growth';
 import { distance, within } from '../src/sim/lattice';
@@ -66,7 +70,7 @@ export function playAdvice(s: GameState, until: number, each?: (s: GameState, k:
     if (k.now) {
       const t = follow(s, k.now);
       if (t === s) { if (hasty || (k.now.action.do !== 'look' && k.now.action.do !== 'lead')) k = notNow(s, k); }
-      else { did.push({ tick: s.tick, id: k.now.id }); if (log) console.log(`${(s.tick / YEAR).toFixed(2)} h${households(s)} ${busyHands(s)}/${totalHands(s)} ${k.now.grade.padEnd(6)} ${String(k.now.worth).padStart(4)} ${k.now.title} | ${k.now.why} | ${k.now.cost} | ${k.now.brings}`); s = t; }
+      else { did.push({ tick: s.tick, id: k.now.id }); const now = given(s, t, k); if (log) console.log(`${(s.tick / YEAR).toFixed(2)} h${households(s)} ${busyHands(s)}/${totalHands(s)} ${k.now.grade.padEnd(6)} ${String(k.now.worth).padStart(4)} ${k.now.title} | ${k.now.why} | ${k.now.cost} | ${k.now.brings}`); s = t; k = now; }
     }
     s = processAction(s, { type: 'ADVANCE', ticks: every });
   }
@@ -237,6 +241,114 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
     });
     check(pressed > 60, `and enough was pressed (${pressed})`);
   });
+  // The saves of a player who did only as he was advised, and what went wrong in them.
+  const kept = (f: string): GameState => migrateState(JSON.parse(gunzipSync(readFileSync(path.join(LOOK, `advice_${f}.json.gz`))).toString()));
+  const press = (s: GameState, x: Advice) => { const t = follow(s, x); return { t, k: given(s, t, { ...nothingKept(), now: x, seen: s.tick }) }; };
+  section('advice: what is given is done, and nothing is asked for twice', () => {
+    const g = kept('gift');
+    const gift = everything(g).find(x => x.id === 'aim:GIFT')!;
+    const { t, k } = press(g, gift);
+    check(t.silver < g.silver && done(g, t, gift) === 'It is sent.' && k.now === null, 'a gift that has been given is done, though another could be sent');
+    let s = t; let q = k; let sent = 0;
+    for (let i = 0; i < 2 * SEASON; i += 20) { q = keepTo(s, q); if (q.now?.id === 'aim:GIFT') { sent++; check(s.tick - t.tick >= SEASON - 60, 'and it is not asked for again within the season'); const n = press(s, q.now); s = n.t; q = n.k; } check(!s.terms.unpaid, 'and the wages after it are paid'); s = processAction(s, { type: 'ADVANCE', ticks: 20 }); if (s.saga?.ask) break; }
+    const kinds = new Set<string>();
+    let cards = 0;
+    const states = [g, kept('noroad'), kept('peat3')];
+    for (const [seed, setup, years] of [['press-1', PRESETS.long.setup, 9], ['press-2', story, 4], ['press-3', PRESETS.long.setup, 9]] as const) playAdvice(begin(seed, setup), years * YEAR, at => { if (at.tick % 900 === 0) states.push(at); });
+    for (const at of states) for (const x of everything(at)) {
+      if (x.action.do === 'look' || x.action.do === 'lead') continue;
+      const was = x.action;
+      const n = press(at, x);
+      if (n.t === at) continue;
+      cards++;
+      kinds.add(x.action.do === 'order' ? x.action.order.type : 'PLACE');
+      check(done(at, n.t, x) !== null && n.k.now === null, `${x.id}: once it is done, it is known to be`);
+      const after = keepTo(n.t, n.k).now;
+      check(!after || !isDeepStrictEqual(after.action, was), `${x.id}: the next card is the same order again`);
+      if (n.t.silver < at.silver) check(!after || after.id !== x.id || after.action.do === 'build', `${x.id}: the next card asks to spend again on the same`);
+      if (n.t.silver < at.silver && was.do === 'order' && was.order.type !== 'BUY') check(n.t.silver >= billsAhead(at), `${x.id}: it spends what the next two quarter days want (${n.t.silver} left of ${at.silver}, ${billsAhead(at)} wanted)`);
+    }
+    check(cards > 70 && kinds.size >= 8, `cards of many kinds were pressed (${cards}: ${[...kinds].join()})`);
+  });
+  section('advice: every plot offered can be reached, and what is stopped is started before another is built', () => {
+    let asked = 0; let shut = 0;
+    for (const f of ['gift', 'noroad', 'peat3']) {
+      const s = kept(f);
+      for (const kind of Object.keys(RULES) as (keyof typeof RULES)[]) {
+        const node = goodPlot(s, kind);
+        if (node < 0 || refusal(s, { type: 'PLACE', kind, node }) !== null) continue;
+        asked++;
+        const t = processAction(s, { type: 'PLACE', kind, node });
+        const b = t.buildings[t.buildings.length - 1];
+        check(canJoin(s, kind, node) && (network(t).to(t.buildings[0].flag).has(b.flag) || wayToHall(t, b.flag) !== null), `${f}: a ${kind} set where it is offered can be joined to the hall`);
+      }
+      for (const x of everything(s)) if (x.action.do === 'build') {
+        const { kind } = x.action;
+        shut++;
+        const idle = s.buildings.filter(b => b.kind === kind && b.up && !b.on);
+        check(!RULES[kind].staff || idle.every(b => (kind === 'quarry' && !s.rocks.some(r => r[1] > 0 && distance(landOf(s), r[0], b.node) <= 5)) || (kind === 'woodcutter' && within(landOf(s), b.node, 7).filter(n => s.trees[n] === '1').length < 5)), `${f}: another ${kind} is asked for while one stands stopped`);
+      }
+    }
+    check(everything(kept('peat3')).some(x => x.id.startsWith('start:') && kept('peat3').buildings.some(b => b.kind === 'peat' && `start:${b.id}` === x.id)), 'a peat cutting that was stopped is begun again, with the hearths cold');
+    // A market set down where no path could reach it, and pulled down again: two hundred times over in one story.
+    let s = kept('noroad'); let k = nothingKept(); let built = 0; let down = 0;
+    for (let i = 0; i < 4 * YEAR && s.status === 'active' && !s.saga?.ask; i += 60) {
+      k = keepTo(s, k);
+      if (k.now && (k.now.action.do === 'order' || k.now.action.do === 'build')) {
+        const n = press(s, k.now);
+        if (n.t !== s) { if (k.now.action.do === 'build') built += Number(k.now.action.kind === 'market'); else if (k.now.action.order.type === 'DEMOLISH') { const id = k.now.action.order.id; down += Number(s.buildings.find(b => b.id === id)?.kind === 'market'); } k = given(s, n.t, k); s = n.t; } else k = notNow(s, k);
+      }
+      s = processAction(s, { type: 'ADVANCE', ticks: 60 });
+    }
+    check(down === 0 && built <= 1, `the market is not built and pulled down (${built} built, ${down} pulled down)`);
+    check(asked > 40, `enough plots were tried (${asked}, and ${shut} cards)`);
+  });
+  section('advice: every aim of every chapter has a way, or a true word on what comes first', () => {
+    let ways = 0; let lines = 0;
+    for (const f of ['gift', 'noroad', 'peat3']) for (let chapter = 2; chapter <= 8; chapter++) {
+      const base = kept(f);
+      const s: GameState = { ...base, saga: { ...base.saga!, chapter }, chapter: { ...base.chapter, met: [] } };
+      for (const o of [...aimsOf(s)!, { id: 'last', text: 'the last aim', at: () => [0, 1] }]) {
+        const [now, need] = o.at(s);
+        if (now >= need) continue;
+        const w = leadTo(s, o.id);
+        const line = comesFirst(s, o.id);
+        if (w) ways++;
+        if (line) lines++;
+        check(!!w || line.length > 12, `${f}, chapter ${chapter}: nothing is said of how to ${o.text}`);
+        check(!line || (/^[A-Z£].*[.]$/.test(line) && !/undefined|NaN|null|  |—|\b0 |are 1 /.test(line)), `${f}, chapter ${chapter}, ${o.id}: badly put: ${line}`);
+        if (w && 'order' in w) check(refusal(s, w.order) === null || !!line, `${f}, chapter ${chapter}, ${o.id}: an order that would be refused, and no reason: ${refusal(s, w.order)}`);
+      }
+    }
+    // The two that nobody was ever led to: arms of the packmen with silver in the box, and cloth where there is no weaver.
+    const g = kept('gift');
+    check(g.saga!.chapter === 6 && everything(g).some(x => x.id === 'aim:TRADE:arms'), 'with £12 in the box, arms are to be bought of the packmen');
+    const n = kept('noroad');
+    const four: GameState = { ...n, saga: { ...n.saga!, chapter: 4 }, chapter: { ...n.chapter, met: [] }, buildings: n.buildings.filter(b => b.kind !== 'weaver' && b.kind !== 'fulling' && b.up) };
+    const cloth = leadTo(four, 'cloth');
+    check(cloth !== null && 'make' in cloth && /weaver|sheepfold/i.test(comesFirst(four, 'cloth')) , `and cloth begins with a weaver: ${comesFirst(four, 'cloth')}`);
+    check(ways > 30 && lines > 60, `ways ${ways}, lines ${lines}`);
+  });
+  section('advice: says that nothing is held up only when nothing is', () => {
+    let calm = 0; let not = 0;
+    const hear = (s: GameState, k: Kept) => {
+      const x = k.now;
+      if (x?.grade === 'aim') {
+        const held = bottlenecks(s).length > 0;
+        if (x.calm) calm++; else not++;
+        check(!(held && x.calm) && /[Nn]othing is (badly )?held up/.test(x.why) === !!x.calm, `${x.id}: "${x.why}" is said over ${bottlenecks(s).length} things held up`);
+      }
+      if (!x) {
+        const said = wayOn(s);
+        const n = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).length;
+        check(!/nothing more to let/i.test(said) && (!/could still be let/.test(said) || Number(/(\d+) cottages? could still/.exec(said)?.[1]) === n), `what could be let is counted as it is: ${said}`);
+      }
+    };
+    for (const f of ['gift', 'noroad', 'peat3']) { let s = kept(f); let k = nothingKept(); for (let i = 0; i < 60 && s.status === 'active' && !s.saga?.ask; i++) { k = keepTo(s, k); hear(s, k); if (k.now) k = notNow(s, k); s = processAction(s, { type: 'ADVANCE', ticks: 20 }); } }
+    playAdvice(begin('calm-1', PRESETS.long.setup), 6 * YEAR, hear);
+    playAdvice(begin('calm-2', story), 5 * YEAR, hear);
+    check(not > 20, `enough was heard (${calm} calm, ${not} not)`);
+  });
   const heeds = (name: string, seeds: readonly string[], difficulties: readonly string[], last: number) => section(name, () => {
     const tally: Record<string, number> = { thriving: 0, held: 0, faded: 0, lost: 0 };
     for (const difficulty of difficulties) for (const seed of seeds) {
@@ -244,11 +356,13 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
       const at = `${difficulty}, ${seed}`;
       for (const l of r.lines) tally[l.result]++;
       const share = (n: number) => (n * 100) / r.looks;
-      console.log(`     ${at.padEnd(20)} ${r.lines.map(l => l.result[0]).join('')}  nothing to order at ${share(r.silent).toFixed(0)} looks in 100, ${share(r.mute).toFixed(1)} of them wrongly; wages unpaid ${(r.unpaid / YEAR).toFixed(1)} years at the longest, a site untouched ${(r.stood / YEAR).toFixed(1)}`);
+      console.log(`     ${at.padEnd(20)} ${r.lines.map(l => l.result[0]).join('')}  nothing to order at ${share(r.silent).toFixed(0)} looks in 100, ${share(r.mute).toFixed(1)} of them wrongly; wages unpaid ${(r.unpaid / YEAR).toFixed(1)} years at the longest, a site untouched ${(r.stood / YEAR).toFixed(1)}; ${r.undone} orders undone, ${r.down} buildings pulled down, ${r.under} times under the bills`);
       check(r.lines.length === last && r.lines.every(l => l.result !== 'lost'), `${at}: whoever only does as he is advised gets through`);
       check(share(r.mute) <= 4, `${at}: at ${share(r.mute).toFixed(1)} looks in 100 nothing was said while an order would have mended something (${JSON.stringify(r.missed)})`);
       check(share(r.dumb) <= 3, `${at}: and at ${share(r.dumb).toFixed(1)} it was not said what is waited for`);
       check(r.unpaid <= 1.75 * YEAR, `${at}: wages went unpaid for ${(r.unpaid / YEAR).toFixed(1)} years`);
+      check(r.undone <= 2 * last, `${at}: ${r.undone} orders were taken back on advice within the year (${r.undoing.join('; ')})`);
+      check(r.under <= 1 + last / 4, `${at}: ${r.under} orders left less than the next two quarter days want`);
       check(r.stood <= 2.5 * YEAR, `${at}: a site stood ${(r.stood / YEAR).toFixed(1)} years with nothing done to it`);
     }
     const all = Object.values(tally).reduce((n, x) => n + x, 0);

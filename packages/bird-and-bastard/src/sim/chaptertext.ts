@@ -28,7 +28,7 @@ export const PAGES: readonly { opening: string; without: readonly (readonly [1 |
     note: 'Recorded: Nicholas Stanley bought Ponsonby of Adam de Eskdale in 1387 or 1388. Percy gained his share of these parts by his marriage to Maud Lucy, in the 1380s. The Scots fired Cockermouth, nineteen miles off, and burned Appleby at Christmas 1388.\n\nDisputed: the year of the Cockermouth raid, given as 1386, 1387 or 1388.\n\nInvented: the price of Ponsonby and the time allowed for it, any raid on Eskdale, the man in the barn in Liddesdale, and the year Nicholas died: he was alive in 1392. No record says that the Scots came here at all.',
   },
   {
-    opening: 'The sea has always been there. It is only lately that anything of yours has gone out on it. There is a haven at Ravenglass that dries out twice a day, and has never been any the worse for it.\n\nThe king is young, and has been reading about France. He will want archers, and you have some. You also have looms, and one man cannot stand at both.',
+    opening: 'The sea has always been there. It is only lately that anything of yours has gone out on it. There is a haven at Ravenglass that dries out twice a day, and has never been any the worse for it.\n\nThe king is young, and has been reading about France. He will want archers, and you have some. You also have a harvest, and one man cannot stand in both fields.',
     without: [],
     opens: [`The sea trade. Each haven you hold, up to ${HAVENS_MOST}, brings ${HAVEN_LOADS} loads more each way at every visit of the packmen, and ${HAVEN_PRICE} in 100 more for your goods.`, 'The quay, which brings the rest of it, and needs a market town.', 'Miterdale, and Ravenglass, which is for sale.'],
     aim: 'Sell to the world',

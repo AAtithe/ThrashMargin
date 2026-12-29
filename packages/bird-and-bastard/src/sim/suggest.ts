@@ -1,7 +1,7 @@
 /** A sound place for a building: the screen offers it, the guided start points at it, and the scripted player uses it. */
-import { within } from './lattice';
+import { distance, within } from './lattice';
 import { landOf } from './growth';
-import { siteProblem } from './build';
+import { doorOf, fieldsFor, siteProblem } from './build';
 import { findRoad, network, occupied, type Occupied } from './route';
 import type { DaleMap } from './maps';
 import type { GameState, Kind } from './types';
@@ -71,4 +71,40 @@ export function wayToHall(s: GameState, flag: number): number[] | null {
     const r = o.road.get(n);
     return f ? reached.has(f.id) : !!r && reached.has(r.a);
   });
+}
+
+/**
+ * Whether a building set down here could be joined to the hall: the way is looked for with the building itself, its door and its fields already on the ground, since they may
+ * stand in the only gap there was.
+ */
+export function canJoin(s: GameState, kind: Kind, node: number): boolean {
+  const m = landOf(s);
+  const o = occupied(s);
+  const home = network(s).to(s.buildings[0].flag);
+  const door = doorOf(m, node);
+  const f = o.flag.get(door);
+  const over = o.road.get(door);
+  if ((f && home.has(f.id)) || (over && home.has(over.a))) return true;
+  const fields = new Set(kind === 'farm' ? fieldsFor(m, o, s, node) : []);
+  const there: Occupied = {
+    flag: { has: n => n === door || o.flag.has(n), get: n => o.flag.get(n) },
+    road: o.road,
+    building: { has: n => n === node || o.building.has(n), get: n => o.building.get(n) },
+    field: { has: n => fields.has(n) || o.field.has(n), get: n => o.field.get(n) },
+  };
+  return findRoad(m, there, door, x => { const g = o.flag.get(x); const r = o.road.get(x); return g ? home.has(g.id) : !!r && home.has(r.a); }) !== null;
+}
+/** The plot offered, if a path can be led from its door to the hall, or the next that will do; -1 where there is none. The first good ground may be ringed about with houses and ploughland. */
+export function goodPlot(s: GameState, kind: Kind, node = spotFor(s, kind, 70)): number {
+  if (node < 0 || canJoin(s, kind, node)) return node;
+  const m = landOf(s);
+  const o = occupied(s);
+  const tried = [node];
+  for (const n of within(m, m.hall, 70)) {
+    if (tried.length > 14) break;
+    if (tried.some(t => distance(m, t, n) < 5) || siteProblem(m, o, s, kind, n) !== null) continue;
+    if (canJoin(s, kind, n)) return n;
+    tried.push(n);
+  }
+  return -1;
 }

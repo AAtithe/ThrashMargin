@@ -401,6 +401,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-lines [data-tone="bad"] { color: var(--bad-ink); }
 .bb-lines [data-tone="good"] { color: var(--good-ink); }
 .bb-aim { display: flex; justify-content: space-between; gap: 10px; }
+.bb-first { display: block; margin-top: 2px; color: var(--ink-soft); }
 .bb-aim b { white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
 .bb-goods { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; padding: 0; list-style: none; }
 .bb-goods li { display: flex; align-items: center; gap: 5px; }

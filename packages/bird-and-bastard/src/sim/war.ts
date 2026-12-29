@@ -12,7 +12,7 @@ import { inStore } from './logistics';
 import { pay } from './manor';
 import { money } from './money';
 import { The, the } from './realm';
-import { yearOf } from './rules';
+import { an, yearOf } from './rules';
 import { tell } from './tick';
 import { bowmen, callUp, callable, canCall, sendHome, sheltered, shutUp, towers, wouldDraw } from './warmen';
 import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './warfare';
@@ -68,7 +68,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       if (a.men === now) return now ? `You keep ${now} already.` : 'You keep none.';
       if (engaged(s)) return 'They are fighting.';
       const most = keepMost(s);
-      if (a.men > most) return `A ${tierName(s.tier).toLowerCase()} can find beds for ${most} and no more.`;
+      if (a.men > most) return `${an(tierName(s.tier).toLowerCase()).replace(/^a/, 'A')} can find beds for ${most} and no more.`;
       const fee = (a.men - now) * INDENTURE;
       return fee > s.silver ? `They want ${money(INDENTURE)} each to seal, ${money(fee)} in all, and the strongbox holds ${money(s.silver)}.` : null;
     }

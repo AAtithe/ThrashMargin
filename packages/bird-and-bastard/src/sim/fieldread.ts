@@ -99,7 +99,7 @@ export function outcome(f: Field): Outcome {
   const why: string[] = [];
   const side = f.parties[0].side;
   const tell = (k: string, text: (n: number) => string) => { const n = mark(f, k); if (n) why.push(text(n)); };
-  if (f.id !== 'bosworth' && f.won !== null) why.push(mark(f, 'dusk') && f.won === side ? 'The light went, and there were more of yours left than of theirs.' : f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? 'None of yours was left standing.' : 'It was not won in time.');
+  if (f.id !== 'bosworth' && f.won !== null) why.push(mark(f, 'dusk') && f.won === side ? 'The light went, and there were more of yours left than of theirs.' : f.won === side ? 'Theirs broke before yours did.' : f.won === -1 ? 'Neither side could make an end of it.' : companies.every(c => !c.stood) ? companies.some(c => c.home > 0) ? 'Every company of yours had broken before the end.' : 'None of yours was left standing.' : 'It was not won in time.');
   if (mark(f, 'left')) why.push('You took your men home before it was decided.');
   if (f.id === 'bosworth' && f.won !== null) {
     why.push(f.won === 0 ? (mark(f, 'joined') ? 'The king rode at Henry, and Sir William Stanley came in against him.' : 'The king rode at Henry, and did not reach him or did not beat him.') : 'Henry Tudor’s cause was lost with the men about him.');

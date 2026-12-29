@@ -16,7 +16,7 @@ import {
   COUNSEL_COST, FEAST, HOUSES, LEASE_YEARS, SUIT_COST, SUIT_TERMS, WALL_STONE, askingPrice, borders, dowryOf, giftBuys, giftWorth, houseName, leaseRent, oddsOf, priceOf, standing, suitCost, unwilling, wallFee,
 } from '../sim/realm';
 import { foodInStore } from '../sim/tick';
-import { someOf, yearOf } from '../sim/rules';
+import { an, someOf, yearOf } from '../sim/rules';
 import type { GameAction, GameState, Good, House } from '../sim/types';
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -110,7 +110,7 @@ function HouseCard({ state: s, act, i, h, look, see, plan }: Props & { i: number
       <h3 id={`house-${i}`}>{who.name} <span className="bb-soft">of {who.seat}</span></h3>
       <p className="bb-soft">{who.says}</p>
       <div className="bb-meter" role="img" aria-label={`Favour ${h.favour} of 100`}><i style={{ width: `${h.favour}%` }} /></div>
-      <p>Favour {h.favour}. A {tierName(d.tier).toLowerCase()} of {many(homesIn(d), 'household')} on {many(d.holds!.length, 'manor')}.{hungry ? ' Its people are short of food, and a gift of it would count double.' : ''}{h.wed ? ` Your kin by marriage since ${yearOf(h.wed)}.` : ''}</p>
+      <p>Favour {h.favour}. {an(tierName(d.tier).toLowerCase()).replace(/^a/, 'A')} of {many(homesIn(d), 'household')} on {many(d.holds!.length, 'manor')}.{hungry ? ' Its people are short of food, and a gift of it would count double.' : ''}{h.wed ? ` Your kin by marriage since ${yearOf(h.wed)}.` : ''}</p>
       {h.deeds.length > 0 && <ul className="bb-lines">{h.deeds.slice(-4).reverse().map((x, k) => <li key={k} className="bb-aim"><span>{x.text}, {x.year}</span><b data-tone={x.by < 0 ? 'bad' : 'good'}>{x.by > 0 ? `+${x.by}` : `−${-x.by}`}</b></li>)}</ul>}
       {s.war && <FeudCard state={s} act={act} i={i} look={see} plan={plan} />}
       <div className="bb-row">

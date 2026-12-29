@@ -13,7 +13,7 @@ import { closed, refusal, toolsFor, trackCost } from '../sim/orders';
 import { levelCap, needsFor, raiseCost, tierName } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck, type Why } from '../sim/why';
-import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, someOf, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
+import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, an, GOOD_NAME, someOf, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
@@ -105,7 +105,7 @@ function Remedy({ state: s, b, choose, begin }: Props & { b: Building }) {
   const maker = s.buildings.find(x => RULES[x.kind].gives === g) ?? s.buildings.find(x => makes(x.kind, g));
   if (maker) return <Button onClick={() => choose({ type: 'building', id: maker.id }, true)}>Go to the {RULES[maker.kind].name.toLowerCase()}</Button>;
   const kind = BUILDABLE.find(k => RULES[k].gives === g && closed(s, k) === null);
-  return kind ? <Button tone="primary" onClick={() => begin(kind)}>Build a {RULES[kind].name.toLowerCase()}</Button> : null;
+  return kind ? <Button tone="primary" onClick={() => begin(kind)}>Build {an(RULES[kind].name.toLowerCase())}</Button> : null;
 }
 
 function BuildingPanel(props: Props & { b: Building }) {
@@ -223,7 +223,7 @@ export function SidePanel(props: Props) {
             {s.setup.growth && !r.track && s.tier >= TRACK_TIER && <Button disabled={track !== null} disabledReason={track ?? ''} onClick={() => act({ type: 'TRACK', road: r.id })} data-testid="track">Lay it with stone, {many(trackCost(r), 'load')}</Button>}
             <Button tone="danger" onClick={() => act({ type: 'REMOVE_ROAD', road: r.id })}>Take it up</Button>
           </div>
-          <p className="bb-soft">More flags mean more carriers, each with a shorter walk. They also take more hands from the fields.{s.setup.growth && !r.track ? ` Stone makes a path much quicker to walk${s.tier < TRACK_TIER ? `, once the dale is a ${tierName(TRACK_TIER).toLowerCase()}` : ''}.` : ''}</p>
+          <p className="bb-soft">More flags mean more carriers, each with a shorter walk. They also take more hands from the fields.{s.setup.growth && !r.track ? ` Stone makes a path much quicker to walk${s.tier < TRACK_TIER ? `, once the dale is ${an(tierName(TRACK_TIER).toLowerCase())}` : ''}.` : ''}</p>
         </>
       );
     }
@@ -272,7 +272,7 @@ export function SidePanel(props: Props) {
       )}
       {s.setup.growth && (
         <>
-          <h3 className="bb-rule" data-testid="tier">{s.tier === TIERS.length - 1 ? 'An honour' : `${/^[AEIOU]/.test(tierName(s.tier)) ? 'An' : 'A'} ${tierName(s.tier).toLowerCase()}, and to be ${/^[AEIOU]|^Honour/.test(tierName(s.tier + 1)) ? 'an' : 'a'} ${tierName(s.tier + 1).toLowerCase()}`}</h3>
+          <h3 className="bb-rule" data-testid="tier">{s.tier === TIERS.length - 1 ? 'An honour' : `${an(tierName(s.tier).toLowerCase()).replace(/^a/, 'A')}, and to be ${an(tierName(s.tier + 1).toLowerCase())}`}</h3>
           {s.tier === TIERS.length - 1 ? <p>There is no greater dale in Cumberland. {s.ponies ? `${many(s.ponies, 'pony', 'ponies')} on its tracks.` : ''}</p> : (
             <ul className="bb-lines">
               {needsFor(s, s.tier + 1).map(n => <li key={n.text} className="bb-aim"><span>{n.text}</span><b data-tone={n.now >= n.need ? 'good' : undefined}>{n.now >= n.need ? 'Done' : n.need === 1 ? 'Not yet' : `${n.now} of ${n.need}`}</b></li>)}
@@ -331,7 +331,7 @@ export function BuildList({ state: s, group, pick }: { state: GameState; group: 
           );
         })}
       </ul>
-      {later.length > 0 && <p className="bb-soft">Once the dale is a {tierName(s.tier + 1).toLowerCase()}: {later.map(k => RULES[k].name.toLowerCase()).join(', ')}.</p>}
+      {later.length > 0 && <p className="bb-soft">Once the dale is {an(tierName(s.tier + 1).toLowerCase())}: {later.map(k => RULES[k].name.toLowerCase()).join(', ')}.</p>}
     </>
   );
 }

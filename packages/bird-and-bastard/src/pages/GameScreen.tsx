@@ -39,10 +39,10 @@ import { landOf } from '../sim/growth';
 import { siteProblem } from '../sim/build';
 import { findRoad, network, occupied } from '../sim/route';
 import { refusal } from '../sim/orders';
-import { spotFor, wayToHall } from '../sim/suggest';
+import { goodPlot, spotFor, wayToHall } from '../sim/suggest';
 import { busyHands, totalHands } from '../sim/logistics';
 import { households } from '../sim/tick';
-import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, plagueOf, TICKS_PER_SECOND } from '../sim/rules';
+import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, an, plagueOf, TICKS_PER_SECOND } from '../sim/rules';
 import { processAction } from '../sim/orders';
 import type { GameAction, GameState, Kind } from '../sim/types';
 
@@ -363,9 +363,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
   const begin = (k: Kind, node?: number) => {
-    const at = node ?? spotFor(state, k, 70);
+    const at = node ?? goodPlot(state, k);
     setBest(at < 0 ? null : at);
-    if (at < 0) { say(`There is nowhere for ${/^[AEIOU]/.test(RULES[k].name) ? 'an' : 'a'} ${RULES[k].name.toLowerCase()} on your land. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
+    if (at < 0) { say(`There is nowhere on your land for ${an(RULES[k].name.toLowerCase())} that a path could reach. ${NEEDS[RULES[k].near?.what ?? ''] ?? 'Clear some level ground, or gain more.'}`); return; }
     setPanel(null); setSheet(false); setFrom(null); setPicked(null); setPlacing(k); say('');
     // The keyboard goes to the map with it, and its mark to the plot. On a phone the sheet is gone by the next frame, and the words at the head of the map must not lie over the plot.
     const keyed = document.activeElement?.matches(':focus-visible');

@@ -14,7 +14,7 @@ import { money } from './money';
 import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
-  ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, someOf, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
+  ACT_TICKS, an, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, someOf, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
   INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, QUERN, RULES, SEASON, SHUT_SAVES, TREE_GROWS,
   YEAR, plagueOf, seasonOf,
 } from './rules';
@@ -648,7 +648,7 @@ export function run(before: GameState, ticks: number): GameState {
       if (!s.seat || s.setup.size !== 'lakes') lookRound(s, net);
       if (s.setup.growth) {
         placePonies(s, net);
-        while (reachedNext(s)) { s.tier++; tell(s, `The dale is a ${TIERS[s.tier].toLowerCase()} now. There is more that can be built, and higher that it can be raised.`, 'good'); }
+        while (reachedNext(s)) { s.tier++; tell(s, `The dale is ${an(TIERS[s.tier].toLowerCase())} now. There is more that can be built, and higher that it can be raised.`, 'good'); }
       }
     }
     if (s.tick % SEASON === PACKMEN_AT) packmen(s);

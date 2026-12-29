@@ -6,7 +6,7 @@
 import { homesIn } from './growth';
 import { FREEHOLD, manorsOf, tidal, type Manor } from './land';
 import { inStore } from './logistics';
-import { billsAhead, meanHeart, pay, priceOf as goodPrice } from './manor';
+import { billsAhead, meanHeart, pay, priceOf as goodPrice, spentAhead } from './manor';
 import { money } from './money';
 import { comeHome } from './company';
 import { copyEnding, onTheRoad, year1485 } from './bosworth';
@@ -238,7 +238,7 @@ function courting(s: GameState, aim: string): ReturnType<typeof wayTo> {
   const best = aim === 'two' ? all.filter(x => x.house === -2 || x.house === -3) : all.sort((p, q) => q.favour - p.favour || q.house - p.house).slice(0, aim === 'lord' ? 1 : 2);
   const to = best.filter(x => x.favour < want && (x.house !== -1 || last || x.favour < 70)).sort((p, q) => p.favour - q.favour || q.house - p.house)[0];
   if (!to) return null;
-  const most = Math.min(5, to.house === -1 && !last ? 70 - to.favour : 5, want - to.favour, Math.floor((s.silver - billsAhead(s)) / A_POINT));
+  const most = Math.min(5, to.house === -1 && !last ? 70 - to.favour : 5, want - to.favour, Math.floor((s.silver - billsAhead(s) - spentAhead(s)) / A_POINT));
   if (most < 1) return null;
   const n = most * A_POINT;
   return { order: { type: 'GIFT', house: to.house, good: null, n }, label: `Send ${money(n)} to ${to.name.replace(/^The /, 'the ')}`, cost: `${money(n)}, of the ${money(s.silver)} in the strongbox. He thinks ${to.favour} of you, and it is worth ${most} more.` };

@@ -10,6 +10,8 @@ export const YEAR = 2400;
 export const FIRST_YEAR = 1345;
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
 export const seasonOf = (tick: number) => Math.floor(tick / SEASON) % 4;
+/** A word with the article it takes: an honour, a hamlet, and archery butts with none. */
+export const an = (w: string): string => (/butts$/i.test(w) ? w : `${/^(?:[aeiou]|hono)/i.test(w) ? 'an' : 'a'} ${w}`);
 export const yearOf = (tick: number) => FIRST_YEAR + Math.floor(tick / YEAR);
 
 export const GOODS: readonly Good[] = ['timber', 'boards', 'stone', 'oats', 'meal', 'bread', 'fish', 'peat',

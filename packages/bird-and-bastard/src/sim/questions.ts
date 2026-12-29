@@ -193,7 +193,7 @@ export const QUESTIONS: readonly Put[] = [
   },
   {
     id: 'dues', chapter: 4, at: on(1417, 0), when: s => alive(s, 1) && (havens(s) > 0 || s.buildings.some(b => b.kind === 'quay' && b.up)), title: plain('Whose water is it'),
-    text: s => `Your goods go out by boat now, and there is one good channel in, which runs under Muncaster. ${s.holds!.some(id => manorsOf(s).manors[id].name === 'Ravenglass') ? 'You may have bought the town, says Pennington’s steward, but nobody has bought the water.' : 'Pennington has had the watching of it longer than your family has had anything.'} He asks what is to be paid.`,
+    text: s => `${s.buildings.some(b => b.kind === 'quay' && b.up) ? 'Your goods go out by boat now' : 'Boats come in to your haven now'}, and there is one good channel, which runs under Muncaster. ${s.holds!.some(id => manorsOf(s).manors[id].name === 'Ravenglass') ? 'You may have bought the town, says Pennington’s steward, but nobody has bought the water.' : 'Pennington has had the watching of it longer than your family has had anything.'} He asks what is to be paid.`,
     choices: () => [
       { id: 'share', label: 'Share the dues', does: `${money(DUES)} to Muncaster each Michaelmas until 1423. Pennington thinks 15 better of you.`, act: d => { mark(d, 'dues', 1); deed(d, 1, 15, 'You agreed to share the dues of the haven'); tell(d, 'The dues of the haven are shared with Muncaster.', 'good'); } },
       { id: 'once', label: 'Pay once, and be done', does: `${money(DUES * 5)} now, and nothing after. Pennington thinks 5 better of you.`, cost: DUES * 5, act: d => { pay(d, 'land', DUES * 5); takePayment(d, 1, DUES * 5); deed(d, 1, 5, 'You bought yourself out of the haven’s dues'); tell(d, 'The haven is free to you.', 'good'); } },

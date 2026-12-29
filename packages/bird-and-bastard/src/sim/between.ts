@@ -668,7 +668,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
       const land = { homes: 'land that changed hands', buildings: 'land that changed hands', food: 'land that changed hands', arms: 'land that changed hands' };
       during('land that changed hands', () => wallsClose(s));
       during('suits settled', law, land);
-      during('taxes paid, a church kept, and the years’ dealings', () => michaelmas(s), { ...land, manors: 'land that changed hands' });
+      during(s.buildings.some(b => b.kind === 'chapel' && b.up && b.level > 1) ? 'taxes paid, a church kept, and the years’ dealings' : 'taxes paid, and the years’ dealings', () => michaelmas(s), { ...land, manors: 'land that changed hands' });
       if (s.war) during('Percy’s judgement', () => peace(s), { ...land, manors: 'Percy’s judgement' });
     }
     if (s.family) during('the family', () => familyYear(s));

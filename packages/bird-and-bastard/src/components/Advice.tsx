@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../lib/Kit';
 import { BuildingIcon } from './icons';
-import { done, keepTo, notNow, nothingKept, wayOn, type Advice as Said, type Kept } from '../sim/advice';
+import { done, given, keepTo, notNow, nothingKept, wayOn, type Advice as Said, type Kept } from '../sim/advice';
 import { TICKS_PER_SECOND } from '../sim/rules';
 import type { GameAction, GameState, Kind } from '../sim/types';
 import type { Picked } from '../game/scene';
@@ -36,9 +36,8 @@ export function adviceFor(s: GameState): Told {
   if (had?.look === look) return had;
   // The same dale opened again from an older save starts afresh.
   const old = had && had.since && had.since.tick > s.tick ? undefined : had;
-  // What has been done is not said a moment longer: a second mill could be built where the first was asked for, and so it would linger.
-  const did = !!old?.kept.now && !!old.since && done(old.since, s, old.kept.now) !== null;
-  const kept = keepTo(s, did ? { ...old!.kept, now: null } : old?.kept ?? nothingKept());
+  // What has been done is not said a moment longer: a second mill could be built where the first was asked for, and a gift given twice, and so either would linger.
+  const kept = keepTo(s, old ? (old.since ? given(old.since, s, old.kept) : old.kept) : nothingKept());
   const now = settled(old, kept, s);
   told.set(s.id, { ...now, look });
   return told.get(s.id)!;
@@ -50,7 +49,7 @@ function settled(old: Told | undefined, kept: Kept, s: GameState): Told {
   return { look: '', kept, since: same ? old!.since : s, done: word ?? (old && s.tick - old.at < 8 * TICKS_PER_SECOND ? old.done : null), at: word ? s.tick : old?.at ?? 0 };
 }
 
-const HEAD: Record<Said['grade'], string> = { danger: 'Before anything else', held: 'Put this right first', aim: 'Nothing is badly held up. Next' };
+const HEAD: Record<Said['grade'], string> = { danger: 'Before anything else', held: 'Put this right first', aim: 'This is the time for it' };
 
 export function Advice({ state: s, act, choose, lead, begin, aside, second }: AdviceProps) {
   const [, again] = useState(0);
@@ -89,7 +88,7 @@ export function Advice({ state: s, act, choose, lead, begin, aside, second }: Ad
   return (
     <section className="bb-advice" data-grade={x.grade} data-testid="advice" data-advice={x.id} aria-label="Advice" {...(aside ? { inert: '' } : {})}>
       {said}
-      <p className="bb-advice-head">{second ? 'Meanwhile, besides the siege' : HEAD[x.grade]}</p>
+      <p className="bb-advice-head">{second ? 'Meanwhile, besides the siege' : x.calm ? 'Nothing is held up. Next' : HEAD[x.grade]}</p>
       <div className="bb-advice-what">
         {x.action.do === 'build' && <span className="bb-thumb"><BuildingIcon kind={x.action.kind} width={58} /></span>}
         <h3>{x.title}</h3>

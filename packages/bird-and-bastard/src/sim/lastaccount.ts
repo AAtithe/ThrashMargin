@@ -8,7 +8,7 @@ import { CHAPTERS, closesAt } from './chapters';
 import { ageOf, traitOf } from './family';
 import { inStore } from './logistics';
 import { manorsOf } from './land';
-import { PRESETS, RULES } from './rules';
+import { PRESETS, RULES, an } from './rules';
 import { settleDale } from './state';
 import type { Building, GameState, Own } from './types';
 
@@ -73,7 +73,7 @@ export function lastAccount(s: GameState): LastAccount | null {
   const e = g.ending;
   return {
     title: 'The last account',
-    text: `${closesAt(CHAPTERS[7])}. There were ${homesIn(was)} households at Austhwaite when it was yours to feed, and a ${tierName(0).toLowerCase()} was what anybody would have called it. There are ${homesIn(s)} now, and it is ${/^H/.test(tierName(s.tier)) && s.tier > 0 ? 'an' : 'a'} ${tierName(s.tier).toLowerCase()}. ${kingName(e.king)} has the crown. ${AFTER[e.key]}`,
+    text: `${closesAt(CHAPTERS[7])}. There were ${homesIn(was)} households at Austhwaite when it was yours to feed, and ${an(tierName(0).toLowerCase())} was what anybody would have called it. There are ${homesIn(s)} now, and it is ${/^H/.test(tierName(s.tier)) && s.tier > 0 ? 'an' : 'a'} ${tierName(s.tier).toLowerCase()}. ${kingName(e.king)} has the crown. ${AFTER[e.key]}`,
     lines: LINES.map(l => ({ name: l.name, then: l.at(was), now: l.at(s), ...(l.pence ? { pence: true } : {}), why: l.why(s) })),
     heads: (f?.heads ?? []).map(h => {
       const p = f!.people.find(x => x.id === h.id)!;
