@@ -10,6 +10,7 @@ import { SAVE_MESSAGES } from '../lib/saveQueue';
 import { INDEX_KEY, newId, readIndex, stateKey, type SaveMeta } from './dalelist';
 import { HOUSE_LOST, houseFor, rowFor, seedOf } from './eveHouse';
 import { mend } from './fetched';
+import { letGo } from './unsaved';
 import type { Setup } from '../sim/types';
 
 export const SESSION_EXPIRED =
@@ -20,7 +21,7 @@ export interface Dales {
   saves: SaveMeta[];
   savesLoaded: boolean;
   /** The list would not come: whoever has dales is not to be told that he has none. And how to ask for it again. */
-  lost: boolean;
+  lost: false | 'line' | 'access';
   again: () => void;
   error: string | null;
   createGame: (name: string, setup: Setup, seed?: string, /** Bosworth by itself: the house of 1484, and not a dale of 1345. */ eve?: boolean) => Promise<string | null>;
@@ -33,7 +34,7 @@ const RULES_LOST = 'The game could not be fetched, so nothing was begun. Check y
 function useAccount(on: boolean): Dales {
   const [saves, setSaves] = useState<SaveMeta[]>([]);
   const [savesLoaded, setSavesLoaded] = useState(false);
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useState<false | 'line' | 'access'>(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSaves = useCallback(async () => {
@@ -43,12 +44,12 @@ function useAccount(on: boolean): Dales {
         setError(SESSION_EXPIRED);
         return;
       }
-      if (!res.ok) { setLost(true); return; }
+      if (!res.ok) { setLost(res.status === 403 ? 'access' : 'line'); return; }
       const data = await res.json();
       setSaves(data.saves ?? []);
       setLost(false);
     } catch {
-      setLost(true);
+      setLost('line');
     } finally {
       setSavesLoaded(true);
     }
@@ -102,6 +103,7 @@ function useAccount(on: boolean): Dales {
       const res = await fetch(`${ENDPOINT}?id=${encodeURIComponent(gameId)}`, { method: 'DELETE', headers: authHeaders() });
       if (!res.ok) throw new Error();
       setSaves(prev => prev.filter(s => s.id !== gameId));
+      letGo(gameId);
       setError(null);
     } catch {
       setError('That dale could not be deleted just now. Check your connection, and try again.');

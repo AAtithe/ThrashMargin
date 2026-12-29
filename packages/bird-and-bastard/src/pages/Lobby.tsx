@@ -175,7 +175,7 @@ export default function Lobby() {
             <h2 id="your-dales">Your dales</h2>
             {!savesLoaded ? <LoadingRows /> : lost && saves.length === 0 ? (
               <div role="alert" data-testid="list-lost">
-                <p>Your dales could not be fetched just now. They are safe on your account. Check your connection, and try again.</p>
+                <p>{lost === 'access' ? 'This game is turned off for your account, so your dales cannot be opened. They are kept. Ask whoever looks after your account to turn it on.' : 'Your dales could not be fetched just now. They are safe on your account. Check your connection, and try again.'}</p>
                 <Button onClick={again}>Try again</Button>
               </div>
             ) : saves.length === 0 ? (

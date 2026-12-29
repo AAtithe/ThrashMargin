@@ -32,6 +32,32 @@ let serverVersion = 0; let concurrent = 0; let maxConcurrent = 0; const sent: nu
   ok(sent.length === before, 'after a conflict this tab stops saving');
   s.reset('g1', serverVersion); s.save('g1', { n: 53 }); await new Promise(r => setTimeout(r, 60));
   ok(outcomes[outcomes.length - 1] === 'saved', 'after reloading (reset) it saves again');
+  // The options, which a game asks for and the others never see.
+  {
+    const got: string[] = []; const left: number[] = []; let lose = true; let row = { version: 0, n: 0 };
+    const real = globalThis.fetch;
+    (globalThis as any).fetch = async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      if (b.state.n === 9) return new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
+      if (b.version !== row.version) return { ok: false, status: 409, json: async () => ({}) };
+      row = { version: row.version + 1, n: b.state.n };
+      if (lose) { lose = false; throw new Error('the reply is lost'); }
+      return { ok: true, status: 200, json: async () => ({ version: row.version }) };
+    };
+    const t = createSaver('/api/x', () => ({}), (o, _id, status) => got.push(`${o}${status ?? ''}`), {
+      limitMs: 60, slowMs: 20, onSlow: () => got.push('slow'), onSend: (_id, st: any) => left.push(st.n),
+      settle: async (_id, st: any) => (left.includes(row.n) ? { version: row.version, stored: row.n === st.n } : null),
+    });
+    const rest = () => new Promise(r => setTimeout(r, 120));
+    t.reset('g', 0); t.save('g', { n: 1 }); await rest();
+    t.save('g', { n: 2 }); await rest();
+    ok(got.join() === 'failed,saved200' && row.n === 2 && row.version === 2, `options: a save whose reply was lost is not a conflict (${got.join()})`);
+    got.length = 0; t.save('g', { n: 9 }); await new Promise(r => setTimeout(r, 30)); t.save('g', { n: 10 }); await rest();
+    ok(got.join() === 'slow,failed,saved200' && row.n === 10, `options: a save that hangs is told of, given up, and the next goes (${got.join()})`);
+    got.length = 0; row = { version: 9, n: 777 }; t.save('g', { n: 11 }); await rest();
+    ok(got.join() === 'conflict409' && row.n === 777, 'options: a save by somebody else is still a conflict, and is not written over');
+    (globalThis as any).fetch = real;
+  }
   // Reading replies (shared/portal/client/apiReply.ts): a platform error page is a server failure,
   // not something to throw on and report as a network error.
   const reply = (status: number, body: string) => new Response(body, { status });

@@ -4,7 +4,7 @@ import { processAction } from '../sim/orders';
 import { stateKey } from './dalelist';
 import { writeSave } from './store';
 import { unmarked } from './chapterNote';
-import { hasFallen } from './unsaved';
+import { hasFallen, onFall } from './unsaved';
 import type { GameAction, GameState } from '../sim/types';
 
 /** Said of a save that is there and cannot be played: spoilt, or made by a build whose ground is not this one's. Nothing is written over it. */
@@ -12,7 +12,9 @@ export const SPOILT = 'This dale’s save is damaged, or was made by a version o
 /** A stored state read and checked, or null. A reader that falls over on it means the same as one that will not have it. */
 export function readSave(raw: unknown): GameState | null {
   try {
-    const s = migrateState(raw);
+    // The stamp is the save's and not the dale's (hooks/keeper.ts).
+    const { stamp: _, ...bare } = (raw ?? {}) as { stamp?: string };
+    const s = migrateState(raw && typeof raw === 'object' ? bare : raw);
     return isCurrentShape(s) ? unmarked(s) : null;
   } catch {
     return null;
@@ -56,6 +58,11 @@ export function useGameLocal() {
       flush();
     };
   }, [flush]);
+
+  // Written before it was drawn, an order that breaks the screen is taken back with it.
+  const drawn = useRef<GameState | null>(null);
+  useEffect(() => { drawn.current = state; }, [state]);
+  useEffect(() => onFall(() => { if (drawn.current) writeSave(drawn.current); }), []);
 
   const loadGame = useCallback((id: string) => {
     let raw: unknown = null;

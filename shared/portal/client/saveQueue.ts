@@ -34,10 +34,28 @@ export interface Saver {
   save(gameId: string, state: unknown): void;
 }
 
+/** What a game may ask of the queue besides. Left out, all of it is off, and the queue does what it always did. */
+export interface SaverOptions {
+  /** Milliseconds a save may take before it is given up as failed, so that one that hangs does not hold up every later one. */
+  limitMs?: number;
+  /** Told of a save that has been on its way for `slowMs` and has not come back. */
+  slowMs?: number;
+  onSlow?: (gameId: string) => void;
+  /** Told of each state as it really leaves. */
+  onSend?: (gameId: string, state: unknown) => void;
+  /**
+   * Asked before a 409 is believed. The save before may have been stored and only its reply lost, and then the newer save on the server is this
+   * page's own. Answer with the version the server has, and whether that is the very state just refused; 'unknown' where it could not be found out,
+   * which is a failed save; null where it is somebody else's, which is the conflict it looked like.
+   */
+  settle?: (gameId: string, state: unknown) => Promise<{ version: number; stored: boolean } | 'unknown' | null>;
+}
+
 export function createSaver(
   endpoint: string,
   headers: () => HeadersInit,
-  onResult: (outcome: SaveOutcome, gameId: string) => void,
+  onResult: (outcome: SaveOutcome, gameId: string, status?: number) => void,
+  options: SaverOptions = {},
 ): Saver {
   let currentId: string | null = null;
   let version: number | undefined;
@@ -51,17 +69,38 @@ export function createSaver(
     pending = null;
     inFlight = true;
     let outcome: SaveOutcome = 'failed';
+    let status: number | undefined;
+    let again = false;
+    const stop = options.limitMs ? new AbortController() : null;
+    const late = stop && setTimeout(() => stop.abort(), options.limitMs);
+    const slow = options.slowMs && options.onSlow ? setTimeout(() => options.onSlow!(job.id), options.slowMs) : null;
+    options.onSend?.(job.id, job.state);
     try {
       const res = await fetch(`${endpoint}?id=${encodeURIComponent(job.id)}`, {
         method: 'PUT',
         headers: headers(),
         body: JSON.stringify({ state: job.state, version }),
+        ...(stop ? { signal: stop.signal } : {}),
       });
+      status = res.status;
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         if (job.id === currentId && typeof data.version === 'number') version = data.version;
         outcome = 'saved';
-      } else if (res.status === 409) outcome = 'conflict';
+      } else if (res.status === 409) {
+        outcome = 'conflict';
+        const own = options.settle ? await options.settle(job.id, job.state) : null;
+        if (own === 'unknown') outcome = 'failed';
+        else if (own && own.version !== version && job.id === currentId) {
+          version = own.version;
+          if (own.stored) outcome = 'saved';
+          else {
+            // It goes again over this page's own save, or whatever has been given since goes in its place.
+            pending ??= job;
+            again = true;
+          }
+        }
+      }
       else if (res.status === 404) outcome = 'missing';
       else if (res.status === 401) outcome = 'expired';
       else if (res.status === 413) outcome = 'full';
@@ -69,12 +108,15 @@ export function createSaver(
       outcome = 'failed';
     } finally {
       inFlight = false;
+      if (late) clearTimeout(late);
+      if (slow) clearTimeout(slow);
     }
+    if (again) { void pump(); return; }
     if (outcome === 'conflict' || outcome === 'missing') {
       halted = true;
       pending = null;
     }
-    onResult(outcome, job.id);
+    onResult(outcome, job.id, status);
     void pump();
   }
 

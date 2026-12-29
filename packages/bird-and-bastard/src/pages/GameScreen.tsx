@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { SAVE_TROUBLE } from '../hooks/useGameCloud';
+import { SAVE_TROUBLE } from '../hooks/keeper';
 import { useDale, useNavigate, wanted } from '../hooks/route';
 import { SESSION_EXPIRED } from '../hooks/useDales';
 import { SPOILT } from '../hooks/useGameLocal';
