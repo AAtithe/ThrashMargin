@@ -1361,3 +1361,10 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 }
 .bb-paper .bb-muster-goes { margin: 8px 0 2px; line-height: 1.34; }
 .bb-paper .bb-muster-short { margin: 0 0 7px; line-height: 1.25; }
+/* Four columns and a phone: they fit in whatever letters the page has had to make do with. */
+@media (max-width: 520px) {
+  .bb-paper .bb-closing-chapters { table-layout: fixed; }
+  .bb-paper .bb-closing-chapters td, .bb-paper .bb-closing-chapters th { padding-left: 4px; font-size: 0.95rem; overflow-wrap: anywhere; }
+  .bb-paper .bb-closing-chapters thead th { font-size: 0.88rem; white-space: normal; }
+  .bb-paper .bb-closing-chapters tr > :first-child { width: 31%; }
+}

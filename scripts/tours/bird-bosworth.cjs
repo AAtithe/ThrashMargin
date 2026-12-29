@@ -220,11 +220,23 @@ async function runOne(browser, run) {
     // How much of the window is left for the field when there is somebody to give orders to.
     if (run.vp === 'phone') { const left = await page.evaluate(() => (document.querySelector('.bb-field-foot').getBoundingClientRect().top - document.querySelector('.bb-field-news').getBoundingClientRect().bottom) / innerHeight); if (left < 0.55) await fail(`only ${Math.round(left * 100)} in 100 of the window is the field`); }
     // Dragged away, there is a mark at the edge that leads back; and the small chart leads anywhere.
+    // It is waited for as a player waits: until the view stands still and the mark is there, however slow the machine.
+    const settled = () => page.waitForFunction(() => {
+      const now = window.__field.at(0, 0).map(Math.round).join();
+      const was = window.__settled;
+      window.__settled = now;
+      return was === now;
+    }, null, { polling: 300, timeout: 15000 });
     await page.locator(T('field-radar')).click({ position: { x: 6, y: 6 } });
-    await wait(700);
-    const lost = page.locator(T('field-pointer')).first();
-    if (!(await lost.waitFor({ timeout: 2000 }).then(() => true, () => false))) await fail('nothing at the edge says where his men are');
-    else { await shot('edge', T('field')); await lost.click(); await wait(800); const n = await page.locator(`${T('field-pointer')}:not([data-fight])`).count(); if (n) await fail('the mark at the edge does not lead to them'); }
+    await settled();
+    const lost = page.locator(`${T('field-pointer')}:not([data-fight])`).first();
+    if (!(await lost.waitFor({ timeout: 10000 }).then(() => true, () => false))) await fail('nothing at the edge says where his men are');
+    else {
+      await shot('edge', T('field'));
+      await lost.click();
+      await settled();
+      if (!(await page.waitForFunction(q => !document.querySelector(q), `${T('field-pointer')}:not([data-fight])`, { timeout: 10000 }).then(() => true, () => false))) await fail('the mark at the edge does not lead to them');
+    }
     await page.keyboard.press('Escape');
     // Several at once, by the button and by the key.
     await press('field-all');
