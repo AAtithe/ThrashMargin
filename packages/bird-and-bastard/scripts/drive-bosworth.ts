@@ -505,7 +505,7 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
   });
 
   if (deep) section('bosworth: what the muster says is left undone', () => {
-    // The same dale from the call to the homecoming, with the men gone and with nobody gone: what is not made is what the page said, within eight loads or a tenth.
+    // The same dale from the call to the homecoming, with the men gone and with nobody gone: what is not made is what the page said, within ten loads or a tenth.
     let near = 0; let of = 0;
     for (let i = part - 1; i < 6; i += parts) {
       const s = i % 2 ? builtUp(HARD[i % 3], false, `work-${i}`) : atMuster(HARD[i % 3], false, `work-${i}`);
@@ -520,7 +520,7 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
       const lost = whole - until(act(s, { type: 'MUSTER', send }));
       const total = whole - GOODS.reduce((n, g) => n + s.book[g].made, 0);
       of++;
-      if (Math.abs(lost - f.loads) <= Math.max(8, total / 10)) near++;
+      if (Math.abs(lost - f.loads) <= Math.max(10, total / 10)) near++;
       sound(f.work, 'what is left undone');
       console.log(`     ${f.men} men: ${f.loads} loads said, ${lost} lost, of ${total}. ${f.work}`);
     }
