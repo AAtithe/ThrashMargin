@@ -73,6 +73,8 @@ function forRichard(f: Field, mine: Company[], foes: Company[]): void {
     if (c.state === 'fight') continue;
     const o = foes.filter(x => near(c, x) < 1500).sort((a, b) => (b.state === 'fight' ? 1 : 0) - (a.state === 'fight' ? 1 : 0) || near(c, a) - near(c, b))[0] ?? closest(c, foes);
     if (!o) continue;
+    // A long way with nobody near is gone at a run while they have the breath.
+    if (near(c, o) > 1300 && c.wind > 60) { tell(f, c, { do: 'go', x: o.x, y: o.y, fast: true }); continue; }
     if (shoots(c)) tell(f, c, c.state === 'loose' || !c.shafts ? { do: 'hold' } : { do: 'at', foe: o.id }); else if (o.state === 'fight') goRound(f, c, o); else tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id });
   }
 }
@@ -139,7 +141,9 @@ export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field
   }
   return f;
 }
-export { arrows, copyField, foesOf, outcome };
+/** One look of a plan's at the field. */
+export const turnOf = (plan: Exclude<PlanName, 'handed'>, f: Field, mine: Company[]): void => TURN[plan](f, mine, f.companies.filter(o => up(o) && f.parties[o.party].side === (f.parties[0].side === 1 ? 0 : 1) && (f.parties[0].side !== -1 || f.parties[o.party].key === 'watch')));
+export { arrows, copyField, foesOf, near, outcome };
 
 /** What a player has had to do: the share of his men who struck or were tried, in hundredths, and the longest run of ticks, before it was decided, with nothing of the enemy's near enough to answer and none of his own on the move; and the longest the plan went without a new order (`quiet`). */
 export function busy(id: FieldId, h: Host, plan: PlanName): { f: Field; share: number; idle: number; quiet: number } {

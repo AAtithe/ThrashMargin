@@ -169,6 +169,10 @@ export function captainsLook(f: Field): void {
 }
 /** The field handed over: what a sound captain would do on each. */
 function yours(f: Field, mine: Company[]): void {
+  // Taken home: whoever has stopped running since goes after the rest.
+  if (mark(f, 'left')) { for (const c of mine) if (c.order.do !== 'back') { giveOrder(f, { do: 'company', id: c.id, order: { do: 'back' } }); f.marks[`off${c.id}`] = 1; } return; }
+  // He says himself when they are to shoot.
+  for (const c of mine) delete c.still;
   if (f.id === 'millom') {
     const foes = foesOf(f, mine[0]);
     // Off the hill only when they are the worse for it.
@@ -282,11 +286,11 @@ const SCRIPT: Record<string, (f: Field, mine: Company[], hard: number) => void> 
   },
   oxford(f, all) {
     if (f.tick < 150) return;
-    // Yours are on his open hand. When you are the king's, Talbot is turned to meet you.
-    const talbot = f.parties[0].side === 1 && !mark(f, 'charge') ? all.filter(c => isFoot(c)).sort((a, b) => b.id - a.id)[0] : null;
-    const you = talbot && closest(talbot, f.companies.filter(c => up(c) && (c.party === 0 || f.parties[c.party].key === 'watch')));
-    if (talbot && you && all.length > 1 && talbot.state !== 'fight') bid(f, talbot, near(talbot, you) < 480 ? { do: 'charge', foe: you.id } : { do: 'at', foe: you.id });
-    const mine = talbot && you && all.length > 1 ? all.filter(c => c !== talbot) : all;
+    // Yours are on his open hand. When you are the king's, Talbot is turned to meet you, at a run while he is far off, and Savage after him if he is broken.
+    const sent = f.parties[0].side === 1 && all.length > 1 ? all.filter(isFoot).filter(c => c.arm === 'bill').sort((a, b) => Number(a.state === 'fight') - Number(b.state === 'fight') || b.id - a.id)[0] : undefined;
+    const you = sent && closest(sent, f.companies.filter(c => up(c) && (c.party === 0 || f.parties[c.party].key === 'watch')));
+    if (sent && you && sent.state !== 'fight') bid(f, sent, near(sent, you) < 480 ? { do: 'charge', foe: you.id } : near(sent, you) > 1200 && sent.wind > 50 ? { do: 'go', x: you.x, y: you.y, fast: true } : { do: 'at', foe: you.id });
+    const mine = sent && you ? all.filter(c => c !== sent) : all;
     if (!mark(f, 'vans') && f.tick < 900) {
       mine.filter(isFoot).forEach((c, i) => { const to = { x: 3350, y: [1820, 1370, 2250][i % 3] }; bid(f, c, near(c, to) > 70 ? { do: 'go', ...to } : { do: 'hold' }); });
       mine.filter(shoots).forEach(c => bid(f, c, near(c, { x: 3650, y: 1850 }) > 70 && c.state !== 'loose' ? { do: 'go', x: 3650, y: 1850 } : { do: 'hold' }));
@@ -326,10 +330,9 @@ const SCRIPT: Record<string, (f: Field, mine: Company[], hard: number) => void> 
     }
   },
   watch(f, mine, hard) {
-    // The first of them go in with you when you are the king's, and the rest keep the road for him until he rides.
+    // The first of them, if they were standing when you said it, go in with you when you are the king's, and the rest keep the road for him until he rides.
     if (f.parties[0].side === 1) {
-      const first = Math.min(...f.companies.filter(c => c.party === mine[0].party).map(c => c.id));
-      const by = mine.filter(c => mark(f, 'charge') || c.id < first + 2);
+      const by = mine.filter(c => mark(f, 'charge') || mark(f, `with${c.id}`));
       if (by.length) press(f, by, { wait: 200, keep: false, round: true });
       mine = mine.filter(c => !by.includes(c));
       if (!mine.length) return;
@@ -378,7 +381,9 @@ const SCRIPT: Record<string, (f: Field, mine: Company[], hard: number) => void> 
     const lead = f.companies.find(c => c.id === f.parties.find(p => p.key === (side ? 'henry' : 'king'))!.captain!.company)!;
     for (const c of mine) {
       if (c.state === 'fight') continue;
-      const foe = up(lead) && (mark(f, 'charge') || side) ? lead : closest(c, foesOf(f, c));
+      // His riders go for the king. His bills first see to yours, if yours have gone the other way and are near.
+      const yours = side !== f.parties[0].side && isFoot(c) ? closest(c, foesOf(f, c).filter(o => (!o.party || f.parties[o.party].key === 'watch') && near(c, o) < 1500)) : null;
+      const foe = yours ?? (up(lead) && (mark(f, 'charge') || side) ? lead : closest(c, foesOf(f, c)));
       if (!foe) continue;
       const d = near(c, foe);
       bid(f, c, d < 1000 ? { do: 'charge', foe: foe.id } : c.arm === 'horse' ? { do: 'go', x: foe.x, y: foe.y, fast: true } : { do: 'at', foe: foe.id });

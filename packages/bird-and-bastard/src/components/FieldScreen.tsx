@@ -16,7 +16,7 @@ import { SIDE_INK } from './fieldplain';
 import { many, said as listed, upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
-import { captainWill, clockOf, heartOf, heeds, inReach, outcome, whyNot } from '../sim/battle';
+import { captainWill, clockOf, heartOf, heeds, holding, inReach, outcome, watchWill, whyNot } from '../sim/battle';
 import { lostMost } from '../sim/bosworth';
 import { FIELDS } from '../sim/fields';
 import { dead } from '../sim/host';
@@ -27,7 +27,7 @@ import type { Company, CompanyOrder, Field, FieldSide, GameAction, GameState } f
 
 const FAST = 3;
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
-type Sheet = 'brief' | 'news' | 'cause' | 'counsel' | 'hand' | null;
+type Sheet = 'brief' | 'news' | 'cause' | 'counsel' | 'hand' | 'home' | null;
 
 export default function FieldScreen({ state, dispatch, leave, saveError, tools }: { state: GameState; dispatch: (a: GameAction) => void; leave: () => void; saveError: string | null; tools?: ReactNode }) {
   const f = state.field!;
@@ -118,7 +118,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     const named = (ids: number[]) => (ids.length > 2 ? `${ids.length} companies` : listed(ids.map(id => mine.find(c => c.id === id)!.name)));
     if (told.length) tell(`${named(told)}: ${what}${going ? '' : '. They start when time runs'}.${not.length ? ` Not ${named(not)}: ${no}` : ''}`); else if (no) tell(no);
   };
-  const none = () => { if (f.handed) tell('Your captain has the field.'); else tell(chosen.length ? 'They are running, and hear nothing.' : 'Choose a company of yours first.'); };
+  const none = () => { if (f.handed) tell(f.marks.left ? 'They are going home.' : 'Your captain has the field.'); else tell(chosen.length ? 'They are running, and hear nothing.' : 'Choose a company of yours first.'); };
   const each = (order: CompanyOrder, what: string) => { if (!able.length) none(); else give(able.map(c => [c.id, order]), what); };
   const against = (kind: 'at' | 'charge', foe: Company) => { if (!able.length) none(); else give(able.map(c => [c.id, { do: kind, foe: foe.id }]), kind === 'charge' ? `charge ${foe.name}` : `at ${foe.name}`); };
   /** Against whoever is chosen next; pressed again, against whoever is nearest to each. */
@@ -132,6 +132,15 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
   const reserve = () => {
     if (!held) { each({ do: 'reserve' }, 'held in reserve'); return; }
     give(able.map(c => { const e = nearestFoe(f, c); return [c.id, e ? { do: 'at', foe: e.id } : { do: 'hold' }] as [number, CompanyOrder]; }), 'sent in');
+  };
+  /** Bowmen among the chosen, and whether all of them are holding their fire. */
+  const bows = able.filter(c => holding(c) !== null);
+  const quiet = bows.length > 0 && bows.every(c => holding(c));
+  const fire = () => {
+    if (!able.length) { none(); return; }
+    let no: string | null = able.map(c => refusal(latest.current, { type: 'FIELD', order: { do: 'fire', id: c.id, hold: true } })).find(Boolean) ?? null;
+    const done = bows.filter(c => { const a: GameAction = { type: 'FIELD', order: { do: 'fire', id: c.id, hold: !quiet } }; if (holding(c) !== quiet) return false; no = refusal(latest.current, a); if (no) return false; dispatch(a); return true; });
+    if (done.length) tell(`${done.length > 2 ? `${done.length} companies` : listed(done.map(c => c.name))}: ${quiet ? 'shoot as they see fit' : 'hold their fire until they are told to loose'}.`); else if (no) tell(no);
   };
   const choose = (id: number, more: boolean) => {
     setAim(null);
@@ -177,7 +186,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       if (k === 'f') { go(true, !(run && fast)); return; }
       if (f.handed) return;
       if (/^Digit[0-9]$/.test(e.code)) { const c = mine[(Number(e.code[5]) + 9) % 10]; if (c && standing(c)) { choose(c.id, e.shiftKey || several); map.current?.look(c.x, c.y); } return; }
-      const act: Record<string, () => void> = { a: all, h: () => each({ do: 'hold' }, 'hold'), l: () => press('at'), c: () => press('charge'), b: () => each({ do: 'back' }, 'fall back'), r: reserve, e: nextFoe, escape: () => { if (aim) setAim(null); else setChosen([]); } };
+      const act: Record<string, () => void> = { a: all, h: () => each({ do: 'hold' }, 'hold'), l: () => press('at'), c: () => press('charge'), b: () => each({ do: 'back' }, 'fall back'), r: reserve, k: fire, e: nextFoe, escape: () => { if (aim) setAim(null); else setChosen([]); } };
       if (act[k]) { act[k](); e.preventDefault(); }
     };
     window.addEventListener('keydown', key);
@@ -267,16 +276,18 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
           <div className="bb-field-side bb-oak" data-testid="field-side">
             <Button size="small" onClick={() => setSheet('cause')} data-testid="field-cause">{causeWord(f)}</Button>
             <Button size="small" onClick={() => setSheet('counsel')} data-testid="field-counsel">Sir William</Button>
+            {f.parties[0].side === -1 && <Button size="small" onClick={() => setSheet('home')} data-testid="field-home">Go home</Button>}
           </div>
         )}
         <div className="bb-field-foot">
-          {f.handed ? <p className="bb-field-handed bb-oak">Your captain gives the orders now.{!won && <Button size="small" tone="primary" onClick={() => finish(latest.current, dispatch)} data-testid="field-finish">Go to the end</Button>}</p> : <>
+          {f.handed ? <p className="bb-field-handed bb-oak">{f.marks.left ? 'Yours are going home.' : 'Your captain gives the orders now.'}{!won && <Button size="small" tone="primary" onClick={() => finish(latest.current, dispatch)} data-testid="field-finish">Go to the end</Button>}</p> : <>
             {line && <p className="bb-field-hint bb-oak" data-testid="field-hint" data-bad={!told.text && why ? '' : undefined} aria-hidden="true">{line}</p>}
             {(!narrow || able.length > 0) && (
-              <div className="bb-field-orders bb-oak" role="group" aria-label="Orders to whoever is chosen" data-testid="field-orders">
+              <div className="bb-field-orders bb-oak" role="group" aria-label="Orders to whoever is chosen" data-bows={bows.length ? '' : undefined} data-testid="field-orders">
                 {!narrow && <>{wholes}<i aria-hidden="true" /></>}
                 <Button size="small" disabled={!able.length} onClick={() => each({ do: 'hold' }, 'hold')} data-testid="field-hold" title="Stand where they are (H)">Hold</Button>
                 <Button size="small" disabled={!able.length} aria-pressed={aim === 'at'} onClick={() => press('at')} data-testid="field-at" title="Archers shoot, and anybody else goes at them at a walk (L)">{able.some(c => c.arm === 'bow') ? 'Loose' : 'Go at'}</Button>
+                {bows.length > 0 && <Button size="small" aria-pressed={quiet} onClick={fire} data-testid="field-fire" title={quiet ? 'They shoot at nobody. Press, and they shoot as they see fit again (K)' : 'Shoot at nobody until they are told to loose. Left to themselves they shoot at whoever is near, or coming at them (K)'}>Hold fire</Button>}
                 <Button size="small" disabled={!able.length} aria-pressed={aim === 'charge'} onClick={() => press('charge')} data-testid="field-charge" title="At a run, at one of the enemy or to a place. It costs wind (C)">Charge</Button>
                 <Button size="small" disabled={!able.length} onClick={() => each({ do: 'back' }, 'fall back')} data-testid="field-back" title="Back toward your own edge, facing them. Told again when they can go no farther, they leave the field (B)">{narrow ? 'Back' : 'Fall back'}</Button>
                 <Button size="small" disabled={!able.length} onClick={reserve} data-testid="field-reserve" title={held ? 'Send them at the nearest of the enemy (R)' : 'Keep them out of it until you send them (R)'}>{held ? 'Commit' : 'Reserve'}</Button>
@@ -300,6 +311,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
       {sheet === 'brief' && <Brief state={state} close={() => setSheet(null)} again={f.tick > 0} />}
       {sheet === 'news' && <Ask title="What has happened" testid="field-news-sheet" foot={<Button tone="primary" onClick={() => setSheet(null)} data-testid="news-close">Back to the field</Button>}><NewsList f={f} /></Ask>}
       {sheet === 'hand' && <HandOver f={f} close={() => setSheet(null)} go={end => { dispatch({ type: 'HAND_OVER' }); setSheet(null); setChosen([]); if (end) finish(latest.current, dispatch); else setRun(true); }} />}
+      {sheet === 'home' && <GoHome f={f} close={() => setSheet(null)} go={end => { const a: GameAction = { type: 'FIELD', order: { do: 'leave' } }; const no = refusal(latest.current, a); setSheet(null); if (no) { tell(no); return; } dispatch(a); setChosen([]); if (end) finish(latest.current, dispatch); else setRun(true); }} />}
       {sheet === 'cause' && <Cause state={state} close={() => setSheet(null)} declare={side => { dispatch({ type: 'FIELD', order: { do: 'cause', side } }); setSheet(null); }} />}
       {sheet === 'counsel' && <Counsel state={state} close={() => setSheet(null)} say={say => { dispatch({ type: 'FIELD', order: { do: 'counsel', say } }); setSheet(null); }} />}
       {won && <Reckoned state={state} go={() => dispatch({ type: 'LEAVE' })} />}
@@ -386,11 +398,20 @@ function HandOver({ f, close, go }: { f: Field; close: () => void; go: (end: boo
     </Ask>
   );
 }
+function GoHome({ f, close, go }: { f: Field; close: () => void; go: (end: boolean) => void }) {
+  return (
+    <Ask title="Take them home" testid="field-home-sheet" foot={<><Button tone="primary" onClick={() => go(true)} data-testid="home-end">Take them home, and tell me how it ends</Button><Button onClick={() => go(false)} data-testid="home-watch">Take them home, and watch</Button><Button tone="quiet" onClick={close} data-testid="home-stay">Stay</Button></>}>
+      <p>Every company of yours leaves the field and goes home. It cannot be taken back.</p>
+      <p>{f.marks.cause ? 'You have said already that you are for neither of them, and this changes nothing in that.' : <><b>That is to declare for neither.</b> You will have come and gone without striking for either king. Nobody will punish you for it, and nobody will thank you, whoever wins.</>} {!f.marks.cause && watchWill(f, -1)}</p>
+      <p>The battle goes on without you, as it would have done.</p>
+    </Ask>
+  );
+}
 const causeWord = (f: Field) => (f.marks.cause ? { '0': 'You are for Henry', '1': 'You are for Richard', '-1': 'You are for neither' }[String(f.parties[0].side)]! : 'Whose are you?');
 const CAUSES: [FieldSide, string, string][] = [
-  [1, 'For King Richard', 'The lawful side. He is the crowned king, and the men of Cumberland were called out for him. It is to be against your own kin. The watch he set on you is called off, its first two companies join you, and Oxford turns Talbot’s men on you.'],
-  [0, 'For Henry Tudor', 'The side of your kin, and against the law. Whoever stands with him is a traitor until he wins, as Sir William has been proclaimed already. The king’s watch comes on at you.'],
-  [-1, 'For neither', 'None of yours will strike another blow today, and the king’s watch is called off. Nobody will thank you for it, whoever wins.'],
+  [1, 'For King Richard', 'The lawful side. He is the crowned king, and the men of Cumberland were called out for him. It is to be against your own kin. Oxford will turn men of his to meet you, and Sir William is not of your mind.'],
+  [0, 'For Henry Tudor', 'The side of your kin, and against the law. Whoever stands with him is a traitor until he wins, as Sir William has been proclaimed already.'],
+  [-1, 'For neither', 'None of yours will strike another blow today. Nobody will thank you for it, whoever wins.'],
 ];
 function Cause({ state, close, declare }: { state: GameState; close: () => void; declare: (s: FieldSide) => void }) {
   const [at, setAt] = useState<FieldSide | null>(null);
@@ -400,7 +421,7 @@ function Cause({ state, close, declare }: { state: GameState; close: () => void;
     <Ask title="Whose are you?" testid="field-cause-sheet" foot={<><Button tone="primary" disabled={at === null} onClick={() => at !== null && declare(at)} data-testid="cause-say">Say so</Button><Button tone="quiet" onClick={close}>Not yet</Button></>}>
       <p>It is said once, and cannot be unsaid. Until it is, yours may fight whoever the king sends to watch them, and defending yourself is not yet taking a side. They will go at nobody else. It costs nothing to wait and see, but whoever is late is thanked with the others.</p>
       <div className="bb-answers" role="group" aria-label="Whose are you">
-        {CAUSES.map(([s, label, does]) => <button key={s} type="button" data-pick={s} aria-pressed={at === s} onClick={() => setAt(s)}><b>{label}</b><span>{does}</span></button>)}
+        {CAUSES.map(([s, label, does]) => <button key={s} type="button" data-pick={s} aria-pressed={at === s} onClick={() => setAt(s)}><b>{label}</b><span>{does}{watchWill(state.field!, s) ? ` ${watchWill(state.field!, s)}` : ''}</span></button>)}
       </div>
     </Ask>
   );
@@ -464,7 +485,7 @@ function Reckoned({ state, go }: { state: GameState; go: () => void }) {
         <h3>{all ? `${all} of your ${went} men will not be going home` : `All of your ${went} men are going home`}</h3>
         <div className="bb-scroll"><table className="bb-chapters bb-reckoned">
           <thead><tr><th scope="col">Company</th><th scope="col">Came</th><th scope="col">Killed</th><th scope="col">Going home</th></tr></thead>
-          <tbody>{mine.map((c, i) => <tr key={c.id}><td>{c.name}, {armName(c.arm)}{o.companies[i]?.stood ? '' : c.men ? ', who broke' : ''}</td><td>{c.began}</td><td>{lost[i]}</td><td><b>{c.began - lost[i]}</b></td></tr>)}</tbody>
+          <tbody>{mine.map((c, i) => <tr key={c.id}><td>{c.name}, {armName(c.arm)}{o.companies[i]?.left ? ', who left it' : o.companies[i]?.stood ? '' : c.men ? ', who broke' : ''}</td><td>{c.began}</td><td>{lost[i]}</td><td><b>{c.began - lost[i]}</b></td></tr>)}</tbody>
         </table></div>
         {homes.length > 0 && <p>{upper(listed([...homes.map(h => `${h.men} from ${many(h.homes, 'cottage')} in ${h.name}`), ...(all > ofHomes ? [`${all - ofHomes} of your indentured men, who had none`] : [])]))}.</p>}
         <details className="bb-note"><summary><span>What happened, as it was called out</span></summary><ol className="bb-years">{f.said.map((x, i) => <li key={i} data-tone={x.tone}><b>{clockOf({ ...f, tick: x.t })}</b><span>{x.text}</span></li>)}</ol></details>

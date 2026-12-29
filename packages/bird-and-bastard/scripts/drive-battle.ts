@@ -5,9 +5,10 @@
  * at Bosworth history holds unless it is told not to, and Sir William is as likely to heed you as the screen says.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { TICKS_MOST, arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, inReach, newField, orderRefusal, outcome, whyNot, type Host } from '../src/sim/battle';
+import { TICKS_MOST, arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
 import { bodyAt, dry, gap, straight } from '../src/sim/fieldbody';
 import { up } from '../src/sim/fieldfight';
+import { SURE, shotTo } from '../src/sim/fieldstep';
 import { FIELDS, SQUARE, START, groundAt, heightAt, others } from '../src/sim/fields';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder } from '../src/sim/types';
 import { HARD, IDS, PLANS, busy, hostOf, playField, type PlanName } from './field-plans';
@@ -175,6 +176,56 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       check(b.companies[0].state === 'stand' && !!whyNot(b, b.companies[0]), `${id}: falling back stops short of the edge, and says so`);
       b = on(given(b, { do: 'company', id: 1, order: { do: 'back' } }), 500);
       check(b.companies[0].state === 'gone' && b.companies[0].men > 0, `${id}: and told again they go home`);
+    }
+  });
+
+  section('the field: fire held, and a host taken home', () => {
+    const fire = (id: number, hold: boolean) => ({ do: 'fire' as const, id, hold });
+    for (const id of IDS) {
+      const f = freeze(newField(id, hostOf(id, 21, 'fair', { open: true })));
+      const bow = f.companies.find(c => c.party === 0 && c.arm === 'bow')!.id;
+      const bill = f.companies.find(c => c.party === 0 && c.arm === 'bill')!.id;
+      const quiet = given(f, fire(bow, true));
+      const of = (x: Field) => x.companies.find(c => c.id === bow)!;
+      check(quiet !== f && of(quiet).still === true && holding(of(quiet)) === true && holding(of(f)) === false, `${id}: bowmen are told to hold their fire`);
+      check(isDeepStrictEqual(given(quiet, fire(bow, false)), f), `${id}: and to shoot as they see fit again, and are as they were`);
+      for (const [o, x] of [[fire(bill, true), f], [fire(bow, true), quiet], [fire(bow, false), f], [fire(777, true), f], [fire(120, true), f], [{ do: 'fire', id: bow, hold: 1 } as unknown as FieldOrder, f], [fire(bow, true), { ...f, companies: f.companies.map(c => (c.id === bow ? { ...c, shafts: 0 } : c)) }]] as [FieldOrder, Field][]) check(given(x, o) === x && orderRefusal(x, o)!.endsWith('.'), `${id}: ${JSON.stringify(o)} makes no sense, and is refused with a reason`);
+      check(holding(f.companies.find(c => c.id === bill)!) === null, `${id}: billmen are not asked`);
+      let a: Field = quiet;
+      for (let i = 0; i < 24 && of(a).state !== 'rout'; i++) { a = on(a, 100); check(of(a).shafts === of(f).shafts && of(a).state !== 'loose', `${id}: held, they shoot at nobody`); }
+      check(/holding their fire/.test(doing(quiet, of(quiet))) && whyNot(quiet, of(quiet)) === null, `${id}: and say so`);
+      const foe = (id === 'bosworth' ? f.companies.find(c => f.parties[c.party].key === 'watch') : f.companies.find(c => f.parties[c.party].side === 1))!.id;
+      const loose = given(quiet, { do: 'company', id: bow, order: { do: 'at', foe } });
+      check(!of(loose).still && of(given(loose, fire(bow, true))).order.do === 'hold', `${id}: told to loose they loose, and told to hold their fire they stop`);
+      check(of(given(quiet, { do: 'company', id: bow, order: { do: 'go', x: START[id].x, y: START[id].y } })).still === true, `${id}: and it stands whatever else they are told`);
+      // Left to themselves.
+      let was = 'stand';
+      playField(id, hostOf(id, 21, 'fair', { open: true }), 'none', x => {
+        const c = of(x); const o = x.companies.find(y => y.id === c.foe);
+        if (c.state === 'loose' && was !== 'loose' && o) check(shotTo(c, bodyAt(o)) <= SURE || o.foe === c.id || o.state === 'walk' || o.state === 'run', `${id}: nobody shoots unasked at men a long way off who are not coming`);
+        was = c.state;
+      });
+      const home = given(f, { do: 'leave' });
+      if (id !== 'bosworth') { check(home === f && !!orderRefusal(f, { do: 'leave' }), `${id}: there is no taking them home from here`); continue; }
+      check(given(given(f, { do: 'cause', side: 0 }), { do: 'leave' }).marks.left === undefined && given(given(f, { do: 'cause', side: -1 }), { do: 'leave' }).marks.left > 0, 'whoever is for a king stays, and whoever is for neither may go');
+      for (const t of [0, 1200, 2700]) {
+        let g = given(on(f, t), { do: 'leave' });
+        check(g.parties[0].side === -1 && g.marks.cause > 0 && orderRefusal(g, { do: 'company', id: bill, order: { do: 'hold' } }) !== null, 'to go home is to be for neither, and there is no more to be ordered');
+        while (g.won === null) g = on(g, 600);
+        const o = outcome(g);
+        check(g.companies.every(c => c.party || c.state === 'gone') && g.marks.struck === 0 && o.companies.some(c => c.left && c.stood) && o.why.some(w => /home/.test(w)), `told at ${t}, they are all gone, and nobody struck for a king`);
+      }
+    }
+    // The watch, when you say you are the king's: as many come in beside you as are standing.
+    const base = on(newField('bosworth', hostOf('bosworth', 5, 'fair')), 500);
+    const two = base.companies.filter(c => base.parties[c.party].key === 'watch').slice(0, 2).map(c => c.id);
+    for (const broken of [[], [two[0]], [two[1]], two]) {
+      const f = freeze({ ...base, companies: base.companies.map(c => (broken.includes(c.id) ? { ...c, state: 'rout' as const, heart: 0, foe: -1 } : c.state === 'rout' ? { ...c, state: 'stand' as const, heart: 60 } : c)) });
+      const g = given(f, { do: 'cause', side: 1 });
+      const text = g.said[g.said.length - 1].text;
+      check(two.filter(k => g.marks[`with${k}`]).join() === two.filter(k => !broken.includes(k)).join(), `with ${broken.length} of them broken the rest come in, and only the rest`);
+      check(broken.length === 0 ? /first two/.test(text) : broken.length === 1 ? text.includes(base.companies.find(c => c.id === two.find(k => !broken.includes(k)))!.name.replace('The ', 'the ')) : /None/.test(text), `and it is said so: ${text}`);
+      check(!!watchWill(f, 1) && /beside you/.test(watchWill(f, 1)!) && watchWill(f, 1)!.includes('none') === (broken.length === 2), 'and the page says it beforehand');
     }
   });
 
