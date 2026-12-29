@@ -111,6 +111,8 @@ import { STRATEGIC_BUILDINGS, cloneStructureFields, markIntel, migrateStructures
 // Spies: the listening post's ground (fireline-spies-design.md §9).
 import { markBugs, markDebriefs } from './spies';
 import { migratePrisoners } from './prisoners';
+// heroes:ransom.
+import { migrateRansoms } from './ransom';
 // round7:structures end.
 // round6:C. Generals (fireline-round6-design.md, workstream C).
 import { applyDoctrines, doctrineCostMul, fieldGenerals, migrateGenerals } from './generals';
@@ -1415,6 +1417,8 @@ export function migrateState(raw: unknown): GameState | null {
   migrateDebriefs(out);
   // heroes:G0.5. Prisoners (prisoners.ts), kept only when well formed.
   migratePrisoners(out);
+  // heroes:ransom. Ransom offers (ransom.ts), after the prisoners they name.
+  migrateRansoms(out);
   // The Ace's platoon (ace.ts, A3): a mark kept only on a tank of a standing Ace's side.
   migratePlatoons(out);
   // round7:fortification end.

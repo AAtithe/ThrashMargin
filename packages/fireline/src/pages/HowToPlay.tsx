@@ -49,6 +49,8 @@ import {
   TOWN_INCOME,
   TREATY_MINUTES,
 } from '../sim/rules';
+// heroes:ransom.
+import { RANSOM, RANSOM_CEASEFIRE_TICKS, RANSOM_HERO_BASE, RANSOM_HERO_LEVEL, RANSOM_OFFER_TICKS, RANSOM_RESERVE } from '../sim/rules';
 import { AMBUSH_RANGE, ARC_FRONT, ARC_REAR, REVERSE_SPEED, WRECK_MIN_COST } from '../sim/rules';
 import { BOMBARD_REACH, DC_CAP, DC_QUIET_TICKS, SEAMINE_DAMAGE } from '../sim/rules';
 import { BREACH_RADIUS, DESIGNATE_RADIUS, DISMOUNT_TICKS, MELTDOWN_RADIUS, TIER3_HIGH_AI_TICKS, TIER4_AI_TICKS, TIER5_AI_TICKS } from '../sim/rules';
@@ -717,6 +719,15 @@ export default function HowToPlay() {
               a power you have met: once your troops or buildings come near theirs. Powers at peace never fire on each other; allies share sight and
               win together. Breaking a treaty early costs the trust of every power. Each rival has a temperament: expansionist, mercantile or
               defensive.
+            </li>
+            <li>
+              <strong>Ransom.</strong> A General or hero held prisoner between you and another power can be ransomed from the Diplomacy panel,
+              by either side: his side pays credits ({RANSOM} for a General; for a hero {RANSOM * RANSOM_HERO_BASE} at level one and{' '}
+              {RANSOM * RANSOM_HERO_LEVEL} more a level), or, while you are at war, the two sign a{' '}
+              {Math.round(RANSOM_CEASEFIRE_TICKS / 600)}-minute ceasefire, and he is handed back beside his own Command Yard. A computer
+              power asks more and pays less the less it trusts you, asks more once it is feared, pays more for its own General, never pays
+              itself below {RANSOM_RESERVE} credits, and counters a price it refuses with its own. Its offers to you stand{' '}
+              {Math.round(RANSOM_OFFER_TICKS / 600)} minutes, and any offer is void if he is freed or given up first.
             </li>
             <li>
               <strong>Trade.</strong> A route between two of your cities, or to a partner&apos;s, costs {ROUTE_COST} and runs a convoy that is
