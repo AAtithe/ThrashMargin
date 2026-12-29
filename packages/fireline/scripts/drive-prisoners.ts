@@ -30,6 +30,8 @@ import {
 import { seatView } from '../src/sim/seatView';
 import { addBuilding, addUnit, createInitialState, maxHpOf, migrateState } from '../src/sim/state';
 import type { Building, GameState, Unit } from '../src/sim/types';
+// heroes:ransom. The Grand War ransom's sections (fireline-heroes-design.md §1.7), listed with these.
+import { sections as ransomSections } from './drive-ransom';
 
 type Ok = (cond: unknown, what: string) => void;
 
@@ -432,4 +434,5 @@ export const sections: [string, (ok: Ok) => void][] = [
   ['Prisoners: saves, seat views and replay', quiet(saves)],
   ['Prisoners: the computer raids, sends its Commando and waits', quiet(computer)],
   ['Prisoners: whole battles', battles],
+  ...ransomSections,
 ];

@@ -1,6 +1,8 @@
 import { cargoProblem, doCargo, doRoute, doUnroute, routeProblem, unrouteProblem } from './grandTrade';
 import { cancelSiteProblem, doCancelSite } from './construction';
 import { answerProblem, diplomacyProblem, doAnswer, doDiplomacy } from './grandDiplomacy';
+// heroes:ransom.
+import { doRansom, doRansomAnswer, ransomAnswerProblem, ransomProblem } from './ransom';
 import { boardProblem, doBoard, doUnload, unloadProblem } from './transport';
 // Round two: aircraft based on a carrier.
 import { doRebase, rebaseProblem } from './air';
@@ -322,6 +324,19 @@ function applyAction(s: GameState, a: GameAction, side: Owner): GameState {
       if (typeof a.accept !== 'boolean' || answerProblem(s, a.offer) !== null) return s;
       const c = cloneState(s);
       doAnswer(c, a.offer, a.accept, log);
+      return c;
+    }
+    // heroes:ransom. A ransom for a prisoner offered or asked, and an answer to a standing ransom offer (ransom.ts).
+    case 'ransom': {
+      if (ransomProblem(s, side, a.prisoner, a.terms) !== null) return s;
+      const c = cloneState(s);
+      doRansom(c, side, a.prisoner, a.terms);
+      return c;
+    }
+    case 'ransomAnswer': {
+      if (ransomAnswerProblem(s, side, a.offer, a.accept) !== null) return s;
+      const c = cloneState(s);
+      doRansomAnswer(c, side, a.offer, a.accept);
       return c;
     }
     // Grand War trade (grandTrade.ts): open or close a route.

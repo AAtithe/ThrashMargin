@@ -290,11 +290,57 @@ In `commandos.ts`; constants `SNATCH_HP_SHARE`, `SNATCH_TICKS`, `SNATCH_SPEED`, 
   armed units within 14 tiles at a Commando snatching or carrying one of its own (`aiSnatchCounter`).
 - **Screen.** A ring on the man, filling while he is overpowered and full while he is carried; the panel says
   which; a toast on the right-click; How to play has a Snatching entry.
-- **Not built: the Grand War ransom or five-minute ceasefire on the Diplomacy panel.** Diplomacy has no offer
-  type that names a prisoner or carries credits, the panel lists treaties only, and the computer powers would
-  need a rule for asking and answering; that is a strand of its own (a ransom offer in `grandDiplomacy.ts`, the
-  computer's price, and the panel's row), not a small addition. A prisoner taken by the snatch is freed by the
-  G0.5 ways (his prison taken or destroyed, a Commando getting in, a replacement trained).
+- [x] **The Grand War ransom or five-minute ceasefire on the Diplomacy panel.** Left out of C6 at first (diplomacy
+  had no offer type naming a prisoner or carrying credits); built since as a strand of its own, §1.7.
+
+### 1.7 The Grand War ransom as built (2026-12-29)
+
+`src/sim/ransom.ts`; constants `RANSOM` (2000) and `RANSOM_*` in `rules.ts`; seven sections in `scripts/drive-ransom.ts`,
+listed with the Prisoners sections (`drive-prisoners.ts`, "Prisoners: ransom ...").
+
+- **Where.** Only in a Grand War with diplomacy (`diplomacyOn`), only between a prisoner's side (`p.of`) and his holder
+  (`p.by`). Anywhere else nothing reads it: a skirmish with a General taken and a Grand War without diplomacy holding a
+  prisoner replay byte-identically to fingerprints recorded before it was built (`BEFORE_RANSOM`).
+- **The price.** The fair price is `RANSOM` for a General; for a hero `RANSOM` x (`RANSOM_HERO_BASE` + `RANSOM_HERO_LEVEL`
+  a level above the first): 1000 at level one to 3000 at level five, in whole fifties.
+- **Who offers.** Either side, in credits at the fair price or, while the two are at war, a ceasefire of
+  `RANSOM_CEASEFIRE_TICKS` (five minutes, in place of the usual ten). The `ransom` action; the answer is `ransomAnswer`,
+  given only by the side an offer was made to.
+- **Refused, the same state back** (`ransomProblem`, `ransomAnswerProblem`): no diplomacy, no such prisoner, not his
+  side or his holder, either power out of the war, an offer for him already standing, a ceasefire when not at war (credits
+  may be paid at peace), his side unable to pay, nowhere to hand him back; for an answer also no such offer, not made to
+  you, lapsed, he is no longer held. Declining needs only the offer.
+- **Settled** (`settle`): he walks free through the prisoners module's one way out (`ransomRelease`, which calls its
+  `release`: `PRISON_FREED_HP`, a General back in command through `generalUp`, a hero with his record), but beside his own
+  side's Command Yard (`handBackAt`, or its structure nearest the prison), not at the prison door where its guns would kill
+  him. The credits go from his side's purse to the holder's, the same subtraction and addition the Spy's theft uses, so the
+  sum of all purses is unchanged; or the pair's stance becomes a ceasefire through `setPair`, and a treaty offer between them
+  to the player is spent, as a signed treaty spends it. Both sides are told through `tell`.
+- **Standing offers** (`s.grand.ransoms`, absent while none stands): made to a person (the player, or a person's seat),
+  standing `RANSOM_OFFER_TICKS` (two minutes). Void the moment the prisoner is no longer held (freed, rescued, given up for a
+  replacement) or either power is out of the war (`ransomStep`, every second after the diplomatic step; both sides told);
+  an answer meanwhile is refused.
+- **The computer's price** (`askPrice`, `bidMax`): the fair price moved `RANSOM_TRUST_SHARE` (1%) for each point of trust
+  from 50, so a holder that trusts you 10 asks 40% more and a payer at 10 pays 40% less; a feared holder (renown, D5) asks
+  `RANSOM_FEARED` (25%) more, and a payer that fears its holder pays that much more; it pays up to `RANSOM_NEED_GENERAL`
+  (1.5) times for its own General (its command back), the fair price for a hero, and never below `RANSOM_RESERVE` (500)
+  credits left. A ceasefire for him: the holder wants a ceasefire's `proposalScore` `RANSOM_CEASEFIRE_PULL` (10) above
+  `TREATY_ACCEPT.c`, the payer takes one 10 below it.
+- **The computer answers** a player's offer at once (`ransomVerdict`). Refusing credits, or a ceasefire, it counters in
+  credits as a standing offer (`counter`): the holder its asking price if the player can pay it, his side the most it pays if
+  that is at least `RANSOM_COUNTER_FLOOR` (half) of the fair price. Otherwise it refuses with a reason.
+- **The computer offers** on the diplomatic beat, `RANSOM_AI_WAIT` (two minutes) after the capture and then every
+  `RANSOM_AI_BEATS` (three) beats while no offer for him stands: the holder asks peace if it wants it, else its price if the
+  player can pay; his side offers peace if it would take it, else what it pays up to the fair price. Between two computer
+  powers the bargain is struck at once (peace if both would, else credits when the payer's most reaches the asking price).
+  Computer purses in a Grand War are thin, so in whole wars computer powers mostly bargain a General home for a ceasefire;
+  heroes, worth less to them than their asking price at low trust, mostly stay held.
+- **Saves** keep an offer only when sound (whole ids and ticks, the two ends his side and his holder, a prisoner still held,
+  a price in credits or 0 with a ceasefire, one per prisoner); `seatView` swaps who offers and who answers.
+- **Screen.** The Diplomacy panel has a row for each prisoner either way: who he is and who holds him, the fair price, and
+  Offer or Ask (credits, a ceasefire), disabled with the reason; an offer to you shows its terms and time with Accept and
+  Decline. The tab's count includes ransom offers. How to play (Grand War) gives the rule from the constants.
+- **Changed on the way.** A prisoner's name in the messages lost its "The": "Our Commando is free", never "Our The Commando".
 
 ## 2. The Engineer (`src/sim/engineers.ts`, `scripts/drive-engineer.ts`)
 
@@ -1135,3 +1181,4 @@ D1, U1 to U2), then the later rounds strand by strand.
   on the iPhone SE on this branch and, run the same way, on main too: it is not from this work.
 - 2026-12-26: booby traps made harder to spot: an Engineer must stand and look for `RIG_SEARCH_TICKS` within
   `RIG_SPOT_RANGE` (now 1.5) before he sees one; a hurried capture trips it. The computer looks first on Normal and Hard.
+- 2026-12-29: the Grand War ransom built (§1.7): a prisoner bought back in credits or a five-minute ceasefire on the Diplomacy panel, offered by either side, priced and answered by the computer by trust, renown, need and purse, handed back at home through the prisoners module; seven sections in `scripts/drive-ransom.ts`.

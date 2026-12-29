@@ -25,7 +25,10 @@ import { endOf, routeCap, routeProblem, routesOf, tradeOn, tripValue } from '../
 import { chainsOn } from '../sim/chains';
 import { BUILDINGS, CARGOES, CONVOY_COST, ROUTE_COST, type Cargo, SITE_MAX_CREW, SIDE_NAMES, TREATY_NAME, type Owner } from '../sim/rules';
 import { isAlly, sidesOf, stanceOf } from '../sim/sides';
-import type { GameAction, GameState } from '../sim/types';
+import type { GameAction, GameState, Prisoner } from '../sim/types';
+// heroes:ransom. The ransom row for each prisoner either way (ransom.ts).
+import { ransomAnswerProblem, ransomFor, ransomPrice, ransomProblem, prisonerName } from '../sim/ransom';
+import { RANSOM, RANSOM_CEASEFIRE_TICKS, RANSOM_OFFER_TICKS } from '../sim/rules';
 
 type TabId = 'cities' | 'diplomacy' | 'trade';
 
@@ -48,11 +51,14 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 
 const minutesLeft = (s: GameState, ticks: number): string => `${Math.max(0, Math.ceil((ticks - s.tick) / 600))} min`;
 
+/** Offers waiting on the player: treaties, and (heroes:ransom) ransoms made to side 0. */
+const waiting = (s: GameState): number => (s.grand?.offers?.length ?? 0) + (s.grand?.ransoms?.filter(r => r.to === 0).length ?? 0);
+
 export default function GrandPanel({ state: s, dispatch, onClose }: { state: GameState; dispatch: (a: GameAction) => boolean; onClose: () => void }) {
-  const [tab, setTab] = useState<TabId>(() => (s.grand?.offers?.length ? 'diplomacy' : 'cities'));
+  const [tab, setTab] = useState<TabId>(() => (waiting(s) ? 'diplomacy' : 'cities'));
   const tabs: { id: TabId; label: string; on: boolean }[] = [
     { id: 'cities', label: 'Cities', on: true },
-    { id: 'diplomacy', label: `Diplomacy${s.grand?.offers?.length ? ` (${s.grand.offers.length})` : ''}`, on: diplomacyOn(s) },
+    { id: 'diplomacy', label: `Diplomacy${waiting(s) ? ` (${waiting(s)})` : ''}`, on: diplomacyOn(s) },
     { id: 'trade', label: 'Trade', on: tradeOn(s) },
   ];
   return (
@@ -190,10 +196,63 @@ function SitesTable({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) =
   );
 }
 
+// heroes:ransom begin.
+const cease = `a ${Math.round(RANSOM_CEASEFIRE_TICKS / 600)}-minute ceasefire`;
+
+/**
+ * One row per prisoner between the player and another power, either way: who he is and who holds him, his
+ * fair price, the offer standing over him (with Accept and Decline), or the player's two ways to bargain.
+ */
+function RansomRow({ s, p, dispatch }: { s: GameState; p: Prisoner; dispatch: (a: GameAction) => boolean }) {
+  const ours = p.of === 0;
+  const other = ours ? p.by : p.of;
+  const who = `${prisonerName(p)}${p.hero ? ` (level ${p.hero.level})` : ''}`;
+  const price = ransomPrice(p);
+  const r = ransomFor(s, p.id);
+  const terms = (t: 'credits' | 'ceasefire', n: number) => (t === 'credits' ? `${n} credits` : cease);
+  const line = ours ? `Our ${who}, held by the ${powerName(other)}.` : `The ${powerName(other)}'s ${who}, held by us.`;
+  if (r && r.to === 0) {
+    const why = ransomAnswerProblem(s, 0, r.id, true);
+    const asks = r.from === p.by ? `They ask ${terms(r.terms, r.price)} for him` : `They offer ${terms(r.terms, r.price)} for him`;
+    return (
+      <div className="fl-grand-offer" data-testid="grand-ransom" data-prisoner={p.id}>
+        <span>
+          {line} {asks} ({minutesLeft(s, r.expires)} to answer).
+        </span>
+        <Button tone="primary" size="small" disabled={why !== null} disabledReason={why ?? ''} data-testid="grand-ransom-accept" onClick={() => dispatch({ type: 'ransomAnswer', offer: r.id, accept: true })}>
+          Accept
+        </Button>
+        <Button tone="quiet" size="small" data-testid="grand-ransom-decline" onClick={() => dispatch({ type: 'ransomAnswer', offer: r.id, accept: false })}>
+          Decline
+        </Button>
+      </div>
+    );
+  }
+  const bargain = (t: 'credits' | 'ceasefire', label: string) => {
+    const why = ransomProblem(s, 0, p.id, t);
+    return (
+      <Button size="small" disabled={why !== null} disabledReason={why ?? ''} data-testid={`grand-ransom-${t}`} onClick={() => dispatch({ type: 'ransom', prisoner: p.id, terms: t })}>
+        {label}
+      </Button>
+    );
+  };
+  return (
+    <div className="fl-grand-offer" data-testid="grand-ransom" data-prisoner={p.id}>
+      <span>
+        {line} {r ? 'Waiting for their answer.' : `Fair price ${price} credits.`}
+      </span>
+      {!r && bargain('credits', ours ? `Offer ${price} credits` : `Ask ${price} credits`)}
+      {!r && bargain('ceasefire', ours ? 'Offer a ceasefire' : 'Ask a ceasefire')}
+    </div>
+  );
+}
+// heroes:ransom end.
+
 function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction) => boolean }) {
   const others = sidesOf(s).filter(o => o !== 0);
   // An offer from a power out of the war cannot be answered (answerProblem): not shown.
   const offers = (s.grand?.offers ?? []).filter(o => s.buildings.some(b => b.owner === o.from && b.hp > 0));
+  const held = (s.prisoners ?? []).filter(p => (p.of === 0) !== (p.by === 0));
   return (
     <div className="fl-grand-body">
       {offers.length > 0 && (
@@ -210,6 +269,14 @@ function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction)
                 Decline
               </Button>
             </div>
+          ))}
+        </section>
+      )}
+      {/* heroes:ransom. A row for each prisoner between us and another power. */}
+      {held.length > 0 && (
+        <section aria-label="Prisoners" className="fl-grand-offers" data-testid="grand-prisoners">
+          {held.map(p => (
+            <RansomRow key={p.id} s={s} p={p} dispatch={dispatch} />
           ))}
         </section>
       )}
@@ -257,7 +324,9 @@ function DiplomacyTab({ s, dispatch }: { s: GameState; dispatch: (a: GameAction)
       })}
       <p className="fl-grand-note">
         Treaties last 10, 15 and 20 minutes and must be renewed: one that runs out steps down a level, and a ceasefire that runs out is war again. Breaking a
-        treaty before its time costs you the trust of every power.
+        treaty before its time costs you the trust of every power. A prisoner either way can be ransomed: his side pays credits (a General {RANSOM}, a hero by
+        his level) or the two sign {cease}, and he is handed back at home. A computer power answers at once, counters with its own price, and asks or
+        offers of its own; an offer to you stands {Math.round(RANSOM_OFFER_TICKS / 600)} minutes.
         {renownOn(s)
           ? ` Renown: ${RENOWN_STRUCTURE} for an enemy structure destroyed, ${RENOWN_CITY} for a city destroyed or a town taken, ${RENOWN_GENERAL} for an enemy General killed or taken; a Spy's assassination costs ${RENOWN_ASSASSIN}. At ${RENOWN_FEAR} every weaker power fears you: it wants war on you less and sooner takes your ceasefires and trade pacts.`
           : ''}
