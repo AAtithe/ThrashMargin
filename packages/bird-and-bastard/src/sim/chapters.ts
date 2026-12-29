@@ -77,7 +77,7 @@ export function openingOf(s: GameState): string {
 }
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
-  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
+  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
 });
 const mark = (s: GameState, k: string): number => s.saga?.marks[k] ?? 0;
 
@@ -271,7 +271,8 @@ const LAST: readonly Last[] = [
   },
 ];
 const lastOf = (s: GameState): Last => LAST[(s.saga?.chapter ?? 1) - 1];
-const wantOf = (s: GameState): number => lastOf(s).want[s.setup.difficulty];
+/** The lone start asks a figure of its own, by the house it opens with (eve.ts). */
+const wantOf = (s: GameState): number => (s.saga?.chapter === 8 && s.saga.marks.asks) || lastOf(s).want[s.setup.difficulty];
 /** The last aim with its figure, as the list of aims shows it, and how it stands today. */
 export const aimText = (s: GameState): string => lastOf(s).text(wantOf(s), chapterOf(s)!.to);
 export const lastAim = (s: GameState): [number, number] => { const n = lastOf(s).at(s); return [Math.min(n < 0 ? wantOf(s) - 1 : wantOf(s), Math.abs(n)), wantOf(s)]; };
@@ -288,7 +289,7 @@ export function whyJudged(s: GameState): string {
   const c = s.saga?.past[s.saga.past.length - 1];
   if (!c) return '';
   const l = LAST[c.chapter - 1];
-  return l.told(c.reached ?? 0, l.want[s.setup.difficulty], s);
+  return l.told(c.reached ?? 0, (c.chapter === 8 && s.saga!.marks.asks) || l.want[s.setup.difficulty], s);
 }
 
 // ---------------------------------------------------------------------------------------------

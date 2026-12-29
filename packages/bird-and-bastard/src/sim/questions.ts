@@ -64,17 +64,20 @@ const ARRAY_ARMS = 8;
 const LOAN = 960;
 const HAY = 8;
 const GIFT = 3;
+/** What a second king's having your word does to hearts on the road, and whether the first has it. */
+const TWICE = 8;
+const sworn = (s: GameState): boolean => !!s.saga!.marks['word:richard'];
 /** Said on the road, and what it does to those on it. */
 const road = (s: GameState, text: string, tone: Tone) => { s.march!.said.push({ day: s.march!.day, text, tone }); };
 const spirits = (s: GameState, by: number) => { s.march!.heart = clamp(s.march!.heart + by); };
 
 /** A field of your own to lead, with what it brings; and the same men, half as many, under somebody else. */
-function lead(s: GameState, id: SmallField, won: string[]): Answer {
+function lead(s: GameState, id: SmallField, won: string): Answer {
   const party = partyFor(s, id, true);
   const n = party ? countOf(party) : 0;
   const b = SMALL_BRINGS[id];
   return {
-    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages. At most ${lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won.length > 1 ? `${won.slice(0, -1).join(', ')} and ${won[won.length - 1]}` : won[0]}, and there is ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
+    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages. At most ${lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won} ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
     no: party ? null : FEW, act: d => { openSmall(d, id); tell(d, `${n} men are gone with you ${id === 'millom' ? 'to Millom' : 'over the Solway'}.`); },
   };
 }
@@ -266,7 +269,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!partyFor(s, 'millom', true), title: plain('A rising near Millom'),
     text: s => `Men are up near Millom: Roland Kirkby, and two Penningtons with him. Sir John Hudleston means to have them down again before anybody gives it a name. ${alive(s, 1) ? 'He has not asked Pennington. ' : ''}He writes that yours are the nearest men he would trust, and that he would like them this week.`,
     choices: s => [
-      lead(s, 'millom', [`the king thinks ${SMALL_BRINGS.millom.lord} better of you`, `Hudleston ${SMALL_BRINGS.millom.house}`, ...(alive(s, 1) ? [`Pennington ${-SMALL_BRINGS.millom.other} the worse`] : [])]),
+      lead(s, 'millom', `Hudleston thinks ${SMALL_BRINGS.millom.house} better of you, and the king ${SMALL_BRINGS.millom.lord}${alive(s, 1) ? `; Pennington thinks ${-SMALL_BRINGS.millom.other} the worse` : ''}; and there is`),
       sent(s, 'millom', alive(s, 1) ? 'Hudleston thinks 5 better of you, and Pennington 4 the worse.' : 'Hudleston thinks 5 better of you.', d => { deed(d, 2, 5, 'You sent men to him against the rising'); if (alive(d, 1)) deed(d, 1, -4, 'You sent men against his cousins'); }),
       { id: 'none', label: 'Send nobody', does: `Nobody goes. Hudleston thinks 8 the worse of you${alive(s, 1) ? ', and Pennington 5 better' : ''}.`, act: d => { deed(d, 2, -8, 'You sent nobody against the rising'); if (alive(d, 1)) deed(d, 1, 5, 'You would not march against his cousins'); tell(d, 'You have written to Millom that your men are all busy. In February.', 'bad'); } },
     ],
@@ -301,7 +304,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!partyFor(s, 'solway', true), title: plain('Over the Solway'),
     text: plain('Gloucester’s men are to be over the Solway this week, to burn Dumfries. Hudleston goes with them, and asks you to go beside him. The way there is across a mile of wet sand, between two tides, behind a guide. The way back is the same, supposing that nobody is standing on it.'),
     choices: s => [
-      lead(s, 'solway', [`Gloucester thinks ${SMALL_BRINGS.solway.lord} better of you`, `Hudleston ${SMALL_BRINGS.solway.house}`]),
+      lead(s, 'solway', `Hudleston thinks ${SMALL_BRINGS.solway.house} better of you, and Gloucester ${SMALL_BRINGS.solway.lord}, and there is`),
       sent(s, 'solway', 'Hudleston thinks 4 better of you, and Gloucester 4.', d => { deed(d, 2, 4, 'You sent men over the Solway with him'); pleased(d, 'gloucester', 4, 'Your men were at Dumfries', yearOf(d.tick)); }),
       { id: 'none', label: 'Send nobody', does: 'Nobody goes. Hudleston thinks 6 the worse of you, and Gloucester 4.', act: d => { deed(d, 2, -6, 'You would not go over the Solway with him'); pleased(d, 'gloucester', -4, 'You sent nobody to Dumfries', yearOf(d.tick)); tell(d, 'You have told Hudleston that you do not care for sand.', 'bad'); } },
     ],
@@ -375,9 +378,11 @@ export const QUESTIONS: readonly Put[] = [
   },
   {
     id: 'tudor', chapter: 8, at: OUT, road: true, title: plain('A letter signed with an H'),
-    text: plain('It is signed with an H and nothing else, as if there were only one of them. Henry Tudor writes that he is king by right, and will remember who came to him. He has written the same to a great many people. By the law as it stands this week it is treason to answer.'),
-    choices: () => [
-      { id: 'word', label: 'Give him your word', does: `Hearts on the road rise 3. Fight for him and win, and there is ${money(KEPT_WORD)} more. If Richard wins, nobody will speak for you.`, act: d => { mark(d, 'word:henry', 1); spirits(d, 3); road(d, 'Henry Tudor has your word. He has a good many, and would sooner have men.', 'plain'); } },
+    text: s => `It is signed with an H and nothing else, as if there were only one of them. Henry Tudor writes that he is king by right, and will remember who came to him. ${sworn(s) ? 'You gave King Richard your word four days ago, and your men were there when you did it.' : 'By the law as it stands this week it is treason to answer.'}`,
+    choices: s => [
+      sworn(s)
+        ? { id: 'word', label: 'Give him your word as well', does: `Hearts on the road fall ${TWICE}: the men can count kings. Whoever you fight for and win with, there is ${money(KEPT_WORD)} more. Whoever wins against you, nobody will speak for you.`, act: d => { mark(d, 'word:henry', 1); spirits(d, -TWICE); road(d, 'Two kings have your word now. Nobody on the road has said anything about it, and they have not said it several times.', 'bad'); } }
+        : { id: 'word', label: 'Give him your word', does: `Hearts on the road rise 3. Fight for him and win, and there is ${money(KEPT_WORD)} more. If Richard wins, nobody will speak for you.`, act: d => { mark(d, 'word:henry', 1); spirits(d, 3); road(d, 'Henry Tudor has your word. He has a good many, and would sooner have men.', 'plain'); } },
       { id: 'keep', label: 'Say nothing, and keep it', does: 'Nothing comes of it.', act: d => road(d, 'Henry Tudor’s letter is in your saddlebag, under the bread.', 'plain') },
       { id: 'send', label: 'Send it on to the king', does: 'The king thinks 10 better of you, and Lord Stanley 6 the worse.', act: d => { pleased(d, 'crown', 10, 'You sent him Tudor’s letter', 1485); pleased(d, 'stanley', -6, 'You sent Tudor’s letter to the king', 1485); road(d, 'The king has Henry Tudor’s letter. He has a drawer of them.', 'plain'); } },
     ],

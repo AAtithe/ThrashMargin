@@ -405,6 +405,8 @@ export interface Saga {
   ending?: Ending;
   /** Your companies on one of the smaller fields. Left out when there is no such field. */
   host?: Own[];
+  /** Every field men of yours were on, led by you or sent: who went on to it, and who was killed there. Left out until there is one. */
+  fields?: { of: FieldId; year: number; went: number; dead: number }[];
   /** Men on their way home from a field or the road, party by party. Left out when nobody is. */
   homeward?: Homeward[];
 }
@@ -675,6 +677,8 @@ export interface Ending {
   /** What came of it: pence given, or taken when below nought, and the manors granted or forfeited. 0 and none until the men are home and it is known. */
   pence: number;
   land: number[];
+  /** Men of yours who came to blows for the side you had declared for. Left out of endings from before it was kept. */
+  struck?: number;
   /** Henry Tudor lost, and got away with his life. Left out when he did not. */
   fled?: true;
   /** Men of yours who fought the king's watch before you had said whose you were. Left out when there were none. */

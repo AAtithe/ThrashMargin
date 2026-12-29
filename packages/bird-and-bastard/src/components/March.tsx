@@ -7,6 +7,7 @@ import { Bar, Counter, many, upper } from './warwords';
 import { Button } from '../lib/Kit';
 import { EATS, MARCH_DAYS, PACES, endingOf, endingText, ENDINGS, musterForecast, musterOf, roadOf, type Muster } from '../sim/bosworth';
 import { LEAST, OWN_ARMS, sentRefusal, type OwnArm, type Sent } from '../sim/host';
+import { money } from '../sim/money';
 import { alarms } from '../sim/war';
 import type { GameAction, GameState, Own, Pace, Posture } from '../sim/types';
 
@@ -83,14 +84,15 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
         <div>
         <div className="bb-muster-all">
           <div className="bb-row"><Button size="small" onClick={() => choose(everybody(s, m))} data-testid="muster-all" disabled={!m.rows.length}>Everybody</Button><Button size="small" onClick={() => choose([])} data-testid="muster-none">Nobody</Button></div>
-          <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'The harvest keeps every hand.' : no ? <span data-tone="bad">{no}</span> : f!.loads ? <>If they are not home by harvest it loses <b>{many(f!.loads, 'load')}</b>.</> : 'The harvest would not miss them.'}</p>
+          <p role="status" data-testid="muster-sum" data-loads={f?.loads ?? 0}><b>{men}</b> of {m.men + m.most.arms} men. {!men ? 'Nobody leaves his work.' : no ? <span data-tone="bad">{no}</span> : f!.work}</p>
         </div>
+        {f && <p data-testid="muster-goes" className="bb-muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.says}</p>}
         {!m.rows.length && <p>There is nobody who could be sent.</p>}
         <ul className="bb-muster-list">
           {places.map(p => (
             <li key={p.id}>
               <h3>{p.name}</h3>
-              {p.men > 0 && <p>Can spare {p.men}. {p.loads ? `If none of them were home by harvest, ${many(p.loads, 'load')} of corn would stand uncut.` : 'The harvest would not miss them.'}</p>}
+              {p.men > 0 && <p>Can spare {p.men}. {p.loads ? `All of them away for five weeks is about ${many(p.loads, 'load')} of work not done.` : 'Their work can be done without them for five weeks.'}</p>}
               <ul>{p.arms.map(r => (
                 <li key={r.arm}><FieldArmIcon arm={r.arm} size={24} /><span><b>{upper(armName(r.arm))}</b>{r.arm === 'arms' && <small>Kept by indenture. No cottage misses them.</small>}</span>
                   <Counter label={`${p.name}, ${armName(r.arm)}`} value={send[keyOf(r)] ?? 0} most={most(p, r)} onChange={v => { setSure(false); setSend(q => ({ ...q, [keyOf(r)]: v })); }} testid={`muster-${r.manor}-${r.arm}`} /></li>
@@ -99,11 +101,11 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
           ))}
         </ul>
         {m.rows.length > 0 && <p className="bb-soft">There is something to put in the hands of {OWN_ARMS.filter(a => m.most[a]).map(a => armMen(a, m.most[a])).join(', ') || 'nobody'}. A company is {LEAST} men at the least. Horse take the ponies that would carry bread.</p>}
-        {f && <p data-testid="muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.bread >= f.want ? 'That is enough for the whole road.' : `The road wants ${f.want}. After ${many(f.stages * 2, 'day')} they will be hungry, or buying.`}</p>}
         </div>
         </div>
         <div className="bb-leaf-foot">
           {sure && !men && <p role="status">You will hear how it went. Ask again only if you are sure.</p>}
+          {f && f.short > 0 && <p className="bb-muster-short" data-testid="muster-short"><b>Bread for {f.stages * 2} days of the twelve.</b> The rest is about {money(f.costs)} on the way, and you have {s.silver ? money(s.silver) : 'nothing'}.</p>}
           <div className="bb-row">
             <Button tone="primary" onClick={go} disabled={!!no} data-testid="muster-go">{men ? `Send ${many(men, 'man', 'men')}` : sure ? 'Yes, send nobody' : 'Send nobody'}</Button>
             <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>

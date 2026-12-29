@@ -105,7 +105,7 @@ export class Land {
       shade[i] = shade[i] * 3.4 + Math.min(0.12, up * 0.0011);
     }
     this.ground.swells = 0.42;
-    this.ground.wade = true;
+    this.ground.battle = true;
     if (letters.includes('d')) { this.ground.ebb = 1; this.flats(); if (!how.sand) this.strew(ford); }
     for (const r of how.roads ?? ROADS[plan.id] ?? []) this.roads.push({ r: { path: [7, 11], wear: r.wear, track: r.track }, l: this.line(r.at) });
     this.plant(plan);

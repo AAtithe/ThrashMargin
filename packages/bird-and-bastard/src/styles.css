@@ -1359,3 +1359,5 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-muster-all { gap: 4px 12px; padding: 5px 0; }
   .bb-muster-all p { font-size: 1rem; line-height: 1.2; }
 }
+.bb-paper .bb-muster-goes { margin: 8px 0 2px; line-height: 1.34; }
+.bb-paper .bb-muster-short { margin: 0 0 7px; line-height: 1.25; }
