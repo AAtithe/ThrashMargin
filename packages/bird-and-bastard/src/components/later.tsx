@@ -35,7 +35,7 @@ export function later<P extends object>(from: () => Promise<ComponentType<P>>, w
         caption={caption}
         fullPage={where === 'window'}
         error={lost ? 'This part of the game could not be fetched. Nothing in your dale is lost. Check your connection, and try again.' : null}
-        actions={<Button tone="primary" onClick={again} data-testid="fetch-again">Try again</Button>}
+        actions={<><Button tone="primary" onClick={again} data-testid="fetch-again">Try again</Button>{where !== 'panel' && <Button onClick={() => window.location.assign(import.meta.env.BASE_URL)}>Your dales</Button>}</>}
       />
     );
     if (where === 'over') return <div className="bb-over"><section className="bb-card bb-panel bb-fetching" role="dialog" aria-modal="true" aria-label={caption}>{loader}</section></div>;

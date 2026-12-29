@@ -1368,3 +1368,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-paper .bb-closing-chapters thead th { font-size: 0.88rem; white-space: normal; }
   .bb-paper .bb-closing-chapters tr > :first-child { width: 31%; }
 }
+
+/* The loader where a part of the screen is still on its way (components/later.tsx): on the panel's own paper, and as tall as a few lines. */
+.bb-fetching { display: grid; min-height: 180px; }
+.bb-fetching > div { background: transparent !important; }
