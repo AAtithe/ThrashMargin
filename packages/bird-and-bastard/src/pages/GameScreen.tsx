@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useDale, useNavigate } from '../hooks/route';
 import { SESSION_EXPIRED } from '../hooks/useDales';
 import { SPOILT } from '../hooks/useGameLocal';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
@@ -48,7 +48,7 @@ const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Fa
 const AHEAD = 12_000;
 
 export default function GameScreen() {
-  const { id } = useParams<{ id: string }>();
+  const id = useDale();
   const navigate = useNavigate();
   const user = getStoredUser();
   const allowed = !!user && hasGameAccess(user, 'bird_bastard');

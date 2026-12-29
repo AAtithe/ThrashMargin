@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '../hooks/route';
 import { useDales } from '../hooks/useDales';
 import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';

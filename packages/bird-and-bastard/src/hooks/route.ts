@@ -1,0 +1,30 @@
+/**
+ * Where the player is: at the list of dales, or in one of them. Two addresses are all there are, and the library the other games find theirs with
+ * is seventeen thousand bytes of script that everybody would fetch before the first screen of play.
+ */
+import { useCallback, useSyncExternalStore } from 'react';
+
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+const movers = new Set<() => void>();
+const watch = (f: () => void) => {
+  movers.add(f);
+  window.addEventListener('popstate', f);
+  return () => { movers.delete(f); window.removeEventListener('popstate', f); };
+};
+const here = () => window.location.pathname;
+
+/** The dale the address names, or null at the list. An address that means nothing is the list. */
+function daleAt(path: string): string | null {
+  const m = /^\/game\/([^/]+)\/?$/.exec(path.startsWith(`${BASE}/`) ? path.slice(BASE.length) : path);
+  try { return m && decodeURIComponent(m[1]); } catch { return null; }
+}
+export const useDale = (): string | null => daleAt(useSyncExternalStore(watch, here));
+
+/** Go to an address of the game's own. `replace` leaves the one before it out of the browser's history. */
+export function useNavigate(): (to: string, how?: { replace?: boolean }) => void {
+  return useCallback((to, how) => {
+    if (BASE + to === here()) return;
+    window.history[how?.replace ? 'replaceState' : 'pushState'](null, '', BASE + to);
+    movers.forEach(f => f());
+  }, []);
+}
