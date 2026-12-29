@@ -18,7 +18,7 @@ import { lordOf } from '../src/sim/lords';
 import { processAction as act, refusal } from '../src/sim/orders';
 import { money } from '../src/sim/money';
 import { pay } from '../src/sim/manor';
-import { HALF_BREAD, NO_BREAD } from '../src/sim/roadrules';
+import { HALF_BREAD, NO_BREAD, READY_MILES } from '../src/sim/roadrules';
 import { packState } from '../src/sim/pack';
 import { seedFromString } from '../src/sim/rng';
 import { QUESTIONS } from '../src/sim/questions';
@@ -202,6 +202,17 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
     const m = musterOf(s);
     sound(m.says, 'the call'); check(/History holds/.test(m.says) && /not settled/.test(musterOf({ ...s, setup: { ...s.setup, open: true } }).says) && /arrayed/.test(m.says), 'the page says what is in play, and which side is the law’s');
     check(m.rows.length > 4 && m.rows.every(r => r.most > 0 && r.loads >= 0 && r.name.length > 2) && new Set(m.rows.map(r => `${r.manor}/${r.arm}`)).size === m.rows.length, `townships and what each can send (${m.rows.length} rows, ${m.men} men)`);
+    // The page and the road are of the same length, and until somebody is chosen the gates can be shut.
+    for (const ready of [0, 1]) {
+      const r = structuredClone(s);
+      if (ready) r.saga!.marks.ready = 1; else delete r.saga!.marks.ready;
+      const miles = Number(/tenth: (\d+) miles/.exec(musterOf(r).says)?.[1]);
+      const off = act(r, { type: 'MUSTER', send: whoGoes(r) });
+      check(miles === off.march!.miles && miles === MILES - ready * READY_MILES, `${miles} miles are said, and ${off.march!.miles} are walked`);
+    }
+    const shut = act(s, { type: 'SHUT', shut: true });
+    check(refusal(s, { type: 'SHUT', shut: true }) !== null ? !/away with your men/.test(refusal(s, { type: 'SHUT', shut: true })!) : shut !== s && shut.guard!.shut && waits(shut), 'the gates can be shut while the muster waits');
+    check(act(s, { type: 'POSTURE', posture: s.guard!.posture === 'hide' ? 'stand' : 'hide' }) !== s && refusal(s, { type: 'TERMS', wage: 'good', rent: 'low' })!.includes('Lathom'), 'and the standing order changed, and nothing else');
     const first = m.rows.find(r => r.arm === 'bow' && r.most >= 12)!;
     const ok: Sent[] = [{ manor: first.manor, arm: 'bow', men: 12 }];
     const bad: [string, unknown][] = [['nobody named', []], ['half a man', [{ ...ok[0], men: 1.5 }]], ['no men', [{ ...ok[0], men: 0 }]], ['an arm there is not', [{ ...ok[0], arm: 'gun' }]], ['somebody else’s land', [{ ...ok[0], manor: s.realm!.owner.findIndex(o => o > 0) }]], ['more than it has', [{ ...ok[0], men: 999 }]],

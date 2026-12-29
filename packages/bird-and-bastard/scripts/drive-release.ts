@@ -13,10 +13,11 @@ import { keepTo } from '../src/sim/advice';
 import { questionOf, tickOf, wayTo } from '../src/sim/chapters';
 import { billsAhead, pay } from '../src/sim/manor';
 import { money } from '../src/sim/money';
-import { FOOD, GOODS, SEASON, YEAR } from '../src/sim/rules';
+import { figuresOf } from '../src/sim/review';
+import { FOOD, GOODS, PRESETS, QUERN, SEASON, YEAR } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';
-import { migrateState } from '../src/sim/state';
+import { createInitialState, migrateState } from '../src/sim/state';
 import { waits } from '../src/sim/tick';
 import type { GameAction, GameState } from '../src/sim/types';
 import { burnDown } from '../src/sim/warmen';
@@ -117,6 +118,19 @@ export function driveRelease(section: Section, check: Check): void {
     }
     console.log(`     ${busyHands(s)} of ${totalHands(s)} hands busy; the longest any path with a load on it stood without a carrier: ${worst} ticks`);
     check(s.tick >= from + 5 * YEAR && worst < 1.5 * YEAR, `no path waits a year and a half for a carrier (${worst} ticks)`);
+  });
+
+  section('the account knows of corn that was ground by hand', () => {
+    // A dale of the story with no mill and nothing else to eat: nobody goes without, and the account says how, and asks for the mill.
+    let s = structuredClone(createInitialState('quern', 'Quern', { seed: 'quern', setup: { ...PRESETS.saga.setup, difficulty: 'gentle' }, createdAt: 0 }));
+    const hall = s.buildings[0];
+    for (const g of FOOD) { s.book[g].used += hall.stock[g]; hall.stock[g] = 0; }
+    hall.stock.oats += 60; s.book.oats.in += 60;
+    s = processAction(s, { type: 'ADVANCE', ticks: 2 * SEASON });
+    const a = s.accounts[s.accounts.length - 1];
+    const f = figuresOf(s, a).find(x => x.id === 'food')!;
+    check(!!a.review?.quern && a.review.quern % QUERN === 0 && a.review.quern <= s.book.oats.used && f.under!.includes(`${a.review.quern} oats ground by hand`), `it is counted: ${f.under}`);
+    check(/mill/.test(a.ask) && a.ask.endsWith('?'), a.ask);
   });
 
   section('what is remembered is what would be worked out', () => {
