@@ -13,7 +13,7 @@
  * It drops and recreates the whole public schema, so it refuses to run against anything but a
  * local database.
  */
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { Pool } from 'pg';
 import jwt from 'jsonwebtoken';
@@ -407,10 +407,8 @@ async function suite(mode: 'fresh' | 'legacy') {
   // between accounts and edited by operations rather than saved whole.
   ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: the planner turned on for ann');
   ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: true })).status === 200, 'access: and for tom');
-  // Rise of The Bird and The Bastard is opt-in while it is built; an account without it is refused first.
-  ok((await play('GET', 'bird-and-bastard', A2)).status === 403, 'bird and bastard: refused until an admin turns it on (403)');
-  ok((await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'bird_bastard', enabled: true })).status === 200, 'access: the bird and the bastard for ann');
-  ok((await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'bird_bastard', enabled: true })).status === 200, 'access: and for tom');
+  // Rise of The Bird and The Bastard was opt-in until its release (D10): now nobody has to turn it on.
+  ok((await play('GET', 'bird-and-bastard', A2)).status === 200, 'bird and bastard: open without an admin turning it on');
   // The games that keep a list of whole saves, which the checks below assume.
   const SAVE_GAMES = (GAMES as { key: string; slug: string; label: string }[]).filter(g => g.slug !== 'wedding');
   for (const g of SAVE_GAMES) {
@@ -718,6 +716,64 @@ async function suite(mode: 'fresh' | 'legacy') {
   await adminApi('POST', 'access-all', T, { game: 'founders_ledger', enabled: false });
   ok((await play('GET', 'founders-ledger', CA)).status === 403 && (await play('GET', 'tea-race', CA)).status === 200, 'opt-in: off for everyone again, other games kept');
   await adminApi('PATCH', 'access', T, { id: annAgain.body.userId, game: 'founders_ledger', enabled: true });
+
+  // --- A game that has just been released (Rise of The Bird and The Bastard, D10) ----------------------
+  // It has lost its optIn. Accounts whose access was never set have it; a list an admin made is left alone.
+  {
+    const bird = 'bird-and-bastard';
+    const carolId = carolIn.body.userId as string;
+    const storedList = async () => (await admin.query(`SELECT game_access FROM users WHERE id = $1`, [carolId])).rows[0].game_access as string[] | null;
+    ok(defaultKeys.includes('bird_bastard') && !defaultKeys.includes('founders_ledger') && !defaultKeys.includes('wedding'), 'released: the game is public, the ledger and the planner are not');
+    await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [carolId]);
+    ok((await play('GET', bird, CA)).status === 200, 'released: an account whose access was never set has it, on a session from before');
+    ok((await call(handlers.profile, 'GET', {}, undefined, CA)).body.games.includes('bird_bastard') && (await storedList()) === null, 'released: its profile lists it, and nothing is written to the account');
+
+    // Before the release an admin turned the ledger on for this account, which wrote its list out without the new game.
+    const before = [...defaultKeys.filter(k => k !== 'bird_bastard'), 'founders_ledger'];
+    await admin.query(`UPDATE users SET game_access = $1::jsonb WHERE id = $2`, [JSON.stringify(before), carolId]);
+    const shut = await play('GET', bird, CA);
+    ok(shut.status === 403 && shut.body.code === 'no_game_access', 'released: an account with a list of its own is not given it (403)');
+    const again = await auth('login', { username: 'carol', password: 'secret11' });
+    ok(!again.body.games.includes('bird_bastard') && JSON.stringify(await storedList()) === JSON.stringify(before), 'released: signing in does not add it either; the list is as the admin left it');
+    const row = ((await adminApi('GET', 'users', T)).body.users as { id: string; games: string[] }[]).find(u => u.id === carolId);
+    ok(!!row && !row.games.includes('bird_bastard') && row.games.includes('founders_ledger'), 'released: the Admin page shows it off for that account');
+    const given = await adminApi('PATCH', 'access', T, { id: carolId, game: 'bird_bastard', enabled: true });
+    ok(given.status === 200 && JSON.stringify(given.body.games) === JSON.stringify(allKeys.filter(k => before.includes(k) || k === 'bird_bastard')), 'released: its switch adds it and keeps the rest');
+    ok((await play('GET', bird, CA)).status === 200, 'released: and the account may play');
+
+    // On for everyone reaches the accounts with lists, and has no need to write to the others.
+    await admin.query(`UPDATE users SET game_access = $1::jsonb WHERE id = $2`, [JSON.stringify(before), carolId]);
+    await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [tom.body.userId]);
+    ok((await adminApi('POST', 'access-all', T, { game: 'bird_bastard', enabled: true })).status === 200 && (await play('GET', bird, CA)).status === 200 && (await play('GET', bird, D)).status === 200,
+      'released: on for everyone reaches every account with a list');
+    ok((await admin.query(`SELECT game_access FROM users WHERE id = $1`, [tom.body.userId])).rows[0].game_access === null, 'released: and leaves an account that has it already at every game');
+
+    // The saved new-accounts list is a choice too: it is The Tea Race alone here, and stays so until it is switched on.
+    ok(JSON.stringify((await adminApi('GET', 'settings', T)).body.newAccountGames) === '["tea_race"]', 'released: a saved new-accounts list does not gain the game');
+    const nell = await auth('register', { username: 'nell', email: 'nell@x.test', password: 'secret11' }, '10.6.6.7');
+    ok(JSON.stringify(nell.body.games) === '["tea_race"]' && (await play('GET', bird, nell.body.token)).status === 403, 'released: so a new account does not have it');
+    await adminApi('PUT', 'settings', T, { newAccountGames: ['tea_race', 'bird_bastard'] });
+    const osric = await auth('register', { username: 'osric', email: 'osric@x.test', password: 'secret11' }, '10.6.6.8');
+    ok(osric.body.games.includes('bird_bastard') && (await play('GET', bird, osric.body.token)).status === 200, 'released: switched on for new accounts, the next one has it');
+    await adminApi('PUT', 'settings', T, { newAccountGames: ['tea_race'] });
+    await admin.query(`DELETE FROM users WHERE username IN ('nell', 'osric')`);
+
+    // Turned off by an admin, it is off, whatever the release said; its dales are kept.
+    await admin.query(`UPDATE users SET game_access = NULL WHERE id = $1`, [carolId]);
+    const dale = await play('POST', bird, CA, undefined, { name: 'kept dale', setup: { mode: 'plain' }, seed: 'kept' });
+    ok(dale.status === 201, 'released: an account at every game begins a dale');
+    await adminApi('PATCH', 'access', T, { id: carolId, game: 'bird_bastard', enabled: false });
+    ok((await play('GET', bird, CA)).status === 403 && (await play('GET', bird, CA, dale.body.gameId)).status === 403 && JSON.stringify(await storedList()) === JSON.stringify(defaultKeys.filter(k => k !== 'bird_bastard')),
+      'released: an admin may still turn it off for one account');
+    await adminApi('PATCH', 'access', T, { id: carolId, game: 'bird_bastard', enabled: true });
+    ok((await play('GET', bird, CA, dale.body.gameId)).status === 200, 'released: turned on again, the dale is still there');
+    await play('DELETE', bird, CA, dale.body.gameId);
+    ok((await adminApi('POST', 'access-all', T, { game: 'bird_bastard', enabled: false })).status === 200 && (await play('GET', bird, T)).status === 403 && (await play('GET', bird, A2)).status === 403, 'released: and off for everyone');
+    await adminApi('POST', 'access-all', T, { game: 'bird_bastard', enabled: true });
+    await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'founders_ledger', enabled: true });
+    await adminApi('PATCH', 'access', T, { id: tom.body.userId, game: 'wedding', enabled: true });
+  }
+
   // One ledger per account, and only a ledger is accepted as one.
   const ledgerList = await play('GET', 'founders-ledger', A2);
   ok(ledgerList.status === 200 && ledgerList.body.saves.length === 1, 'ledger: one ledger listed');
@@ -1096,6 +1152,22 @@ async function suite(mode: 'fresh' | 'legacy') {
         !(o.body.templates as { body: string }[]).some(t => t.body.includes('Founder')),
       'outreach: no dashes as punctuation, and the opt-in game is never mentioned',
     );
+    // Every public game is in the emails, none that is opt-in, each with its picture: Mahjong was once left out.
+    const mail = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/outreach')) as typeof import('../packages/thrash-margin/api/_lib/outreach');
+    ok(isDeepStrictEqual([...mail.PUBLIC_GAMES.map(g => g.key as string)].sort(), [...defaultKeys].sort()), 'outreach: the emails carry every public game and no other');
+    ok(mail.PUBLIC_GAMES.every(g => existsSync(path.join(ROOT, `landing/img/email/${g.image}.jpg`))), 'outreach: every game in the emails has its picture');
+    const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+    const counts = (o.body.templates as { body: string }[]).flatMap(t => [...t.body.matchAll(/\b(\w+) games is a lot/gi)].map(m => m[1].toLowerCase()));
+    ok(counts.length === 1 && counts[0] === words[mail.PUBLIC_GAMES.length], `outreach: the number of games given is the number there are (got ${JSON.stringify(counts)})`);
+    const labels = (o.body.templates as { key: string; label: string }[]).filter(t => t.key !== 'custom').map(t => t.label);
+    ok(labels.every((l, i) => l.startsWith(`${i + 1}. `)) && labels.length === 6, `outreach: the sequence is numbered in order (got ${JSON.stringify(labels)})`);
+    ok(mail.SEQUENCE_KEYS.indexOf('bird') === mail.SEQUENCE_KEYS.indexOf('feedback') - 1, 'outreach: the bird and the bastard comes before the question');
+    // The game of the month: every game once in any eight months running, so never the same twice together.
+    const monthsOn = (n: number) => Array.from({ length: n }, (_, i) => `${2026 + Math.floor((11 + i) / 12)}-${String(((11 + i) % 12) + 1).padStart(2, '0')}`);
+    const turns = monthsOn(36).map(m => mail.featuredGame(m).key);
+    ok(turns.slice(0, 36 - 7).every((_, i) => new Set(turns.slice(i, i + 8)).size === 8), 'outreach: every game is the game of the month once in any eight months');
+    // Until this release six games took turns. The first months after it repeat nothing the last two months had.
+    ok(!['house_niccolo', 'fireline'].includes(turns[1]) && turns[1] !== turns[2], `outreach: the change to eight does not feature the same game again at once (January 2027: ${turns[1]})`);
 
     const added = await adminApi('POST', 'outreach-contacts', T, { list: 'Sam Patel <Sam@Example.test>\njo@x.test, Jo Bloggs\nnot-an-email\nann@x.test; carol@x.test' });
     ok(added.body.added === 4 && added.body.rejected?.length === 1 && added.body.rejected[0] === 'not-an-email', `outreach: pasted list read (got ${JSON.stringify(added.body)})`);
@@ -1269,9 +1341,23 @@ async function suite(mode: 'fresh' | 'legacy') {
 
       // Ann has had every introduction, long ago: she is due the letter. Carol was emailed today: she rests.
       await admin.query("UPDATE outreach_sends SET sent_at = NOW() - INTERVAL '40 days' WHERE contact_id = $1", [ann]);
-      for (const k of ['start-here', 'niccolo', 'fireline', 'feedback']) {
+      for (const k of ['start-here', 'niccolo', 'fireline', 'feedback']) { // all there were before Rise of The Bird and The Bastard
         await admin.query("INSERT INTO outreach_sends (contact_id, template, subject, sent_at) VALUES ($1, $2, 's', NOW() - INTERVAL '40 days')", [ann, k]);
       }
+      // An introduction added since goes to a friend who has had the others, once, and instead of the letter.
+      const mb = (await adminApi('GET', 'outreach', T)).body.monthly;
+      ok(mb.due === 1 && mb.dueLetter === 0 && mb.resting === 1, `monthly: Ann is due the new introduction, not the letter (got ${JSON.stringify(mb)})`);
+      resendCalls.length = 0;
+      const nb = await adminApi('POST', 'outreach-monthly-run', T);
+      const birdMail = resendCalls[0]?.batch;
+      ok(nb.body.sent === 1 && birdMail?.length === 1 && birdMail[0].to[0] === 'ann@x.test' && birdMail[0].subject === 'Six households and a ford' &&
+        birdMail[0].text.includes('https://games.test/bird-and-bastard/') && birdMail[0].html.includes('/img/email/bird-and-bastard.jpg'), 'monthly: it is sent, with its picture and its link');
+      const nb2 = await adminApi('POST', 'outreach-monthly-run', T);
+      const byHand = await send({ contactIds: [ann], template: 'bird', subject: 'Six households and a ford', body: 'Hi {{name}},' });
+      ok(nb2.body.sent === 0 && byHand.body.sent === 0 && byHand.body.skipped[0]?.reason === 'already had this email' && resendCalls.length === 1, 'monthly: and never twice, by the letter or by hand');
+      ok((await admin.query("SELECT COUNT(*)::int AS n FROM outreach_sends WHERE contact_id = $1 AND template = 'bird'", [ann])).rows[0].n === 1, 'monthly: one send on record');
+      await admin.query("UPDATE outreach_sends SET sent_at = NOW() - INTERVAL '40 days' WHERE contact_id = $1", [ann]);
+      await put({ note: 'The admin note.' });
       const m1 = (await adminApi('GET', 'outreach', T)).body.monthly;
       ok(m1.nextMonth !== month && m1.due === 1 && m1.dueLetter === 1 && m1.resting === 1, `monthly: Ann due the letter, Carol resting (got ${JSON.stringify(m1)})`);
       ok((await adminApi('POST', 'outreach-monthly-run', A2)).status === 403, 'monthly: non-admin cannot send it now');
@@ -1280,7 +1366,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       ok(now1.status === 200 && now1.body.sent === 1 && now1.body.resting === 1 && now1.body.noteBy === 'admin', `monthly: Send now sends the letter (got ${JSON.stringify(now1.body)})`);
       const letterMail = resendCalls[0]?.batch?.[0];
       ok(letterMail?.to?.[0] === 'ann@x.test' && letterMail.html.includes('The admin note.') && letterMail.html.includes('Game of the month') &&
-        (letterMail.html.match(/\/img\/email\//g) ?? []).length === 6, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
+        (letterMail.html.match(/\/img\/email\//g) ?? []).length === mail.PUBLIC_GAMES.length, 'monthly: the letter carries the note, the game of the month and every game\'s picture');
       ok((await admin.query('SELECT template, sent_by FROM outreach_sends WHERE contact_id = $1 AND template = $2', [ann, letterKey])).rows[0]?.sent_by === (await admin.query("SELECT id FROM users WHERE email = 'tom@x.test'")).rows[0].id,
         'monthly: the letter is recorded under its month, sent by the admin who pressed it');
       ok((await admin.query("SELECT value FROM portal_settings WHERE key = 'outreach_monthly'")).rows[0].value.note === '', 'monthly: the note is used once');

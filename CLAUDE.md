@@ -11,7 +11,7 @@ chapter of that name and nowhere else.
 Nine games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/house-of-niccolo`,
 `packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`,
-`packages/bird-and-bastard` (Rise of The Bird and The Bastard, opt-in while it is built) and
+`packages/bird-and-bastard` (Rise of The Bird and The Bastard) and
 `packages/founders-ledger` (a CEO coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
 `packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
@@ -93,10 +93,13 @@ on every request, so suspension takes effect at once; suspending also stamps `pa
 so reinstating does not revive an old session. Admin actions on accounts (approve, reject, suspend,
 delete) never target the caller or an admin, and every one is written to the access history.
 
-A game marked `optIn` in `shared/games.ts` (The Founder's Ledger, the wedding planner, and
-Rise of The Bird and The Bastard until its release) is the exception to "NULL means every
+A game marked `optIn` in `shared/games.ts` (The Founder's Ledger and the wedding planner) is the exception to "NULL means every
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
+**Releasing one** is taking `optIn` off in `shared/games.ts` and the bar, and showing its card: accounts at NULL have it
+at once, and accounts and a "new accounts" list chosen by an admin are never rewritten (no migration may do it). The
+owner turns it on for those, as `packages/thrash-margin/DEPLOY.md` section 6 says. Rise of The Bird and The Bastard was
+released this way (D10).
 
 **The wedding planner is the one shared save.** Every other row in `games` is read and written only
 by its `owner_id`. A plan's row also lists `config.members` (user ids the owner added by username), and
