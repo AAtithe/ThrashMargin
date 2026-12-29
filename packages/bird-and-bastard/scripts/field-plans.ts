@@ -126,8 +126,10 @@ function soundly(f: Field, mine: Company[], foes: Company[], cause: 0 | 1 | -1):
     // The arrows first, unless it has come to blows already.
     const told = f.tick > f.marks.away + 180 || foot.some(c => c.state === 'fight') || !bows.length;
     // Bowmen with nothing left to shoot are men with knives, and go in at whoever is held.
-    bows.forEach(c => { if (!c.shafts) { if (c.state !== 'fight') round(c, 900); return; } const o = closest(c, foes); if (o && c.state !== 'loose') tell(f, c, near(c, o) > 1150 ? { do: 'at', foe: o.id } : { do: 'hold' }); });
-    foot.forEach(c => { if (c.state !== 'fight' && !(told && round(c, 1100))) { const o = closest(c, foes.filter(x => !foot.some(y => y !== c && (y.order.do === 'at' || y.order.do === 'charge') && y.order.foe === x.id))) ?? closest(c, foes); if (o && ((!told && near(c, o) < 1400) || (!held.length && foot.some(x => near(x, o) > near(c, o) + 350)))) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
+    bows.forEach(c => { if (!c.shafts) { if (c.state !== 'fight' && !round(c, 1800) && !foot.length) attack(f, c, foes); return; } const o = closest(c, foes); if (o && c.state !== 'loose') tell(f, c, near(c, o) > 1150 ? { do: 'at', foe: o.id } : { do: 'hold' }); });
+    // Blown men with nobody near them get their breath, while there is time.
+    const spent = (c: Company) => c.wind < (c.order.do === 'reserve' ? 34 : 12) && f.tick < FIELDS.solway.limit - 1500 && !foes.some(o => near(c, o) < 500);
+    foot.forEach(c => { if (c.state !== 'fight' && spent(c)) return tell(f, c, { do: 'reserve' }); if (c.state !== 'fight' && !(told && round(c, 1100))) { const o = closest(c, foes.filter(x => !foot.some(y => y !== c && (y.order.do === 'at' || y.order.do === 'charge') && y.order.foe === x.id))) ?? closest(c, foes); if (o && ((!told && near(c, o) < 1400) || (!held.length && foot.some(x => near(x, o) > near(c, o) + 350)))) tell(f, c, { do: 'hold' }); else if (o) tell(f, c, near(c, o) < 500 ? { do: 'charge', foe: o.id } : { do: 'at', foe: o.id }); } });
     horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 && held.length ? prey(f, c, 2200) : null; if (p) goRound(f, c, p); else { const o = closest(c, foot); if (o && near(c, o) > 500) tell(f, c, { do: 'go', x: o.x, y: o.y }); else tell(f, c, { do: 'reserve' }); } });
 }
 export function playField(id: FieldId, h: Host, plan: PlanName, each?: (f: Field) => void): Field {

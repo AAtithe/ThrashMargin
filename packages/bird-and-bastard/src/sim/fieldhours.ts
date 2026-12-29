@@ -4,7 +4,6 @@
  * out, but with history as it was the end of it is held: Henry is not brought down, and the king does not leave the field.
  *
  * Marks, each the tick it happened: `cause`, `early` (yours struck for somebody before the vans met), `vans`, `wedge`, `norfolk`, `charge`, `joined` (Sir William is in it), `turn`.
- * `will` is what Sir William means to do: 0 to make up his own mind, 1 go in, 2 wait, 3 go home.
  */
 import { decided } from './battle';
 import { FIELDS, groundAt } from './fields';
@@ -97,7 +96,6 @@ export function counselled(f: Field, word: 'go' | 'wait' | 'home'): void {
     say(f, `Sir William has heard you, and will not. ${h.why}`, 'plain');
     return;
   }
-  f.marks.will = word === 'go' ? 1 : word === 'wait' ? 2 : 3;
   f.marks.heeded = mark(f, 'heeded') + 1;
   if (word === 'wait') { f.marks.until = f.tick + (mark(f, 'charge') ? 350 : 0); say(f, 'Sir William will wait a while yet.', 'plain'); }
   if (word === 'go') comes(f, f.parties[0].side === 1 ? 1 : 0, 'Sir William has heeded you.');
@@ -107,7 +105,6 @@ function comes(f: Field, side: 0 | 1, first = ''): void {
   const p = f.parties[party(f, 'william')];
   p.side = side;
   strikes(f, 'joined');
-  f.marks.will = 1;
   say(f, `${first ? `${first} ` : ''}Sir William Stanley comes in ${side ? 'for the king' : 'against the king'}.`, f.parties[0].side === -1 ? 'plain' : f.parties[0].side === side ? 'good' : 'bad');
 }
 /** Every tick, before anybody is ordered. */
@@ -159,7 +156,7 @@ export function hours(f: Field): void {
   if (mark(f, 'charge') && mark(f, 'atWilliam') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
     // With the crown in play he may think better of it. What you are to him, and whose, tells.
     const mine = f.parties[0].side;
-    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'will') === 2 ? 15 : 0) - (mark(f, 'hard') - 1) * (mine === 1 ? -10 : 10);
+    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'hard') - 1) * (mine === 1 ? -10 : 10);
     if (dice(f, 100) < odds) comes(f, 0); else { strikes(f, 'stays'); say(f, 'Sir William has not stirred.', 'plain'); }
   }
   // As it was: his horse stuck fast, and he would not leave.
