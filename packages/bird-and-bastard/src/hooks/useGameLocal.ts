@@ -3,6 +3,8 @@ import { isCurrentShape, migrateState } from '../sim/state';
 import { processAction } from '../sim/orders';
 import { stateKey } from './dalelist';
 import { writeSave } from './store';
+import { unmarked } from './chapterNote';
+import { hasFallen } from './unsaved';
 import type { GameAction, GameState } from '../sim/types';
 
 /** Said of a save that is there and cannot be played: spoilt, or made by a build whose ground is not this one's. Nothing is written over it. */
@@ -11,7 +13,7 @@ export const SPOILT = 'This dale’s save is damaged, or was made by a version o
 export function readSave(raw: unknown): GameState | null {
   try {
     const s = migrateState(raw);
-    return isCurrentShape(s) ? s : null;
+    return isCurrentShape(s) ? unmarked(s) : null;
   } catch {
     return null;
   }
@@ -27,6 +29,7 @@ const EVERY_MS = 15_000;
 export function useGameLocal() {
   const [state, setState] = useState<GameState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [broken, setBroken] = useState<{ why: unknown } | null>(null);
   const latest = useRef<GameState | null>(null);
   const dirty = useRef(false);
   /** Whether the last save went in. */
@@ -38,7 +41,7 @@ export function useGameLocal() {
     if (!kept.current) setError('This browser will not take the save, so progress here is not being kept.');
   }, []);
   const flush = useCallback(() => {
-    if (dirty.current && latest.current) write(latest.current);
+    if (dirty.current && latest.current && !hasFallen()) write(latest.current);
   }, [write]);
 
   useEffect(() => {
@@ -68,14 +71,17 @@ export function useGameLocal() {
   const dispatch = useCallback((action: GameAction) => {
     setState(prev => {
       if (!prev) return prev;
-      const next = processAction(prev, action);
+      let next: GameState;
+      try { next = processAction(prev, action); } catch (e) { flush(); setBroken({ why: e }); return prev; }
       if (next === prev) return prev;
       latest.current = next;
       if ((action.type === 'ADVANCE' || (action.type === 'FIGHT' && next.field?.won === prev.field?.won)) && next.status === prev.status && next.chapter.stage === prev.chapter.stage && next.saga?.ask === prev.saga?.ask) dirty.current = true;
       else write(next);
       return next;
     });
-  }, [write]);
+  }, [write, flush]);
+  // The rules have fallen over. What was played up to then is saved, and the page says so (Fault.tsx).
+  if (broken) throw broken.why;
 
   /** Save now: whether everything is in the save. */
   const keep = useCallback(async (): Promise<boolean> => { flush(); return kept.current; }, [flush]);

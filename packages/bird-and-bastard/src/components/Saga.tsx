@@ -226,8 +226,3 @@ export function Waiting({ title, text, label, back }: { title: string; text: str
   );
 }
 
-/** A year, and the chapter it belongs to, for the saves list. */
-export const chapterWord = (s: GameState): string | null => {
-  const c = chapterOf(s);
-  return !c ? null : s.saga!.done ? 'All eight chapters' : `Chapter ${c.no}, ${c.title}`;
-};

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { SAVE_TROUBLE } from '../hooks/useGameCloud';
 import { SESSION_EXPIRED } from '../hooks/useDales';
 import { SPOILT } from '../hooks/useGameLocal';
 import { NARROW, useNarrow } from '../hooks/useNarrow';
@@ -9,13 +10,13 @@ import { LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
 import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
-import { AimsBox, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet, chapterWord } from '../components/Saga';
+import { AimsBox, ChapterPage, ChapterQuestion, QuestionCard, Waiting, aimsMet } from '../components/Saga';
 import { AccountSheet, ChapterClose, EndingPage, FieldScreen, GuardPanel, LastAccountPage, ManorPanel, MarchPage, MusterPage, Reckoning, Sound, Succession, ValleyPanel, WarStrip, WarTour, ahead } from '../components/parts';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/familywords';
 import { endingRead, headsRead, readEnding, readHeads } from '../hooks/told';
 import { keepBefore, quietly } from '../hooks/fetched';
-import { noteChapter } from '../hooks/chapterNote';
+import { SaveTrouble } from '../components/SaveTrouble';
 import { CHAPTERS, questionOf } from '../sim/chapters';
 import { Advice, NextLine, adviceFor } from '../components/Advice';
 import { useDialog } from '../components/dialog';
@@ -123,7 +124,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   // What has the screen, of everything that wants it (front.ts), and whether it has been folded away to look at the dale.
   const [closed, setClosed] = useState(false);
-  const [read, setRead] = useState(0);
+  // In the middle of the guided start the first page has been read, though no tick has gone by since.
+  const [read, setRead] = useState(() => (tour ? state.saga?.chapter ?? 0 : 0));
   const [again, setAgain] = useState(false);
   /** How many heads of the house the player has been told of: each death after that is told once. */
   const [known, setKnown] = useState(() => headsRead(state));
@@ -143,7 +145,6 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const saga = state.saga;
   /** A pestilence after the first. */
   const later = !!saga && saga.chapter > 1;
-  useEffect(() => { noteChapter(state.id, chapterWord(latest.current)); }, [state.id, saga?.chapter, saga?.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The clock. Ticks are handed to the rules in whole numbers as real time passes; the rest is only for drawing.
   const running = useRef({ x: 0, ahead: 0, tick: state.tick });
@@ -382,6 +383,14 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     if (step === 'path' && from === null) { const b = unjoined(latest.current); if (b) lead(b.flag); else setTour(stepAt('watch')); }
   }, [step, placing, from, lead]);
 
+  // Come back to in the middle, it is his hut that is spoken of and not the hall.
+  useEffect(() => {
+    if (step !== 'path' && step !== 'watch') return;
+    const b = latest.current.buildings.filter(x => x.kind === 'woodcutter').pop();
+    const t = window.setTimeout(() => { if (b && !dale.current?.within(b.node)) dale.current?.look(b.node); }, 300);
+    return () => window.clearTimeout(t);
+  }, [step]);
+
   // The guided start points at a good spot, worked out once when it is first needed.
   const wantSpot = tour !== null && STEPS[tour].id === 'place';
   const spot = useMemo(() => (wantSpot ? spotFor(latest.current, 'woodcutter') : -1), [wantSpot]);
@@ -411,6 +420,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [placing, from, posting, panel, group, charted, front, waitingOn, full, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Taken over from elsewhere, there is no use in the clock running on.
+  const lost = saveError === SAVE_TROUBLE.conflict || saveError === SAVE_TROUBLE.missing;
+  useEffect(() => { if (lost) setPaused(true); }, [lost]);
 
   // The dale is kept when the clock is stopped, and the clock is stopped when nobody is looking.
   const keeping = useRef(save);
@@ -447,7 +460,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   atEnd.current = narrow;
   const onStep = useCallback((i: number | null) => { if (i === null) { setView('dale'); stopAiming(); setPanel(null); if (atEnd.current) setSheet(true); } setTour(i); }, [stopAiming]);
   const guide = () => { stopAiming(); setPanel(null); setSheet(false); setCharted(false); setView('dale'); setPicked(null); setPaused(false); setTour(0); };
-  const keep = () => { save(); say(saveError ?? 'Saving the dale as it stands.'); };
+  const keep = () => { save(); say(saveError ? 'Trying to save it again.' : 'Saving the dale as it stands.'); };
   const radar = <Radar state={state} dale={dale as RefObject<RadarView | null>} />;
   const foot = (
     <>
@@ -456,6 +469,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       {!picked && narrow && <SoundToggle small />}
       {!picked && narrow && green && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
       {!picked && narrow && <Button size="small" onClick={keep} data-testid="save"><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
+      {!picked && <a className="kit-btn kit-btn--quiet kit-btn--small" href="/thrash-margin/feedback" target="_blank" rel="noreferrer" data-testid="feedback">Tell us what you think</a>}
     </>
   );
 
@@ -496,7 +510,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </Button>
         </div>
       </header>
-      {narrow && saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+      {narrow && saveError && <SaveTrouble bar said={saveError} id={state.id} save={save} leave={leave} />}
       {state.war && state.guard && (stirring || WarStrip.here()) && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
       <div className="bb-body">
         <Rail
@@ -564,7 +578,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <svg viewBox="0 0 22 26" width="22" height="26" aria-hidden="true" fill="currentColor"><path d="M2 0h6v26H2zM14 0h6v26h-6z" /></svg>
               <div role="status">
                 <h2>Paused</h2>
-                <p>{saveError ? 'Time is holding, but the dale could not be saved.' : 'Time is holding and the dale is kept as it stands.'}<span> Build, lead paths and give orders, then resume.</span></p>
+                <p>{saveError ? 'Time is holding, but the dale is not saved to your account.' : 'Time is holding and the dale is kept as it stands.'}<span> Build, lead paths and give orders, then resume.</span></p>
               </div>
               <div className="bb-paused-acts">
                 <Button tone="primary" size="small" onClick={() => setPaused(false)} data-testid="resume">Resume <kbd>P</kbd></Button>
@@ -590,7 +604,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         {shown && (
           <aside ref={side} className="bb-side bb-panel" data-testid="side" aria-label="The dale, and what is chosen" data-chosen={picked ? '' : undefined}>
             {narrow && <button type="button" className="bb-handle" aria-label="Close" onClick={() => { setSheet(false); setPicked(null); }} />}
-            {saveError && !narrow && <p role="alert" className="bb-alert">{saveError}</p>}
+            {saveError && !narrow && <SaveTrouble said={saveError} id={state.id} save={save} leave={leave} />}
             <div className="bb-boxes">
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />

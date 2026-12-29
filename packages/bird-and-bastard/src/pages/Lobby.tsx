@@ -7,7 +7,7 @@ import { Button, Field, SelectField, Toggle } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import PortalNav from '../components/PortalNav';
 import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
-import { chapterNotes } from '../hooks/chapterNote';
+import { chapterIn, chapterNotes, plainName } from '../hooks/chapterNote';
 import { NOT_READY, notReady } from '../hooks/eveHouse';
 import type { Difficulty, MapSize, Setup } from '../sim/types';
 
@@ -19,7 +19,7 @@ import type { Difficulty, MapSize, Setup } from '../sim/types';
 type Card = PresetId | 'eve';
 /** What each way in is, in a line, and how long it takes a person: the clock at Normal speed, with the pages and the fields (scripts/howlong.ts). */
 const WAYS: Record<Card, { label: string; what: string; time: string; dale: string }> = {
-  saga: { label: 'The Stanleys, 1345 to 1485', what: 'Take a hall and six households in 1345, and bring the family through to the field of Bosworth. The first chapter teaches the game as you play.', time: 'The first chapter is about half an hour. All eight are about four and a half hours, a chapter at a sitting.', dale: 'The Stanleys' },
+  saga: { label: 'The Stanleys, 1345 to 1485', what: 'Take a hall and six households in 1345, and bring the family through to the field of Bosworth. The first chapter teaches the game as you play.', time: 'The first chapter is about half an hour. All eight are three to five hours, by how fast you run the clock.', dale: 'The Stanleys' },
   story: { label: 'The Heiress, 1345', what: 'The first chapter by itself, on a smaller map: six years, with a pestilence in the fourth.', time: 'About half an hour.', dale: 'Austhwaite' },
   eve: { label: 'Bosworth, 1484', what: 'The last chapter by itself, with the house ready made: a year and a half to prepare, the road south, and the battle. For somebody who knows the game.', time: 'About half an hour.', dale: 'The summer of 1485' },
   long: { label: 'The Long Dale', what: 'A wide dale to build up as far as it will go, with iron, cloth, ponies, bridges and silver. No pestilence.', time: 'No end. Growing it to its full size is several evenings.', dale: 'The Long Dale' },
@@ -179,8 +179,8 @@ export default function Lobby() {
                 {saves.map(s => (
                   <li key={s.id}>
                     <div>
-                      <b>{notReady(s.name) ? s.name.slice(0, -NOT_READY.length) : s.name}</b>
-                      <small>{notReady(s.name) ? 'Bosworth, 1484. Its house is given to it when it is opened' : whereIs(s, notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
+                      <b>{notReady(s.name) ? s.name.slice(0, -NOT_READY.length) : plainName(s.name)}</b>
+                      <small>{notReady(s.name) ? 'Bosworth, 1484. Its house is given to it when it is opened' : whereIs(s, chapterIn(s.name) ?? notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
                     </div>
                     <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'active' ? 'Continue' : 'Open'}</Button>
                     {confirmDelete === s.id ? (

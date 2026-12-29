@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Lobby from './pages/Lobby';
 import { later } from './components/later';
+import Fault from './components/Fault';
 import { quietly } from './hooks/fetched';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
@@ -27,11 +28,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {/* useTransitions off: a page change shows at once, as in react-router 6. Left on, 7 makes it low
         priority, and the address changed while the old page was still up. */}
+    <Fault>
     <BrowserRouter basename={import.meta.env.BASE_URL} useTransitions={false}>
       <Routes>
         <Route path="/" element={<Lobby />} />
         <Route path="/game/:id" element={<GameScreen />} />
       </Routes>
     </BrowserRouter>
+    </Fault>
   </React.StrictMode>,
 );
