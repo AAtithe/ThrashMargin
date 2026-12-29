@@ -64,7 +64,7 @@ export class GroundStore {
 
   private ask(kind: Kind, cx: number, cy: number, season: number, rank: number, draft = false): void {
     const key = `${kind}/${cx}/${cy}`;
-    this.hands.ask(`g${draft ? 'd' : ''}${season}/${key}`, rank, () => ({ t: 'ground', seed: this.seed, size: this.size, season, cx, cy, res: kind === 'near' ? 2 : 1, half: kind === 'far' && !draft, draft }), d => {
+    this.hands.ask(`g${draft ? 'd' : ''}${season}/${key}`, rank, () => ({ t: 'ground', seed: this.seed, size: this.size, maker: this.ground.map.maker, season, cx, cy, res: kind === 'near' ? 2 : 1, half: kind === 'far' && !draft, draft }), d => {
       if (d.t !== 'square') return;
       if (this.closed) { shut(d.c); return; }
       let q = this.squares.get(key);

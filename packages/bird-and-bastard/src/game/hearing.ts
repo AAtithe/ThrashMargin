@@ -142,7 +142,7 @@ function wild(season: number, through: number, woods: number, fell: number, wet:
 /** Everything within earshot now. `picture` is the picture's own clock, `clock` the game's with its fraction. */
 export const listen = (s: GameState, v: Sight, picture: number): Heard => safely(() => around(s, v, picture), NOTHING);
 function around(s: GameState, v: Sight, picture: number): Heard {
-  const G = groundFor(s.seed, s.setup.size);
+  const G = groundFor(s.seed, s.setup.size, s.setup.maker);
   const here = from(G, v);
   const season = seasonOf(s.tick);
   const through = (s.tick % SEASON) / SEASON;
@@ -280,7 +280,7 @@ export class Tidings {
 export const whence = (s: GameState, v: Sight | null, t: Tiding): { loud: number; x: number } | null => safely(() => place(s, v, t), null);
 function place(s: GameState, v: Sight | null, t: Tiding): { loud: number; x: number } | null {
   if (t.node === undefined || !v) return t.near ? null : { loud: 0.9, x: 0 };
-  const G = groundFor(s.seed, s.setup.size);
+  const G = groundFor(s.seed, s.setup.size, s.setup.maker);
   const p = from(G, v).at(t.node);
   if (p) return t.near ? p : { loud: 0.65 + 0.35 * p.loud, x: p.x * 0.7 };
   if (t.near) return null;

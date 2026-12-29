@@ -221,7 +221,7 @@ const Dale = forwardRef<DaleHandle, {
   useEffect(() => {
     const c = canvas.current!;
     const g = c.getContext('2d')!;
-    const s = new Scene(live.current.state.seed, live.current.state.setup.size);
+    const s = new Scene(live.current.state.seed, live.current.state.setup.size, live.current.state.setup.maker);
     scene.current = s;
     if (import.meta.env.DEV) (window as unknown as { __dale?: Scene }).__dale = s;
     // How long the dale took to be there, for scripts/look/perf.cjs.

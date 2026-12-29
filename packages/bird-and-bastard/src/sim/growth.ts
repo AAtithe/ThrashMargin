@@ -2,8 +2,9 @@
  * Growth: tiers, levels, ponies and bridges (dalegarth-design.md §8). Nothing here acts in a dale whose setup leaves
  * growth out, so the first chapter and Plain play as they did before there was any.
  */
-import { mapFor, passable, type DaleMap } from './maps';
+import { mapOf, passable, type DaleMap } from './maps';
 import { groundOf, manorsOf } from './land';
+import { groundKey } from './makers';
 import { MAX_LEVEL, RAISE_COST, TIERS } from './rules';
 import type { Building, GameState, Good, Stock } from './types';
 
@@ -70,7 +71,7 @@ const alike = (a: readonly number[], b: readonly number[]) => { if (a.length !==
 const lands = new Map<string, DaleMap>();
 /** The ground as it is walked today: the dale's own, with its bridges. Remembering it changes no result. */
 export function landOf(s: Pick<GameState, 'seed' | 'setup' | 'buildings' | 'holds' | 'seat'>): DaleMap {
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const doors: number[] = [];
   for (const b of s.buildings) if (b.kind === 'bridge' && b.up) doors.push(b.node);
   const l = latest.get(s.seat);
@@ -84,7 +85,7 @@ function landFor(s: Pick<GameState, 'seed' | 'setup' | 'buildings' | 'holds' | '
   let key = s.holds ? `${s.seat}:${s.holds.join()}/` : '';
   for (const b of s.buildings) if (b.kind === 'bridge' && b.up) key += `${b.node},`;
   if (!key) return m;
-  key = `${s.seed}/${s.setup.size}/${key}`;
+  key = `${groundKey(s)}/${key}`;
   let l = lands.get(key);
   if (!l) {
     const bridge = new Set<number>();

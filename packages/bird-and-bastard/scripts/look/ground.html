@@ -7,7 +7,7 @@ import { Ground, TOP } from '/src/game/ground.ts';
 import { GroundStore } from '/src/game/groundStore.ts';
 import { drawWater, drawCloudShade } from '/src/game/water.ts';
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
-const seed = get('seed', 'look'), size = get('size', 'dale'), m = mapFor(seed, size), gr = new Ground(m);
+const seed = get('seed', 'look'), size = get('size', 'dale'), m = mapFor(seed, size, undefined), gr = new Ground(m);
 let season = +get('season', 1);
 const c = document.getElementById('c'), dpr = devicePixelRatio, W = innerWidth, H = innerHeight;
 c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';

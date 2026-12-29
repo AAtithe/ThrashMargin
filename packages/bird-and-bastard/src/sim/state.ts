@@ -3,7 +3,8 @@ import { fieldShape } from './battle';
 import { awayShape, marchShape } from './bosworth';
 import { unpackState } from './pack';
 import { distance, within } from './lattice';
-import { mapFor } from './maps';
+import { mapOf } from './maps';
+import { NEWEST, knownMaker } from './makers';
 import { manorsOf } from './land';
 import { landOf } from './growth';
 import { HOUSES, foundRealm } from './realm';
@@ -56,6 +57,8 @@ export interface NewGameOptions {
   setup?: unknown;
   seed?: string;
   createdAt: number;
+  /** Whose ground, if not the newest maker's: for the harness. */
+  maker?: string;
 }
 
 const emptyPurse = (): Purse => ({ rents: 0, sales: 0, fines: 0, received: 0, wages: 0, tools: 0, bought: 0, tax: 0, land: 0, law: 0, gifts: 0, war: 0 });
@@ -65,7 +68,7 @@ const copyBook = (b: Record<Good, BookLine>) => { const c = {} as Record<Good, B
 export const STORY_SEED = 'austhwaite';
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
-  const setup = setupFrom(opts.setup);
+  const setup: Setup = { ...setupFrom(opts.setup), maker: opts.maker ?? NEWEST };
   const seed = (opts.seed ?? '').trim().slice(0, 64) || (setup.mode === 'story' ? STORY_SEED : id);
   const s = settleDale({ id, name, createdAt: opts.createdAt, seed, setup }, 0, null);
   if (setup.neighbours) foundRealm(s);
@@ -76,7 +79,7 @@ export function createInitialState(id: string, name: string, opts: NewGameOption
 
 /** One house's dale at its beginning: yours, or a neighbour's on the same ground at another of its seats. */
 export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState, 'id' | 'name' | 'createdAt' | 'seed' | 'setup'>, seat: number, holds: number[] | null): GameState {
-  const base = mapFor(seed, setup.size);
+  const base = mapOf({ seed, setup });
   if (!holds && MAP_DIMS[setup.size].seats) holds = manorsOf({ seed, setup }).manors.filter(x => x.first === seat).map(x => x.id);
   const start = DIFFICULTY[setup.difficulty].start;
   const book = {} as Record<Good, BookLine>;
@@ -145,8 +148,8 @@ export function isCurrentShape(raw: unknown): raw is GameState {
   const s = raw as Partial<GameState> | null;
   if (!s || typeof s !== 'object' || s.schema !== 7 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
-  if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY)) return false;
-  const m = mapFor(s.seed, s.setup.size);
+  if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY) || !knownMaker(s.setup)) return false;
+  const m = mapOf(s as GameState);
   return m.sum === s.mapSum && s.trees.length === m.w * m.h && storyShape(s as GameState);
 }
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);

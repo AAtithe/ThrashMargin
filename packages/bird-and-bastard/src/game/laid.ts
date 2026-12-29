@@ -92,7 +92,7 @@ export class Laid {
   lacking = 0;
   rough = 0;
 
-  constructor(private readonly ground: Ground, private readonly ways: Ways, private readonly sprites: Sprites, private readonly seed: number, private readonly hands: Hands, private readonly dale: { seed: string; size: MapSize }) {
+  constructor(private readonly ground: Ground, private readonly ways: Ways, private readonly sprites: Sprites, private readonly seed: number, private readonly hands: Hands, private readonly dale: { seed: string; size: MapSize; maker?: string }) {
     const n = ground.map.w * ground.map.h;
     this.at = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {

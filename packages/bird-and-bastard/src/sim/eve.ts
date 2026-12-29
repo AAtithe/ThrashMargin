@@ -4,7 +4,7 @@
  */
 
 import { IN, OUT, openingSilver } from './manor';
-import { mapFor } from './maps';
+import { mapOf } from './maps';
 import { seedFromString } from './rng';
 import { migrateState } from './state';
 import type { Difficulty, GameState } from './types';
@@ -27,7 +27,7 @@ export function fromEve(raw: unknown, o: { id: string; name: string; difficulty:
     const sum = IN.reduce((n, k) => n + d.purse[k], 0) - OUT.reduce((n, k) => n + d.purse[k], 0);
     const by = silver - openingSilver({ setup }) - sum;
     const e: GameState = {
-      ...d, seed, setup, silver, rng: seedFromString(`${seed}/eve/${seat}`), mapSum: mapFor(seed, setup.size).sum,
+      ...d, seed, setup, silver, rng: seedFromString(`${seed}/eve/${seat}`), mapSum: mapOf({ seed, setup }).sum,
       purse: { ...d.purse, received: d.purse.received + by }, since: { ...d.since, silver: d.since.silver + silver - d.silver, purse: { ...d.since.purse, received: d.since.purse.received + by } },
     };
     if (!seat && more.arms) {

@@ -11,7 +11,7 @@ import { createInitialState } from '../../src/sim/state';
 import { homesIn } from '../../src/sim/growth';
 import { processAction, refusal } from '../../src/sim/orders';
 import { distance } from '../../src/sim/lattice';
-import { mapFor } from '../../src/sim/maps';
+import { mapOf } from '../../src/sim/maps';
 import { PRESETS, YEAR, seasonOf } from '../../src/sim/rules';
 import { alarms, count, isTower, nodeOf, raidForecast, raidTargets } from '../../src/sim/war';
 import type { Difficulty, GameAction, GameState } from '../../src/sim/types';
@@ -25,7 +25,7 @@ interface Scene { way: Way; difficulty: Difficulty; from: number; years: number;
 const SCENES: Record<string, Scene> = {
   // Raiders in sight and some way off, and a levy standing at home.
   alarm: { way: 'ready', difficulty: 'hard', from: 6, years: 24, before: standing, stop: s => count(s.guard!.men) >= 6 && !s.guard!.shut && alarms(s).some(a => a.band.against === 0 && a.band.stage === 'out' && a.ticks > 100) },
-  fight: { way: 'ready', difficulty: 'hard', from: 6, years: 24, before: standing, stop: s => s.war!.fights.some(f => f.sideB === 0 && !f.b && f.round >= 3 && f.fellA + f.fellB > 1 && distance(mapFor(s.seed, 'houses'), f.node, s.buildings[0].node) <= 14) },
+  fight: { way: 'ready', difficulty: 'hard', from: 6, years: 24, before: standing, stop: s => s.war!.fights.some(f => f.sideB === 0 && !f.b && f.round >= 3 && f.fellA + f.fellB > 1 && distance(mapOf(s), f.node, s.buildings[0].node) <= 14) },
   // One building burnt already, and the next lot at the byre.
   burn: { way: 'careless', difficulty: 'gentle', from: 8, years: 34, stop: s => s.buildings.some(b => !b.up && b.masonAt > 0) && s.war!.bands.some(b => b.against === 0 && b.beasts > 0 && b.stage === 'home'), before: provoke },
   siege: { way: 'raider', difficulty: 'gentle', from: 8, years: 40, before: s => provoke(tower(s)), stop: s => seasonOf(s.tick) === 3 && s.war!.sieges.some(x => x.against === 0 && s.tick - x.since > 40 && x.food > 3) },

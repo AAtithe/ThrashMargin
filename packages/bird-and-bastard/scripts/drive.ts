@@ -13,7 +13,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { adjacent, around, step, within } from '../src/sim/lattice';
-import { buildMap, mapFor, mapProblem, passable } from '../src/sim/maps';
+import { buildMap, mapOf, mapProblem, passable } from '../src/sim/maps';
 import { findRoad, network, occupied, pathTicks } from '../src/sim/route';
 import { busyHands, inStore, jobsHeld, totalHands } from '../src/sim/logistics';
 import { processAction, refusal, toolsFor, trackCost } from '../src/sim/orders';
@@ -47,6 +47,7 @@ import { driveBosworth } from './drive-bosworth';
 import { driveFamily } from './drive-family';
 import { driveBattle } from './drive-battle';
 import { lakesSections } from './drive-lakes';
+import { driveMakers } from './drive-makers';
 import { driveRelease } from './drive-release';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
@@ -122,7 +123,7 @@ function war(s: GameState, all: GameState[], at: string): void {
   check((s.war !== null) === s.setup.conflict && all.slice(1).every(d => d.war === null), `${at}: the war is held once, and only where there is conflict`);
   const w = s.war;
   if (!w) return;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const bridges = new Set(all.flatMap(d => d.buildings.filter(b => b.kind === 'bridge').flatMap(b => b.span)));
   all.forEach((d, i) => {
     const mine = w.bands.filter(b => b.side === i);
@@ -332,7 +333,7 @@ section('orders: a refusal and a legal case for each', () => {
     invariants(t, what);
     return t;
   };
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const o = occupied(s);
   const hall = s.buildings[0];
   for (const t of [0, -1, 1.5, 99999, NaN]) same({ type: 'ADVANCE', ticks: t }, `advance ${t}`);
@@ -414,7 +415,7 @@ section('orders: a refusal and a legal case for each', () => {
 /** Random orders, legal and not, over a running dale. */
 function monkey(seed: string, turns: number, from: GameState = fresh(seed)): GameState {
   let s = from;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   let r = { seed: 99 + seed.length * 7 + seed.charCodeAt(seed.length - 1), value: 0 };
   const die = (n: number) => { r = roll(r.seed, n); return r.value; };
   const near = within(m, m.hall, 15);
@@ -498,7 +499,7 @@ section('growth: what it opens, refuses and allows', () => {
   t = joinUp(t, bridge.flag, false);
   for (let i = 0; i < 80 && !t.buildings.find(b => b.id === bridge.id)!.up; i++) t = processAction(t, { type: 'ADVANCE', ticks: 100 });
   const up = t.buildings.find(b => b.id === bridge.id)!;
-  check(up.up && up.span.length > 0 && up.span.every(n => mapFor(t.seed, t.setup.size).ground[n] === 'w' && passable(landOf(t), n)), 'the bridge stands, and its water can be walked');
+  check(up.up && up.span.length > 0 && up.span.every(n => mapOf(t).ground[n] === 'w' && passable(landOf(t), n)), 'the bridge stands, and its water can be walked');
   const m = landOf(t);
   const dir = up.span[0] < up.node ? -m.w : m.w;
   const over = [up.span[0] - dir, ...up.span, up.span[up.span.length - 1] + dir];
@@ -525,7 +526,7 @@ section('growth: anything done to the roads loses no load', () => {
 section('the manors of the valley', () => {
   for (let i = 0; i < 25; i++) {
     const s = { seed: `g${i}`, setup: HOUSES };
-    const m = mapFor(s.seed, 'houses');
+    const m = mapOf(s);
     const l = manorsOf(s);
     check(l.manors.length === 36 && new Set(l.manors.map(x => x.name)).size === 36, `g${i}: thirty-six manors, each its own name`);
     check(l.of.length === m.w * m.h && l.manors.reduce((n, x) => n + x.nodes.length, 0) === l.of.length && l.manors.every(x => x.nodes.every(n => l.of[n] === x.id)), `g${i}: every node lies in one manor`);
@@ -551,7 +552,7 @@ section('land: every way of gaining it, and of losing it', () => {
     return t;
   };
   const alone = freeze(wealthy('alone', 2));
-  for (const type of ['WALL', 'BUY', 'LEASE', 'QUIT', 'SUE', 'DROP'] as const) { same({ type, manor: 3 }, `${type} with no neighbours`, alone); same({ type, manor: -1 }, `${type} of nothing`); same({ type, manor: 2.5 }, `${type} of half a manor`); same({ type, manor: l.of[mapFor(s.seed, 'houses').hall] }, `${type} of your own hall`); }
+  for (const type of ['WALL', 'BUY', 'LEASE', 'QUIT', 'SUE', 'DROP'] as const) { same({ type, manor: 3 }, `${type} with no neighbours`, alone); same({ type, manor: -1 }, `${type} of nothing`); same({ type, manor: 2.5 }, `${type} of half a manor`); same({ type, manor: l.of[mapOf(s).hall] }, `${type} of your own hall`); }
   same({ type: 'COUNSEL', manor: 1, on: true }, 'counsel for no suit');
   // Walled.
   const waste = near(WASTE)!;
@@ -798,7 +799,7 @@ section('war: a refusal and a legal case for every order', () => {
   same({ type: 'POST', node: s.buildings[0].node }, 'post nobody');
   same({ type: 'POST', node: -1 }, 'to the hall, where they are', up);
   same({ type: 'POST', node: 1e6 }, 'off the map', up);
-  same({ type: 'POST', node: mapFor(s.seed, 'houses').seats[1] }, 'on another’s land', up);
+  same({ type: 'POST', node: mapOf(s).seats[1] }, 'on another’s land', up);
   const posted = legal({ type: 'POST', node: s.flags[5].node }, 'post them', up);
   legal({ type: 'POST', node: -1 }, 'and back', posted);
   const home = legal({ type: 'STAND_DOWN' }, 'send them home', up);
@@ -1350,7 +1351,7 @@ section('war: at the edges', () => {
     invariants(lost, 'a planter turned back');
   }
   // A bridge taken up in front of a band.
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const out = until(processAction(ready(s, TWELVE), { type: 'RAID', house: 2, target: raidTargets(s, 2)[0].id, men: TWELVE, aim: 'lift' }), y => y.war!.bands[0]?.stage === 'out' && y.war!.bands[0].i > 3, 900, 'to the bridge');
   const b0 = out.war!.bands[0];
   if (b0) {
@@ -1780,6 +1781,7 @@ section('the clock is quick', () => {
 });
 
 driveFamily(section, check, invariants, shuffle, deep);
+driveMakers(section, check, HOUSES);
 driveRelease(section, check);
 
 

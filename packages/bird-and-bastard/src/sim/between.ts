@@ -27,7 +27,7 @@ import { distance, within } from './lattice';
 import { siteProblem } from './build';
 import { inStore, isStore } from './logistics';
 import { IN, OUT, drift, handsOf, loadsAVisit, meanHeart, michaelmasDues, pay, payWages, priceOf, takeUpHolding } from './manor';
-import { mapFor, type DaleMap } from './maps';
+import { mapOf, type DaleMap } from './maps';
 import { money } from './money';
 import { clear, closed, layRoad, ownTools, place, roadProblem, setFlag, spots, toolsFor } from './orders';
 import { placeFor, wanted } from './plan';
@@ -510,7 +510,7 @@ function riders(d: GameState, armed: boolean): string {
 }
 /** Wood comes back where there was wood, and nobody has cleared it to build on or plough. */
 function woods(d: GameState, years: number): void {
-  const was = mapFor(d.seed, d.setup.size).trees;
+  const was = mapOf(d).trees;
   const m = landOf(d);
   const o = occupied(d);
   const now = d.trees.split('');

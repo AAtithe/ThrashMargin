@@ -11,6 +11,7 @@
 import { distance, within } from './lattice';
 import { homesIn, landOf, needsFor, raiseCost, tierName } from './growth';
 import { siteProblem } from './build';
+import { groundKey } from './makers';
 import { findRoad, network, occupied, type Net, type Occupied } from './route';
 import { roadLoad } from './roads';
 import { busyHands, isStore, onTheWay, staffWanted, totalHands } from './logistics';
@@ -150,7 +151,7 @@ class Look {
   /** Anything the lie of the buildings and paths alone decides, found once for as long as they stand so. */
   private once<T extends number | number[] | null>(what: string, find: () => T): T {
     const { s } = this;
-    if (!this.ground) this.ground = `${s.seed}/${s.setup.size}/${s.seat}/${s.holds?.join() ?? ''}/${s.buildings.map(b => `${b.node}${b.up ? '' : '.'}${b.flag}`).join()}/${s.flags.map(f => `${f.id}:${f.node}`).join()}/${s.roads.map(r => `${r.id}:${r.len}:${r.path.join(' ')}`).join()}/${s.rocks.map(r => r[0]).join()}`;
+    if (!this.ground) this.ground = `${groundKey(s)}/${s.seat}/${s.holds?.join() ?? ''}/${s.buildings.map(b => `${b.node}${b.up ? '' : '.'}${b.flag}`).join()}/${s.flags.map(f => `${f.id}:${f.node}`).join()}/${s.roads.map(r => `${r.id}:${r.len}:${r.path.join(' ')}`).join()}/${s.rocks.map(r => r[0]).join()}`;
     const key = `${what}/${this.ground}`;
     let n = plots.get(key);
     if (n === undefined) { if (plots.size > 80) plots.clear(); plots.set(key, (n = find())); }

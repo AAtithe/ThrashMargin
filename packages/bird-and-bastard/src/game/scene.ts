@@ -205,8 +205,8 @@ export class Scene {
   private trouble: { of: GameState | null; alarm: boolean[]; shut: boolean[]; bands: Band[] } = { of: null, alarm: [], shut: [], bands: [] };
   private posts: { of: string; at: number[] } = { of: '', at: [] };
 
-  constructor(seed: string, size: GameState['setup']['size']) {
-    this.ground = groundFor(seed, size);
+  constructor(seed: string, size: GameState['setup']['size'], maker: string | undefined) {
+    this.ground = groundFor(seed, size, maker);
     this.map = this.ground.map;
     lend(seed, size, this.ground);
     this.hands.lend(seed, size, this.ground);
@@ -215,7 +215,7 @@ export class Scene {
     this.hosts = new Hosts(this.ground, this.ways, this.sprites, tread);
     let n = 7;
     for (let i = 0; i < seed.length; i++) n = (n * 31 + seed.charCodeAt(i)) % 99991;
-    this.laid = new Laid(this.ground, this.ways, this.sprites, n, this.hands, { seed, size });
+    this.laid = new Laid(this.ground, this.ways, this.sprites, n, this.hands, { seed, size, maker });
     // Sheep in small flocks on the fell, and a heron here and there at the water.
     const r = stream(404);
     const m = this.map;

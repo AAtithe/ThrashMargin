@@ -44,6 +44,8 @@ export interface Setup {
   lords: boolean;
   /** At Bosworth the crown itself is in play. Off, Richard falls as he did, whatever your house does (bosworth.ts). Only with chapters. */
   open: boolean;
+  /** Whose ground it is played on (makers.ts). Without it, the first maker's: a save from before there were names. */
+  maker?: string;
 }
 
 /** One load, on its way to a building. Never changed in place: a new object replaces it. */

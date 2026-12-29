@@ -9,7 +9,7 @@ import { pad, paintPicture, type Pad, type Painted, type Picture, type Lend, typ
 import { paintFigures, type FigureAsk, type Page } from './field/figures';
 import { paintLand, paintLife, type LandAsk, type LifeAsk } from './small';
 
-interface Dale { seed: string; size: MapSize }
+interface Dale { seed: string; size: MapSize; maker?: string }
 /** A square of ground. `half` is the same painted at full size and brought down to half, for the view from far off; `draft` one point in four, for the moment before the rest is there. */
 export type GroundAsk = Dale & { t: 'ground'; season: number; cx: number; cy: number; res: Res; half?: boolean; draft?: boolean };
 export type Job =
@@ -40,7 +40,7 @@ export function lend(seed: string, size: MapSize, g: Ground): Lent {
   lands.set(key, l);
   return l;
 }
-const dale = ({ seed, size }: Dale): Lent => lands.get(`${seed}/${size}`) ?? lend(seed, size, new Ground(mapFor(seed, size)));
+const dale = ({ seed, size, maker }: Dale): Lent => lands.get(`${seed}/${size}`) ?? lend(seed, size, new Ground(mapFor(seed, size, maker)));
 let bare: { key: string; c: Pad } | null = null;
 
 /** What this browser lets a worker do: an old one has no canvas off the page, and can only reckon out the colours of the ground. */

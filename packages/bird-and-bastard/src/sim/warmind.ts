@@ -1,6 +1,6 @@
 /** How a house answers trouble in sight when nobody is telling it: the neighbours always, and yours by its posture. */
 import { distance } from './lattice';
-import { mapFor } from './maps';
+import { mapOf } from './maps';
 import { inStore } from './logistics';
 import { tell } from './tick';
 import { allOut, callUp, canCall, mostMen, sendHome, sheltered, shutUp, towers } from './warmen';
@@ -121,7 +121,7 @@ function answer(t: Turn, i: Side, b: Band): void {
   const x = d.buildings.find(k => k.id === b.target);
   const post = x ? doorAt(s, x) : postOf(d);
   const foe = strengthOf(s, b.side, b.men, post);
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const shut = () => {
     if (g.shut || !towers(d).length) return;
     if (ticksLeft(s, b) > GATES && b.stage !== 'work' && distance(m, nodeOf(b), post) > 9) return;
@@ -151,4 +151,4 @@ function answer(t: Turn, i: Side, b: Band): void {
   if (i === 0) tell(s, `${count(men)} men are called up, to stand where they are making for.`);
 }
 /** Ticks from the hall to where they are to stand. */
-export const muster = (s: GameState, d: GameState, post: number): number => Math.min(300, distance(mapFor(s.seed, s.setup.size), doorAt(d, d.buildings[0]), post) * 6);
+export const muster = (s: GameState, d: GameState, post: number): number => Math.min(300, distance(mapOf(s), doorAt(d, d.buildings[0]), post) * 6);

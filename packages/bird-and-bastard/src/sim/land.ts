@@ -3,8 +3,9 @@
  * saved: a manor is all that lies nearest its middle. Who holds each is in Realm.owner.
  */
 import { LAKE_MANORS } from './lakes';
+import { MAKERS, groundKey, makerName } from './makers';
 import { around, distance, step } from './lattice';
-import { mapFor, passable, slopeAt, type DaleMap } from './maps';
+import { mapOf, passable, slopeAt, type DaleMap } from './maps';
 import { roll, seedFromString } from './rng';
 import type { GameState } from './types';
 
@@ -44,10 +45,10 @@ const WORTH = { g: 9, m: 12, i: 4, f: 1, s: 5, c: 1, w: 0, d: 0 } as const;
 const kept = new Map<string, Land>();
 /** The manors of a ground. Remembered: they depend on nothing but its seed and size. */
 export function manorsOf(s: Pick<GameState, 'seed' | 'setup'>): Land {
-  const key = `${s.seed}/${s.setup.size}`;
+  const key = groundKey(s);
   let l = kept.get(key);
   if (!l) {
-    l = (s.setup.size === 'lakes' ? lakeLand : divide)(mapFor(s.seed, s.setup.size), seedFromString(`${s.seed}/manors`));
+    l = MAKERS[makerName(s.setup)].land(mapOf(s), s.setup.size, seedFromString(`${s.seed}/manors`));
     if (kept.size > 6) kept.clear();
     kept.set(key, l);
   }
@@ -60,14 +61,14 @@ export function tidal(s: Pick<GameState, 'seed' | 'setup'>): readonly number[] {
   const l = manorsOf(s);
   let t = tides.get(l);
   if (!t) {
-    const m = mapFor(s.seed, s.setup.size);
+    const m = mapOf(s);
     t = m.salt ? l.manors.filter(x => x.nodes.some(n => m.salt![n] || around(m, n).some(k => m.salt![k]))).map(x => x.id) : [];
     tides.set(l, t);
   }
   return t;
 }
 
-function divide(m: DaleMap, seed: number): Land {
+export function divide(m: DaleMap, seed: number): Land {
   let r = seed;
   const die = (n: number) => { const x = roll(r, n); r = x.seed; return x.value; };
   // Down the valley: each seat has its own column, and two more lie between each pair, in three rows.
@@ -127,7 +128,7 @@ const worthOf = (m: DaleMap, nodes: readonly number[]) => Math.floor(nodes.reduc
 /** How far out a manor's shore rights run: far enough for a quay and its boats. */
 const OFFSHORE = 3;
 /** The manors of the Western Lakes, by name and place (lakes.ts). Only how doubtful each title is goes by the dice. */
-function lakeLand(m: DaleMap, seed: number): Land {
+export function lakeLand(m: DaleMap, seed: number): Land {
   let r = seed;
   const seeds = LAKE_MANORS.flatMap((x, id) => x.at.map(([a, b]) => ({ id, x: a, y: b })));
   const near: number[] = m.ground.map((_, n) => (m.salt![n] ? 99 : 0));
@@ -162,7 +163,7 @@ function lakeLand(m: DaleMap, seed: number): Land {
 /** Which nodes a set of manors covers. */
 const fields = new Map<string, readonly boolean[]>();
 export function groundOf(s: Pick<GameState, 'seed' | 'setup'>, holds: readonly number[]): readonly boolean[] {
-  const key = `${s.seed}/${s.setup.size}/${holds.join()}`;
+  const key = `${groundKey(s)}/${holds.join()}`;
   let g = fields.get(key);
   if (!g) {
     const has = new Set(holds);

@@ -14,7 +14,7 @@ import { roll } from './rng';
 import { FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, MEAL_EVERY, POTTAGE_EVERY, PRICE, RULES, SEASON, SEASONS, YEAR, seasonOf, yearOf } from './rules';
 import { draft, foodInStore, tell } from './tick';
 import { landOpen, lookouts } from './chapters';
-import { mapFor } from './maps';
+import { mapOf } from './maps';
 import { headGives } from './family';
 import { abroadIn, burnDown, bury, canCall, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
 import { mind, pickMen } from './warmind';
@@ -81,7 +81,7 @@ export function postOf(d: GameState): number {
   // Indentured men need no telling: they go to the door raiders are making for, as soon as they can walk there.
   const b = g.kept && !count(g.men) ? d.war?.bands.find(x => x.against === 0 && x.seen > 0 && (x.stage === 'out' || x.stage === 'work')) : undefined;
   const x = b && d.buildings.find(k => k.id === b.target);
-  return x && d.tick - b.seen >= distance(mapFor(d.seed, d.setup.size), d.buildings[0].node, x.node) * 6 ? doorAt(d, x) : doorAt(d, d.buildings[0]);
+  return x && d.tick - b.seen >= distance(mapOf(d), d.buildings[0].node, x.node) * 6 ? doorAt(d, x) : doorAt(d, d.buildings[0]);
 }
 /** The levy at home if it has mustered, and the indentured men if they have not just been beaten. */
 const ready = (d: GameState): Men => {
@@ -101,7 +101,7 @@ export function strengthOf(s: GameState, side: Side, men: Men, node: number): nu
   const n = men.bill * WORTH.bill + men.bow * bow + men.horse * WORTH.horse;
   if (!s.realm) return n;
   let by = 100 + (side === 0 ? headGives(s, 'arms') : 0);
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   if (d && s.realm.owner[manorsOf(s).of[node]] === side) {
     // Ground that falls away on some side of them, and the nearest wall at their backs.
     const low = Math.min(...[-1, 1, -m.w, m.w].map(k => m.height[node + k] ?? m.height[node]));
@@ -338,7 +338,7 @@ function arrive(t: Turn, b: Band): void {
 /** What they came for is out of reach. They look about them once for something else near by, and then go home. */
 function elsewhere(t: Turn, b: Band): void {
   const { s } = t;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const near = prizes(t.peek(b.against), b.aim, b.men, b.been).find(p => p.b.id !== b.target && distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR);
   if (near && s.tick - b.since < RAID_MOST) { b.target = near.b.id; b.stage = 'out'; if (turnTo(s, b, doorAt(s, near.b))) return; }
   if (b.against === 0 && !b.been?.length) report(s, nodeOf(b), `${bandName(s, b)} found nothing within reach, and have gone home with nothing.`, 'good');
@@ -359,7 +359,7 @@ function work(t: Turn, b: Band): void {
   if (!x || !x.up || covered(d, x.node)) return elsewhere(t, b);
   const place = placeName(s, x.node);
   // Whoever is not in a tower may be caught. Those who found no room in it are as badly off as those with none.
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const outside = abroadIn(d);
   const house = d.buildings.filter(k => handsOf(k) > menOut(d, k.id) && k.kind === 'cottage' && distance(m, k.node, x.node) <= 14).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id)[0];
   const warned = heeded(t, b);
@@ -419,7 +419,7 @@ function onward(t: Turn, b: Band): Building | undefined {
   const men = count(b.men);
   // A neighbour's men are known by their faces: they take what they came for and are gone.
   if (b.side !== RIDERS || b.been!.length >= DOORS || stirred(t, b) || heeded(t, b) || b.beasts + b.loot.reduce((n, l) => n + l[1], 0) >= laden(men) || s.tick - b.since > RAID_MOST) return undefined;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   return prizes(t.peek(b.against), 'lift', b.men, b.been).find(p => distance(m, p.b.node, nodeOf(b)) <= NEXT_DOOR && wayFor(s, nodeOf(b), doorAt(s, p.b), paceOf(b)))?.b;
 }
 
@@ -474,7 +474,7 @@ function begin(t: Turn, a: Band, b: Band | null, side: Side, node: number): void
 /** Whoever has come within reach of an enemy fights him, unless he thinks better of it. */
 function meet(t: Turn): void {
   const { s, w } = t;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   for (const b of w.bands.slice()) {
     if (b.stage === 'gather' || b.stage === 'fight' || !w.bands.includes(b)) continue;
     const q = b.aim === 'chase' || b.aim === 'relieve' ? (b.stage === 'home' ? undefined : quarry(w, b)) : undefined;
@@ -603,7 +603,7 @@ function sitDown(t: Turn, b: Band, d: GameState, x: Building): void {
   x.eat = s.tick;
   // In at the door ahead of them, as much as there is room for: what is eaten soonest goes last.
   let most = x.kind === 'pele' ? LARDER * x.level : 0;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const stores = d.buildings.filter(isStore).sort((p, q) => distance(m, p.node, x.node) - distance(m, q.node, x.node) || p.id - q.id);
   for (const g of FOOD) for (const from of stores) { const n = Math.min(most, from.stock[g]); from.stock[g] -= n; x.stock[g] += n; most -= n; }
   const siege: Siege = { band: b.id, side: b.side, against: b.against, building: x.id, since: s.tick, mouths: 0, food: 0 };
@@ -622,7 +622,7 @@ const spent = (inside: readonly Building[], food: number): boolean => food === 0
  */
 export function larderOf(d: GameState, x: Pick<Siege, 'building' | 'food'> & { since?: number }): { loads: number; days: number } {
   const b = d.buildings.find(k => k.id === x.building);
-  const inside = b ? within(d, mapFor(d.seed, d.setup.size), b) : [];
+  const inside = b ? within(d, mapOf(d), b) : [];
   if (!b || !inside.length) return { loads: x.food, days: 0 };
   const order = d.buildings.filter(h => inside.includes(h)).map(h => ({ h, at: Math.max(h.eat, d.tick + 1) }));
   const left = FOOD.map(g => b.stock[g]);
@@ -641,7 +641,7 @@ export function larderOf(d: GameState, x: Pick<Siege, 'building' | 'food'> & { s
 const larderSays = (d: GameState, x: Siege): string => { const l = larderOf(d, x); return l.loads ? `${l.loads === 1 ? 'one load' : `${l.loads} loads`} of food, which will last ${l.days === 1 ? 'a day' : `${l.days} days`}` : 'nothing to eat'; };
 /** Who is inside, and what they have. */
 function look(d: GameState, x: Building, siege: Siege): void {
-  const m = mapFor(d.seed, d.setup.size);
+  const m = mapOf(d);
   const inside = within(d, m, x);
   siege.mouths = inside.reduce((n, b) => n + b.adults, 0);
   siege.food = FOOD.reduce((n, g) => n + x.stock[g], 0);
@@ -668,7 +668,7 @@ function sieges(t: Turn): void {
     const d = t.dale(x.against);
     look(d, tower, x);
     const place = placeName(s, tower.node);
-    if (spent(within(d, mapFor(d.seed, d.setup.size), tower), x.food) && s.tick - x.since >= HOLDS_LEAST) { yields(t, x, b, tower, place); continue; }
+    if (spent(within(d, mapOf(d), tower), x.food) && s.tick - x.since >= HOLDS_LEAST) { yields(t, x, b, tower, place); continue; }
     const hungry = foodInStore(t.peek(b.side)) * 4 < homesIn(t.peek(b.side));
     if ((seasonOf(s.tick) === 2 && s.tick - x.since > SEASON) || s.tick - x.since > SIEGE_MOST || hungry) {
       rise(t, x);
