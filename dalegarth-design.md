@@ -532,6 +532,36 @@ in the middle of a march or a field plays on the same, and every man and load th
 - Dumfries was burnt by horsemen and no fight is recorded; Millom's rising is recorded in one sentence, and you go for Hudleston against Kirkby and two Penningtons. Both fights are invented, and are said to be.
 - Lord Strange lives by delay and not by mercy.
 
+### D10 as it is to be built: release
+
+Until now the game has been seen by a few accounts who knew it was unfinished. At release a stranger opens it on a phone with nobody beside them. D10 adds no new system. It pays what the earlier phases left owing, and opens the door.
+
+**Targets.** Each is measured before and after, on a quiet machine, and the table goes in the build log.
+
+| What | Now | Asked for |
+|---|---|---|
+| Script to the first screen of play, compressed (page, game screen; not the workers) | about 617 KB | 400 KB, and nothing of Bosworth, the march or the saga's pages fetched before it is wanted |
+| A tick late in the story, p99 | 18 to 33 ms | 8 ms, by the same rules to the same result: `GOLDEN`, `PEACE` and `GROUND` do not move |
+| Pixel 7 slowed four times, close in on a fight | 12 frames a second | 15 or more in every scene, and the dale the same |
+| Men lost to hunger on the road, a player who read the page | up to 38 in 4 stories of 22 | none over 20 |
+| Bosworth with history open, a sound player, Gentle, Fair, Hard | 84, 84, 82 | in order, with at least 6 between Gentle and Hard |
+| Hard, second and sixth chapters thriving | 3 and 5 of 20 | 5 or more each, with Hard still the hardest everywhere |
+
+**The ground is frozen.** From release a save may be years old. Today any change to `maps.ts` or `lakes.ts` closes every save. So a save names the maker its ground came from, the first maker is kept as it stands and held by its sums, and a later maker is added beside it, never over it. A save without the name is the first maker's.
+
+**The first ten minutes.** A person who has never seen the game must know, without reading a rule: which card to choose, what they are looking at, what to do next, and why something has stopped. The lobby says which way in is meant for them and about how long each takes. Within ten minutes they have laid a path, seen a carrier use it, and had one thing go wrong and be told why. They can stop at any moment and find their dale again, on another device too, with the list naming the chapter it has reached.
+
+**Every way of looking at it.** Light and dark, 375 wide, landscape, tablet, desktop; keyboard alone; a screen reader (names, roles and live messages, checked in the browser's own tree of them); motion off. Safari has never been tried and cannot be here: every browser feature the game leans on is listed, and each one that an older Safari may lack has a way round that is tested by taking the feature away. Sound is rendered and measured: nothing clips, nothing drones, and it is quiet beside a person talking.
+
+**The front door.**
+- `optIn` comes off in `shared/games.ts` and the bar. An account whose access was never set has the game at once. An account whose games were chosen by hand keeps exactly what was chosen: the owner turns it on for those, and for new accounts if that list was ever saved, on the Admin page. No release may overrule a choice an admin made.
+- The welcome page's card stands with the others, with pictures of the game as it now is, light and dark.
+- The Three Stag Race page gains the game, a place in its two questions, and the right count of games wherever a count is given. It stays what it is: no game opened, no save read, no guest path.
+- The emails gain an introduction and the game joins the rest. Mahjong was never put in them, though they say seven games: it goes in too, so the count is true. Nothing is sent by the release. The monthly letter, if it is switched on, will send the new introduction to a friend who has had the others, by the rules it already has.
+- Nothing claims what is not so: not online, no descent claimed, no crest, and the history as the notes have it.
+
+**Not in D10:** online play, the coda of 1487, and any new system (D11).
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |
