@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the combined portal deployment: a static landing page at "/" plus
-# Niccolo, The House of Niccolò, The Tea Race, Steady Eddie, Mahjong, Fireline and Thrash Margin's client builds under their
-# own subpaths.
+# every game's client build (Niccolo, The House of Niccolò, The Tea Race, Steady Eddie, Mahjong, Fireline, Rise of The
+# Bird and The Bastard, Thrash Margin and the opt-in ones) under its own subpath.
 # The API (packages/thrash-margin/api) is not built here — it's picked up
 # directly by Vercel's function detection via the /api shim files at repo root.
 set -euo pipefail

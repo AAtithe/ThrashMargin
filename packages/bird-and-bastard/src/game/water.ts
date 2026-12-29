@@ -4,8 +4,8 @@
  *
  * Nothing is clipped. Every mark has a place found once to lie in open water, and room there to drift in.
  */
-import { NOISE, STRIDE, TOP, noise, type Beck, type Ground } from './ground';
 import { kept, stream, type Ctx } from './kit';
+import { NOISE, STRIDE, TOP, noise, type Beck, type Ground } from './ground';
 
 interface Eddy { x: number; y: number; /** The way the water runs. */ dx: number; dy: number; run: number; deep: number; seed: number; /** Its own number, by which its ripples rise and are lost. */ id: number }
 /** A patch of small waves, for one place in the river. */

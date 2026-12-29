@@ -51,6 +51,9 @@ const NOTED = new Set(['approve_account', 'reject_account', 'suspend', 'unsuspen
 
 const GAME_LABEL: Record<string, string> = Object.fromEntries(GAMES.map(g => [g.key, g.label]));
 
+/** The games nobody has until an admin turns them on (shared/games.ts, optIn), as words. */
+const OPT_IN_LABELS = GAMES.filter(g => 'optIn' in g && g.optIn).map(g => g.label).join(' and ');
+
 /** One history row as a sentence after the actor's name. Targets in brackets are groups, not accounts. */
 function auditSentence(e: AuditEntry): { before: string; target: string | null; after: string } {
   const group = e.target.startsWith('(') ? e.target.slice(1, -1) : null;
@@ -459,7 +462,13 @@ export default function Admin() {
                 <strong>New accounts</strong> sets which games an account starts with when it is first created. It does not
                 change existing accounts: use the buttons below a game for everyone, or the switches in the user list for
                 one person. Turning a game off keeps the player's saves; they come back if it is turned on again.
-                {!defaultsSaved && ' Until you change a New accounts switch, new accounts get every game, including any added later.'}
+                {defaultsSaved
+                  ? ' New accounts get only the games switched on here: a game released later stays off for them until you switch it on.'
+                  : ` Until you change a New accounts switch, new accounts get every game but ${OPT_IN_LABELS}, including any released later.`}
+              </p>
+              <p style={s.help}>
+                When a game is released, an account whose games you have never changed has it at once. An account you have
+                turned any game on or off for keeps exactly the games it had: turn the new one on for it here.
               </p>
               {accessError && <p style={s.error}>{accessError}</p>}
               <div style={s.gameGrid}>

@@ -4,7 +4,7 @@
 <script type="module">
 import { paintFigures, FRAMES, FACES } from '/src/game/field/figures.ts';
 import { LIVERY } from '/src/game/field/dress.ts';
-import { pad } from '/src/game/picture.ts';
+import { pad } from '/src/game/pad.ts';
 import { SHADE_ALPHA } from '/src/game/kit.ts';
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
 const s = +get('s', 2), season = +get('season', 1), c = document.getElementById('c'); c.width = innerWidth; c.height = innerHeight;

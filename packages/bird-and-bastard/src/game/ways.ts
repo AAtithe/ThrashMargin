@@ -3,9 +3,9 @@
  * everything that goes by it wanders with it: the worn earth, the flags at its ends and the people on it all ask here,
  * so nobody walks beside the path. A bridge lifts them over the water.
  */
+import { K, type P2 } from './kit';
 import { RULES } from '../sim/rules';
 import type { Building, Kind } from '../sim/types';
-import { K, type P2 } from './kit';
 import { TOP, noise, type Ground } from './ground';
 
 /** Places along a path for each step of it. */

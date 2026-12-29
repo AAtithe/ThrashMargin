@@ -165,13 +165,6 @@ export function MarchPage({ state: s, act }: { state: GameState; act: (a: GameAc
   );
 }
 
-const READ = 'bird_ended';
-const reads = (): string[] => { try { const v = JSON.parse(localStorage.getItem(READ) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
-/** Whether this device has shown a house its ending. */
-export const endingRead = (id: string): boolean => reads().includes(id);
-export function readEnding(id: string): void {
-  try { localStorage.setItem(READ, JSON.stringify([...reads().filter(x => x !== id), id].slice(-60))); } catch { /* private mode: it is told again on opening the dale */ }
-}
 /** How it ended for the house, told once when it is known who is king. The last account at Michaelmas has the rest. */
 export function EndingPage({ state: s, close }: { state: GameState; close: () => void }) {
   const e = endingOf(s)!;

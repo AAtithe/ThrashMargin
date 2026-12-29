@@ -1,10 +1,8 @@
 /** What the console says: of whatever is chosen, or of the whole place when nothing is. */
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
-import { Household } from './Manor';
-import { HoldingPanel } from './Valley';
-import { WarBuilding } from './War';
+import { HoldingPanel, Household, WarBuilding } from './parts';
 import { houseName } from '../sim/realm';
 import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';
@@ -15,12 +13,13 @@ import { closed, refusal, toolsFor, trackCost } from '../sim/orders';
 import { levelCap, needsFor, raiseCost, tierName } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { bottlenecks, roadLoad, whyBuilding, whyRaise, whyRoad, type Bottleneck, type Why } from '../sim/why';
-import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
+import { BUILDABLE, FIRST_GOODS, FLAG_CAP, GOODS, GOOD_NAME, someOf, LEVEL_NAME, MAX_LEVEL, RULES, SEASONS, TICKS_PER_SECOND, TIERS, TRACK_TIER, makes, seasonOf, yearOf } from '../sim/rules';
 import type { Building, GameAction, GameState, Good, Kind, News } from '../sim/types';
 import { HALL_HOLDS, ROOM, SIGHT_LEVEL } from '../sim/warrules';
 import type { Picked } from '../game/scene';
 import { adviceFor } from './Advice';
 import { AimsList } from './Saga';
+import { OldWords } from './OldWords';
 
 export const when = (tick: number) => `${SEASONS[seasonOf(tick)]} ${yearOf(tick)}`;
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -42,7 +41,7 @@ function Head({ name, kind, tone, children }: { name: string; kind?: Kind; tone?
 function Goods({ list }: { list: [Good, string][] }) {
   return (
     <ul className="bb-goods">
-      {list.map(([g, text]) => <li key={g}><GoodIcon good={g} /> {text} {GOOD_NAME[g]}</li>)}
+      {list.map(([g, text]) => <li key={g}><GoodIcon good={g} /> {text === '1' ? someOf(1, g) : `${text} ${GOOD_NAME[g]}`}</li>)}
     </ul>
   );
 }
@@ -178,6 +177,24 @@ function TheirsPanel({ state: s, house, id }: { state: GameState; house: number;
   );
 }
 
+/** Everything that stands, by name: the map in words, and the way to any of it without the map. Looked into only while it is open. */
+function Standing({ state: s, choose }: { state: GameState; choose: (p: Picked, go?: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const look = open ? `${s.id}/${s.orders}/${Math.floor(s.tick / TICKS_PER_SECOND)}` : '';
+  const list = useMemo(() => {
+    if (!open) return [];
+    const net = network(s);
+    return s.buildings.map(b => ({ id: b.id, name: RULES[b.kind].name, why: whyBuilding(s, b, net) })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id - b.id));
+  }, [look]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <details className="bb-rest" onToggle={e => setOpen(e.currentTarget.open)} data-testid="standing">
+      <summary>Ask after anything <b>{many(s.buildings.length, 'building')}</b></summary>
+      <p className="bb-soft">Tap it on the map, or choose it here.</p>
+      <ul className="bb-lines">{list.map(x => <li key={x.id}><button type="button" onClick={() => choose({ type: 'building', id: x.id }, true)}><b>{x.name}</b>: {x.why.text}</button></li>)}</ul>
+    </details>
+  );
+}
+
 export function SidePanel(props: Props) {
   const { state: s, picked, act, choose, lead } = props;
   const net = useMemo(() => network(s), [s]);
@@ -237,7 +254,7 @@ export function SidePanel(props: Props) {
   return (
     <>
       {/* The rest is folded: a player told twelve things at once does none of them. */}
-      {stuck.length === 0 ? <ul className="bb-lines bb-rest" data-testid="stuck"><li>{told ? 'Nothing else is held up.' : 'Everybody has what they need.'}</li></ul> : (
+      {stuck.length === 0 ? <ul className="bb-lines bb-rest" data-testid="stuck"><li>{told ? 'Nothing else is held up.' : 'Nothing that stands is held up.'}</li></ul> : (
         <details className="bb-rest">
           <summary>{told ? 'The rest that is held up' : 'What is held up'} <b>{many(stuck.reduce((n, x) => n + x.n, 0), 'thing')}</b></summary>
           <ul className="bb-lines" data-testid="stuck">
@@ -246,7 +263,7 @@ export function SidePanel(props: Props) {
           </ul>
         </details>
       )}
-      <p className="bb-soft">Tap a building, a path or a flag to ask after it.</p>
+      <Standing state={s} choose={choose} />
       {story && (!s.setup.growth || (s.saga && !s.saga.done)) && (
         <>
           <h3 className="bb-rule">Aims</h3>
@@ -269,6 +286,7 @@ export function SidePanel(props: Props) {
       <ul className="bb-lines">
         {latest(s.news).map((n, i) => <li key={`${n.tick}/${i}/${n.text}`} data-tone={n.tone}>{n.text}{n.times > 1 ? ` (${n.times} times)` : ''} <span className="bb-soft">{when(n.tick)}</span></li>)}
       </ul>
+      <OldWords />
     </>
   );
 }
@@ -306,7 +324,7 @@ export function BuildList({ state: s, group, pick }: { state: GameState; group: 
                 <span className="bb-what"><b>{r.name}</b><span>{r.does}{r.staff ? `. ${many(r.staff, 'hand').replace(' ', '\u00a0')}` : ''}</span></span>
                 <span className="bb-cost">
                   {gear > 0 && <i data-short={gear > s.silver ? '' : undefined}>{money(gear)}</i>}
-                  {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}><GoodIcon good={g} size={18} />{r.cost[g]} {GOOD_NAME[g]}{have[g] < (r.cost[g] ?? 0) ? `, have ${have[g]}` : ''}</i>)}
+                  {GOODS.filter(g => r.cost[g]).map(g => <i key={g} data-short={have[g] < (r.cost[g] ?? 0) ? '' : undefined}><GoodIcon good={g} size={18} />{someOf(r.cost[g]!, g)}{have[g] < (r.cost[g] ?? 0) ? `, have ${have[g]}` : ''}</i>)}
                 </span>
               </button>
             </li>

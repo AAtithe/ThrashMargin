@@ -66,11 +66,13 @@ export class FieldNoise {
   private look(): Heard {
     const now: Now[] = [];
     let fights = 0;
+    // Where many are at it no more shout at once than where a few are, or it is only a din.
+    const all = this.bodies.reduce((n, b) => n + Number(b.men.length > 0 && b.c.state === 'fight'), 0);
     for (const b of this.bodies) {
       if (!b.men.length) continue;
       const [loud, x] = this.near(b.x, b.y);
       const many = Math.min(1, b.men.length / 30);
-      if (b.c.state === 'fight') { fights++; now.push({ kind: 'clash', every: 0.2 / many, loud: loud * 0.8, x }, { kind: 'shout', every: 2.6, loud: loud * 0.8, x }); }
+      if (b.c.state === 'fight') { fights++; now.push({ kind: 'clash', every: 0.2 / many, loud: loud * 0.8, x }, { kind: 'shout', every: 2.6 * Math.max(1, all * 0.6), loud: loud * 0.8, x }); }
       else if (b.v > 8) {
         const horse = b.kit.arm === 'horse';
         now.push({ kind: horse ? 'hooves' : 'feet', every: 0.45, loud: loud * many * (b.v > 26 ? 1 : 0.55), x });

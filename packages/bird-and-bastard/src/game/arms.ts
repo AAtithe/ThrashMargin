@@ -8,8 +8,8 @@
  *
  * Like people.ts it is a pure function of what is passed in, and with the clock held it makes a picture that is right.
  */
-import type { Arm } from '../sim/types';
 import { mix, stream, type Ctx, type P2, type P3 } from './kit';
+import type { Arm } from '../sim/types';
 import { L, RAD, WOOD, burst, clamp, ease, frac, hash, key, mid, oval, path, puff, seg, shaft, stance, walking, type Look, type Person, type Pose, type Put, type Work } from './people';
 
 export type Drill = 'guard' | 'brace' | 'loose' | 'hold' | 'strike' | 'reel' | 'fall' | 'lie' | 'kneel' | 'cheer' | 'flee' | 'torch' | 'bucket' | 'ram' | 'warm' | 'shade' | 'charge';

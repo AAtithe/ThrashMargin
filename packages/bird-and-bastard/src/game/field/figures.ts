@@ -3,11 +3,11 @@
  * facing one way: so many frames of it across, and FACES different men down. The workers paint them (work.ts), at just
  * the size they are shown, so that a frame of the picture only lays them down, point for point.
  */
+import type { Ctx, Season } from '../kit';
+import type { Lend, Pad, Painted } from '../pad';
 import { LOOSED, momentOf, type Armed } from '../arms';
 import type { Hands } from '../hands';
 import { hash, castPerson, offOf, person, STRIDE, type Person } from '../people';
-import type { Lend, Pad, Painted } from '../picture';
-import type { Ctx, Season } from '../kit';
 import { shut } from '../sprites';
 import { kitKey } from './dress';
 

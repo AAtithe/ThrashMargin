@@ -1,5 +1,6 @@
 /** The parts of the screen round the map: the rail of trades, the feed of news, and the console's own boxes. */
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LiveRegion } from '../lib/Kit';
 import { BuildingIcon } from './icons';
 import { groupsOpen, latest, when } from './Panels';
 import { raiseCost } from '../sim/growth';
@@ -38,6 +39,25 @@ export function Feed({ state: s, most, fresh = SEASON }: { state: GameState; mos
       {list.map(n => <li key={`${n.tick}/${n.text}`} data-tone={n.tone}>{n.text}{n.times > 1 ? ` (${n.times} times)` : ''} <span className="kit-sr-only">{when(n.tick)}</span></li>)}
     </ul>
   );
+}
+
+/** At most one of these in so many milliseconds is read out, whatever the clock is set to. */
+const HEARD_EVERY = 8000;
+/** News that is good or bad, for whoever hears the screen and does not see it: gathered, and read out now and then. What is neither can be read in the list. */
+export function Heard({ state: s }: { state: GameState }) {
+  const upTo = useRef(s.tick);
+  const at = useRef(0);
+  const [say, setSay] = useState({ text: '', n: 0 });
+  useEffect(() => {
+    const now = Date.now();
+    if (now - at.current < HEARD_EVERY) return;
+    const fresh = s.news.filter(n => n.tick > upTo.current && n.tone !== 'plain');
+    if (!fresh.length) return;
+    upTo.current = s.tick;
+    at.current = now;
+    setSay(p => ({ text: [...new Set(fresh.slice(-4).map(n => n.text))].join(' '), n: p.n + 1 }));
+  }, [s]);
+  return <LiveRegion message={say.text} nonce={say.n} politeness="polite" />;
 }
 
 /** The dale's hands as a row of cells: one each while they fit, then each stands for its share. */

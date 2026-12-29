@@ -23,6 +23,7 @@ import { dead } from '../sim/host';
 import { manorsOf } from '../sim/land';
 import { processAction, refusal } from '../sim/orders';
 import { TICKS_PER_SECOND } from '../sim/rules';
+import { SaveTrouble } from './SaveTrouble';
 import type { Company, CompanyOrder, Field, FieldSide, GameAction, GameState } from '../sim/types';
 
 const FAST = 3;
@@ -318,7 +319,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
           </div>
           {narrow && more && !f.handed && <div className="bb-field-menu bb-oak" role="group" aria-label="More">{wholes}{hand}</div>}
         </div>
-        {saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+        {saveError && <SaveTrouble bar said={saveError} id={state.id} leave={leave} />}
       </div>
       <LiveRegion message={told.text} nonce={told.n} politeness="assertive" />
       <LiveRegion message={news?.text ?? ''} nonce={f.said.length} politeness="polite" />

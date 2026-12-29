@@ -14,7 +14,7 @@ import { money } from './money';
 import { cropOf } from './farm';
 import { busyHands, findWork, hasWork, totalHands, inStore, isStore, lacking, receive, sendGoods, setDown, storesNear } from './logistics';
 import {
-  ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, GOOD_NAME, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
+  ACT_TICKS, ALE_SHARE, BRINGS, BUILD_TICKS, CARRIER_REST, CARRIER_REST_SHORT, CHAPTER_END, DIFFICULTY, FLAG_CAP, FOOD, GOODS, someOf, HUNGRY_AGAIN, IDLE_EVERY, LEVEL_NAME, RECIPES, TIERS,
   INCOMERS_EVERY, GRIDLOCK_TRIES, JAM_TRIES, LOGISTICS_EVERY, MEAL_EVERY, OFFROAD_STEP, PACKMEN_AT, POTTAGE_EVERY, QUERN, RULES, SEASON, SHUT_SAVES, TREE_GROWS,
   YEAR, plagueOf, seasonOf,
 } from './rules';
@@ -485,7 +485,7 @@ function packmen(s: GameState): void {
   if (!s.setup.manor || !roadOpen(s)) return;
   const d = deal(s);
   dealtWith(s, d);
-  const list = (x: [Good, number][]) => x.map(([g, n]) => `${n} ${GOOD_NAME[g]}`).join(', ');
+  const list = (x: [Good, number][]) => x.map(([g, n]) => someOf(n, g)).join(', ');
   if (s.setup.mode === 'story' && s.tick === TALE_AT) tell(s, 'A packman has a tale from Lathom: a lord with no son, an eagle’s nest, and a child found crying under it. His lady believes it.');
   if (d.sold.length) tell(s, `The packmen took ${list(d.sold)} for ${money(d.got)}.`, 'good');
   if (d.bought.length) tell(s, `The packmen left ${list(d.bought)} for ${money(d.spent)}.`);
@@ -549,7 +549,7 @@ function plague(s: GameState): void {
   if (c.stage === 'sick') {
     if (s.tick >= p.to) {
       c.stage = 'after';
-      tell(s, `The sickness has passed. ${c.dead} of the dale’s grown hands are dead.`, 'plain');
+      tell(s, c.dead ? `The sickness has passed. ${c.dead} of the dale’s grown hands ${c.dead === 1 ? 'is' : 'are'} dead.` : 'The sickness has passed, and nobody here has died of it.', 'plain');
     } else {
       // Each household is visited once in the two seasons, on its own day.
       const homes = s.buildings.filter(b => b.kind === 'cottage' && b.up);

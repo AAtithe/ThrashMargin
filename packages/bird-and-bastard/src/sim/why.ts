@@ -110,14 +110,14 @@ export function whyBuilding(s: GameState, b: Building, net: Net = network(s)): W
     const season = seasonOf(s.tick);
     if (season === 3) return wait('The fields rest until spring, and the hands are free.');
     if (!b.sown) return wait('Nothing was sown this spring. It must wait for the next.');
-    return season === 2 ? good(`Harvest home: ${b.reaped} loads.`) : good(`${b.sown} fields sown and growing. The harvest is in autumn.`);
+    return season === 2 ? good(`Harvest home: ${b.reaped} ${b.reaped === 1 ? 'load' : 'loads'}.`) : good(`${b.sown} ${b.sown === 1 ? 'field' : 'fields'} sown and growing. The harvest is in autumn.`);
   }
   if (!inSeason(b, s.tick)) return wait(b.kind === 'peat' ? 'Peat is cut in spring and summer. The cutter is free until then.' : b.kind === 'meadow' ? 'Hay is mown in summer and autumn. The mower is free until then.' : 'Nothing is planted in winter.');
   const need = lacking(b);
   if (need && b.sown !== 1) { const t = short(s, net, b, need); return { tone: /on the way/.test(t) ? 'wait' : 'stuck', text: `Waiting for ${GOOD_NAME[need]}. ${t}` }; }
   if (b.staff < 1) return !coming('worker') && busyHands(s) >= totalHands(s) ? stuck(`Nobody to work it: ${noHands()}${levy}.`) : wait('A hand is on the way.');
   const less = b.staff < staffWanted(s, b) ? ' It is a hand short.' : '';
-  if (b.kind === 'farm') return good(seasonOf(s.tick) === 0 ? `Sowing: ${b.sown} of ${b.fields.length} fields.${less}` : `Harvest: ${b.reaped} loads in so far.${less}`);
+  if (b.kind === 'farm') return good(seasonOf(s.tick) === 0 ? `Sowing: ${b.sown} of ${b.fields.length} fields.${less}` : `Harvest: ${b.reaped} ${b.reaped === 1 ? 'load' : 'loads'} in so far.${less}`);
   if (s.walkers.some(w => (w.role === 'out' || w.role === 'back') && w.to === b.id)) return good(b.kind === 'fishery' ? 'Fishing.' : b.kind === 'coppice' ? 'Planting.' : `Out for ${GOOD_NAME[RULES[b.kind].gives!]}.`);
   if (GOES_OUT.has(b.kind)) {
     if (errand(s, m, occupied(s), b)) return good('Setting out.');
