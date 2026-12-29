@@ -307,7 +307,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const N = (SIDE / 2) * res;
   const mask = N - 1;
   const L = LOOK[season];
-  const { ebb } = gr;
+  const { ebb, wade } = gr;
   const winter = season === 3;
   const span = CHUNK / res;
   const x0 = cx * span;
@@ -354,7 +354,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
       const [x, y, k] = [(gx + i) * STEP, (gy + j) * STEP, (j * gw + i) * 3];
       // The grass comes down to it in tongues.
-      n[k] = gr.read(gr.sand, x + (noise(x * 0.021, y * 0.024 + 8) - 0.5) * 34, y + (noise(x * 0.02 + 60, y * 0.022) - 0.5) * 28);
+      n[k] = gr.read(gr.sand, x + (noise(x * 0.021, y * 0.024 + 8) - 0.5) * 34 + (gr.ebb ? (noise(x * 0.004 + 3, y * 0.0062) - 0.5) * 210 : 0), y + (noise(x * 0.02 + 60, y * 0.022) - 0.5) * 28);
       n[k + 1] = gr.read(gr.salt!, x, y);
       n[k + 2] = gr.read(gr.deep!, x, y);
       if (n[k] > 0.01 || n[k + 2] > 0.01 || n[k + 1] > 0.01) any = true;
@@ -379,6 +379,18 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const put = (t: Rgb, k: number) => { C[0] += (t[0] - C[0]) * k; C[1] += (t[1] - C[1]) * k; C[2] += (t[2] - C[2]) * k; };
   const tint = (r: number, g: number, b: number, k: number) => { C[0] += (r - C[0]) * k; C[1] += (g - C[1]) * k; C[2] += (b - C[2]) * k; };
   const shingle = SHINGLE[season];
+  /** A ford, over whatever water it is in: a clean pale bed of stones close under it, and the water breaking white across them. */
+  const ford = (x: number, sy: number, tx: number, ty: number, wide: number) => {
+    const f = smooth(at[FORD] * 2.1 - 0.18 + wide * 0.16);
+    if (f <= 0) return;
+    const g = 1 + (T.bed[(ty & (N / 2 - 1)) * (N / 2) + (tx & (N / 2 - 1))] / 127) * 0.17 + wide * 0.05;
+    tint(196 * g, 192 * g, 164 * g, f * 0.86);
+    // Clear water, a hand or two deep, and bluer in the runnels.
+    const deep = smooth((noise(x * 0.03, sy * 0.012 + 3) - 0.42) * 4);
+    tint(136, 186, 192, f * (0.36 + deep * 0.22));
+    const run = T.wide[(((sy * 4.2 + wide * 4 + at[WX]) * res) & mask) * N + (((x * 1.3 + 70) * res) & mask)] / 127;
+    tint(240, 247, 245, f * smooth((run - 0.13) * 4.5) * 0.72);
+  };
   for (let q = every >> 1; q < CHUNK; q += every) {
     const sy = y0 + (q + 0.5) * px;
     for (let i = every >> 1; i < CHUNK; i += every) {
@@ -427,7 +439,8 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         sand = tide[a] * w00 + tide[a + 3] * w10 + tide[b] * w01 + tide[b + 3] * w11;
         salt = tide[a + 1] * w00 + tide[a + 4] * w10 + tide[b + 1] * w01 + tide[b + 4] * w11;
         far = tide[a + 2] * w00 + tide[a + 5] * w10 + tide[b + 2] * w01 + tide[b + 5] * w11;
-        sand = smooth((sand + soil * 0.05 + wide * 0.12 - 0.3) * 5);
+        // Turf gives way to a tidal flat by degrees, in tufts and bare places.
+        sand = ebb ? smooth((sand + soil * 0.16 + wide * 0.2 + blade * 0.08 - 0.32) * 2.3) : smooth((sand + soil * 0.05 + wide * 0.12 - 0.3) * 5);
       }
       const cast = at[CAST];
       if (inside > 0 && salt > 0.3 && beck <= river) {
@@ -448,6 +461,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         // Where a river comes down to it, the one turns into the other.
         put(L.deep, (1 - smooth((salt - 0.3) * 2.6)) * 0.7 * smooth(out / 14));
         light *= 0.12;
+        if (wade) ford(x, sy, tx, ty, wide);
       } else if (inside > 0) {
         // Water: the bed shows through at the edge, and the bank stands over it and shades it.
         const isBeck = beck > river;
@@ -485,6 +499,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         if (inside < 1.5 && soil > 0.02) tint(176, 184, 172, 0.26);
         if (winter && inside < 1.5 + wide * 8 + soil * 3.5) tint(176, 194, 206, 0.55);
         light *= 0.25;
+        if (wade) ford(x, sy, tx, ty, wide);
       } else {
         for (let f = WET; f < DRY; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
         const dry = at[PATCH] + wide * 0.34 + soil * 0.14;
@@ -603,21 +618,31 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         // The margin: wet ground, and shingle where the current drops it.
         const river2 = river > -34 ? river : -34;
         let wet = 0;
-        if (sand > 0) {
+        if (sand > 0 && ebb) {
+          // A wide flat the tide has just left: pale and wet, one even tone from afar. It is ribbed, but that is seen only from close to.
+          const near = res > 1 ? 1 : 0.4;
+          const rib = T.wide[(((sy * 3.1 + x * 0.5 + at[WY] * 1.4) * res) & mask) * N + (((x * 0.55 - sy * 0.2 + at[WX]) * res) & mask)] / 127;
+          const lie = noise(x * 0.0042 + 11, sy * 0.0036 + 4) * 0.7 + noise(x * 0.013, sy * 0.011 + 20) * 0.3 + wide * 0.025;
+          const g = 1 + soil * 0.045 + rib * 0.2 * near + (lie - 0.5) * 0.1;
+          C[0] += (206 * g - C[0]) * sand; C[1] += (196 * g - C[1]) * sand; C[2] += (172 * g - C[2]) * sand;
+          const flat = smooth((sand - 0.72) * 4);
+          // The low ground of it holds a film of water, and shines; the lowest of all is a sheet of sky, with no hard edge to it.
+          const low = noise((x + at[WY] * 2.6 + sy * 0.34) * 0.0075, (sy + at[WX] * 2.6 - x * 0.22) * 0.0055 + 40) * 0.56 + noise((x - sy * 0.6 + at[WX]) * 0.021, (sy + x * 0.4) * 0.014 + 60) * 0.32 + noise(x * 0.07, sy * 0.05) * 0.12 + wide * 0.03 + rib * 0.035 * near;
+          tint(200, 209, 208, flat * smooth((low - 0.42) * 5) * 0.42);
+          tint(178, 199, 207, flat * smooth((low - 0.59) * 11) * (0.5 + smooth((low - 0.64) * 9) * 0.24));
+          // Toward the river it darkens, and is wet through.
+          tint(150, 142, 120, sand * smooth((river2 + 17 + wide * 8) / 17) * 0.42);
+          grassy *= 1 - sand;
+          light *= 1 - sand * 0.86;
+        } else if (sand > 0) {
           // Firm sand, ribbed by the ebb; darker and shining where the water has lately gone or never quite goes.
           const c = SAND[season];
           const rib = T.wide[(((sy * 3.1 + x * 0.5 + at[WY] * 1.4) * res) & mask) * N + (((x * 0.55 - sy * 0.2 + at[WX]) * res) & mask)] / 127;
-          const damp = Math.max(smooth((river2 + 30 + wide * 16) / 26), smooth((at[WILD] - 0.5) * 5 + wide * 0.5) * 0.7) * smooth(sand * 1.5 - 0.4) * (1 - ebb) + ebb * smooth(sand * 1.5 - 0.4) * (0.72 + wide * 0.4);
-          const g = 1 + soil * 0.09 + rib * (0.04 + damp * 0.09 + ebb * 0.13) + wide * 0.06;
+          const damp = Math.max(smooth((river2 + 30 + wide * 16) / 26), smooth((at[WILD] - 0.5) * 5 + wide * 0.5) * 0.7) * smooth(sand * 1.5 - 0.4);
+          const g = 1 + soil * 0.09 + rib * (0.04 + damp * 0.09) + wide * 0.06;
           C[0] += (c[0] * g * (1 - damp * 0.27) - C[0]) * sand; C[1] += (c[1] * g * (1 - damp * 0.25) - C[1]) * sand; C[2] += (c[2] * g * (1 - damp * 0.19) - C[2]) * sand;
           // Water stands between the ribs and gives back the sky.
           tint(148, 164, 164, sand * damp * smooth((rib - 0.12) * 4) * 0.34);
-          if (ebb) {
-            // Wide shallow pools, the ribs coming up through the edges of them, and a dark line where the sand dips under.
-            const deep = (noise(x * 0.0085 + at[WX] * 0.012, sy * 0.021 + 7) * 0.68 + noise(x * 0.034, sy * 0.075 + 31) * 0.32 - 0.57) * 11 + wide * 0.7 + rib * 0.7;
-            const pool = sand > 0.9 ? smooth(deep) * ebb : 0;
-            if (pool > 0) { tint(66, 72, 68, pool * (1 - smooth(deep - 0.55)) * 0.34); tint(158, 176, 184, pool * smooth((deep - 0.35) * 1.6) * (0.62 + rib * 0.12)); }
-          }
           grassy *= 1 - sand;
           light *= 1 - sand * 0.72;
           // Wrack, along the last high water.

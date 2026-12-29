@@ -60,7 +60,11 @@ export class Still {
   constructor(private readonly land: Land, private readonly hands: Hands, private readonly figures: Figures) {
     this.seed = `field/${land.plan.id}/${land.plan.title}`;
     lend(this.seed, 'dale', land.ground);
+    const { stones } = land.ground;
+    const own = stones.length;
+    stones.push(...land.strewn);
     hands.lend(this.seed, 'dale', land.ground);
+    stones.length = own;
     this.store = new GroundStore(land.ground, this.seed, 'dale', hands);
     const c = document.createElement('canvas');
     c.width = Math.ceil(land.ground.w / TREAD);
@@ -76,12 +80,37 @@ export class Still {
       for (let i = 0; i < 6; i++) { g.fillStyle = r() < 0.72 ? '#8a7850' : '#56482f'; g.fillRect(Math.floor(r() * 8), Math.floor(r() * 6), r() < 0.4 ? 2 : 1, 1); }
       this.brush.push(q);
     }
+    this.wade();
   }
   close(): void { this.store.close(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); }
   /** The browser has lost what was painted. Where feet have been is lost with it. */
   afresh(): void { this.store.clear(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); this.rest = false; }
   /** Another battle, or the same one again. */
-  clean(): void { this.tread.clearRect(0, 0, this.tread.canvas.width, this.tread.canvas.height); this.litter = []; this.fresh = []; this.prints = []; this.worn.fill(0); this.cells.clear(); this.plates.clear(); this.rest = false; }
+  clean(): void { this.tread.clearRect(0, 0, this.tread.canvas.width, this.tread.canvas.height); this.litter = []; this.fresh = []; this.prints = []; this.worn.fill(0); this.cells.clear(); this.plates.clear(); this.rest = false; this.wade(); }
+  /** The ways down to the fords were worn long before today: wet and darker for the most part, and pocked with the prints of whoever went last. */
+  private wade(): void {
+    const g = this.tread;
+    const soft = pad(18, 14) as HTMLCanvasElement;
+    const q = soft.getContext('2d')!;
+    q.scale(1, 14 / 18);
+    const m = q.createRadialGradient(9, 9, 0, 9, 9, 9);
+    m.addColorStop(0, 'rgba(98,80,54,.13)'); m.addColorStop(1, 'rgba(98,80,54,0)');
+    q.fillStyle = m; q.fillRect(0, 0, 18, 18);
+    g.globalAlpha = 1;
+    this.pocks.clear();
+    let n = 0;
+    for (const [x, y] of this.land.approaches()) {
+      const py = this.land.high(x, y);
+      g.drawImage(soft, x / TREAD - 9, py / TREAD - 7);
+      const key = Math.floor(py / 256) * 256 + Math.floor(x / 256);
+      let p = this.pocks.get(key);
+      if (!p) this.pocks.set(key, (p = new Path2D()));
+      const a = (hash(n, 3) - 0.5) * 0.9;
+      p.moveTo(x + 1.6, py); p.ellipse(x, py, 1.6, 0.75, a, 0, 6.3);
+      n++;
+    }
+  }
+  private readonly pocks = new Map<number, Path2D>();
 
   /** Feet have been here: a point of the picture. */
   trod(x: number, y: number, id: number, hard: boolean): void {
@@ -106,15 +135,17 @@ export class Still {
     const lain = downs.filter(d => !d.laid && t - d.at > SETTLED && (!res || this.figures.get(d.kit, 'lie', lies(d.face), res)?.res === res));
     if (!due && !lain.length) return;
     for (const d of lain) d.laid = true;
+    // Wet sand closes over a print, and shows every one of them: they are let mark it less.
+    const faint = this.land.ground.ebb ? 0.5 : 1;
     const prints = due ? this.prints : [];
     const fresh = due ? this.fresh : [];
     if (due) { this.at = t; this.prints = []; this.fresh = []; this.litter.push(...fresh); }
     const { tread } = this;
-    for (const p of prints) { tread.globalAlpha = p.hard ? 0.42 : 0.24; tread.drawImage(this.brush[p.k], p.x, p.y); }
+    for (const p of prints) { tread.globalAlpha = (p.hard ? 0.42 : 0.24) * faint; tread.drawImage(this.brush[p.k], p.x, p.y); }
     if (!res) return;
     this.plates.more((h, x0, y0, x1, y1) => {
       let any = false;
-      for (const p of prints) { const [x, y] = [p.x * TREAD, p.y * TREAD]; if (x > x0 - 40 && x < x1 && y > y0 - 30 && y < y1) { any = true; h.globalAlpha = (p.hard ? 0.42 : 0.24) * SEEN; h.drawImage(this.brush[p.k], x, y, 9 * TREAD, 7 * TREAD); } }
+      for (const p of prints) { const [x, y] = [p.x * TREAD, p.y * TREAD]; if (x > x0 - 40 && x < x1 && y > y0 - 30 && y < y1) { any = true; h.globalAlpha = (p.hard ? 0.42 : 0.24) * SEEN * faint; h.drawImage(this.brush[p.k], x, y, 9 * TREAD, 7 * TREAD); } }
       h.globalAlpha = 1;
       const within = (q: { x: number }, y: number) => q.x > x0 - 60 && q.x < x1 + 60 && y > y0 - 60 && y < y1 + 60;
       if (fresh.some(a => within(a, a.y))) { any = true; this.arrows(h, x0, y0, x1, y1, scale, fresh); }
@@ -175,10 +206,11 @@ export class Still {
       const [w, k] = [Math.min(c.width - a, Math.ceil((x1 - x0) / TREAD) + 3), Math.min(c.height - b, Math.ceil((y1 - y0) / TREAD) + 3)];
       // However many have gone over it, the ground still shows through.
       if (w > 0 && k > 0) { h.globalAlpha = SEEN; h.drawImage(c, a, b, w, k, a * TREAD, b * TREAD, w * TREAD, k * TREAD); h.globalAlpha = 1; }
+      if (scale > 0.45) { h.fillStyle = 'rgba(74,58,36,.5)'; for (let j = Math.floor((y0 - 4) / 256); j * 256 < y1 + 4; j++) for (let i = Math.floor((x0 - 4) / 256); i * 256 < x1 + 4; i++) { const p = this.pocks.get(j * 256 + i); if (p) h.fill(p); } }
       this.arrows(h, x0, y0, x1, y1, scale, this.litter);
       this.dead(h, x0, y0, x1, y1, res, big, downs);
       // Early in the morning or late, over the sands: a low sun, and warm.
-      if (this.land.ground.ebb) { h.globalCompositeOperation = 'multiply'; h.fillStyle = '#f4e0c3'; h.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2); h.globalCompositeOperation = 'source-over'; }
+      if (this.land.ground.ebb) { h.globalCompositeOperation = 'multiply'; h.fillStyle = '#fbf0dc'; h.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2); h.globalCompositeOperation = 'source-over'; }
       this.growth?.draw(h, x0, y0, x1, y1);
     };
     const sign = (x0: number, y0: number, x1: number, y1: number) => {
