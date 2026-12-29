@@ -44,7 +44,7 @@ export class Plates {
       let t = this.tiles.get(key);
       if (!t) {
         t = this.spare.pop();
-        if (!t) { const c = document.createElement('canvas'); c.width = c.height = SIDE; t = { c, g: c.getContext('2d', { alpha: !this.solid })!, sign: '', used: 0, fresh: true }; }
+        if (!t) { const c = document.createElement('canvas'); c.width = c.height = SIDE; const g = c.getContext('2d', { alpha: !this.solid }); if (!g) { c.width = c.height = 0; throw new Error('no room for a tile'); } t = { c, g, sign: '', used: 0, fresh: true }; }
         t.sign = '-';
         this.tiles.set(key, t);
       }

@@ -970,7 +970,7 @@ const held: string[] = [];
 let next = 0;
 /** Frames asked for and not yet made. They are made a few at a time: each change to a sheet costs a copy of it, and more than a few at once hold up the frame they fall in. */
 const wanted = new Map<string, () => void>();
-forget.push(() => { sheets.length = held.length = next = 0; cells.clear(); wanted.clear(); });
+forget.push(() => { for (const s of sheets) if (s) s.width = s.height = 0; sheets.length = held.length = next = 0; cells.clear(); wanted.clear(); });
 /** The nearest of so many ways to face, in sixteenths of the round. */
 const turned = (a: number, of: number): number => ((Math.round(a * of) + of) % of) * (16 / of);
 /** How many more may be made in this frame for a slow machine. */
@@ -999,30 +999,28 @@ function kept(g: Ctx, o: Person): void {
     const like: Person = { ...o, dx: Math.cos(a), dy: Math.sin(a), pace: walks ? 1 : 0, walk: ((beat + 0.5) / 12 - l.off) * stride * l.step, stretch: 1 + pull * 0.35, rush: rush * 0.7, t: beat * 3.7, act: null, slope: 0, heed: 0, wait: false, near: undefined };
     const make = () => keep(key, { ...like, x: 0, y: 0, k: 1 / l.size });
     // A slow machine draws him the once, into the store, and takes him from there.
-    if (o.rough) { few--; make(); c = cells.get(key)!; }
-    else {
-    wanted.set(key, make);
-    if (wanted.size >= 8) { wanted.forEach(make => make()); wanted.clear(); }
-    draw(g, { ...like, walk: like.walk * size });
-    return;
-    }
+    if (o.rough) { few--; make(); c = cells.get(key); }
+    else { wanted.set(key, make); if (wanted.size >= 8) { wanted.forEach(make => make()); wanted.clear(); } }
+    if (c === undefined) { draw(g, { ...like, walk: like.walk * size }); return; }
   }
   g.drawImage(sheets[Math.floor(c / (ACROSS * ACROSS))], (c % ACROSS) * PX, (Math.floor(c / ACROSS) % ACROSS) * PX, PX, PX, o.x - (CELL / 2) * size, o.y - 29 * size, CELL * size, CELL * size);
 }
 
 function keep(key: string, o: Person): void {
   const c = next;
-  next = (next + 1) % CELLS;
-  if (held[c] !== undefined) cells.delete(held[c]);
-  held[c] = key;
-  cells.set(key, c);
   const at = Math.floor(c / (ACROSS * ACROSS));
   if (!sheets[at]) {
     const w = PX * ACROSS;
     if (typeof document === 'undefined') sheets[at] = new OffscreenCanvas(w, w);
     else { const e = document.createElement('canvas'); e.width = e.height = w; sheets[at] = e; }
   }
-  const q = sheets[at].getContext('2d') as Ctx;
+  const q = sheets[at].getContext('2d') as Ctx | null;
+  // No room for another sheet: he is drawn each time.
+  if (!q) { sheets[at].width = 0; delete sheets[at]; return; }
+  next = (next + 1) % CELLS;
+  if (held[c] !== undefined) cells.delete(held[c]);
+  held[c] = key;
+  cells.set(key, c);
   q.save();
   q.translate((c % ACROSS) * PX, (Math.floor(c / ACROSS) % ACROSS) * PX);
   q.clearRect(0, 0, PX, PX);

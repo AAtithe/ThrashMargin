@@ -22,12 +22,14 @@ const hash = (a: number, b: number): number => {
 };
 
 const sprites = new Map<string, Pad>();
-kept.push(() => { sprites.clear(); delete layers.tone; delete layers.edge; });
+kept.push(() => { for (const c of [...sprites.values(), layers.tone?.c, layers.edge?.c]) if (c) c.width = c.height = 0; sprites.clear(); delete layers.tone; delete layers.edge; });
 function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Pad {
   let c = sprites.get(key);
   if (!c) {
     c = pad(w, h);
-    draw(c.getContext('2d') as CanvasRenderingContext2D);
+    const g = c.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!g) { c.width = c.height = 0; throw new Error('no room for a small picture'); }
+    draw(g);
     sprites.set(key, c);
   }
   return c;
@@ -401,13 +403,15 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
   let [ew, eh] = [Math.round(w * m), Math.round(h * m)];
   if (ew * eh > 2.6e6) [ew, eh] = [240, 150];
   const key = `${season}/${p}/${ew}/${eh}`;
-  const layer = (kind: 'tone' | 'edge', draw: (q: CanvasRenderingContext2D) => void): HTMLCanvasElement => {
+  const layer = (kind: 'tone' | 'edge', draw: (q: CanvasRenderingContext2D) => void): HTMLCanvasElement | null => {
     const old = layers[kind];
     if (old?.key === key) return old.c;
     const c = old?.c ?? document.createElement('canvas');
     c.width = ew;
     c.height = eh;
-    const q = c.getContext('2d')!;
+    const q = c.getContext('2d');
+    // No room for one more: the day goes without its light, and what was asked for is given back.
+    if (!q) { c.width = c.height = 0; return null; }
     q.scale(ew / 240, eh / 150);
     draw(q);
     layers[kind] = { key, c };
@@ -441,7 +445,7 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
   if (tone) put(tone);
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = was;
-  put(edge);
+  if (edge) put(edge);
   g.setTransform(at);
 }
 const layers: Partial<Record<'tone' | 'edge', { key: string; c: HTMLCanvasElement }>> = {};

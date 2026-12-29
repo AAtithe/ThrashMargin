@@ -295,7 +295,8 @@ export class Laid {
     const side = SIDE / 2;
     const c = q.s ?? document.createElement('canvas');
     if (c.width !== side) c.width = c.height = side;
-    const h = c.getContext('2d')!;
+    const h = c.getContext('2d');
+    if (!h) { c.width = c.height = 0; throw new Error('no room for a square of shadows'); }
     h.setTransform(1, 0, 0, 1, 0, 0);
     h.clearRect(0, 0, side, side);
     h.drawImage(q.brush!, 0, 0);
