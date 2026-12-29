@@ -65,7 +65,7 @@ export function YearReview({ state: s, account: a, before, onPath }: { state: Ga
         )}
         <section>
           <h3>What held the dale back</h3>
-          <p data-testid="held">{a.text}</p>
+          <p data-testid="held">{a.held ? a.text : 'Nothing I could find. No work that was wanted went undone.'}</p>
           {a.since && <p className="bb-soft">{a.since}</p>}
           {onPath && <Button size="small" onClick={onPath}>Show me the path</Button>}
         </section>

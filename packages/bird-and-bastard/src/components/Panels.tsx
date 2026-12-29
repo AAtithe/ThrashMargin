@@ -237,7 +237,7 @@ export function SidePanel(props: Props) {
   return (
     <>
       {/* The rest is folded: a player told twelve things at once does none of them. */}
-      {stuck.length === 0 ? <ul className="bb-lines bb-rest" data-testid="stuck"><li>{told ? 'Nothing else is held up.' : 'Everybody has what they need.'}</li></ul> : (
+      {stuck.length === 0 ? <ul className="bb-lines bb-rest" data-testid="stuck"><li>{told ? 'Nothing else is held up.' : 'Nothing that stands is held up.'}</li></ul> : (
         <details className="bb-rest">
           <summary>{told ? 'The rest that is held up' : 'What is held up'} <b>{many(stuck.reduce((n, x) => n + x.n, 0), 'thing')}</b></summary>
           <ul className="bb-lines" data-testid="stuck">

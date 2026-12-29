@@ -736,7 +736,7 @@ function finish(c: Case, r: { action: AdviceAction; cost: string }, open: Case[]
   const then = c.grade === 'danger' ? 'People come before everything else.'
     : c.grade === 'aim' ? 'Nothing is badly held up, so this is the time for it.'
       : !next ? 'Nothing else is worth putting before it.'
-        : next.worth * 2 < c.worth ? `Nothing else costs the dale half as much.` : `It costs the dale more than what comes next: ${next.called}.`;
+        : next.worth * 2 < c.worth ? `Nothing else costs the dale half as much.` : `What comes after it: ${next.called}.`;
   return { id: c.id, grade: c.grade, title: c.title, why: `${c.cause} ${then}`, cost: r.cost, brings: c.brings, worth: c.worth, action: r.action, more: c.more ?? null };
 }
 

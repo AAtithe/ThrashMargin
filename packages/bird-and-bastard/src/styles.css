@@ -159,7 +159,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { margin: 0; min-height: 100%; }
-body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--kit-font); font-size: 17px; line-height: 1.45; font-variant-numeric: lining-nums; }
+body { background: var(--ui-ground); color: var(--ui-text); font-family: var(--kit-font); font-size: 1.0625rem; line-height: 1.45; font-variant-numeric: lining-nums; }
 
 /* ---------- The two stuffs everything is made of ---------- */
 .bb-panel, .bb-oak {
@@ -580,19 +580,34 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 .bb-tale p { margin: 0 0 12px; }
 .bb-page { padding: var(--st) var(--sr) var(--sb) var(--sl); background: var(--ui-ground); min-height: 100vh; display: flex; flex-direction: column; }
 .bb-page main { flex: 1; width: 100%; max-width: 1060px; margin: 0 auto; padding: 0 clamp(14px, 3vw, 28px) 32px; }
-.bb-hero { position: relative; height: clamp(200px, 32vw, 340px); overflow: hidden; background: var(--ui-panel-raised); }
+.bb-hero { position: relative; height: clamp(130px, 28vw, 300px); overflow: hidden; background: var(--ui-panel-raised); }
 .bb-hero img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; display: block; }
 .bb-page h1 { font-family: var(--fell); font-weight: 400; font-size: clamp(2.2rem, 5.6vw, 3.4rem); line-height: 1.04; margin: 26px 0 8px; text-wrap: balance; }
 .bb-page h2 { font-family: var(--fell); font-weight: 400; font-size: 1.6rem; margin: 0 0 10px; line-height: 1.1; }
 .bb-lede { max-width: 62ch; color: var(--ui-text-soft); margin: 0 0 24px; }
 .bb-lobby { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 44px); align-items: start; }
 .bb-form { display: grid; gap: 14px; }
-.bb-pick { display: grid; gap: 8px; }
-.bb-pick button { all: unset; box-sizing: border-box; cursor: pointer; padding: 11px 14px; border: 1px solid var(--ui-rule-strong); border-radius: 5px; background: var(--ui-panel); }
-.bb-pick button b { display: block; font-size: 1.1rem; }
-.bb-pick button span { color: var(--ui-text-soft); line-height: 1.3; display: block; }
-.bb-pick button[aria-pressed="true"] { background: var(--ui-panel-raised); border-color: var(--ui-accent); box-shadow: inset 0 0 0 1px var(--ui-accent); }
-.bb-pick button:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
+.bb-way { border: 1px solid var(--ui-rule-strong); border-radius: 6px; background: var(--ui-panel); }
+.bb-way > button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 3px; width: 100%; padding: 11px 14px; border-radius: 5px; line-height: 1.32; }
+.bb-way > button:hover { background: var(--ui-hover); }
+.bb-way > button:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 2px; }
+.bb-way-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.bb-way-top b { font-size: 1.12rem; }
+.bb-way-top i { font-style: normal; font-weight: 700; font-size: 0.92rem; color: var(--ui-accent); }
+.bb-way > button > span:nth-child(2) { color: var(--ui-text-soft); }
+.bb-way small { font-size: 0.95rem; color: var(--ui-text-faint); }
+.bb-way[data-on] { background: var(--ui-panel-raised); border-color: var(--ui-accent); box-shadow: inset 0 0 0 1px var(--ui-accent); }
+.bb-way-on { display: grid; justify-items: start; gap: 6px; padding: 2px 14px 10px; }
+.bb-way-on > .kit-btn { min-height: 46px; padding-inline: 22px; font-size: 1.06rem; }
+.bb-way-on > .bb-error { margin: 4px 0; }
+.bb-way details { width: 100%; }
+.bb-way summary { display: inline-flex; align-items: center; min-height: 40px; cursor: pointer; color: var(--ui-text-soft); }
+.bb-way summary::-webkit-details-marker { display: none; }
+.bb-way summary::before { content: "+"; width: 1.1em; }
+.bb-way details[open] summary::before { content: "\2212"; }
+.bb-way summary > span { text-decoration: underline; text-decoration-color: var(--ui-rule-strong); text-underline-offset: 3px; }
+.bb-way summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.bb-way details .bb-form { padding: 6px 0 8px; }
 .bb-saves { list-style: none; margin: 0; padding: 0; }
 .bb-saves li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 11px 0; border-top: 1px solid var(--ui-rule); }
 .bb-saves li > div { flex: 1 1 150px; }
@@ -638,6 +653,8 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 /* ---------- A phone: the map first, the trades along the foot, everything else a sheet over it ---------- */
 @media (max-width: 900px), (max-height: 480px) {
   .bb-lobby { grid-template-columns: minmax(0, 1fr); }
+  /* Whoever has a dale comes back for it. */
+  .bb-lobby[data-back] > [data-testid="saves"] { order: -1; }
   .bb-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'back when speed' 'people people people'; padding: 5px 8px 4px; gap: 3px 10px; }
   .bb-bar h1 { display: none; }
   .bb-back { grid-area: back; width: 40px; min-height: 40px !important; padding: 0 !important; }
@@ -1368,3 +1385,13 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-paper .bb-closing-chapters thead th { font-size: 0.88rem; white-space: normal; }
   .bb-paper .bb-closing-chapters tr > :first-child { width: 31%; }
 }
+
+/* ---------- What to do next, on a phone (Advice.tsx, NextLine): one line over the stores ---------- */
+.bb-next-line { appearance: none; font: inherit; cursor: pointer; pointer-events: auto; display: flex; align-items: center; gap: 9px; min-height: 42px; margin: 0 7px 6px; padding: 5px 12px; text-align: left; border: 1px solid var(--brass); border-left-width: 4px; border-radius: 6px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4); line-height: 1.2; animation: bb-fade 0.24s ease; }
+.bb-next-line small { font-size: 0.94rem; color: var(--ink-soft); white-space: nowrap; }
+.bb-next-line b { flex: 1; min-width: 0; }
+.bb-next-line svg { flex: none; color: var(--brass-ink); }
+.bb-next-line[data-grade="danger"] { border-color: var(--bad); }
+.bb-next-line[data-grade="danger"] small { color: var(--bad-ink); font-weight: 700; }
+.bb-next-line:focus-visible { outline: 2px solid var(--brass-ink); outline-offset: 1px; }
+@media (max-height: 480px) and (orientation: landscape) { .bb-next-line { align-self: flex-start; min-height: 40px; margin-bottom: 4px; } }
