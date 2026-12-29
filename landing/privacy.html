@@ -91,6 +91,11 @@
           <td>Kept after account deletion, with your name removed</td>
         </tr>
         <tr>
+          <td>If you are on the list of friends who are emailed about the games: your name, your email address, and which emails you were sent and when</td>
+          <td>To send them, and to stop when you ask</td>
+          <td>Until you are taken off the list. An address that has unsubscribed is kept, so that it is not written to again</td>
+        </tr>
+        <tr>
           <td>Failed sign-in attempts (the username tried, and when)</td>
           <td>To stop people guessing passwords</td>
           <td>Deleted after one day</td>
@@ -115,13 +120,14 @@
       <p>
         While you are signed in, your browser's local storage holds your sign-in token, your username, and
         when you were last active, so the games know who you are and can sign you out after a period without
-        activity. There are no advertising or tracking cookies and no analytics.
+        activity. It also holds your settings, and a copy of a game that could not be saved until it has been. There are no advertising or tracking cookies and no analytics.
       </p>
 
       <h2>Who else handles it</h2>
       <p>
         The site is hosted by Vercel and the database by Supabase, who process it only to run the service.
-        It is not sold or shared with anyone else.
+        Emails are sent through Resend. The live connection for online battles, when it is on, runs on Render.
+        Nothing is sold, or shared with anyone else.
       </p>
 
       <h2>Your rights</h2>

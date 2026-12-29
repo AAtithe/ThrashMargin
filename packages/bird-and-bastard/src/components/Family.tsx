@@ -7,7 +7,6 @@ import { yearOf } from '../sim/rules';
 import type { GameAction, GameState, Person, School } from '../sim/types';
 
 const he = (p: Person) => (p.sex === 'm' ? 'He' : 'She');
-const his = (p: Person) => (p.sex === 'm' ? 'his' : 'her');
 /** From when a child may be schooled, and until when. */
 const SCHOOL_FROM = 12;
 const SCHOOL_TO = 20;
@@ -54,7 +53,7 @@ function Schools({ state: s, p, act, first, waits }: { /** He is the heir, and g
   return (
     <details className="bb-schools" open={first || undefined}>
       <summary>Have {p.sex === 'm' ? 'him' : 'her'} schooled</summary>
-      <p className="bb-soft">{he(p)} may be schooled once, and in one thing, before {his(p)} twenty-first year, and is away for a year.{waits || p.id === s.family!.head ? '' : ' Only the head and the heir give the house what they have learned.'}</p>
+      <p className="bb-soft">{he(p)} may be schooled once, and in one thing, before {he(p).toLowerCase()} is twenty-one, and is away for a year.{waits || p.id === s.family!.head ? '' : ' Only the head and the heir give the house what they have learned.'}</p>
       {schools.map((k, i) => (
         <div key={k}>
           <span><b>{SCHOOLS[k].label}.</b> {SCHOOLS[k].does}{waits ? ` ${SCHOOLS[k].waits}` : ''}</span>
