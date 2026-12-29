@@ -356,12 +356,12 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
       const at = `${difficulty}, ${seed}`;
       for (const l of r.lines) tally[l.result]++;
       const share = (n: number) => (n * 100) / r.looks;
-      console.log(`     ${at.padEnd(20)} ${r.lines.map(l => l.result[0]).join('')}  nothing to order at ${share(r.silent).toFixed(0)} looks in 100, ${share(r.mute).toFixed(1)} of them wrongly; wages unpaid ${(r.unpaid / YEAR).toFixed(1)} years at the longest, a site untouched ${(r.stood / YEAR).toFixed(1)}; ${r.undone} orders undone, ${r.down} buildings pulled down, ${r.under} times under the bills`);
+      console.log(`     ${at.padEnd(20)} ${r.lines.map(l => l.result[0]).join('')}  nothing to order at ${share(r.silent).toFixed(0)} looks in 100, ${share(r.mute).toFixed(1)} of them wrongly; wages unpaid ${(r.unpaid / YEAR).toFixed(1)} years at the longest, a site untouched ${(r.stood / YEAR).toFixed(1)}; ${r.undone} orders undone for nothing, ${r.turned} with reason, ${r.down} buildings pulled down, ${r.under} times under the bills`);
       check(r.lines.length === last && r.lines.every(l => l.result !== 'lost'), `${at}: whoever only does as he is advised gets through`);
       check(share(r.mute) <= 4, `${at}: at ${share(r.mute).toFixed(1)} looks in 100 nothing was said while an order would have mended something (${JSON.stringify(r.missed)})`);
       check(share(r.dumb) <= 3, `${at}: and at ${share(r.dumb).toFixed(1)} it was not said what is waited for`);
       check(r.unpaid <= 1.75 * YEAR, `${at}: wages went unpaid for ${(r.unpaid / YEAR).toFixed(1)} years`);
-      check(r.undone <= 2 * last, `${at}: ${r.undone} orders were taken back on advice within the year (${r.undoing.join('; ')})`);
+      check(r.undone <= last && r.undone + r.turned <= 3 * last, `${at}: ${r.undone} orders were taken back on advice within the year for nothing, and ${r.turned} with reason (${r.undoing.join('; ')})`);
       check(r.under <= 1 + last / 4, `${at}: ${r.under} orders left less than the next two quarter days want`);
       check(r.stood <= 2.5 * YEAR, `${at}: a site stood ${(r.stood / YEAR).toFixed(1)} years with nothing done to it`);
     }
