@@ -53,6 +53,8 @@ const LOOK: Look[] = [
 ];
 const SNOW: Rgb = [226, 232, 236];
 const SNOW_SHADE: Rgb = [137, 158, 184];
+/** The same on the ground of a battle. */
+const EARTH_SHADE: Rgb = [128, 122, 98];
 const MOULD: Rgb[] = [hex('#5e4f2f'), hex('#4b4527'), hex('#80562c'), hex('#6b563c')];
 const FALLEN: Rgb[] = [hex('#8f5a2a'), hex('#b07c38'), hex('#6d4424'), hex('#a5672f'), hex('#5a4a2c')];
 /** The seed heads of grass. */
@@ -307,7 +309,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
   const N = (SIDE / 2) * res;
   const mask = N - 1;
   const L = LOOK[season];
-  const { ebb, wade } = gr;
+  const { ebb, battle } = gr;
   const winter = season === 3;
   const span = CHUNK / res;
   const x0 = cx * span;
@@ -461,7 +463,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         // Where a river comes down to it, the one turns into the other.
         put(L.deep, (1 - smooth((salt - 0.3) * 2.6)) * 0.7 * smooth(out / 14));
         light *= 0.12;
-        if (wade) ford(x, sy, tx, ty, wide);
+        if (battle) ford(x, sy, tx, ty, wide);
       } else if (inside > 0) {
         // Water: the bed shows through at the edge, and the bank stands over it and shades it.
         const isBeck = beck > river;
@@ -499,7 +501,7 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         if (inside < 1.5 && soil > 0.02) tint(176, 184, 172, 0.26);
         if (winter && inside < 1.5 + wide * 8 + soil * 3.5) tint(176, 194, 206, 0.55);
         light *= 0.25;
-        if (wade) ford(x, sy, tx, ty, wide);
+        if (battle) ford(x, sy, tx, ty, wide);
       } else {
         for (let f = WET; f < DRY; f++) at[f] = net[p + f] * w00 + net[p + F + f] * w10 + net[p2 + f] * w01 + net[p2 + F + f] * w11;
         const dry = at[PATCH] + wide * 0.34 + soil * 0.14;
@@ -680,22 +682,24 @@ export function paintChunk(gr: Ground, season: number, cx: number, cy: number, r
         if (winter) {
           // Snow lies deep on the high ground and in hollows, thin on the windward side, and the grass comes through.
           const lie = 0.66 + wide * 0.62 + soil * 0.3 + blade * 0.3 * grassy + at[PATCH] * -0.12 + smooth((up - 40) / 160) * 0.5 - light * 0.3
-            - Math.min(1, moss > 0.3 ? 0.18 : 0) - wet * 1.1 - smooth(still * 1.7 - 0.5) * 0.9 - stony * (0.4 - face * 0.95);
-          const sn = Math.max(0.16, smooth((lie - 0.2) * 1.9)) * (1 - smooth(still * 1.7 - 0.42) * 0.85) * (1 - sand * 0.93);
+            - Math.min(1, moss > 0.3 ? 0.18 : 0) - wet * 1.1 - smooth(still * 1.7 - 0.5) * 0.9 - stony * (0.4 - face * 0.95) - (battle ? 0.5 + smooth(-light * 1.6) * 0.5 : 0);
+          const sn = Math.max(battle ? 0.05 : 0.16, smooth((lie - 0.2) * 1.9)) * (1 - smooth(still * 1.7 - 0.42) * 0.85) * (1 - sand * 0.93);
           // The wind has combed it into low ripples across its own way.
           const comb = T.wide[(((sy * 1.7 - x * 0.25) * res) & mask) * N + (((x * 0.7 + sy * 0.3 + 40) * res) & mask)] / 127;
           const s = 0.955 + wide * 0.05 + soil * 0.055 + blade * 0.03 + comb * 0.055;
           C[0] += (SNOW[0] * s - C[0]) * sn; C[1] += (SNOW[1] * s - C[1]) * sn; C[2] += (SNOW[2] * s - C[2]) * sn;
           // Snow goes blue in shade, where grass only goes dark.
           const dim = Math.max(0, Math.min(1, -light * 1.15 + cast * 0.8)) * sn;
-          put(SNOW_SHADE, dim * 0.85);
+          put(battle ? EARTH_SHADE : SNOW_SHADE, dim * 0.85);
           light *= 1 - sn * 0.72;
           C[0] *= 1 - cast * 0.3 * (1 - sn);
         }
       }
       if (light > 0) tint(255, 226, 150, Math.min(1, light * 1.05) * 0.36);
+      else if (battle) tint(22, 22, 8, Math.min(1, -light * 1.05) * 0.5);
       else tint(8, 14, 20, Math.min(1, -light * 1.05) * 0.52);
-      if (cast > 0 && !winter) tint(12, 19, 32, cast * 0.4);
+      if (cast > 0 && battle) tint(24, 23, 10, cast * 0.36);
+      else if (cast > 0 && !winter) tint(12, 19, 32, cast * 0.4);
       // The far fells fade.
       if (y < 700) {
         const c = cloud(x, sy);
