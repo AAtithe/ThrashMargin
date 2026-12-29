@@ -150,7 +150,7 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
     <>
       {tabs}
       <h2 id="valley-title">The valley</h2>
-      <p>You hold {many(s.holds!.length, 'manor')}, {homesIn(s)} households on them. Your standing with {overlord(s) === 'Percy' ? 'Percy, the overlord,' : overlord(s)} is <b>{r.standing}</b> of 100.</p>
+      <p>You hold {many(s.holds!.length, 'manor')}, {homesIn(s)} households on them. Your standing with {overlord(s) === 'Percy' ? 'Percy, the great lord here,' : overlord(s)} is <b>{r.standing}</b> of 100.</p>
       {overlord(s) === 'Percy' && <div className="bb-row">
         {[480, 2400].map(n => { const a: GameAction = { type: 'GIFT', house: -1, good: null, n }; return <Button key={n} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>Send Percy {money(n)}, +{giftBuys(n, true)}</Button>; })}
       </div>}

@@ -275,7 +275,7 @@ const LAST: readonly Last[] = [
   },
   {
     want: { gentle: 70, fair: 72, hard: 74 }, at: s => great(s)[1], held: (n, w) => n >= w - 15,
-    text: (w, y) => `Stand at ${w} with two of the great on Lady Day, ${y}: Percy, Warwick, Lord Stanley and the king`,
+    text: (w, y) => `Stand at ${w} with two of the great on Lady Day, ${y}: Percy’s people, Warwick, Lord Stanley and the king`,
     told: (n, w) => `The second best of your friends among the great put you at ${n}, against the ${w} you set out for.`,
   },
   {

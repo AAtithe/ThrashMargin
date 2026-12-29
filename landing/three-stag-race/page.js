@@ -41,7 +41,7 @@
       var payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
       if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return false;
       var last = Number(localStorage.getItem('tm_last_active'));
-      return !!last && Date.now() - last <= 60 * 60 * 1000;
+      return payload.rem === 1 || !!last && Date.now() - last <= 60 * 60 * 1000;
     } catch (e) {
       return false;
     }

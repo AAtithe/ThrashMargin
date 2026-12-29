@@ -17,7 +17,7 @@ import { Command, Reports, standing, type Look, type Order } from './War';
 const POSTURES: { id: Posture; label: string; says: string }[] = [
   { id: 'hide', label: 'Shut up', says: 'When raiders are near, the beasts are driven into the yard, whatever can be carried goes into the tower, and everybody there is room for follows. The rest take to the woods. In good time, there is little left to take, but nobody works until they turn for home, and what stands out of the tower\'s reach may be burnt. Best where there are few arms.' },
   { id: 'stand', label: 'Stand', says: 'Men are called up, if enough can be found and armed to beat them, and stand where the raiders are heading. If not, the gates are shut when they are near, where there is a tower, with only the people inside. Best where there are arms and bows enough. Men you have called already stay where you put them.' },
-  { id: 'none', label: 'Do nothing', says: 'Work goes on. They go from door to door and take what they like, and nobody will come to settle here for a year after. Men you have called already still stand where you put them.' },
+  { id: 'none', label: 'Do nothing', says: 'Work goes on. They go from door to door and take what they like, and nobody will come to settle here for a year and a half after. Men you have called already still stand where you put them.' },
 ];
 
 /** How many manors that are not yours a watch looks into. */
@@ -111,7 +111,7 @@ function Indentures({ state: s, act }: Order) {
   return (
     <section data-testid="indentures">
       <h3>Men by indenture</h3>
-      <p>{now ? `${many(now, 'billman', 'billmen')} kept, for ${money(now * INDENTURE)} at each Michaelmas.${k!.ready > s.tick ? ' They are not ready to stand yet.' : ''}` : 'You keep nobody.'} <span className="bb-soft">They bring their own bills, take no hand from the dale and do not go home after forty days. They guard your land and never ride out.</span></p>
+      <p>{now ? `${many(now, 'billman', 'billmen')} kept, for ${money(now * INDENTURE)} at each Michaelmas.${k!.ready > s.tick ? ' They are not ready to stand yet.' : ''}` : 'You keep nobody.'} <span className="bb-soft">They bring their own bills, take no hand from the dale and do not go home when the levy does. They guard your land and never ride out.</span></p>
       <div className="bb-keep">
         <span className="bb-step" role="group" aria-label="Men to keep">
           <Button size="small" aria-label="Fewer" disabled={want <= 0} onClick={() => setWant(want - 1)}>−</Button>

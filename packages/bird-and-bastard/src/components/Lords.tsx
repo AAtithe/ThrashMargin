@@ -42,7 +42,7 @@ export function LordsPanel({ state: s, act }: { state: GameState; act: (a: GameA
       <h2>The lords</h2>
       <p>Four men can help this house or hurt it. Each keeps his own account, and what pleases one may be held against you by another.</p>
       {s.saga!.lords!.map(l => <Card state={s} act={act} door={DOOR[l.key]} key={l.key} id={l.key} name={lordName(s, l.key)} of={SEAT[l.key]} favour={l.favour} deeds={l.deeds} gives={lordGives(s, l.key)} asks={lordAsks(s, l.key)} />)}
-      {s.realm && <Card state={s} act={act} door={-1} id="percy" name="Percy" of="of Cockermouth, your overlord" favour={s.realm.standing} deeds={null} gives="The higher it stands, the better the courts hear you." asks="The king’s tax paid in full." />}
+      {s.realm && <Card state={s} act={act} door={-1} id="percy" name="Percy" of="of Cockermouth, whose court hears your suits" favour={s.realm.standing} deeds={null} gives="The higher it stands, the better the courts hear you." asks="The king’s tax paid in full." />}
     </div>
   );
 }

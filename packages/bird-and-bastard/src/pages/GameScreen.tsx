@@ -653,7 +653,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         <QuestionCard
           testid="choice"
           title={later ? 'The pestilence is coming again' : 'A great pestilence is coming'}
-          text={later ? 'It is in Lancaster, and moving north. Everybody over thirty knows what that means. It will be here by spring. You can shut the road over the fell as was done before, or keep it open while there is trade to be had. Either way, households that are fed and warm fare better.' : 'Packmen from the south tell of towns with nobody left to bury the dead. It will be here by spring. You can shut the road over the fell, or keep it open while there is trade to be had. Either way, households that are fed and warm fare better.'}
+          text={later ? 'It is in Lancaster, and moving north. Everybody over ten knows what that means. It will be here by spring. You can shut the road over the fell as was done before, or keep it open while there is trade to be had. Either way, households that are fed and warm fare better.' : 'Packmen from the south tell of towns with nobody left to bury the dead. It will be here by spring. You can shut the road over the fell, or keep it open while there is trade to be had. Either way, households that are fed and warm fare better.'}
           answers={[
             { id: 'shut', label: 'Shut the road', does: `Fewer will die. Nobody new will settle until the ${when(plagueOf(state).again).replace(' ', ' of ').toLowerCase()}.` },
             { id: 'open', label: 'Keep it open', does: `${GOODS.filter(g => OPEN_GIFT[g]).map(g => `${OPEN_GIFT[g]} loads of ${GOOD_NAME[g]}`).join(' and ')} now, and households may still come until the spring. More will die.` },
