@@ -41,6 +41,7 @@ export const marchShape = (m: March): boolean => ownShape(m.companies) && Array.
 export function awayShape(s: GameState): boolean {
   const g = s.saga!;
   if (g.host !== undefined && !ownShape(g.host)) return false;
+  if (g.fields !== undefined && !(Array.isArray(g.fields) && g.fields.every(f => f && [f.year, f.went, f.dead].every(Number.isInteger) && f.dead <= f.went))) return false;
   if (g.homeward !== undefined && !(Array.isArray(g.homeward) && g.homeward.every(h => h && [h.at, h.kept, h.arms, h.timber, h.bread, h.ponies, h.lost].every(Number.isInteger) && Array.isArray(h.from)))) return false;
   if (g.ending !== undefined && !(g.ending && has(ENDINGS, g.ending.key) && ownShape(g.ending.companies) && Array.isArray(g.ending.land) && Number.isInteger(g.ending.pence))) return false;
   return !s.field || (s.field.id === 'bosworth' ? !!s.march : !!g.host);
@@ -143,10 +144,13 @@ export function sendSmall(s: GameState, id: SmallField): void {
   goHome(s, id, own, own, took, lost, s.tick + SMALL[id].home * 2, 0, riders(own, took.ponies));
 }
 type Armed = Pick<Own, 'arm' | 'men'>;
+/** The year of each as people count it now. The valley's own year turns on Lady Day, and by that February 1466 is still 1465. */
+const FOUGHT: Record<FieldId, number> = { millom: 1466, solway: 1482, bosworth: 1485 };
 /** They turn for home. What the dead carried is lost with them; `live` is everybody else who set out, for a man who left the road took his bill with him. */
 function goHome(s: GameState, of: Homeward['of'], own: readonly Own[], live: readonly Armed[], took: { arms: number; timber: number }, lost: number, at: number, bread: number, ponies: number): void {
   const back = bringBack(live, took);
   lostGear(s, took, back);
+  if (of !== 'road') (s.saga!.fields ??= []).push({ of, year: FOUGHT[of], went: menIn(own) + lost, dead: lost });
   const from: [number, number][] = [];
   for (const c of own) for (const [id, n] of c.from) { const r = from.find(x => x[0] === id); if (r) r[1] += n; else from.push([id, n]); }
   (s.saga!.homeward ??= []).push({ at, of, from, kept: menIn(own) - from.reduce((n, r) => n + r[1], 0), ...back, bread, ponies, lost });
@@ -210,7 +214,7 @@ function baggage(s: GameState, men: number, ridden: number): { bread: number; pa
   const packs = Math.min(Math.max(0, s.ponies - ridden), Math.ceil(Math.max(0, have - each) / PACK));
   return { bread: Math.min(have, each + packs * PACK), packs, want };
 }
-export interface MusterForecast { men: number; companies: Own[]; loads: number; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number }
+export interface MusterForecast { men: number; companies: Own[]; loads: number; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number; /** Loads that would have to be bought on the way, and about what they would cost. */ short: number; costs: number; /** All of that in words, with what is in the strongbox and what comes of having neither. */ says: string }
 /** What a choice of men comes to, before it is ordered, or null while it is refused. */
 export function musterForecast(s: GameState, send: readonly Sent[]): MusterForecast | null {
   if (sentRefusal(s, send) !== null) return null;
@@ -219,7 +223,12 @@ export function musterForecast(s: GameState, send: readonly Sent[]): MusterForec
   const d = drawn(companies);
   const b = baggage(s, men, d.ridden);
   const levied = companies.reduce((n, c) => n + c.from.reduce((t, r) => t + r[1], 0), 0);
-  return { men, companies, loads: levied ? harvestLost(s)(levied) : 0, arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages: Math.floor(b.bread / breadFor(men)) };
+  const stages = Math.floor(b.bread / breadFor(men));
+  const short = b.want - b.bread;
+  const costs = roadPrice(s, short);
+  const many = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
+  const says = !short ? `The road wants ${many(b.want)}, and that is what they have.` : `The road wants ${many(b.want)}. The other ${short} would have to be bought on the way, for about ${money(costs)}, and the strongbox holds ${s.silver ? money(s.silver) : 'nothing'}. ${stages ? `What they have does for ${stages * 2} days.` : 'What they have will not do for the first two days.'} After that, without silver, it is half bread and then none: hearts fall ${HALF_BREAD} every two days on the one and ${NO_BREAD} on the other, and men go home.`;
+  return { short, costs, says, men, companies, loads: levied ? harvestLost(s)(levied) : 0, arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
 }
 
 function muster(s: GameState, send: Sent[] | null): void {
@@ -342,7 +351,8 @@ export function onTheRoad(s: GameState): void {
 }
 /** Loads wanted to eat whole bread to the end of it, and what is asked for them on the road: half as much again as the packmen ask. */
 export const loafWants = (s: GameState): number => (s.march ? Math.max(0, breadFor(menIn(s.march.companies)) * (MARCH_DAYS - s.march.day) - s.march.bread) : 0);
-export const loafCosts = (s: GameState): number => Math.floor((loafWants(s) * priceOf(s, 'bread').ask * 3) / 2);
+export const loafCosts = (s: GameState): number => roadPrice(s, loafWants(s));
+const roadPrice = (s: GameState, loads: number): number => Math.floor((loads * priceOf(s, 'bread').ask * 3) / 2);
 export function buyBread(s: GameState): void {
   const n = loafWants(s);
   pay(s, 'war', loafCosts(s));

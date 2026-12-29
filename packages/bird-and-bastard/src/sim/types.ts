@@ -405,6 +405,8 @@ export interface Saga {
   ending?: Ending;
   /** Your companies on one of the smaller fields. Left out when there is no such field. */
   host?: Own[];
+  /** Every field men of yours were on, led by you or sent: who went on to it, and who was killed there. Left out until there is one. */
+  fields?: { of: FieldId; year: number; went: number; dead: number }[];
   /** Men on their way home from a field or the road, party by party. Left out when nobody is. */
   homeward?: Homeward[];
 }

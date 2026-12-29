@@ -14,6 +14,7 @@ import { lastAccount } from '../src/sim/lastaccount';
 import { inStore } from '../src/sim/logistics';
 import { lordOf } from '../src/sim/lords';
 import { processAction as act, refusal } from '../src/sim/orders';
+import { money } from '../src/sim/money';
 import { packState } from '../src/sim/pack';
 import { QUESTIONS } from '../src/sim/questions';
 import { GOODS, SEASON, YEAR } from '../src/sim/rules';
@@ -131,6 +132,8 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
       const levied = f.companies.reduce((n, c) => n + c.from.reduce((k, r) => k + r[1], 0), 0);
       const t = act(s, { type: 'MUSTER', send });
       check(t !== s && t.march !== null && t.tick === OUT && menIn(t.march.companies) === f.men && t.march.bread === f.bread && t.march.ponies === f.ridden + f.packs, 'they set out on the tenth as forecast');
+      sound(f.says, 'what the road will cost');
+      check(f.short === f.want - f.bread && f.short >= 0 && (f.short === 0) === /that is what they have/.test(f.says) && (!f.short || (f.says.includes(money(f.costs)) && f.says.includes(`other ${f.short} `))), `the page says what the road wants: ${f.says}`);
       check(menAway(t) === levied && t.buildings.every(b => b.kind !== 'cottage' || (b.homes > 0) === (b.adults > 0)), 'out of real cottages, and no hearth is left empty');
       invariants(t, 'mustered');
     }
@@ -324,6 +327,53 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
       check(same > gone.size * 0.8, 'nearly every household as it was');
       invariants(t, `${road}: home from the field`);
     }
+  });
+
+  section('bosworth: three fields, and one count of the dead', () => {
+    // One house at Millom, over the Solway and at Bosworth, by the same story: what each field left alive is what the ending and the last account say.
+    const counted: { of: string; went: number; dead: number }[] = [];
+    const fight = (s: GameState): GameState => {
+      while (s.field!.won === null) { if (s.field!.id !== 'bosworth' || s.field!.marks.charge) { if (s.field!.id === 'bosworth' && !s.field!.marks.cause) s = act(s, { type: 'FIELD', order: { do: 'cause', side: 0 } }); if (!s.field!.handed) s = act(s, { type: 'HAND_OVER' }); } s = act(s, { type: 'FIGHT', ticks: 100 }); }
+      const mine = s.field!.companies.filter(c => c.party === 0);
+      counted.push({ of: s.field!.id, went: mine.reduce((n, c) => n + c.began, 0), dead: mine.reduce((n, c) => n + c.began - c.men, 0) });
+      return act(s, { type: 'LEAVE' });
+    };
+    const lead = (s: GameState, id: 'millom' | 'solway'): GameState => {
+      s = structuredClone(s);
+      later(s, QUESTIONS.find(q => q.id === id)!.at - s.tick);
+      crowd(s); s.guard!.practice = 100;
+      for (const q of QUESTIONS) s.saga!.marks[`put:${q.id}`] = 1;
+      s.saga!.ask = { id, at: s.tick };
+      s = fight(act(s, { type: 'ANSWER', ask: id, choice: 'lead' }));
+      while (s.saga!.homeward) s = goOn(s, 10);
+      s = structuredClone(s);
+      later(s, endOf(CHAPTERS[s.saga!.chapter - 1]) - 1 - s.tick);
+      return act(goOn(s, 1), { type: 'TURN', policy: 'save' });
+    };
+    let s = lead(lead(opened(6), 'millom'), 'solway');
+    check(s.saga!.chapter === 8 && s.saga!.fields?.length === 2, 'two fields are behind them, and remembered over the years between');
+    s = structuredClone(s);
+    later(s, CALLED - s.tick);
+    crowd(s);
+    for (const q of QUESTIONS) if (!q.road) s.saga!.marks[`put:${q.id}`] = 1;
+    s.saga!.marks.muster = 1;
+    s.buildings[0].stock.bread += 40; s.book.bread.open += 40; s.since.book.bread.open += 40;
+    const send = whoGoes(s)!;
+    s = act(s, { type: 'MUSTER', send });
+    while (!s.field) s = sagaTurn(s, {}, SOUND);
+    s = fight(s);
+    const e = s.saga!.ending!;
+    const last = counted[2];
+    const went = e.companies.reduce((n, c) => n + c.went, 0);
+    check(isDeepStrictEqual(s.saga!.fields!.map(f => ({ of: f.of, went: f.went, dead: f.dead })), counted), `the three fields are put down as they were fought (${JSON.stringify(counted)})`);
+    check(e.dead === last.dead && went === last.went + e.strayed && menIn(e.companies) === last.went - last.dead && endingText(s).includes(`${went} set out.`), `the ending counts as the field did (${went} out, ${e.strayed} strayed, ${e.dead} dead)`);
+    s = toClose(saved(s));
+    const l = lastAccount(s)!;
+    const line = l.lines.find(x => x.name === 'Dead in the field')!;
+    check(line.then === 0 && line.now === counted.reduce((n, f) => n + f.dead, 0) && counted.every(f => line.why.includes(`of ${f.went}`)), `and the last account all three: ${line.why}`);
+    check(l.companies.reduce((n, c) => n + c.home, 0) === last.went - last.dead && l.companies.reduce((n, c) => n + c.went, 0) === went, 'and company by company');
+    check(s.guard!.dead >= line.now, 'and none of them is missing from the dale’s own dead');
+    invariants(s, 'after three fields');
   });
 
   section('bosworth: whoever is king, the page is true of him', () => {

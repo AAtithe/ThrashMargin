@@ -77,7 +77,7 @@ export function openingOf(s: GameState): string {
 }
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
-  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
+  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
 });
 const mark = (s: GameState, k: string): number => s.saga?.marks[k] ?? 0;
 

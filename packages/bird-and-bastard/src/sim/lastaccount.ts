@@ -22,6 +22,7 @@ export interface LastAccount {
   /** What became of the Stanleys of Dalegarth in fact. */
   fact: string;
 }
+const AT = { millom: 'near Millom', solway: 'over the Solway', bosworth: 'at Bosworth' } as const;
 const count = (s: GameState, ok: (b: Building) => boolean): number => s.buildings.filter(ok).length;
 const LINES: readonly { name: string; pence?: boolean; at: (s: GameState) => number; why: (now: GameState) => string }[] = [
   { name: 'Households', at: homesIn, why: () => 'Those with a roof and a hearth, on the day.' },
@@ -33,6 +34,7 @@ const LINES: readonly { name: string; pence?: boolean; at: (s: GameState) => num
   { name: 'Ponies', at: s => s.ponies, why: () => 'Counted after everybody was home.' },
   { name: 'Food in store, in loads', at: s => (['bread', 'fish', 'dairy', 'meat', 'meal'] as const).reduce((n, g) => n + inStore(s, g), 0), why: () => 'Whatever can be eaten without being ground first.' },
   { name: 'Arms in store, in loads', at: s => inStore(s, 'arms'), why: s => `${s.book.arms.made} were made here since 1345, and ${s.book.arms.in} came from elsewhere.` },
+  { name: 'Dead in the field', at: s => (s.saga?.fields ?? []).reduce((n, f) => n + f.dead, 0), why: s => { const l = s.saga?.fields ?? []; const say = l.map(f => `${f.dead || 'nobody'} ${AT[f.of]} in ${f.year}, of ${f.went}`); return l.length ? `Killed: ${say.length > 1 ? `${say.slice(0, -1).join('; ')}; and ${say[say.length - 1]}` : say[0]}.` : 'You sent nobody to any of them.'; } },
   { name: 'Silver in the strongbox', pence: true, at: s => s.silver, why: () => 'As the reeve counted it, twice.' },
 ];
 /** The dale as it was on Lady Day 1345, at this difficulty: worked out afresh, and kept for as long as the page is looked at. */

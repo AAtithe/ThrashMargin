@@ -56,7 +56,7 @@ export const ROADS: Record<RoadPlan, { go: boolean; side: 0 | 1 | -1; when: 'ear
 const SAYS: Record<string, string[]> = {
   tofts: ['both', 'one'], terms: ['ease'], sheep: ['plough'], wage: ['law'], ponsonby: ['seal', 'wait'], fellwatch: ['old'], ransom: ['pay'], france: ['men', 'silver'], dues: ['share'], france2: ['silver', 'men'],
   egremont: ['egremont', 'none'], abbey: ['serjeant', 'attorney'], guests: ['open', 'plain'], match: ['feast', 'quiet'], badge: ['stanley'], henry: ['shelter'], fee: ['ask'], berwick: ['kept', 'men'], lathom: ['weather'],
-  millom: ['lead', 'none'], solway: ['lead', 'none'], array: ['arms', 'list'], loan: ['part', 'none'], ready: ['ready'], sands: ['sands'], loaf: ['buy', 'half'],
+  millom: ['lead', 'none'], solway: ['lead', 'none'], array: ['list'], loan: ['none'], ready: ['ready'], sands: ['sands'], loaf: ['buy', 'half'],
 };
 /** Households under which a dale has none to spare for the planner’s way of doing things. */
 const SMALL = 12;
@@ -78,6 +78,8 @@ export function answerFor(s: GameState, how: Chooser, road: RoadPlan = 'turn'): 
 // ---------------------------------------------------------------------------------------------
 // Men away.
 
+/** Bread for a hundred and forty men, bought on the road at what is asked there, in pence. */
+const ROAD_PURSE = 1400;
 /** Everybody there are arms and bread for, bills first, and never so many that the hall is left with nobody: or null when there is not one company. */
 export function whoGoes(s: GameState): Sent[] | null {
   const m = musterOf(s);
@@ -169,12 +171,16 @@ function aimTurn(s: GameState): GameState {
     if (s.silver > 1200) for (const [house, favour] of court) if (favour < want) order({ type: 'GIFT', house, good: null, n: s.silver > 3300 ? 2400 : 960 });
   }
   if (no === 8) {
-    // Bills, bread and ponies: the four aims, and a few pounds kept back for the road.
-    order({ type: 'TRADE', good: 'arms', sell: 60, buy: s.silver > 1500 && inStore(s, 'arms') < 30 ? 30 : 0 });
-    order({ type: 'TRADE', good: 'bread', sell: 99, buy: s.silver > 60 && s.tick >= tickOf(1485) ? 30 : 0 });
-    if (s.tick >= tickOf(1485)) for (const g of ['boards', 'stone', 'slate', 'iron', 'timber', 'peat'] as const) if (s.trade[g].buy) order({ type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 });
-    if (s.trade.timber.sell !== 60) order({ type: 'TRADE', good: 'timber', sell: 60, buy: s.silver > 300 ? 50 : 0 });
-    const spare = Math.floor((s.silver - 4000) / 240);
+    // Bread first, and never the last pounds: what the road would cost to feed is kept by from the first day. Bills with what is over that.
+    const purse = s.tick >= tickOf(1485) ? ROAD_PURSE : ROAD_PURSE >> 1;
+    order({ type: 'TRADE', good: 'arms', sell: 60, buy: s.silver > purse + 900 && inStore(s, 'arms') < 30 ? 30 : 0 });
+    order({ type: 'TRADE', good: 'bread', sell: 99, buy: s.silver > purse ? 90 : 0 });
+    order({ type: 'TRADE', good: 'iron', sell: 12, buy: s.silver > purse ? 6 : 0 });
+    // A cottage begun is served before anything else is.
+    for (const b of s.buildings) if (b.kind === 'cottage' && (!b.up || b.pile) && !b.first) order({ type: 'FIRST', id: b.id, first: true });
+    for (const g of ['boards', 'stone', 'slate', 'peat'] as const) if (s.trade[g].buy) order({ type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 });
+    if (s.trade.timber.sell !== 60) order({ type: 'TRADE', good: 'timber', sell: 60, buy: s.silver > purse + 300 ? 50 : 0 });
+    const spare = Math.floor((s.silver - 6000) / 240);
     const now = s.guard!.kept?.men ?? 0;
     if (spare > 0 && now < 24) order({ type: 'RETAIN', men: Math.min(24, now + spare) });
   }

@@ -96,7 +96,7 @@ export function MusterPage({ state: s, act, fold }: { state: GameState; act: (a:
           ))}
         </ul>
         {m.rows.length > 0 && <p className="bb-soft">There is something to put in the hands of {OWN_ARMS.filter(a => m.most[a]).map(a => armMen(a, m.most[a])).join(', ') || 'nobody'}. A company is {LEAST} men at the least. Horse take the ponies that would carry bread.</p>}
-        {f && <p data-testid="muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.bread >= f.want ? 'That is enough for the whole road.' : `The road wants ${f.want}. After ${many(f.stages * 2, 'day')} they will be hungry, or buying.`}</p>}
+        {f && <p data-testid="muster-goes">They go as {many(f.companies.length, 'company', 'companies')}, with {many(f.bread, 'load')} of bread{f.packs ? ` and ${many(f.packs, 'pony', 'ponies')} to carry it` : ''}. {f.says}</p>}
         <div className="bb-leaf-foot">
           {sure && !men && <p role="status">You will hear how it went. Ask again only if you are sure.</p>}
           <div className="bb-row">
