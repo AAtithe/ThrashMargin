@@ -67,8 +67,11 @@ export class Ground {
   swells = 1;
   /** How lately the tide has gone off its sand, 0 to 1: wet all over, ribbed deep, and the water standing in every hollow. */
   ebb = 0;
-  /** Fords to be found from far off: pale, over a clean bed, and broken. */
-  wade = false;
+  /**
+   * The ground of a battle, which must be read at a glance: fords are pale and broken, and found from far off; a hill's far
+   * side is dark earth and never blue, which is water's colour; and what snow there is lies in patches.
+   */
+  battle = false;
   readonly becks: Beck[];
   readonly stones: Stone[];
 
