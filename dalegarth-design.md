@@ -1129,7 +1129,7 @@ Handing over is within five points of a sound player at Millom and, over 300 see
 
 With history left open Henry wins 80 in 100 if the house fights for him, 77 if it does nothing, 60 if it turns for Richard at the ride and 45 if it is Richard's from the start.
 
-- **Whole stories.** 60 of 60 finished, 20 a difficulty, none emptied. Last aims thriving: Gentle 82, Fair 67, Hard 34 in 100 (D8: 81, 69, 33). The first five chapters are D8's exactly; the last three were played on from those closes, and before the last changes to the battle and to the bread. All six endings are reached at each difficulty, with history held and open.
+- **Whole stories.** 60 of 60 finished, 20 a difficulty, none emptied. Last aims thriving: Gentle 82, Fair 67, Hard 34 in 100 (D8: 81, 69, 33). The first five chapters are D8's exactly; the last three were played on from those closes, and before the last changes to the battle and to the bread. All six endings are reached at each difficulty, with history held and open. Eighteen more, played whole on the final rules, lost no house: thriving 79, 77 and 40 in 100, from six stories each.
 - **The king's watch on the Stanleys is invented**, and the note says so. Without it a house beside Sir William stood idle for five minutes. It comes within the law, against a proclaimed traitor's friends, costs the same whoever the house is for, and goes when a cause is declared for Richard or for nobody.
 - **The muster's cost.** The contract had the harvest suffer. Everybody alive is home before the corn is cut, so it could not, and to move the harvest would move every balance in the game. The page says the true cost: who stops work and for how long, what goes unmade (it can be ten loads out), what the road eats and costs, and that a dead man is a hand fewer for good.
 - **A hostile review** found one critical fault, four serious and fourteen smaller. The critical one: signed in, the lone start could open as a dale of 1345, because the page moved on before the house was saved. No harness saw it, since they all save in the browser.
@@ -1141,4 +1141,5 @@ Still weak:
 - For nobody at Bosworth there can still be three minutes' wait. Going home is the way out.
 - Four of 22 stories played again lost 25 to 38 men to hunger on the road.
 - On an upright phone with the whole of Bosworth in view the ground runs out into mist above and below.
+- Speed: 60 frames a second at a desk with no graphics card. A Pixel 7 slowed four times gives 19 to 27, and 12 close in on a fight as it begins, against the 15 asked for.
 - Played by scripts that press the real buttons, and by nobody's hand. A real phone, Safari and a screen reader have never been tried, and nobody has judged the sound by ear.

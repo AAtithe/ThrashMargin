@@ -214,7 +214,7 @@ function baggage(s: GameState, men: number, ridden: number): { bread: number; pa
   return { bread: Math.min(have, each + packs * PACK), packs, want };
 }
 export interface MusterForecast { men: number; companies: Own[]; /** Loads that go unmade at home while they are away, and that in words. */ loads: number; work: string; arms: number; timber: number; ridden: number; packs: number; bread: number; want: number; /** Whole stages the bread they take will do for. */ stages: number; /** Loads that would have to be bought on the way, and about what they would cost. */ short: number; costs: number; /** All of that in words, with what is in the strongbox and what comes of having neither. */ says: string }
-const worksOut = (m: { idle: number; hands: number; loads: number }): string => (!m.hands ? 'None of them has work at home this month that anybody else would miss.' : `${m.idle ? `${m.idle} of them have nothing to do at home this month. ` : ''}${m.hands} leave work standing for five weeks, and about ${m.loads === 1 ? '1 load goes' : `${m.loads} loads go`} unmade.`);
+const worksOut = (m: { idle: number; hands: number; loads: number }, sworn: number): string => (sworn ? `${sworn} of them are your own indentured men, who are kept for this. ` : '') + (!m.hands ? 'None of them has work at home this month that anybody else would miss.' : `${m.idle ? `${m.idle} of them have nothing to do at home this month. ` : ''}${m.hands} leave work standing for five weeks, and about ${m.loads === 1 ? '1 load goes' : `${m.loads} loads go`} unmade.`);
 /** What a choice of men comes to, before it is ordered, or null while it is refused. */
 export function musterForecast(s: GameState, send: readonly Sent[]): MusterForecast | null {
   if (sentRefusal(s, send) !== null) return null;
@@ -229,7 +229,7 @@ export function musterForecast(s: GameState, send: readonly Sent[]): MusterForec
   const costs = roadPrice(s, short);
   const many = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
   const says = !short ? `The road wants ${many(b.want)}, and that is what they have.` : `The road wants ${many(b.want)}. The other ${short} would have to be bought on the way, for about ${money(costs)}, and the strongbox holds ${s.silver ? money(s.silver) : 'nothing'}. ${stages ? `What they have does for ${stages * 2} days.` : 'What they have will not do for the first two days.'} After that, without silver, it is half bread and then none: hearts fall ${HALF_BREAD} every two days on the one and ${NO_BREAD} on the other, and men go home.`;
-  return { short, costs, says, men, companies, loads: levied ? missed.loads : 0, work: worksOut(missed), arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
+  return { short, costs, says, men, companies, loads: levied ? missed.loads : 0, work: worksOut(missed, men - levied), arms: d.arms, timber: d.timber, ridden: d.ridden, packs: b.packs, bread: b.bread, want: b.want, stages };
 }
 
 function muster(s: GameState, send: Sent[] | null): void {
