@@ -41,7 +41,8 @@ import { DONE, NEEDS, extras, type SceneKind } from './life';
 import { another, LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
 import { dismiss, hands } from './hands';
 import { Plates } from './plates';
-import { SIDE as CELL, Spare } from './spare';
+import type { Spare, Thing } from './spare';
+import { CELL, frugal } from './spared';
 import { Sprites, bounds, facing, lay, layShade, solidAt, type Kept } from './sprites';
 import { drawCloudShade, drawWater } from './water';
 import { DECK, WET, PER, Ways, along, stepsAt, trace, type Line } from './ways';
@@ -133,7 +134,6 @@ const STOOD = 40;
 const HOMES_TO_ONE = 3;
 /** A box in pixels of the world: left, top, right and foot. */
 type Box = readonly [number, number, number, number];
-interface Thing { box?: Box; d: number; draw: () => void; /** Whoever goes about, and not what stands. */ goes: boolean; /** Less than that, without its shadow. */ solid?: Box; of?: unknown; /** Lay down his shadow. */ cast?: (on: CanvasRenderingContext2D) => void; /** How plain he is to be seen, if not wholly. */ fade?: number }
 /** Strides a second at the most. He steps out further as he goes quicker, but at the highest speed of the clock nobody could move his legs so fast. */
 const CADENCE = 4;
 const PONY = 19;
@@ -1136,8 +1136,8 @@ export class Scene {
     /** Slow, and with no tents, wagons or banners of war in view: only what changes is drawn. */
     const armed = this.mustered > 0;
     // What is kept is kept in squares, and those at the edge are drawn whole.
-    if (plain && fitted) { L = (Math.floor(X / CELL) * CELL) / scale; T = (Math.floor(Y / CELL) * CELL) / scale; R = L + ((Math.ceil((width * dpr) / CELL) + 1) * CELL) / scale; B = T + ((Math.ceil((height * dpr) / CELL) + 1) * CELL) / scale; }
-    let sparing = plain && fitted && rest.ground && rest.laid && !this.before && over.view !== 'load' && !armed && (rest.ground = ground(null));
+    if (plain && fitted && frugal()) { L = (Math.floor(X / CELL) * CELL) / scale; T = (Math.floor(Y / CELL) * CELL) / scale; R = L + ((Math.ceil((width * dpr) / CELL) + 1) * CELL) / scale; B = T + ((Math.ceil((height * dpr) / CELL) + 1) * CELL) / scale; }
+    let sparing = plain && fitted && frugal() !== null && rest.ground && rest.laid && !this.before && over.view !== 'load' && !armed && (rest.ground = ground(null));
     const groundSign = (...q: [number, number, number, number]) => store.sign(...q);
     const groundLay = (c: CanvasRenderingContext2D, ...q: [number, number, number, number]) => store.lay(c, ...q);
     const bottom = () => {
@@ -1200,7 +1200,7 @@ export class Scene {
     const laidSign = (...q: [number, number, number, number]) => { let s = laid.sign(...q); for (const f of fields) if (within(f, ...q)) s += f.of; return s; };
     const laidLay = (c: CanvasRenderingContext2D, ...q: [number, number, number, number]) => { for (const f of fields) if (within(f, ...q)) plough(c, f); laid.lay(c, ...q); };
     if (sparing && !(rest.laid = lying(null))) { sparing = false; for (const f of later) f(); bottom(); }
-    const spare = sparing ? (this.spare ??= new Spare()) : null;
+    const spare = sparing ? (this.spare ??= new (frugal()!.Spare)()) : null;
     if (spare) {
       const own = land ? this.edges(s, land) && this.bounds.key : '';
       spare.begin(screen.canvas.width, screen.canvas.height, scale, X, Y, `${s.id}/${season}/${faded ? JSON.stringify(over.picked) : ''}/${s.saga?.chapter ?? ''}/${own}`);
@@ -1607,7 +1607,7 @@ export class Scene {
       g.save();
       const shown = spare.show(g, all, lit, (c, rects) => { c.setTransform(dpr, 0, 0, dpr, 0, 0); drawLight(c, width, height, dawn, 0, day, false, rects); });
       ready();
-      this.goers(g, spare.move, c => { g = c; }, things, shown, shade);
+      spare.goers(g, c => { g = c; }, things, shown, shade);
       world();
     }
 
@@ -1645,62 +1645,6 @@ export class Scene {
     askAbout(this.hands);
     if (this.hands.help && this.whole !== 'none') this.hands.help = false;
     this.hands.turn();
-  }
-
-  /**
-   * Whoever goes about, over what stands, which has been drawn already: their shadows, and then themselves from the furthest to the nearest. He that has something
-   * before him is drawn on `aside` first, and whatever hides him taken out of him there.
-   */
-  private goers(g: CanvasRenderingContext2D, aside: CanvasRenderingContext2D, /** Have them draw on this one. */ on: (c: CanvasRenderingContext2D) => void, things: readonly Thing[], shown: (x0: number, y0: number, x1: number, y1: number) => boolean, shade: number): void {
-    const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-    const open: Thing[] = [];
-    const behind: { th: Thing; by: [Kept, Box, Box][] }[] = [];
-    things.forEach((th, i) => {
-      if (!th.goes || !shown(...th.box!)) return;
-      const by: [Kept, Box, Box][] = [];
-      for (let j = i + 1; j < things.length; j++) {
-        const q = things[j];
-        if (q.goes || !q.box || !meet(q.box, th.box!)) continue;
-        const p = q.of as Kept | null | undefined;
-        if (!p?.body) continue;
-        // Its picture lies in its box as it was fitted there.
-        const k = (q.box[2] - q.box[0]) / (p.w * 2);
-        const x = (q.box[0] + q.box[2]) / 2 - p.bw * k;
-        const all: Box = [x, q.box[1], x + p.bw * 2 * k, q.box[1] + p.bh * k];
-        const body = q.solid ?? all;
-        if (meet(body, th.solid ?? th.box!)) by.push([p, all, body]);
-      }
-      if (by.length) behind.push({ th, by }); else open.push(th);
-    });
-    for (const th of open) if (th.cast) { g.globalAlpha = shade * (th.fade ?? 1); th.cast(g); }
-    g.globalAlpha = 1;
-    if (behind.length) {
-      const { canvas } = aside;
-      aside.setTransform(1, 0, 0, 1, 0, 0);
-      aside.clearRect(0, 0, canvas.width, canvas.height);
-      aside.setTransform(g.getTransform());
-      const at = g.getTransform();
-      on(aside);
-      for (const { th, by } of behind) {
-        if (th.cast) { aside.globalAlpha = shade * (th.fade ?? 1); th.cast(aside); aside.globalAlpha = 1; }
-        th.draw();
-        const b = th.box!;
-        aside.globalCompositeOperation = 'destination-out';
-        for (const [p, all, body] of by) {
-          // Of what hides him, only as much as he covers.
-          const [x0, y0, x1, y1] = [Math.max(b[0], body[0]), Math.max(b[1], body[1]), Math.min(b[2], body[2]), Math.min(b[3], body[3])];
-          if (x1 - x0 < 0.5 || y1 - y0 < 0.5) continue;
-          const [fx, fy] = [p.body.width / (all[2] - all[0]), p.body.height / (all[3] - all[1])];
-          aside.drawImage(p.body, (x0 - all[0]) * fx, (y0 - all[1]) * fy, (x1 - x0) * fx, (y1 - y0) * fy, x0, y0, x1 - x0, y1 - y0);
-        }
-        aside.globalCompositeOperation = 'source-over';
-      }
-      on(g);
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.drawImage(canvas, 0, 0);
-      g.setTransform(at);
-    }
-    for (const th of open) th.draw();
   }
 
   /** The way out to a tree, a rock or the water, ending beside it and not in it. */

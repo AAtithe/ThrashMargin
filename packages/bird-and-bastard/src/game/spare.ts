@@ -8,8 +8,13 @@
  * reaches a little past the edge: when the view goes over the dale each square that comes into sight is drawn the once, and whole.
  */
 import { bare } from './kit';
+import { CELL as SIDE } from './spared';
+import type { Kept } from './sprites';
 
-export const SIDE = 32;
+type Box = readonly [number, number, number, number];
+/** Something in the picture. */
+export interface Thing { box?: Box; d: number; draw: () => void; /** Whoever goes about, and not what stands. */ goes: boolean; /** Less than that, without its shadow. */ solid?: Box; of?: unknown; /** Lay down his shadow. */ cast?: (on: CanvasRenderingContext2D) => void; /** How plain he is to be seen, if not wholly. */ fade?: number }
+
 /** How many of them the kept canvas reaches past the screen, both ways together: the view may go so far over it before it must be moved along. */
 const OVER = 6;
 interface Told { still: boolean; a: unknown; b: number; x0: number; y0: number; x1: number; y1: number }
@@ -188,5 +193,61 @@ export class Spare {
     for (const q of rects) on.rect(...q);
     on.clip();
     return this.within(this.face);
+  }
+  /**
+   * Whoever goes about, over what stands, which has been drawn already: their shadows, and then themselves from the furthest to the nearest. He that has something
+   * before him is drawn on `move` first, and whatever hides him taken out of him there.
+   */
+  goers(g: CanvasRenderingContext2D, /** Have them draw on this one. */ on: (c: CanvasRenderingContext2D) => void, things: readonly Thing[], shown: (x0: number, y0: number, x1: number, y1: number) => boolean, shade: number): void {
+    const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const aside = this.move;
+    const open: Thing[] = [];
+    const behind: { th: Thing; by: [Kept, Box, Box][] }[] = [];
+    things.forEach((th, i) => {
+      if (!th.goes || !shown(...th.box!)) return;
+      const by: [Kept, Box, Box][] = [];
+      for (let j = i + 1; j < things.length; j++) {
+        const q = things[j];
+        if (q.goes || !q.box || !meet(q.box, th.box!)) continue;
+        const p = q.of as Kept | null | undefined;
+        if (!p?.body) continue;
+        // Its picture lies in its box as it was fitted there.
+        const k = (q.box[2] - q.box[0]) / (p.w * 2);
+        const x = (q.box[0] + q.box[2]) / 2 - p.bw * k;
+        const all: Box = [x, q.box[1], x + p.bw * 2 * k, q.box[1] + p.bh * k];
+        const body = q.solid ?? all;
+        if (meet(body, th.solid ?? th.box!)) by.push([p, all, body]);
+      }
+      if (by.length) behind.push({ th, by }); else open.push(th);
+    });
+    for (const th of open) if (th.cast) { g.globalAlpha = shade * (th.fade ?? 1); th.cast(g); }
+    g.globalAlpha = 1;
+    if (behind.length) {
+      const { canvas } = aside;
+      aside.setTransform(1, 0, 0, 1, 0, 0);
+      aside.clearRect(0, 0, canvas.width, canvas.height);
+      aside.setTransform(g.getTransform());
+      const at = g.getTransform();
+      on(aside);
+      for (const { th, by } of behind) {
+        if (th.cast) { aside.globalAlpha = shade * (th.fade ?? 1); th.cast(aside); aside.globalAlpha = 1; }
+        th.draw();
+        const b = th.box!;
+        aside.globalCompositeOperation = 'destination-out';
+        for (const [p, all, body] of by) {
+          // Of what hides him, only as much as he covers.
+          const [x0, y0, x1, y1] = [Math.max(b[0], body[0]), Math.max(b[1], body[1]), Math.min(b[2], body[2]), Math.min(b[3], body[3])];
+          if (x1 - x0 < 0.5 || y1 - y0 < 0.5) continue;
+          const [fx, fy] = [p.body.width / (all[2] - all[0]), p.body.height / (all[3] - all[1])];
+          aside.drawImage(p.body, (x0 - all[0]) * fx, (y0 - all[1]) * fy, (x1 - x0) * fx, (y1 - y0) * fy, x0, y0, x1 - x0, y1 - y0);
+        }
+        aside.globalCompositeOperation = 'source-over';
+      }
+      on(g);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(canvas, 0, 0);
+      g.setTransform(at);
+    }
+    for (const th of open) th.draw();
   }
 }
