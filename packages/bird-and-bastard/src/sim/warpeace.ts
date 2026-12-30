@@ -10,7 +10,7 @@ import { FOOD, SEASON, YEAR, seasonOf, yearOf } from './rules';
 import { mostMen, underArms } from './warmen';
 import { callOff, die, passBySword, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
 import { pickMen } from './warmind';
-import { rivalsPeace, wrongDone } from './rivalswar';
+import { wing } from './wings';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
 import { kept, raidIsYours, unrest } from './chapters';
@@ -30,7 +30,7 @@ export const WRONG: Record<Wrong, { you: (p: string) => string; they: (p: string
 
 /** A wrong done by one house to another. `driven` is what was taken away from a place before it was burnt. Only what touches yours is remembered: riders have no house to be at feud with. */
 export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place: string, driven = 0, more = false): void {
-  if (t.s.rivals) { wrongDone(t, by, to, what, n, place, driven, more); return; }
+  if (t.s.rivals) { wing('rivals').wrongDone(t, by, to, what, n, place, driven, more); return; }
   const { s, w } = t;
   const house = by === 0 ? to : to === 0 ? by : -1;
   if (house < 1) return;
@@ -112,7 +112,7 @@ function orderBack(t: Turn, x: { manor: number; by: Side; from: Side; at: number
 // The court's looks.
 
 export function peaceTurn(t: Turn): void {
-  if (t.s.rivals) { rivalsPeace(t); return; }
+  if (t.s.rivals) { wing('rivals').rivalsPeace(t); return; }
   const { s, w } = t;
   if (s.tick % SEASON === 0) quarter(t);
   if (s.tick >= WAR_FROM && s.tick % TROUBLE === 150) trouble(t);

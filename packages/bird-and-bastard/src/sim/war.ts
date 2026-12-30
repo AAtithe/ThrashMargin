@@ -14,7 +14,7 @@ import { money } from './money';
 import { The, the } from './realm';
 import { an, yearOf } from './rules';
 import { tell } from './tick';
-import { broughtToPercy, strikeRefusal } from './rivalswar';
+import { wing } from './wings';
 import { bowmen, callUp, callable, canCall, sendHome, sheltered, shutUp, towers, wouldDraw } from './warmen';
 import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './warfare';
 import { judgedAt, settleUp, shake } from './warpeace';
@@ -117,7 +117,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
     case 'RAID': {
       if (!Number.isInteger(a.house) || a.house < 1 || a.house > r.houses.length) return 'There is no such house.';
       const h = r.houses[a.house - 1];
-      if (s.rivals) { const no = strikeRefusal(s, a.house); if (no) return no; }
+      if (s.rivals) { const no = wing('rivals').strikeRefusal(s, a.house); if (no) return no; }
       else if (s.tick < WAR_FROM) return `Nobody rides out against a neighbour before Lady Day ${yearOf(WAR_FROM)}. The dead of the pestilence are hardly in the ground.`;
       if (s.tier < WAR_TIER) return 'A hamlet does not ride against anybody. Be a township first.';
       if (h.failed) return 'There is nobody left of that house.';
@@ -223,7 +223,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
       const f = t.w.feuds.find(x => x.house === a.house)!;
       pay(s, 'law', PERCY_FEE);
       f.judged = judgedAt(s.tick);
-      if (s.rivals) broughtToPercy(s, f);
+      if (s.rivals) wing('rivals').broughtToPercy(s, f);
       // He will have no blows struck while he thinks about it.
       f.truce = Math.max(f.truce, f.judged);
       callOff(s, a.house);

@@ -2,6 +2,9 @@
  * Rivals between people (dalegarth-design.md, D11). This is the door: the screens, the browser's link to the relay and the portal take everything of a
  * match from here, from lockstep.ts and from onlineMatch.ts.
  *
+ * All of it is a wing (wings.ts), wanted by `setup.rivals` alone: fetchWing('rivals') before createInitialState for a match, or before a saved one goes on.
+ * Reading a save of one wants nothing.
+ *
  * To begin one alone:  createInitialState(id, name, { setup: { ...PRESETS.rivals.setup, rivals: 8 | 14 | 20, difficulty }, seed, createdAt }).
  * It is a game like any other: processAction, refusal, ADVANCE and the ordinary save. Your house is house 0. In a match played by several, seat i is
  * house i of the state everybody keeps, and houseView(s, i) is that state with house i in the place of 0: give the view to the ordinary screens. Every
@@ -39,11 +42,11 @@ import { sitAt } from './rivalsswap';
 import type { Bargain, Terms } from './rivalstypes';
 import type { GameAction, GameState } from './types';
 
-export { bargainSays, isBargainOrder, landWorth, noTerms, nothing, sideSays, termsFrom, KIN_YEARS, OFFER_STANDS, TRUCE_MOST, WORD_NEEDS, type Price, type PriceLine } from './rivalsbargain';
-export { MATCH_YEARS, endsAt, howItEnded, landOfEach, leader, ranking, valleyWorth, whatDecides, type Rank } from './rivals';
+export { bargainSays, landWorth, noTerms, nothing, sideSays, termsFrom, KIN_YEARS, OFFER_STANDS, TRUCE_MOST, WORD_NEEDS, type Price, type PriceLine } from './rivalsbargain';
+export { endsAt, howItEnded, landOfEach, leader, ranking, valleyWorth, whatDecides, type Rank } from './rivals';
 export { BREAK_COSTS, MATCH_WAR_FROM, feudOf, kinOf, matchAward, standingWith, truceOf } from './rivalswar';
 export { MATCH_HOUSES, The, houseName, the } from './realm';
-export { MATCH_START, people, played } from './rivalsseat';
+export { MATCH_START, MATCH_YEARS, isBargainOrder, people, played } from './rivalsseat';
 export { speaksFor } from './rivalsswap';
 
 const seated = (s: GameState, seat: number): boolean => !!s.rivals && Number.isInteger(seat) && seat >= 0 && seat < 4;

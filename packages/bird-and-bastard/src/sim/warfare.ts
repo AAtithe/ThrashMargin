@@ -18,7 +18,7 @@ import { landOpen, lookouts } from './chapters';
 import { mapOf } from './maps';
 import { headGives } from './family';
 import { abroadIn, burnDown, bury, canCall, comeBack, covered, fall, grown, letGo, march, menOut, sendHome, underArms } from './warmen';
-import { draftRivals, gainedBy, yielded } from './rivalswar';
+import { wing } from './wings';
 import { mind, pickMen } from './warmind';
 import { peaceTurn, wrong } from './warpeace';
 import { doorAt, fieldOf, overFell, sees, skyline, spread, stride, trace, watching, wayFor } from './warroad';
@@ -33,7 +33,7 @@ export interface Turn { s: GameState; w: War; dale: (side: Side) => GameState; p
 export function turnOf(s: GameState): Turn {
   s.realm = draftRealm(s.realm!);
   s.war = copyWar(s.war!);
-  if (s.rivals) s.rivals = draftRivals(s.rivals);
+  if (s.rivals) s.rivals = wing('rivals').draftRivals(s.rivals);
   return asTurn(s);
 }
 /** The same over a state that is a draft already, its realm and its war with it. */
@@ -700,7 +700,7 @@ function yields(t: Turn, x: Siege, b: Band, tower: Building, place: string): voi
     report(s, tower.node, `The tower at ${place} had nothing left to eat, and has yielded. ${place} is lost, with all that stands on it. Percy may yet order it given back.`, 'bad', x.against);
     report(s, tower.node, `The tower at ${place} has yielded, and ${place} is yours. Percy will hear of it.`, 'good', x.side);
   }
-  if (s.rivals) yielded(s, x.side, x.against);
+  if (s.rivals) wing('rivals').yielded(s, x.side, x.against);
   const f = s.rivals ? undefined : w.feuds.find(k => k.house === (x.side === 0 ? x.against : x.side));
   // They have had what they came for, and it is quiet for a while.
   if (f) { f.heat = Math.min(60, Math.max(0, f.heat - 20)); f.truce = Math.max(f.truce, s.tick + YIELDED); }
@@ -720,7 +720,7 @@ export function passBySword(t: Turn, id: number, to: Side, from: Side): void {
 export function takeManor(t: Turn, id: number, by: Side, from: Side): void {
   const { s, w } = t;
   wrong(t, by, from, 'taken', 1, manorsOf(s).manors[id].name);
-  if (s.rivals) gainedBy(s, by, 'taken'); else if (by === 0) s.realm!.gained.taken++;
+  if (s.rivals) wing('rivals').gainedBy(s, by, 'taken'); else if (by === 0) s.realm!.gained.taken++;
   passBySword(t, id, by, from);
   w.taken.push({ manor: id, by, from, at: s.tick });
 }

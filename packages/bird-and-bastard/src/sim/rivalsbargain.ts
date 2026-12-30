@@ -10,13 +10,13 @@ import { inStore } from './logistics';
 import { pay } from './manor';
 import { money } from './money';
 import { FEAST, LEASE_YEARS, The, WEDDING_EVERY, borders, dales, draftRealm, open, passTo, send, standing, the } from './realm';
-import { played, sayTo } from './rivalsseat';
+import { played, sayTo, type BargainOrder } from './rivalsseat';
 import { kinOf, draftRivals, feudOf, gainedBy, makePeace, pledgeWord, proclaim, raiseStanding, truceOf, BREAK_COSTS, standingWith } from './rivalswar';
 import { owedTo } from './warpeace';
 import { afield } from './warfare';
 import { FOOD, GOODS, GOOD_NAME, PRICE, SEASON, YEAR, someOf, yearOf } from './rules';
 import type { Bargain, BargainSide, Terms } from './rivalstypes';
-import type { Difficulty, GameAction, GameState, Good } from './types';
+import type { Difficulty, GameState, Good } from './types';
 
 /** An offer lapses after a season. */
 export const OFFER_STANDS = SEASON;
@@ -30,9 +30,6 @@ export const WORD_NEEDS = 25;
 /** A hundredth part of what it hands over that a computer's house wants in return. */
 export const MARGIN: Record<Difficulty, number> = { gentle: 100, fair: 110, hard: 125 };
 
-type BargainOrder = Extract<GameAction, { type: 'OFFER' | 'TAKE' | 'REFUSE' | 'WITHDRAW' | 'BREAK' }>;
-const ORDERS: readonly string[] = ['OFFER', 'TAKE', 'REFUSE', 'WITHDRAW', 'BREAK'];
-export const isBargainOrder = (a: GameAction): a is BargainOrder => ORDERS.includes(a.type);
 export const nothing = (): BargainSide => ({ silver: 0, goods: [], manor: -1, lease: -1, rent: 0 });
 export const noTerms = (): Terms => ({ gives: nothing(), asks: nothing(), truce: 0, wed: false });
 

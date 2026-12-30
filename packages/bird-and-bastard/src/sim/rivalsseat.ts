@@ -2,7 +2,8 @@
  * What the rest of the rules ask about whoever sits in the houses' seats. In every game but Rivals there is one person and he has house 0, and
  * each of these gives the answer it always was. Rivals itself is behind rivals.ts.
  */
-import type { GameState, Kind, Report, Side, Stock, Tally } from './types';
+import type { MatchYears } from './rivalstypes';
+import type { GameAction, GameState, Kind, Report, Side, Stock, Tally } from './types';
 
 /**
  * What each of the four houses of a match begins with, whatever the difficulty: a township, so that land, law and arms are open to it from the first, and a
@@ -34,3 +35,27 @@ export function tallyOf(s: GameState, by: Side, to: Side): Tally | undefined {
   const f = s.rivals?.feuds.find(x => (x.of === by && x.house === to) || (x.of === to && x.house === by));
   return f && (f.of === by ? f.done : f.had);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Reading a save, and what is an order.
+
+export const MATCH_YEARS: readonly Exclude<MatchYears, 0>[] = [8, 14, 20];
+const whole = (n: unknown): boolean => typeof n === 'number' && Number.isSafeInteger(n);
+const house = (n: unknown): boolean => whole(n) && (n as number) >= 0 && (n as number) < 4;
+/** Whether the match in a save is one, and whole. A save damaged here would open, and then fall over. */
+export function matchShape(s: GameState): boolean {
+  const v = s.rivals!;
+  if (!MATCH_YEARS.includes(s.setup.rivals as 8) || typeof v !== 'object' || !Array.isArray(v.seats) || v.seats.length !== 4 || !whole(v.next) || typeof v.table !== 'boolean') return false;
+  if (![v.bargains, v.truces, v.weddings, v.feuds, v.leases, v.suits, v.told, v.post].every(Array.isArray)) return false;
+  if (!v.seats.every((x, i) => x && typeof x.name === 'string' && typeof x.person === 'boolean' && typeof x.left === 'boolean' && typeof x.failed === 'boolean' && !!x.memo && typeof x.memo === 'object' && (i === s.seat ? x.own === null : !!x.own && whole(x.own.standing) && Array.isArray(x.own.reports) && !!x.own.gained))) return false;
+  if (!v.bargains.every(b => b && house(b.from) && house(b.to) && whole(b.id) && whole(b.until) && !!b.gives && !!b.asks && Array.isArray(b.gives.goods) && Array.isArray(b.asks.goods))) return false;
+  return [...v.truces, ...v.weddings].every(x => x && house(x.a) && house(x.b) && whole(x.until)) && v.feuds.every(f => f && house(f.of) && house(f.house) && !!f.done && !!f.had) && (v.half === null || house(v.half.house)) && (v.over === null || Array.isArray(v.over.shared));
+}
+
+/** Orders there are in a match. The chapters', the field's and the pestilence's are not among them. */
+const NOT_HERE: readonly string[] = ['CONTINUE', 'TURN', 'CHOOSE', 'ANSWER', 'SCHOOL', 'MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE'];
+export const matchOrder = (a: GameAction): boolean => !NOT_HERE.includes(a.type);
+
+const BARGAINS: readonly string[] = ['OFFER', 'TAKE', 'REFUSE', 'WITHDRAW', 'BREAK'];
+export type BargainOrder = Extract<GameAction, { type: 'OFFER' | 'TAKE' | 'REFUSE' | 'WITHDRAW' | 'BREAK' }>;
+export const isBargainOrder = (a: GameAction): a is BargainOrder => BARGAINS.includes(a.type);

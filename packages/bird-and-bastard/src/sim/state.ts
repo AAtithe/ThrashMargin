@@ -7,7 +7,8 @@ import { NEWEST, knownMaker } from './makers';
 import { manorsOf } from './land';
 import { landOf } from './growth';
 import { HOUSES, MATCH_HOUSES, foundRealm } from './realm';
-import { foundMatch, matchShape } from './rivals';
+import { matchShape } from './rivalsseat';
+import { wing } from './wings';
 import { occupied, network, findRoad } from './route';
 import { siteProblem } from './build';
 import { place, layRoad } from './orders';
@@ -76,7 +77,7 @@ export const STORY_SEED = 'austhwaite';
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
   const setup: Setup = { ...setupFrom(opts.setup), maker: opts.maker ?? NEWEST };
-  if (setup.rivals) return foundMatch(id, name, { ...opts, setup });
+  if (setup.rivals) return wing('rivals').foundMatch(id, name, { ...opts, setup });
   const seed = (opts.seed ?? '').trim().slice(0, 64) || (setup.mode === 'story' ? STORY_SEED : id);
   const s = settleDale({ id, name, createdAt: opts.createdAt, seed, setup }, 0, null);
   if (setup.neighbours) foundRealm(s);

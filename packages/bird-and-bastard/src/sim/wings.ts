@@ -13,6 +13,8 @@ import type { GameState } from './types';
 export interface Wings {
   /** Battles, the march and the endings: battle.ts, bosworth.ts, host.ts and theirs. */
   field: typeof import('./fieldwing');
+  /** A match for land between four houses alike, with people in any of the seats: rivals.ts, online.ts and theirs. */
+  rivals: typeof import('./rivalswing');
 }
 export type WingName = keyof Wings;
 
@@ -36,6 +38,8 @@ const chapter = (s: GameState): number => s.saga?.chapter ?? 0;
 const WANTED: Record<WingName, { now: (s: GameState) => boolean; soon: (s: GameState) => boolean }> = {
   // The first field is in the winter of 1465, in the sixth chapter.
   field: { now: s => chapter(s) > 5 || !!s.field || !!s.march, soon: s => chapter(s) > 4 },
+  // From the first tick to the last, and in no other game. Founding a match asks for it too, before there is any state to look at.
+  rivals: { now: s => !!s.setup.rivals, soon: () => false },
 };
 const NAMES = Object.keys(WANTED) as WingName[];
 /** The wings this dale may want at its next order or tick. */

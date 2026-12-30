@@ -24,9 +24,8 @@ import { allLeases } from './rivalsbargain';
 import { matchHears, matchMichaelmas } from './rivalsland';
 import { takeTurn } from './rivalsmind';
 import type { MatchEnd, MatchYears, RivalSeat } from './rivalstypes';
-import type { GameAction, GameState, Kind, Setup } from './types';
+import type { GameState, Kind, Setup } from './types';
 
-export const MATCH_YEARS: readonly Exclude<MatchYears, 0>[] = [8, 14, 20];
 /** The seats' lands are within so many in a hundred of each other. */
 export const ALIKE = 5;
 
@@ -134,22 +133,6 @@ export function foundMatch(id: string, name: string, o: NewGameOptions & { setup
   };
   return s;
 }
-
-const whole = (n: unknown): boolean => typeof n === 'number' && Number.isSafeInteger(n);
-const house = (n: unknown): boolean => whole(n) && (n as number) >= 0 && (n as number) < 4;
-/** Whether the match in a save is one, and whole. A save damaged here would open, and then fall over. */
-export function matchShape(s: GameState): boolean {
-  const v = s.rivals!;
-  if (!MATCH_YEARS.includes(s.setup.rivals as 8) || typeof v !== 'object' || !Array.isArray(v.seats) || v.seats.length !== 4 || !whole(v.next) || typeof v.table !== 'boolean') return false;
-  if (![v.bargains, v.truces, v.weddings, v.feuds, v.leases, v.suits, v.told, v.post].every(Array.isArray)) return false;
-  if (!v.seats.every((x, i) => x && typeof x.name === 'string' && typeof x.person === 'boolean' && typeof x.left === 'boolean' && typeof x.failed === 'boolean' && !!x.memo && typeof x.memo === 'object' && (i === s.seat ? x.own === null : !!x.own && whole(x.own.standing) && Array.isArray(x.own.reports) && !!x.own.gained))) return false;
-  if (!v.bargains.every(b => b && house(b.from) && house(b.to) && whole(b.id) && whole(b.until) && !!b.gives && !!b.asks && Array.isArray(b.gives.goods) && Array.isArray(b.asks.goods))) return false;
-  return [...v.truces, ...v.weddings].every(x => x && house(x.a) && house(x.b) && whole(x.until)) && v.feuds.every(f => f && house(f.of) && house(f.house) && !!f.done && !!f.had) && (v.half === null || house(v.half.house)) && (v.over === null || Array.isArray(v.over.shared));
-}
-
-/** Orders there are in a match. The chapters', the field's and the pestilence's are not among them. */
-const NOT_HERE: readonly string[] = ['CONTINUE', 'TURN', 'CHOOSE', 'ANSWER', 'SCHOOL', 'MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE'];
-export const matchOrder = (a: GameAction): boolean => !NOT_HERE.includes(a.type);
 
 /** News that has been waiting goes to whoever it is for. `s` is new, and its lists with it. */
 export function deliver(s: GameState): void {
@@ -259,7 +242,8 @@ function decide(s: GameState): void {
   const live = [0, 1, 2, 3].filter(i => !v.seats[i].failed);
   const rows = ranking(s).filter(r => r.in);
   const top = rows[0]?.house ?? -1;
-  if (!v.seats.some(x => x.person && !x.failed)) return finish(s, 'gone', top);
+  // A valley with nobody at the table from the first is the harness's, and is played to its end.
+  if (v.seats.some(x => x.person || x.left) && !v.seats.some(x => x.person && !x.failed)) return finish(s, 'gone', top);
   if (live.length === 1) return finish(s, 'last', mayWin(v.seats[live[0]]) ? live[0] : -1);
   if (v.table && v.seats.some(x => x.left) && v.seats.filter(x => x.person && !x.failed).length === 1) return finish(s, 'table', v.seats.findIndex(x => x.person && !x.failed));
   const most = land.findIndex((n, i) => n * 2 > valleyWorth(s) && mayWin(v.seats[i]));
@@ -288,7 +272,18 @@ export function advanceMatch(before: GameState, ticks: number): GameState {
     const every = abroad(s) ? WAR_LOOK : COURT;
     const n = Math.min(left, every - (s.tick % every));
     left -= n;
-    const mine = onward(bare(s), n);
+    const alone = !s.rivals!.table;
+    const run1 = alone && s.status === 'active' ? run(bare(s), n) : null;
+    // Whoever plays by himself is told on the very day that he has nobody left. At a table the others play on.
+    if (run1 && run1.status !== 'active') {
+      const past = run1.tick - s.tick;
+      s = { ...run1, setup: s.setup, realm: draftRealm({ ...s.realm!, houses: s.realm!.houses.map(h => ({ ...h, dale: onward(h.dale, past) })) }), war: copyWar(s.war!), rivals: draftRivals(s.rivals!) };
+      gone(s, 0);
+      decide(s);
+      deliver(s);
+      return s;
+    }
+    const mine = run1 ?? onward(bare(s), n);
     s = { ...(mine.status === 'active' ? mine : draft(mine)), setup: s.setup, realm: { ...s.realm!, houses: s.realm!.houses.map(h => ({ ...h, dale: onward(h.dale, n) })) }, war: s.war, rivals: s.rivals };
     if (s.tick % COURT === 0) s = court(s);
     if (s.tick % WAR_LOOK === 0 && !s.rivals!.over) warTurn(s);

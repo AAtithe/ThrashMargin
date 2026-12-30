@@ -6,8 +6,6 @@
  */
 import { homesIn } from './growth';
 import { FREEHOLD, WASTE, manorsOf, type Land, type Manor } from './land';
-import { advanceMatch } from './rivals';
-import { matchLandOrder, matchLandRefusal, matchOdds } from './rivalsland';
 import { inStore, isStore } from './logistics';
 import { pay } from './manor';
 import { money } from './money';
@@ -149,7 +147,7 @@ const spoken = (s: GameState, x: Partial<Suit>): number => (!s.saga ? (x.counsel
 /** The chance in a hundred that whoever sues will win. */
 export function oddsOf(s: GameState, x: Pick<Suit, 'manor' | 'by' | 'against' | 'counsel'> & Partial<Suit>): number {
   const r = s.realm!;
-  if (s.rivals) return matchOdds(s, x);
+  if (s.rivals) return wing('rivals').matchOdds(s, x);
   const abbey = (i: number) => i > 0 && r.houses[i - 1].key === 'furness';
   const yours = Math.floor((r.standing - 40) / 2) + spoken(s, x) + wordInCourt(s) + headGives(s, 'law');
   return clamp(30 + manorsOf(s).manors[x.manor].doubt + (x.by === 0 ? yours : -yours) + (abbey(x.by) ? 8 : 0) - (abbey(x.against) ? 8 : 0), 5, 90);
@@ -176,7 +174,7 @@ export function landRefusal(s: GameState, a: LandOrder): string | null {
   const r = s.realm;
   if (!r || !s.holds) return 'There are no neighbours in this dale, and all the land is yours.';
   const l = manorsOf(s);
-  const other = s.rivals && matchLandRefusal(s, a);
+  const other = s.rivals && wing('rivals').matchLandRefusal(s, a);
   if (other) return other;
   if (a.type === 'GIFT' && s.saga?.lords && a.house < -1) {
     const key = LORDS[-a.house - 2];
@@ -325,7 +323,7 @@ export function landOrder(s: GameState, a: LandOrder): void {
   s.realm = draftRealm(s.realm!);
   const r = s.realm;
   const l = manorsOf(s);
-  if (s.rivals && matchLandOrder(s, a)) return;
+  if (s.rivals && wing('rivals').matchLandOrder(s, a)) return;
   switch (a.type) {
     case 'WALL': beginWalling(s, 0, a.manor); return;
     case 'BUY': {
@@ -495,7 +493,7 @@ export function handOver(from: GameState, to: GameState, l: Land, id: number): v
 /** The whole valley `ticks` later. The looks fall on fixed ticks, so any number at once is the same as one by one. */
 export function advanceAll(before: GameState, ticks: number): GameState {
   if (!before.realm) return run(before, ticks);
-  if (before.rivals) return advanceMatch(before, ticks);
+  if (before.rivals) return wing('rivals').advanceMatch(before, ticks);
   let s = before;
   for (let left = ticks; left > 0 && s.status === 'active'; ) {
     // With bands abroad the valley is looked at five times as often; with none, only at the court's looks.

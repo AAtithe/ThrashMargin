@@ -16,8 +16,7 @@ import { wing } from './wings';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
-import { deliver, matchOrder } from './rivals';
-import { bargainOrder, bargainRefusal, isBargainOrder } from './rivalsbargain';
+import { isBargainOrder, matchOrder } from './rivalsseat';
 import { isWarOrder, warOrder, warRefusal } from './war';
 import { keepBook, ordered } from './review';
 import { money } from './money';
@@ -61,7 +60,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   const soon = tooSoon(s, a);
   if (soon) return soon;
   if (isLandOrder(a)) return landRefusal(s, a);
-  if (isBargainOrder(a)) return bargainRefusal(s, a);
+  if (isBargainOrder(a)) return s.rivals ? wing('rivals').bargainRefusal(s, a) : 'Nobody strikes such bargains in this dale.';
   if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
@@ -195,7 +194,7 @@ export function processAction(s: GameState, a: GameAction): GameState {
   keepBook(d);
   carryOut(d, a);
   ordered(s, d, a);
-  if (d.rivals) deliver(d);
+  if (d.rivals?.post.length) wing('rivals').deliver(d);
   return d;
 }
 
@@ -204,7 +203,7 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   const m = landOf(d);
   d.orders++;
   if (isLandOrder(a)) return landOrder(d, a);
-  if (isBargainOrder(a)) return bargainOrder(d, a);
+  if (isBargainOrder(a)) return wing('rivals').bargainOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
   if (isFieldOrder(a)) return wing('field').fieldOrder(d, a);
   switch (a.type) {
