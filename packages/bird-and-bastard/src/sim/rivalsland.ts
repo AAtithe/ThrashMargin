@@ -6,7 +6,7 @@ import { played, people, sayTo } from './rivalsseat';
 import { engage, speaksFor } from './rivalsswap';
 import { allLeases, allSuits } from './rivalsbargain';
 import { die } from './warfare';
-import { gainedBy, kinOf, proclaim, raiseStanding, standingWith } from './rivalswar';
+import { draftRivals, gainedBy, kinOf, proclaim, raiseStanding, standingWith } from './rivalswar';
 
 import { YEAR, yearOf } from './rules';
 import type { GameAction, GameState, Lease, Suit } from './types';
@@ -30,6 +30,7 @@ export function matchLandRefusal(s: GameState, a: LandOrder): string | null {
 }
 /** Land orders that go otherwise here. True when one of them was this. */
 export function matchLandOrder(s: GameState, a: LandOrder): boolean {
+  s.rivals = draftRivals(s.rivals!);
   const r = s.realm!;
   const name = 'manor' in a ? manorsOf(s).manors[a.manor].name : '';
   if (a.type === 'SUE') {
@@ -41,6 +42,7 @@ export function matchLandOrder(s: GameState, a: LandOrder): boolean {
   if (a.type === 'DROP') { const x = r.suits.find(q => q.manor === a.manor)!; r.suits = r.suits.filter(q => q !== x); proclaim(s, [0, x.against], eye => `${The(s, 0, eye)} has let the suit for ${name} fall.`); return true; }
   if (a.type === 'QUIT') { endLease(s, r.leases.find(x => x.manor === a.manor)!, eye => `${The(s, 0, eye)} has given up the lease of ${name}.`); return true; }
   if (a.type === 'BUY') { const of = r.owner[a.manor]; for (const p of people(s)) if (p) sayTo(s, p, `${The(s, 0, p)} has bought ${name}${of > 0 ? ' of the estate' : ''}.`); }
+  if (a.type === 'WALL') for (const p of people(s)) if (p) sayTo(s, p, `${The(s, 0, p)} is walling in ${name}.`);
   return false;
 }
 

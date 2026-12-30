@@ -288,6 +288,10 @@ export function advanceMatch(before: GameState, ticks: number): GameState {
     if (s.tick % COURT === 0) s = court(s);
     if (s.tick % WAR_LOOK === 0 && !s.rivals!.over) warTurn(s);
     deliver(s);
+    // What befalls a house of the computer's is told to nobody, and would only fill the save.
+    const quiet = s.rivals!.seats;
+    if (!quiet[0].person) s.news = [];
+    if (s.realm!.houses.some((h, k) => !quiet[k + 1].person && h.dale.news.length)) s.realm = { ...s.realm!, houses: s.realm!.houses.map((h, k) => (quiet[k + 1].person || !h.dale.news.length ? h : { ...h, dale: { ...h.dale, news: [] } })) };
   }
   return s;
 }
@@ -299,7 +303,7 @@ function court(from: GameState): GameState {
   s.rivals = draftRivals(s.rivals!);
   s.war = copyWar(s.war!);
   for (const i of [0, 1, 2, 3]) if (dales(s)[i].status !== 'active' && !s.rivals.seats[i].failed) gone(s, i);
-  const first = Math.floor(s.tick / COURT) % 4;
+  const first = (Math.floor(s.tick / COURT) + Math.floor(s.tick / SEASON)) % 4;
   for (let k = 0; k < 4; k++) { const i = (first + k) % 4; if (!s.rivals!.seats[i].person && !s.rivals!.seats[i].failed) s = takeTurn(s, i); }
   s.realm = draftRealm(s.realm!);
   s.rivals = draftRivals(s.rivals!);

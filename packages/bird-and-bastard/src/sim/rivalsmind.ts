@@ -90,7 +90,10 @@ function rideOut(s: GameState, memo: Memo, k: Skill): GameState {
   // It thinks of it once a season, and not at every look: most houses are not worth the ride.
   if ((memo.mused ?? -99999) > s.tick - SEASON) return s;
   memo.mused = s.tick;
-  for (const house of foes) for (const x of raidTargets(s, house).slice(0, 3)) {
+  // One house at a time, turn about, for the ways there are long to look out.
+  const house = foes[Math.floor(s.tick / SEASON) % Math.max(1, foes.length)];
+  if (!house) return s;
+  for (const x of raidTargets(s, house).slice(0, 2)) {
     const f = raidForecast(s, house, x.id, men, 'lift');
     if (!f || f.odds < k.raids || f.beasts + f.loot.reduce((n, g) => n + g[1], 0) < 3) continue;
     if (!count(s.guard!.men) && ((levyForecast(s, men, null)?.harvest ?? 0) > 6 || !order({ type: 'LEVY', men, manors: null }))) return s;
@@ -143,7 +146,8 @@ export function takeTurn(from: GameState, i: number): GameState {
   const memo = s.rivals!.seats[i].memo;
   // Whatever has been put to it is answered at the next look but one.
   const mine = s.rivals!.bargains.filter(b => b.to === i && s.tick - b.at >= 60);
-  const thinks = s.tick % k.looks === (i * 50) % k.looks;
+  // Whoever looks first after the packmen have been has first choice of what is for sale, so the turn goes round with the seasons.
+  const thinks = s.tick % k.looks === ((i + Math.floor(s.tick / SEASON)) * 50) % k.looks;
   if (!mine.length && !thinks) return s;
   if (thinks) {
     const w = s.war!;
@@ -151,8 +155,8 @@ export function takeTurn(from: GameState, i: number): GameState {
     if (s.tick >= YEAR) memo.armed = s.tick;
     const was = i ? s.realm!.houses[i - 1].dale : bare(s);
     const grown = growTurn(was, memo, k.looks);
-    // Its own news and old accounts are nobody's business, and would only fill the save.
-    const d = { ...grown, news: [], accounts: grown.accounts.slice(-1) };
+    // Old accounts are nobody's business, and would only fill the save.
+    const d = { ...grown, accounts: grown.accounts.slice(-1) };
     if (i) s.realm!.houses[i - 1].dale = d;
     else s = { ...d, setup: s.setup, realm: s.realm, war: s.war, rivals: s.rivals };
     for (const m of Object.keys(memo)) if (memo[m] < s.tick - 4800) delete memo[m];
