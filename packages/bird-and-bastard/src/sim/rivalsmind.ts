@@ -41,8 +41,8 @@ export interface Skill {
 }
 export const SKILL: Record<Difficulty, Skill> = {
   gentle: { looks: 200, keep: 720, slow: YEAR, sues: 0, counsel: false, raids: 0, rests: 0, crowd: 5 },
-  fair: { looks: 150, keep: 280, slow: 400, sues: 46, counsel: false, raids: 80, rests: 2 * YEAR, crowd: 2 },
-  hard: { looks: 100, keep: 160, slow: 150, sues: 42, counsel: true, raids: 75, rests: YEAR, crowd: 0 },
+  fair: { looks: 150, keep: 320, slow: 500, sues: 47, counsel: false, raids: 80, rests: 3 * YEAR, crowd: 2 },
+  hard: { looks: 100, keep: 160, slow: 150, sues: 42, counsel: true, raids: 70, rests: 2 * YEAR, crowd: 0 },
 };
 
 /** What a house does for land at one look, asked and ordered as house 0. */
@@ -95,8 +95,8 @@ function rideOut(s: GameState, memo: Memo, k: Skill): GameState {
   if (!house) return s;
   for (const x of raidTargets(s, house).slice(0, 2)) {
     const f = raidForecast(s, house, x.id, men, 'lift');
-    if (!f || f.odds < k.raids || f.beasts + f.loot.reduce((n, g) => n + g[1], 0) < 3) continue;
-    if (!count(s.guard!.men) && ((levyForecast(s, men, null)?.harvest ?? 0) > 6 || !order({ type: 'LEVY', men, manors: null }))) return s;
+    if (!f || f.odds < k.raids || f.beasts + f.loot.reduce((n, g) => n + g[1], 0) < 5) continue;
+    if (!count(s.guard!.men) && ((levyForecast(s, men, null)?.harvest ?? 0) > 2 || !order({ type: 'LEVY', men, manors: null }))) return s;
     if (order({ type: 'RAID', house, target: x.id, men, aim: 'lift' })) memo.rode = s.tick; else order({ type: 'STAND_DOWN' });
     return s;
   }
