@@ -159,7 +159,7 @@ function RivalCard({ state: s, act, i, look, see, plan, offer }: Order & { i: nu
     <section className="bb-house" aria-labelledby={`house-${i}`} data-testid={`house-${h.key}`}>
       <h3 id={`house-${i}`}><SideMark side={i} size={16} /> {who.name} <span className="bb-soft">of {who.seat}</span></h3>
       <p className="bb-soft">{x.name ? `Played by ${x.name}.` : x.left ? 'Left to the computer, and it cannot win.' : 'The computer plays it.'}</p>
-      <p>{rows[at].in ? `${PLACE[at]} in the match. ` : ''}{upper(an(tierName(d.tier).toLowerCase()))} of {many(homesIn(d), 'household')} on {many(rows[at].manors, 'manor')}, worth {money(rows[at].land)}. Percy thinks {standingWith(s, i)} of them.</p>
+      <p>{rows[at].in ? `${PLACE[at]} in the match. ` : ''}{upper(an(tierName(d.tier).toLowerCase()))} of {many(homesIn(d), 'household')} on {many(rows[at].manors, 'manor')}, worth {money(rows[at].land)}. Percy thinks {standingWith(s, i)} of them{s.rivals!.heard[i] > s.tick ? `, and hears nobody against them before ${yearOf(s.rivals!.heard[i])}` : ''}.</p>
       {!feudOf(s, 0, i) && <p className="bb-why" data-tone={tie.tone}>{tie.text}</p>}
       <div className="bb-row">
         {!s.rivals!.over && <Button size="small" tone="primary" onClick={() => offer({ house: i })} data-testid={`offer-${i}`}>Make an offer</Button>}
@@ -201,7 +201,7 @@ export function MatchValley({ state: s, act, look, see, call, offer }: Order & {
       </ul>
       {inHand.length > 0 && <><h3>In hand</h3><ul className="bb-lines" data-testid="in-hand">{inHand}</ul></>}
       <h3>Percy, the great lord</h3>
-      <p>He thinks <b>{standingWith(s, 0)}</b> of you, of 100. It counts in his court, and where he judges a feud, against whatever he thinks of the other house. It rises each Michaelmas that the king’s tax is paid in full, and faster with a fine church.</p>
+      <p>He thinks <b>{standingWith(s, 0)}</b> of you, of 100. It counts in his court, and where he judges a feud, against whatever he thinks of the other house. It rises each Michaelmas that the king’s tax is paid in full, and faster with a fine church.{s.rivals!.heard[0] > s.tick ? ` You have lately answered a suit, and he hears nobody else against you before ${yearOf(s.rivals!.heard[0])}.` : ''}</p>
       <div className="bb-row">
         {[480, 2400].map(n => { const a: GameAction = { type: 'GIFT', house: -1, good: null, n }; return <Button key={n} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>Send him {money(n)}, +{giftBuys(n, true)}</Button>; })}
       </div>

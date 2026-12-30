@@ -64,4 +64,7 @@ portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/
 
 `npm test --workspace=packages/relay` (inside `npm run check`): tickets, a room on its own, the
 service over real sockets, and two Fireline battles played through it by scripted people, one side
-dropping out and coming back, every checkpoint's fingerprint compared.
+dropping out and coming back, every checkpoint's fingerprint compared; and Rivals (Rise of The Bird
+and The Bastard) by that game's own end of the line (`scripts/bird.ts`): a line cut, a save point agreed, the relay begun
+afresh, one player leaving and one closed out. Rivals played whole in real browsers is
+`packages/bird-and-bastard/scripts/table-check.ts`.

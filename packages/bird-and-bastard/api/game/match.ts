@@ -1,4 +1,6 @@
 import { randomBytes } from 'crypto';
+// Every wing of the rules is at hand here, before anything asks for one (src/sim/wings.ts).
+import '../../src/sim/allwings';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
 import {

@@ -13,7 +13,7 @@ import type { Difficulty } from '../sim/types';
 
 const HOW: Record<Difficulty, string> = {
   gentle: 'They buy land and wall it in, and never go to law or ride out.',
-  fair: 'They go to law where the odds are even, and ride out when they are nearly sure of it.',
+  fair: 'They go to law where the odds are close to even, and ride out when they are fairly sure of it.',
   hard: 'They decide twice as often as at Gentle, sue on less than even odds, and ride out more readily.',
 };
 const COMPUTERS: Record<number, string> = { 2: 'The computer plays the other two houses.', 3: 'The computer plays the fourth house.', 4: 'Nobody but people.' };
