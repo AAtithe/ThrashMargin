@@ -31,6 +31,7 @@ const RUNS = QUICK
   ? [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }]
   : [{ vp: 'desktop', dark: false }, { vp: 'phone', dark: true }, { vp: 'desktop', dark: true, rerun: true, heiress: true }, { vp: 'phone', dark: false, heiress: true }];
 
+const kept = name => JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, `../../packages/bird-and-bastard/scripts/look/${name}.json.gz`))));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 
@@ -107,6 +108,7 @@ async function runOne(browser, run) {
     let whole = true;
     page.on('load', () => { if (whole) problems.push(`${label}: the page was loaded again in the middle`); });
     let last = -1;
+    const left = new Set();
     const seen = [];
     for (let guard = 0; guard < 40; guard++) {
       if (!(await page.locator('[data-tour-step]').first().waitFor({ timeout: 8000 }).then(() => true, () => false))) break;
@@ -120,11 +122,11 @@ async function runOne(browser, run) {
       const manual = (await page.locator('[data-tour-step]').first().getAttribute('data-tour-manual')) !== null;
       if (!EXEMPT.has(id)) {
         const clock = () => page.locator('[data-testid="when"]').textContent();
-        const before = manual ? await clock() : null;
+        const before = id === 'watch' ? null : await clock();
         await wait(HANDS_OFF_MS);
         const still = await stepNow(page);
         if (still !== id) { await fail(`step ${id} completed itself (now ${still})`); break; }
-        if (manual && before !== await clock()) await fail(`the clock moved while ${id} was being read`);
+        if (before !== null && before !== await clock()) await fail(`the clock moved while ${id} was being read`);
       }
       await geometry(page, label, id);
       if (manual) {
@@ -137,6 +139,26 @@ async function runOne(browser, run) {
         await page.waitForFunction(() => document.querySelector('[data-tour-step]')?.getAttribute('data-tour-step') !== 'watch', null, { timeout: 60000 }).catch(() => fail('the woodcutter was never built'));
         continue;
       }
+      // Left in the middle and come back to: the plot put away, and then the page shut with the path not laid. It is taken up again from there.
+      if (run.vp === 'phone' && id === 'place' && !left.has('place')) {
+        left.add('place');
+        await page.locator('[data-testid="hint"]').getByRole('button', { name: 'Cancel' }).click();
+        if (!(await page.waitForFunction(() => document.querySelector('[data-tour-step]')?.getAttribute('data-tour-step') === 'build', null, { timeout: 6000 }).then(() => true, () => false))) await fail('putting the plot away left the run waiting for it');
+        last = STEPS.indexOf('build') - 1;
+        continue;
+      }
+      if (run.vp === 'phone' && id === 'path' && !left.has('path')) {
+        left.add('path');
+        whole = false;
+        await page.reload();
+        await page.locator('[data-tour-step]').first().waitFor({ timeout: 20000 }).catch(() => {});
+        whole = true;
+        if ((await stepNow(page)) !== 'path') await fail(`opened again in the middle, the run was at ${await stepNow(page)}`);
+        if (await page.locator('[data-testid="opening"]').count()) await fail('the first page was shown again in the middle of the run');
+        await page.locator('[data-testid="join"]').waitFor({ timeout: 8000 }).catch(() => fail('the path was not taken up again'));
+        await wait(800);
+        await geometry(page, label, id);
+      }
       const target = await page.locator('[data-tour-step]').first().getAttribute('data-tour-target');
       if (id === 'place') {
         // The marker lets clicks through to the dale, so press where it stands.
@@ -146,6 +168,11 @@ async function runOne(browser, run) {
       await page.waitForFunction(x => document.querySelector('[data-tour-step]')?.getAttribute('data-tour-step') !== x, id, { timeout: 6000 }).catch(() => fail(`step ${id} did not finish when its target was pressed`));
     }
     whole = false;
+    // The player is not dropped: what to do next is on the screen, with the button that does it.
+    await wait(600);
+    const next = await page.locator('[data-testid="advice-do"]').boundingBox({ timeout: 5000 }).catch(() => null);
+    const tallest = page.viewportSize().height;
+    if (!next || next.y < 0 || next.y + next.height > tallest) await fail('the run ended and what to do next is not on the screen');
     const missing = STEPS.filter(s => !seen.includes(s));
     if (missing.length) await fail(`steps never shown: ${missing.join(', ')}`);
     if (await page.locator('[data-tour-step]').count()) await fail('the tour did not close at the end');
@@ -165,6 +192,34 @@ async function runOne(browser, run) {
       await wait(800);
       if (await page.locator('[data-tour-step]').count()) await fail('the tour was offered again on reopening');
     }
+    // Afterwards, in dales kept for looking at. A building whose door falls on a path is joined by it, and no path is asked for.
+    const open = async name => {
+      const s = kept(name);
+      await page.evaluate(([id, text]) => localStorage.setItem(`bird_save_${id}`, text), [s.id, JSON.stringify(s)]);
+      await page.goto(`${BASE}/game/${s.id}`);
+      await page.locator('[data-testid="dale"]').waitFor({ timeout: 30000 });
+      await wait(1200);
+    };
+    await open('war_burn');
+    const had = (await readSave(page)).buildings.length;
+    if (await page.locator('[data-testid="alarm-told"]').count()) await page.click('[data-testid="alarm-told"]');
+    await page.click('[data-testid="rail-timber"]');
+    await page.click('[data-build="sawpit"]');
+    await wait(900);
+    const r = await page.locator('[data-testid="map-target"]').boundingBox();
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    await wait(500);
+    const after = await readSave(page);
+    if (after.buildings.length !== had + 1) await fail('the sawpit was not placed where the ring was');
+    else if (await page.locator('[data-testid="hint"]').count()) await fail('a building joined by its door is asked where its path is to go');
+    // Whatever is chosen, what to do next stays in sight.
+    await open('s_sum');
+    if (await page.locator('[data-testid="resume"]').count()) await page.click('[data-testid="resume"]');
+    await page.click('[data-chain="bread"]');
+    await page.locator('.bb-side[data-chosen]').waitFor({ timeout: 8000 });
+    const line = page.locator('.bb-side [data-testid="next"]');
+    if (!(await line.isVisible())) await fail('a building is chosen, and what to do next is out of sight');
+    else { await line.click(); if (!(await page.locator('[data-testid="advice"]').waitFor({ timeout: 5000 }).then(() => true, () => false))) await fail('the line that says what to do next does not lead to it'); }
   } catch (e) {
     await fail(`crashed: ${e.message.split('\n')[0]}`);
   }

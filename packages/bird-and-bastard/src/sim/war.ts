@@ -6,13 +6,13 @@
  */
 import { distance } from './lattice';
 import { tierName } from './growth';
-import { mapFor, passable } from './maps';
+import { mapOf, passable } from './maps';
 import { manorsOf } from './land';
 import { inStore } from './logistics';
 import { pay } from './manor';
 import { money } from './money';
 import { The, the } from './realm';
-import { yearOf } from './rules';
+import { an, yearOf } from './rules';
 import { tell } from './tick';
 import { bowmen, callUp, callable, canCall, sendHome, sheltered, shutUp, towers, wouldDraw } from './warmen';
 import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './warfare';
@@ -68,7 +68,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       if (a.men === now) return now ? `You keep ${now} already.` : 'You keep none.';
       if (engaged(s)) return 'They are fighting.';
       const most = keepMost(s);
-      if (a.men > most) return `A ${tierName(s.tier).toLowerCase()} can find beds for ${most} and no more.`;
+      if (a.men > most) return `${an(tierName(s.tier).toLowerCase()).replace(/^a/, 'A')} can find beds for ${most} and no more.`;
       const fee = (a.men - now) * INDENTURE;
       return fee > s.silver ? `They want ${money(INDENTURE)} each to seal, ${money(fee)} in all, and the strongbox holds ${money(s.silver)}.` : null;
     }
@@ -96,7 +96,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       if (!count(g.men)) return 'Nobody is under arms at home.';
       if (engaged(s)) return 'They are fighting where they stand.';
       if (g.shut) return 'They are in the tower, and the gates are shut.';
-      const m = mapFor(s.seed, s.setup.size);
+      const m = mapOf(s);
       if (a.node === -1) return g.post < 0 ? 'They stand at the hall already.' : null;
       if (!Number.isInteger(a.node) || a.node < 0 || a.node >= m.w * m.h) return 'Off the edge of the dale.';
       if (!passable(m, a.node)) return m.ground[a.node] === 'c' ? 'Nobody can stand on the crag.' : 'The river is too deep to stand in.';
@@ -197,7 +197,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
       const from = postOf(s);
       g.post = a.node;
       const to = postOf(s);
-      g.ready = Math.max(g.ready, s.tick + Math.min(400, distance(mapFor(s.seed, s.setup.size), from, to) * 8));
+      g.ready = Math.max(g.ready, s.tick + Math.min(400, distance(mapOf(s), from, to) * 8));
       return;
     }
     case 'POSTURE': g.posture = a.posture; return;

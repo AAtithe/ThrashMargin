@@ -5,13 +5,14 @@
  * at Bosworth history holds unless it is told not to, and Sir William is as likely to heed you as the screen says.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { arrows, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
+import { arrows, briefOf, calledOf, captainWill, clockOf, copyField, doing, fieldShape, fight, footprint, giveOrder, heeds, holding, inReach, newField, orderRefusal, outcome, watchWill, whyNot, type Host } from '../src/sim/battle';
 import { bodyAt, dry, gap, straight } from '../src/sim/fieldbody';
 import { up } from '../src/sim/fieldfight';
 import { SURE, shotTo } from '../src/sim/fieldstep';
 import { FIELDS, SQUARE, START, groundAt, heightAt, others } from '../src/sim/fields';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder } from '../src/sim/types';
 import { HARD, IDS, PLANS, busy, hostOf, playField, type PlanName } from './field-plans';
+import { slowness } from './yard';
 
 /** Nothing on any field lasts longer than this. */
 const TICKS_MOST = 7200;
@@ -96,6 +97,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       });
       check(end.tick <= TICKS_MOST && end.won !== null && clockOf(end).includes(':'), `${at}: it ends`);
       const o = outcome(end);
+      check(!(o.why.includes('Theirs broke before yours did.') && o.companies.some(c => !c.stood && !c.left)), `${id}: it is not said that none of yours broke when some did`);
       check(o.companies.every(c => c.home + c.dead === c.came && c.dead >= 0 && c.hurt >= 0 && c.home <= c.came), `${at}: everybody who came is home or dead`);
       if (id !== 'bosworth') check(o.companies.every(c => c.dead * 3 <= c.came), `${at}: no more than a third of any company is lost`);
       check(captainWill(end).endsWith('.') && o.why.length > 0 && o.why.every(t => t.endsWith('.')), `${at}: and there is a reason`);
@@ -111,10 +113,24 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
     }
     best.sort((x, y) => x - y);
     const p99 = best[Math.floor(best.length * 0.99)];
-    check(p99 < 2, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)}, and ${best[best.length >> 1].toFixed(2)} at the middle)`);
+    const busy = slowness();
+    check(p99 < 2 * busy, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)} on a machine ${busy.toFixed(1)} times as slow as a quiet one, and ${best[best.length >> 1].toFixed(2)} at the middle)`);
     check(fidgets * 100 <= spells, `a company keeps to what it is doing (${fidgets} of ${spells} spells of ten seconds had more than five changes)`);
     check(within * 50 <= pairs, `companies do not stand in one another (${within} of ${pairs} pairs)`);
     check(lost * 100 <= strides * 3, `companies that walk get somewhere (${lost} of ${strides} did not)`);
+  });
+
+  section('the field: the page before it says what the difficulty has sent', () => {
+    for (const id of IDS) for (const open of id === 'bosworth' ? [false, true] : [false]) {
+      const pages = HARD.map(d => { const f = newField(id, hostOf(id, 3, d, { open })); return { f, text: briefOf(f) }; });
+      const foe = { millom: 'risen', solway: 'scots', bosworth: 'watch' }[id];
+      const men = pages.map(({ f }) => f.companies.filter(c => f.parties[c.party].key === foe).reduce((n, c) => n + c.men, 0));
+      const own = pages[0].f.companies.filter(c => c.party === 0).reduce((n, c) => n + c.men, 0);
+      check(men[0] < men[1] && men[1] < men[2] && new Set(pages.map(p => p.text)).size === 3, `${id}: more of them each time, and another page (${men.join()})`);
+      pages.forEach(({ text }, i) => check(text.startsWith(FIELDS[id].brief) && text.includes(`${men[i]} `) && text.includes(`${own}`) && /[.]$/.test(text) && !/undefined|NaN|—/.test(text) && /Sir William will do/.test(text) === open, `${id}: ${text.slice(-220)}`));
+    }
+    const alone = briefOf(newField('bosworth', { ...hostOf('bosworth', 1, 'fair'), own: [] }));
+    check(alone === FIELDS.bosworth.brief, 'and nothing of a watch where there is nobody to watch');
   });
 
   section('the field: however it is cut up', () => {

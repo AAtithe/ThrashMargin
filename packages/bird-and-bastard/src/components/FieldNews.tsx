@@ -28,7 +28,7 @@ export function NewsBar({ f, map, open }: { f: Field; map: RefObject<FieldMapHan
   const look = () => map.current?.fit(f.companies.filter(c => standing(c) && hour![3].includes(f.parties[c.party].key)));
   return (
     <div className="bb-field-news bb-oak" data-testid="field-news">
-      <p data-tone={last?.tone} data-old={bright ? undefined : ''} data-testid="field-said">{last ? <><b>{clockOf({ ...f, tick: last.t })}</b> {last.text}</> : 'Nothing has happened yet.'}</p>
+      <p data-tone={last?.tone} data-old={bright ? undefined : ''} data-testid="field-said">{last ? <><b>{clockOf({ ...f, tick: last.t })}</b> {last.text}</> : 'No word has been called out yet.'}</p>
       {hour && <Button size="small" tone="primary" onClick={look} data-testid="field-hour">{hour[1]}: look</Button>}
       <Button size="small" onClick={open} disabled={!f.said.length} data-testid="field-log" aria-haspopup="dialog">News</Button>
     </div>

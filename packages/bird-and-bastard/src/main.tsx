@@ -1,9 +1,10 @@
-import React, { Suspense, lazy } from 'react';
+import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Lobby from './pages/Lobby';
-import { LoadingScreen } from './lib/Loading';
-import { Button } from './lib/Kit';
+import { later } from './components/later';
+import Fault from './components/Fault';
+import { quietly } from './hooks/fetched';
+import { useDale } from './hooks/route';
 import { applyScheme, initialScheme } from './lib/colorScheme';
 import { initMotion } from './lib/motion';
 // Served from the portal itself: its security policy allows no outside fonts. Both are under the SIL Open Font License.
@@ -18,23 +19,12 @@ import './styles.css';
 applyScheme(initialScheme());
 initMotion();
 
-/** The dale and all its drawing are a separate script, so the lobby opens without waiting for them. */
-const Lost = () => <LoadingScreen motif="ledger" caption="Opening the dale" error="The dale could not be fetched. Check the connection." actions={<Button tone="primary" onClick={() => window.location.reload()}>Try again</Button>} />;
-const fetchDale = () => import('./pages/GameScreen');
-const GameScreen = lazy(() => fetchDale().catch(() => ({ default: Lost })));
+/** The rules, the dale and all its drawing are a separate script, so the lobby opens without waiting for them. */
+const GameScreen = later(() => import('./pages/GameScreen').then(m => m.default), 'window', 'Opening the dale');
 // It is sent for once the first page has settled, and is there by the time a dale is chosen.
-const soon = () => { void fetchDale().catch(() => {}); };
-if ('requestIdleCallback' in window) window.requestIdleCallback(soon, { timeout: 4000 }); else setTimeout(soon, 1500);
+quietly([GameScreen.fetch], 0);
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    {/* useTransitions off: a page change shows at once, as in react-router 6. Left on, 7 makes it low
-        priority, and the address changed while the old page was still up. */}
-    <BrowserRouter basename={import.meta.env.BASE_URL} useTransitions={false}>
-      <Routes>
-        <Route path="/" element={<Lobby />} />
-        <Route path="/game/:id" element={<Suspense fallback={<LoadingScreen motif="ledger" caption="Opening the dale" />}><GameScreen /></Suspense>} />
-      </Routes>
-    </BrowserRouter>
-  </React.StrictMode>,
-);
+/** A dale to a screen: going from one to another, by the browser's own back and forward, puts the first away and its last save with it. */
+const Page = () => { const id = useDale(); return id === null ? <Lobby /> : <GameScreen key={id} />; };
+
+ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><Fault><Page /></Fault></React.StrictMode>);

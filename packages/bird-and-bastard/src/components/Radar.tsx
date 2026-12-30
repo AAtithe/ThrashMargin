@@ -11,7 +11,7 @@ import { usePace } from '../lib/motion';
 import { landOpen } from '../sim/chapters';
 import { landOf } from '../sim/growth';
 import { manorsOf } from '../sim/land';
-import { mapFor } from '../sim/maps';
+import { mapOf } from '../sim/maps';
 import { dales } from '../sim/realm';
 import { seasonOf } from '../sim/rules';
 import { count, inView } from '../sim/war';
@@ -30,7 +30,7 @@ const WIDEST = 1.9;
 const TALLEST = 1.3;
 /** How many times as wide as it is tall, worked out without waiting for the ground. */
 export function radarShape(s: GameState): number {
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   return Math.max(TALLEST, Math.min(WIDEST, ((m.w + 0.5) * TX) / (TOP + m.h * TY - 160)));
 }
 
@@ -50,7 +50,7 @@ function Bands({ state: s }: { state: GameState }) {
   const g = s.guard!;
   const post = count(g.men) && !g.shut ? (g.post >= 0 ? g.post : s.buildings[0].node) : -1;
   if (!list.length && post < 0) return null;
-  const G = groundFor(s.seed, s.setup.size);
+  const G = groundFor(s.seed, s.setup.size, s.setup.maker);
   const at = post < 0 ? null : G.at(post);
   return (
     <>
@@ -93,7 +93,7 @@ export default function Radar({ state: s, dale, onMove }: { state: GameState; da
       const all = dales(now);
       asked.current = life;
       hands().order('land', RANK.ground, () => ({
-        t: 'land', seed: now.seed, size: now.setup.size, land: { season, w, h },
+        t: 'land', seed: now.seed, size: now.setup.size, maker: now.setup.maker, land: { season, w, h },
         life: {
           season, w, h, owner, of: owner ? manorsOf(now).of : null, trees: woodland(now), shut: owner && now.saga ? manorsOf(now).manors.filter(m => !landOpen(now, m.id)).map(m => m.id) : [],
           paths: all.flatMap(d => d.roads.map(r => r.path)),

@@ -16,7 +16,7 @@ import {
   COUNSEL_COST, FEAST, HOUSES, LEASE_YEARS, SUIT_COST, SUIT_TERMS, WALL_STONE, askingPrice, borders, dowryOf, giftBuys, giftWorth, houseName, leaseRent, oddsOf, priceOf, standing, suitCost, unwilling, wallFee,
 } from '../sim/realm';
 import { foodInStore } from '../sim/tick';
-import { GOOD_NAME, yearOf } from '../sim/rules';
+import { an, someOf, yearOf } from '../sim/rules';
 import type { GameAction, GameState, Good, House } from '../sim/types';
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -110,13 +110,13 @@ function HouseCard({ state: s, act, i, h, look, see, plan }: Props & { i: number
       <h3 id={`house-${i}`}>{who.name} <span className="bb-soft">of {who.seat}</span></h3>
       <p className="bb-soft">{who.says}</p>
       <div className="bb-meter" role="img" aria-label={`Favour ${h.favour} of 100`}><i style={{ width: `${h.favour}%` }} /></div>
-      <p>Favour {h.favour}. A {tierName(d.tier).toLowerCase()} of {many(homesIn(d), 'household')} on {many(d.holds!.length, 'manor')}.{hungry ? ' Its people are short of food, and a gift of it would count double.' : ''}{h.wed ? ` Your kin by marriage since ${yearOf(h.wed)}.` : ''}</p>
+      <p>Favour {h.favour}. {an(tierName(d.tier).toLowerCase()).replace(/^a/, 'A')} of {many(homesIn(d), 'household')} on {many(d.holds!.length, 'manor')}.{hungry ? ' Its people are short of food, and a gift of it would count double.' : ''}{h.wed ? ` Your kin by marriage since ${yearOf(h.wed)}.` : ''}</p>
       {h.deeds.length > 0 && <ul className="bb-lines">{h.deeds.slice(-4).reverse().map((x, k) => <li key={k} className="bb-aim"><span>{x.text}, {x.year}</span><b data-tone={x.by < 0 ? 'bad' : 'good'}>{x.by > 0 ? `+${x.by}` : `−${-x.by}`}</b></li>)}</ul>}
       {s.war && <FeudCard state={s} act={act} i={i} look={see} plan={plan} />}
       <div className="bb-row">
         {gifts.map(g => {
           const a: GameAction = { type: 'GIFT', house: i, ...g };
-          return <Button key={`${g.good}${g.n}`} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>{g.good && <GoodIcon good={g.good} size={18} />}Send {g.good ? `${g.n} ${GOOD_NAME[g.good]}` : money(g.n)}, +{giftBuys(giftWorth(s, a), false)}</Button>;
+          return <Button key={`${g.good}${g.n}`} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>{g.good && <GoodIcon good={g.good} size={18} />}Send {g.good ? someOf(g.n, g.good) : money(g.n)}, +{giftBuys(giftWorth(s, a), false)}</Button>;
         })}
         <Button size="small" onClick={() => look(manorsOf(s).manors.find(m => m.seat === i)!.id)}>Show me</Button>
       </div>
@@ -150,12 +150,12 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
     <>
       {tabs}
       <h2 id="valley-title">The valley</h2>
-      <p>You hold {many(s.holds!.length, 'manor')}, {homesIn(s)} households on them. Your standing with {overlord(s) === 'Percy' ? 'Percy, the overlord,' : overlord(s)} is <b>{r.standing}</b> of 100.</p>
+      <p>You hold {many(s.holds!.length, 'manor')}, {homesIn(s)} households on them. Your standing with {overlord(s) === 'Percy' ? 'Percy, the great lord here,' : overlord(s)} is <b>{r.standing}</b> of 100.</p>
       {overlord(s) === 'Percy' && <div className="bb-row">
         {[480, 2400].map(n => { const a: GameAction = { type: 'GIFT', house: -1, good: null, n }; return <Button key={n} size="small" disabled={refusal(s, a) !== null} onClick={() => act(a)}>Send Percy {money(n)}, +{giftBuys(n, true)}</Button>; })}
       </div>}
       {overlord(s) === 'Percy' && refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 }) !== null && <p className="bb-soft">{refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 })}</p>}
-      <p className="bb-soft">Paying the king’s tax in full and raising a fine church lift it. So it is the courts listen.</p>
+      <p className="bb-soft">It rises each Michaelmas that the king’s tax is paid in full, and faster with a fine church. The higher it stands, the better your chances at law.</p>
       {(r.suits.length > 0 || r.leases.length > 0 || r.walling.some(w => w.by === 0)) && (
         <>
           <h3>In hand</h3>
@@ -167,7 +167,7 @@ export function ValleyPanel({ state: s, act, look, see, call }: Props & { /** Op
         </>
       )}
       <h3>Land to be had</h3>
-      {!landMoves(s) ? <p data-testid="land-near">Land passes from nobody to anybody by the wall or the purse before {CHAPTERS[2].from}, when {CHAPTERS[2].title} begins.</p> : <ul className="bb-lines" data-testid="land-near">
+      {!landMoves(s) ? <p data-testid="land-near">No land can be walled in or bought, by you or by your neighbours, before {CHAPTERS[2].from}, when {CHAPTERS[2].title} begins.</p> : <ul className="bb-lines" data-testid="land-near">
         {forSale.map(m => go(m.id, `${m.name}: for sale at ${money(priceOf(s, m.id))}`))}
         {waste.map(m => go(m.id, `${m.name}: waste, to wall in for ${WALL_STONE} stone and ${money(wallFee(s, m.id))}`))}
         {forSale.length + waste.length === 0 && <li>Nothing is to be had just now but from the other houses.</li>}

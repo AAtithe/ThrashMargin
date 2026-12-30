@@ -123,6 +123,23 @@ const opacity = async (page, sel) => {
   }
 };
 
+/**
+ * How far a loader had come up in the first quarter of a second it stood on the page, written down frame by frame by the page itself: asked for from
+ * here, on a busy machine, the answer came after the delay it was asking about. Call before the page is opened; the function it gives waits for the answer.
+ */
+async function firstLook(page, sel) {
+  await page.addInitScript(sel => {
+    let since = 0;
+    const look = now => {
+      const e = document.querySelector(sel);
+      if (e) { since ||= now; if (now - since > 250) { window.__early ??= 0; window.__looked = true; return; } window.__early = Math.max(window.__early ?? 0, Number(getComputedStyle(e).opacity)); }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, sel);
+  return () => page.waitForFunction(() => window.__looked, null, { timeout: 6000 }).then(() => page.evaluate(() => window.__early), () => null);
+}
+
 async function checkEve(browser, g, base, track) {
   for (const mode of ['slow', 'failed', 'failed and not deleted', 'left in between']) {
     const c = await context(browser, { signedIn: true });
@@ -198,6 +215,267 @@ async function checkEve(browser, g, base, track) {
   }
 }
 
+/** Stopping and coming back: the list on another device, a save that will not go through, two tabs, and a game that falls over. */
+async function checkKeeping(browser, g, base, track) {
+  const read = name => JSON.parse(require('node:zlib').gunzipSync(require('node:fs').readFileSync(path.join(ROOT, g.dir, `scripts/look/${name}.json.gz`))));
+  const T = id => `[data-testid=${id}]`;
+  /** The account: one dale, and how saves are met just now. */
+  const account = state => ({ row: { state, version: 4 }, mode: 'well', puts: 0 });
+  const serveIt = (page, first, second) => page.route('**/api/play/**', async route => {
+    const req = route.request();
+    const asked = new URL(req.url()).searchParams.get('id');
+    const a = second && asked === second.row.state.id ? second : first;
+    if (a.mode === 'denied') return route.fulfill({ status: 403, json: { message: 'no', code: 'no_game_access' } });
+    if (req.method() === 'DELETE') { a.gone = true; return route.fulfill({ status: 200, json: { success: true } }); }
+    if (req.method() === 'PUT') {
+      if (a.delay) await wait(a.delay);
+      if (a.mode === 'hangs') return; // never answered
+      if (a.mode === 'reply lost') { a.mode = 'well'; a.row = { state: req.postDataJSON().state, version: a.row.version + 1 }; return route.abort(); }
+      if (a.mode === 'offline') return route.abort();
+      if (a.mode === 'expired') return route.fulfill({ status: 401, json: { message: 'expired' } });
+      if (a.mode === 'full') return route.fulfill({ status: 413, json: { message: 'full' } });
+      const b = req.postDataJSON();
+      if (b.version !== a.row.version) return route.fulfill({ status: 409, json: {} });
+      a.puts++;
+      a.row = { state: b.state, version: a.row.version + 1 };
+      return route.fulfill({ status: 200, json: { version: a.row.version } });
+    }
+    if (a.mode === 'offline') return route.abort();
+    if (new URL(req.url()).searchParams.get('id')) return route.fulfill({ status: 200, json: { state: a.row.state, version: a.row.version } });
+    return route.fulfill({ status: 200, json: { saves: a.gone ? [] : [{ id: a.row.state.id, name: a.row.state.name, turn: 1345 + Math.floor(a.row.state.tick / 2400), status: 'active', savedAt: 1 }] } });
+  });
+  const open = async (c, a, from = '', b = undefined) => { const p = await c.newPage(); track(p); await serveIt(p, a, b); await p.goto(from ? base + from : `${base}/game/${a.row.state.id}`); return p; };
+  const until = async (f, ms = 12000) => { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (await f()) return true; return false; };
+  const dale = async p => { await p.locator('canvas.bb-dale').waitFor({ timeout: 30000 }); await wait(500); };
+  const resume = async p => { if (await p.locator(T('resume')).count()) await p.locator(T('resume')).click(); };
+
+  // The list, on a device that has never opened it.
+  let a = account(read('saga_story')['6-mid']);
+  const name = a.row.state.name;
+  let c = await context(browser, { signedIn: true });
+  let p = await open(c, a);
+  await dale(p); await resume(p); await wait(1500);
+  await p.locator(T('save')).click();
+  ok(g.key, 'the dale is saved with its chapter after its name', await until(() => a.puts > 0) && a.row.state.name === `${name} (Chapter 6, The King on the Fell)`, a.row.state.name);
+  await c.close();
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a, '/');
+  await p.locator('.bb-saves li').waitFor({ timeout: 15000 });
+  const listed = (await p.locator('.bb-saves li').innerText()).replace(/\s+/g, ' ');
+  ok(g.key, 'another device names the chapter and the year, and the dale by its own name', listed.startsWith(`${name} Chapter 6, The King on the Fell, in 14`), listed);
+  await p.getByRole('button', { name: 'Continue' }).click();
+  await dale(p);
+  ok(g.key, 'and opened there it has its own name', (await p.locator('.bb-bar h1').innerText()) === name);
+  await c.close();
+
+  // The list itself will not come: nobody with a dale is told he has none.
+  a.mode = 'offline';
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a, '/');
+  const lost = await p.locator(T('list-lost')).innerText({ timeout: 15000 }).catch(() => '');
+  a.mode = 'well';
+  await p.locator(T('list-lost')).getByRole('button', { name: 'Try again' }).click({ timeout: 5000 }).catch(() => {});
+  ok(g.key, 'the list will not come: it says so, and Try again brings it', /could not be fetched/.test(lost) && (await p.locator('.bb-saves li').waitFor({ timeout: 8000 }).then(() => true, () => false)), lost.replace(/\s+/g, ' '));
+  await c.close();
+
+  // A save that will not go through, the page shut on it, and the dale opened again when all is well.
+  for (const [mode, says, way] of [['offline', /could not be saved .* just now/, 'Try now'], ['expired', /sign-in has expired/, 'Sign in again'], ['full', /no room left/, 'Your dales']]) {
+    a = account(read('s_sum'));
+    c = await context(browser, { signedIn: true });
+    p = await open(c, a);
+    await dale(p);
+    a.mode = mode;
+    await resume(p); await wait(1500);
+    await p.locator(T('save')).click();
+    const said = await p.locator(T('save-trouble')).innerText({ timeout: 15000 }).catch(() => '');
+    ok(g.key, `a save refused (${mode}): it says so, and what to do`, says.test(said) && said.includes(way), said.replace(/\s+/g, ' '));
+    ok(g.key, `a save refused (${mode}): and says it once`, (await p.locator('[role=alert]').filter({ hasText: says }).count()) === 1);
+    await wait(1500);
+    if (mode === 'expired') {
+      await p.route('**/thrash-margin/login**', r => r.fulfill({ contentType: 'text/html', body: 'sign in' }));
+      await p.locator(T('save-way')).click();
+      await p.waitForURL(/login/, { timeout: 8000 }).catch(() => {});
+      ok(g.key, 'an expired sign-in leads to the sign-in page, and back to this dale', decodeURIComponent(p.url()).endsWith(`next=/game/${a.row.state.id}`), p.url());
+      // Signed in again, as the sign-in page would leave it.
+      await c.addInitScript(jwt => { localStorage.setItem('tm_token', jwt); localStorage.setItem('tm_last_active', String(Date.now())); }, FAKE_JWT);
+    } else await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const held = await p.evaluate(id => JSON.parse(localStorage.getItem(`bird_unsaved_local-dev_${id}`) || 'null')?.state.tick ?? 0, a.row.state.id);
+    const old = a.row.state.tick;
+    await p.close();
+    a.mode = 'well';
+    p = await open(c, a);
+    await dale(p);
+    ok(g.key, `a save refused (${mode}): opened again, it goes on from where it was, and is saved`, held > old && await until(() => a.row.state.tick >= held), `tick ${old} on the account, ${held} held, ${a.row.state.tick} now`);
+    ok(g.key, `a save refused (${mode}): and nothing is held any longer`, await until(() => p.evaluate(id => !localStorage.getItem(`bird_unsaved_local-dev_${id}`), a.row.state.id), 3000) && (await p.locator(T('save-trouble')).count()) === 0);
+    await c.close();
+  }
+
+  /** An order: another wage than the one that is paid. */
+  const order = async p => { if (!(await p.locator(T('manor')).count())) await p.locator(T('manor-open')).click(); await p.locator(`${T('manor')} button[aria-pressed=false]:not([role=tab])`).first().click(); };
+  const holding = (p, id) => p.evaluate(id => { const v = localStorage.getItem(`bird_unsaved_local-dev_${id}`); return v ? JSON.parse(v).state.orders : null; }, id);
+
+  // A save that was stored, and only its answer lost: it is nobody else's.
+  for (const shut of [false, true]) {
+    a = account(read('s_sum'));
+    c = await context(browser, { signedIn: true });
+    p = await open(c, a);
+    await dale(p);
+    const from = a.row.state.orders;
+    a.mode = 'reply lost';
+    await order(p);
+    await until(() => a.mode === 'well');
+    await p.locator(T('save-trouble')).waitFor({ timeout: 8000 }).catch(() => {});
+    await order(p);
+    if (shut) { await wait(200); await p.close(); p = await open(c, a); await dale(p); }
+    const at = await until(() => a.row.state.orders === from + 2);
+    ok(g.key, `an answer lost${shut ? ', and the dale opened again' : ''}: it goes on, and nothing is put down to another tab`, at && await until(async () => (await p.locator(T('save-trouble')).count()) === 0, 3000), `${a.row.state.orders - from} orders of 2 on the account`);
+    await c.close();
+  }
+
+  // A save on its way that never gets there, and the tab shut on it.
+  a = account(read('s_sum'));
+  c = await context(browser, { signedIn: true });
+  const beside = await open(c, a, '/');
+  p = await open(c, a);
+  await dale(p);
+  a.mode = 'hangs';
+  await order(p);
+  await wait(400);
+  const orders = a.row.state.orders + 1;
+  await p.close({ runBeforeUnload: true });
+  ok(g.key, 'the tab shut with a save on its way: it is held here', await until(async () => (await holding(beside, a.row.state.id)) === orders, 4000), `${await holding(beside, a.row.state.id)} orders held of ${orders}`);
+  p = await open(c, a);
+  await dale(p);
+  ok(g.key, 'a save that takes too long is spoken of', await p.locator(T('save-trouble')).filter({ hasText: 'taking a long time' }).waitFor({ timeout: 20000 }).then(() => true, () => false));
+  await c.close();
+
+  // To the list and back before the last save is in.
+  a = account(read('s_sum'));
+  a.delay = 2500;
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a);
+  await dale(p);
+  const was = a.row.state.orders;
+  await order(p);
+  await p.locator('.bb-back').click();
+  await p.locator('.bb-saves li').first().waitFor({ timeout: 10000 });
+  await p.getByRole('button', { name: 'Continue' }).click();
+  await dale(p);
+  a.delay = 0;
+  await order(p);
+  ok(g.key, 'to the list and back before the save is in: both orders are kept, and there is no other tab', await until(() => a.row.state.orders === was + 2) && await until(async () => (await p.locator(T('save-trouble')).count()) === 0, 3000), `${a.row.state.orders - was} orders of 2`);
+  await c.close();
+
+  // From one dale to another by the browser's own back.
+  a = account(read('s_sum'));
+  const other = account(read('war_peace'));
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a, '', other);
+  await dale(p);
+  await p.evaluate(to => { history.pushState(null, '', to); window.dispatchEvent(new PopStateEvent('popstate')); }, `/game/${other.row.state.id}`);
+  await p.waitForFunction(n => document.querySelector('.bb-bar h1')?.textContent === n, other.row.state.name, { timeout: 20000 });
+  await dale(p); await resume(p); await wait(3000);
+  const [mine, theirs] = [a.row.state.tick, other.row.state.tick];
+  await p.goBack();
+  ok(g.key, 'from one dale straight to another: the one left is saved, and under its own name', await until(() => other.row.state.tick > theirs + 5) && other.row.state.id !== a.row.state.id && a.row.state.tick === mine, `tick ${theirs} to ${other.row.state.tick}`);
+  await c.close();
+
+  // Forgotten with its dale, and never another account's.
+  a = account(read('s_sum'));
+  a.mode = 'offline';
+  c = await context(browser, { signedIn: true });
+  a.mode = 'well';
+  p = await open(c, a);
+  await dale(p);
+  a.mode = 'offline';
+  await order(p);
+  await p.locator(T('save-trouble')).waitFor({ timeout: 8000 }).catch(() => {});
+  const kept = await holding(p, a.row.state.id);
+  a.mode = 'well';
+  const somebody = await c.newPage();
+  await serveIt(somebody, a);
+  await somebody.addInitScript(() => localStorage.setItem('tm_user', JSON.stringify({ userId: 'somebody-else', username: 'somebody-else', isAdmin: false })));
+  await somebody.goto(`${base}/game/${a.row.state.id}`);
+  await dale(somebody); await wait(800);
+  ok(g.key, 'another account on the same computer is given nothing that was held for the first', kept === a.row.state.orders + 1 && a.puts === 0 && (await holding(somebody, a.row.state.id)) === kept);
+  await somebody.close();
+  a.mode = 'denied';
+  await order(p);
+  ok(g.key, 'the game turned off for an account, in play: it says what it is', await p.locator(T('save-trouble')).filter({ hasText: 'turned off for your account' }).waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await p.goto(`${base}/`);
+  const off = await p.locator(T('list-lost')).innerText({ timeout: 8000 }).catch(() => '');
+  ok(g.key, 'and at the list, and not that the connection is bad', /turned off for your account/.test(off) && !/connection/.test(off), off.replace(/\s+/g, ' '));
+  a.mode = 'well';
+  await p.goto(`${base}/`);
+  await p.evaluate(() => localStorage.setItem('tm_user', JSON.stringify({ userId: 'local-dev', username: 'local-dev', isAdmin: false })));
+  await p.reload();
+  await p.getByRole('button', { name: 'Delete', exact: true }).click();
+  await p.getByRole('button', { name: 'Delete it' }).click();
+  ok(g.key, 'a dale deleted leaves nothing held behind it', await until(async () => (await holding(p, a.row.state.id)) === null, 5000));
+  await c.close();
+
+  // An order that breaks the drawing is on the account before it is drawn. The dale opens as it last was on the screen.
+  a = account(read('s_sum'));
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a);
+  const good = a.row.state.orders;
+  await p.route('**/src/components/Supply.tsx*', r => r.fulfill({ contentType: 'text/javascript', body: `export function SupplyStrip({ state }) { if (state.orders > ${good}) throw new Error('made to fall over'); return null; }` }));
+  await p.reload();
+  await dale(p);
+  await order(p);
+  await p.locator(T('fault')).waitFor({ timeout: 8000 }).catch(() => {});
+  await until(() => a.puts > 0);
+  const sentBad = a.row.state.orders;
+  await p.locator(T('fault-again')).click();
+  await dale(p); await wait(1000);
+  ok(g.key, 'an order that cannot be drawn: the dale opens again as it was before it', sentBad === good + 1 && (await p.locator(T('fault')).count()) === 0 && await until(() => a.row.state.orders === good), `sent with ${sentBad} orders, and now ${a.row.state.orders} of ${good}`);
+  await c.close();
+
+  // Two tabs on one dale: the one behind stops, says so, and can be brought up to date.
+  a = account(read('s_sum'));
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a);
+  await dale(p);
+  const q = await open(c, a);
+  await dale(q); await resume(q); await wait(1500);
+  await q.locator(T('save')).click();
+  await until(() => a.puts > 0);
+  await q.locator(T('pause')).click(); await wait(1200);
+  const later = a.row.state.tick;
+  await p.bringToFront(); await resume(p); await wait(1200);
+  await p.locator(T('save')).click();
+  const told = await p.locator(T('save-trouble')).innerText({ timeout: 15000 }).catch(() => '');
+  ok(g.key, 'two tabs: the one behind says so and stops the clock', /another tab/.test(told) && (await p.locator(T('resume')).count()) === 1, told.replace(/\s+/g, ' '));
+  ok(g.key, 'two tabs: nothing newer was written over', a.row.state.tick === later);
+  await p.locator(T('save-way')).click();
+  await dale(p);
+  await resume(p); await wait(1200);
+  await p.locator(T('save')).click();
+  ok(g.key, 'two tabs: loaded again, it goes on from the later one', await until(() => a.row.state.tick > later) && (await p.locator(T('save-trouble')).count()) === 0);
+  await c.close();
+
+  // The game itself falls over, in the middle of play.
+  a = account(read('s_sum'));
+  c = await context(browser, { signedIn: true });
+  p = await open(c, a);
+  await dale(p); await resume(p); await wait(1500);
+  await p.locator(T('save')).click();
+  await until(() => a.puts > 0);
+  const [puts, safe] = [a.puts, JSON.stringify(a.row.state)];
+  await p.evaluate(() => { const real = Array.prototype.filter; window.__mend = () => { Array.prototype.filter = real; }; Array.prototype.filter = function (...a) { if (/\/src\/sim\//.test(new Error().stack)) throw new Error('made to fall over'); return real.apply(this, a); }; });
+  const fault = await p.locator(T('fault')).innerText({ timeout: 8000 }).catch(() => '');
+  await p.evaluate(() => window.__mend());
+  ok(g.key, 'the game falls over: never a blank page, but what happened and the way back', /not|nothing you did/.test(fault) && /Open the dale again/.test(fault) && /made to fall over/.test(await p.locator(`${T('fault')} pre`).textContent().catch(() => '')), fault.replace(/\s+/g, ' ').slice(0, 160));
+  await wait(1500);
+  await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await wait(400);
+  ok(g.key, 'the game falls over: the last save is as it was', a.puts - puts <= 1 && (a.puts === puts ? JSON.stringify(a.row.state) === safe : a.row.state.tick >= JSON.parse(safe).tick), `${a.puts - puts} saves after`);
+  await p.locator(T('fault-again')).click();
+  await dale(p);
+  ok(g.key, 'the game falls over: and the dale opens again', (await p.locator(T('fault')).count()) === 0);
+  await c.close();
+}
+
 async function checkGame(browser, g) {
   const base = `http://localhost:${g.port}`;
   const pageErrors = [];
@@ -236,10 +514,10 @@ async function checkGame(browser, g) {
     c = await context(browser, { theme, signedIn: true });
     p = await c.newPage();
     track(p);
+    const looked = await firstLook(p, '[data-testid=loading-screen] .wsl-loader');
     await serve(p, { delay: 2500, game: served });
     await p.goto(`${base}/game/${id}`);
-    await wait(120);
-    const early = await opacity(p, '[data-testid=loading-screen] .wsl-loader');
+    const early = await looked();
     ok(g.key, `[${theme}] loader hidden for the first 300ms`, early !== null && early < 0.2, `opacity ${early}`);
     await wait(900);
     const late = await opacity(p, '[data-testid=loading-screen] .wsl-loader');
@@ -319,10 +597,10 @@ async function checkGame(browser, g) {
   // Reduced motion: the loader appears, after its delay, and nothing in it moves.
   c = await context(browser, { signedIn: true, reduced: true });
   p = await c.newPage();
+  const rmLooked = await firstLook(p, '.wsl-loader');
   await serve(p, { delay: 3000, game: served });
   await p.goto(`${base}/game/${id}`);
-  await wait(120);
-  const rmEarly = await opacity(p, '.wsl-loader');
+  const rmEarly = await rmLooked();
   await wait(700);
   const rm = await p.evaluate(() => {
     const els = [...document.querySelectorAll('[data-testid=loading-screen] svg *')];
@@ -389,6 +667,7 @@ async function checkGame(browser, g) {
   // Rise of The Bird and The Bastard: Bosworth by itself is begun as a row of 1345 and given its house after (src/hooks/eveHouse.ts). However
   // slow that is, and wherever it is cut off, nobody is ever shown the dale of 1345.
   if (g.key === 'bird-and-bastard') await checkEve(browser, g, base, track);
+  if (g.key === 'bird-and-bastard') await checkKeeping(browser, g, base, p => p.on('pageerror', e => { if (!/made to fall over/.test(String(e))) pageErrors.push(String(e)); }));
 
   // Banco di Niccolò loads in two stages (code chunk, then save): one fade-in, no blink between.
   if (g.key === 'niccolo') {

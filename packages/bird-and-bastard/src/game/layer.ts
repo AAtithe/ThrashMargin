@@ -3,27 +3,15 @@
  * everything it needs to know about the square (a Patch), and knows nothing of the game, so a worker can do it. Which
  * squares are wanted, and when, is laid.ts.
  */
+import { drawScrub } from './flora';
+import { SCRUB, SCRUB_ROOM, SCRUB_VARIANTS, scrubAt } from './growing';
+import { stream, type Ctx, type Season } from './kit';
+import { pad, type Lend, type Pad } from './pad';
+import { SIDE, touches, type Patch, type Way } from './patch';
+import { Stage } from './stage';
 import { DECK, WET, type Line } from './ways';
 import { TOP, noise, type Ground } from './ground';
-import { Stage, stream, type Ctx, type Season } from './kit';
-import { SCRUB, SCRUB_ROOM, SCRUB_VARIANTS, drawScrub, scrubAt } from './flora';
-import { pad, type Lend, type Pad } from './picture';
 
-export interface Way { path: readonly number[]; wear: number; track: boolean }
-/** One square, and all there is on it and close about it. */
-export interface Patch {
-  x0: number; y0: number; w: number; res: number; season: Season; seed: number;
-  ways: { r: Way; l: Line }[];
-  /** From each building's door to its flag, each where it is on the picture. */
-  doors: { from: [number, number]; to: [number, number] }[];
-  yards: { x: number; y: number; w: number; d: number }[];
-  /** Nodes with nothing on them, where scrub may grow, and nodes that are ploughed. */
-  wild: number[];
-  tilled: number[];
-}
-/** Points along a side of a square. */
-export const SIDE = 512;
-export const touches = (b: readonly number[], x: number, y: number, w: number, m: number): boolean => b[2] > x - m && b[0] < x + w + m && b[3] > y - m && b[1] < y + w + m;
 
 /** Mud, trodden earth and dry crown, for each season. */
 const EARTH = [

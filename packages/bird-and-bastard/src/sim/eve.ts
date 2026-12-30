@@ -4,7 +4,7 @@
  */
 
 import { IN, OUT, openingSilver } from './manor';
-import { mapFor } from './maps';
+import { mapOf } from './maps';
 import { seedFromString } from './rng';
 import { migrateState } from './state';
 import type { Difficulty, GameState } from './types';
@@ -14,7 +14,7 @@ export const loadEve = (): Promise<unknown> => import('../data/eve.json').then(m
 const MORE: Record<Difficulty, { silver: number; arms: number }> = { gentle: { silver: 7200, arms: 12 }, fair: { silver: 4800, arms: 6 }, hard: { silver: 2400, arms: 0 } };
 
 /** Households it asks for at Michaelmas 1485, by difficulty: more than the house comes to if it is left to itself, and no more than a year and a half of building will bring. */
-const ASKS: Record<Difficulty, number> = { gentle: 158, fair: 159, hard: 160 };
+const ASKS: Record<Difficulty, number> = { gentle: 158, fair: 158, hard: 159 };
 /** The kept house as a game of its own. `raw` is what loadEve gives. */
 export function fromEve(raw: unknown, o: { id: string; name: string; difficulty: Difficulty; open: boolean; seed: string; createdAt: number }): GameState {
   const s = migrateState(structuredClone(raw));
@@ -27,7 +27,7 @@ export function fromEve(raw: unknown, o: { id: string; name: string; difficulty:
     const sum = IN.reduce((n, k) => n + d.purse[k], 0) - OUT.reduce((n, k) => n + d.purse[k], 0);
     const by = silver - openingSilver({ setup }) - sum;
     const e: GameState = {
-      ...d, seed, setup, silver, rng: seedFromString(`${seed}/eve/${seat}`), mapSum: mapFor(seed, setup.size).sum,
+      ...d, seed, setup, silver, rng: seedFromString(`${seed}/eve/${seat}`), mapSum: mapOf({ seed, setup }).sum,
       purse: { ...d.purse, received: d.purse.received + by }, since: { ...d.since, silver: d.since.silver + silver - d.silver, purse: { ...d.since.purse, received: d.since.purse.received + by } },
     };
     if (!seat && more.arms) {

@@ -26,9 +26,9 @@ export class Plates {
   /** Those of the view as it was last made ready, each where it goes on the canvas, and whether anything on it is new since it was last laid. */
   readonly now: { t: Tile; x: number; y: number }[] = [];
   /** Lay them, or only those that `want` says. */
-  lay(g: CanvasRenderingContext2D, want?: (x: number, y: number, w: number, h: number) => boolean): void {
+  lay(g: CanvasRenderingContext2D, want?: (x: number, y: number, w: number, h: number) => boolean, /** Where the corner of the view is on the canvas, if it is not that of the canvas itself. */ dx = 0, dy = 0): void {
     g.setTransform(1, 0, 0, 1, 0, 0);
-    for (const { t, x, y } of this.now) { t.fresh = false; if (!want || want(x, y, SIDE, SIDE)) g.drawImage(t.c, x, y); }
+    for (const { t, x, y } of this.now) { t.fresh = false; if (!want || want(x, y, SIDE, SIDE)) g.drawImage(t.c, x + dx, y + dy); }
   }
   /** Have every tile of the view painted, and lay none. */
   ready({ width, height }: { width: number; height: number }, scale: number, X: number, Y: number, sign: (x0: number, y0: number, x1: number, y1: number) => string, paint: (h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) => void): void {
@@ -44,7 +44,7 @@ export class Plates {
       let t = this.tiles.get(key);
       if (!t) {
         t = this.spare.pop();
-        if (!t) { const c = document.createElement('canvas'); c.width = c.height = SIDE; t = { c, g: c.getContext('2d', { alpha: !this.solid })!, sign: '', used: 0, fresh: true }; }
+        if (!t) { const c = document.createElement('canvas'); c.width = c.height = SIDE; const g = c.getContext('2d', { alpha: !this.solid }); if (!g) { c.width = c.height = 0; throw new Error('no room for a tile'); } t = { c, g, sign: '', used: 0, fresh: true }; }
         t.sign = '-';
         this.tiles.set(key, t);
       }

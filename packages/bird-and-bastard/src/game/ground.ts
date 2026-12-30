@@ -3,10 +3,10 @@
  * light on them. Shared by the screen (where does a house stand?) and by the painting worker, so what is
  * drawn and what stands on it always agree. Rendering only: the rules never read this.
  */
+import { stream } from './kit';
 import { around } from '../sim/lattice';
 import { mapFor, type DaleMap } from '../sim/maps';
 import type { MapSize } from '../sim/types';
-import { stream } from './kit';
 
 export const TX = 64;
 export const TY = 55;
@@ -286,8 +286,8 @@ function soundings(m: DaleMap): number[] {
 
 let last: { key: string; g: Ground } | null = null;
 /** The ground of one dale, built once for the page: the great view and the small map both read it. */
-export function groundFor(seed: string, size: MapSize): Ground {
-  const key = `${seed}/${size}`;
-  if (last?.key !== key) last = { key, g: new Ground(mapFor(seed, size)) };
+export function groundFor(seed: string, size: MapSize, maker: string | undefined): Ground {
+  const key = `${maker}/${seed}/${size}`;
+  if (last?.key !== key) last = { key, g: new Ground(mapFor(seed, size, maker)) };
   return last.g;
 }

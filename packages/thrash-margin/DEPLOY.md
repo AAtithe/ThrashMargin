@@ -50,7 +50,7 @@
    | `JWT_SECRET`     | Run `openssl rand -base64 32` to generate  |
    | `CORS_ORIGIN`    | Leave unset. The pages and API share one origin, so no other site is allowed to call the API. Set it only to let a local dev server on another port call a deployed API. |
 
-   Optional, for the Admin page's **Email friends** tab (`api/_lib/outreach.ts`). Without them the tab still keeps the friends list and drafts emails, and says sending is not set up:
+   Optional, for the Admin page's **Email friends and family** tab (`api/_lib/outreach.ts`). Without them the tab still keeps the friends list and drafts emails, and says sending is not set up:
 
    | Key                 | Value |
    |---------------------|-------|
@@ -122,13 +122,49 @@ the build refuses a `RELAY_URL` the policy does not allow, so a mistake here sto
 breaking the games. A relay redeploy ends every game in play (rooms live in memory): the House's games
 start again from their last save point, a Fireline battle does not.
 
+---
+
+## 6. When a game is released (Rise of The Bird and The Bastard, December 2026)
+
+Deploying the release is not quite the whole of it. The game is on at once for every account whose games were
+never changed by an admin. It is **not** turned on for these, because no release overrules what an admin chose:
+
+- an account you have ever turned any game on or off for, one at a time or with an "everyone" button. The portal
+  wrote that account's list of games out at that moment, and a list names only the games it names. Your own
+  account is one if you turned The Founder's Ledger or the wedding planner on for it, and so is anybody you share
+  the planner with. If you had already turned this game on for it while it was being built, it still has it;
+- every account, if you ever pressed "On for everyone" on The Founder's Ledger or the wedding planner, or "Off for
+  everyone" on any other game;
+- new accounts, if you ever changed a "New accounts" switch.
+
+What to press. Sign in, **Admin** in the bar, the **Users and game access** tab, and under **Game access** find the
+card **Rise of The Bird and The Bastard**.
+
+1. Read "N of M accounts have access" on the card. If N is M, every account has it: go to step 3.
+2. Press **On for everyone** and confirm. It changes this game only, and only for the accounts without it. If there
+   is an account you keep to a few games on purpose, use the switches instead: in **Users**, below, the column
+   **Bird & Bastard**, one switch a person.
+3. Look at the **New accounts** switch on the same card. If it is off, press it. (If you have never changed a New
+   accounts switch on any card it is on already, and it is best left alone: changing one fixes the list, and a game
+   released later is then off for new accounts until you switch it on.)
+
+Do this before anybody is emailed about the game. The **Monthly letter** (Admin, **Email friends and family**), if it is on,
+will send the new introduction, "5. The Bird and The Bastard", on its next day to every friend who has had the four
+before it, except anybody emailed in the 20 days before, who gets it the month after. A friend with no account can make one from the link; if step 3 was missed they would then be told the
+game is not turned on for them.
+
+A player who was signed in through the release sees the game the next time the welcome page, their profile or the
+game's own page is opened.
+
+---
+
 ## Environment variable summary
 
 ```
 DATABASE_URL=postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres
 JWT_SECRET=<32+ char random string>
 CORS_ORIGIN=https://your-domain.vercel.app
-# Optional: Admin page, Email friends
+# Optional: Admin page, Email friends and family
 RESEND_API_KEY=re_...
 OUTREACH_FROM=Tom Stanley <tom@yourdomain.co.uk>
 OUTREACH_REPLY_TO=

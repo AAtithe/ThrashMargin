@@ -11,41 +11,11 @@
  * It is off until somebody turns it on, as dalegarth-design.md §15 has it and as The Tea Race does.
  * Nothing here is read by the rules, so chance is Math.random.
  */
+import { onSoundChoice, player, pressedAlready, primed, soundChoice } from './soundchoice';
 import { VOICES, Voice, makeNoises, type Noises, type SoundKind } from './voices';
 
 export type { SoundKind } from './voices';
-
-// -------------------------------------------------------------------------------------------------------- the choice
-
-const KEY = 'bird_sound';
-export interface SoundChoice { on: boolean; volume: number }
-/** Off, and quiet when it is not. */
-const FIRST: SoundChoice = { on: false, volume: 0.6 };
-
-let choice: SoundChoice | null = null;
-const hearers = new Set<(pressed: boolean) => void>();
-export function soundChoice(): SoundChoice {
-  if (choice) return choice;
-  choice = FIRST;
-  try {
-    const p = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<SoundChoice> | null;
-    if (p) choice = { on: p.on === true, volume: typeof p.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : FIRST.volume };
-  } catch { /* closed storage, or not ours: as it is at first */ }
-  return choice;
-}
-export function chooseSound(p: Partial<SoundChoice>): void {
-  choice = { ...soundChoice(), ...p };
-  try { localStorage.setItem(KEY, JSON.stringify(choice)); } catch { /* it lasts as long as the page */ }
-  hearers.forEach(f => f(true));
-}
-/** `pressed` is false when it was changed elsewhere, and nobody has touched this page. */
-export function onSoundChoice(f: (pressed: boolean) => void): () => void {
-  // Changed in another window of the same browser.
-  const other = (e: StorageEvent) => { if (e.key === KEY) { choice = null; f(false); } };
-  hearers.add(f);
-  window.addEventListener('storage', other);
-  return () => { hearers.delete(f); window.removeEventListener('storage', other); };
-}
+export { chooseSound, onSoundChoice, soundChoice, type SoundChoice } from './soundchoice';
 
 // ---------------------------------------------------------------------------------------------------------- the desk
 
@@ -213,10 +183,14 @@ export interface Heard {
 
 /** So much is laid out ahead, in seconds: more than the wait between two looks, and more again on a machine that is late to them. */
 const AHEAD = 0.36;
+/** What goes on and on is less and less listened to: a beat heard for so many seconds together has sunk to so much of itself, and comes back when it has been away. */
+const USED = 45;
+const SUNK = 0.55;
 
 export class Ear {
   /** How far each piece of work has been laid out, in the picture's seconds. */
   private readonly laid = new Map<number, number>();
+  private readonly since = new Map<number, number>();
   private wasAt = -1;
   constructor(private readonly mix: Mix) {}
 
@@ -232,16 +206,18 @@ export class Ear {
       live.add(s.key);
       const from = Math.max(picture + 0.004, this.laid.get(s.key) ?? 0);
       const to = picture + ahead;
+      if (!this.since.has(s.key)) this.since.set(s.key, at);
+      const sunk = 1 - (1 - SUNK) * Math.min(1, (at - this.since.get(s.key)!) / USED);
       for (const [mark, kind, k] of s.marks) {
         for (let n = Math.ceil((from + s.off) / s.round - mark); ; n++) {
           const t = (n + mark) * s.round - s.off;
           if (t >= to) break;
-          if (t >= from) this.mix.play(kind, s.loud * k * (0.8 + Math.random() * 0.35), s.x, at + (t - picture));
+          if (t >= from) this.mix.play(kind, s.loud * k * sunk * (0.8 + Math.random() * 0.35), s.x, at + (t - picture));
         }
       }
       this.laid.set(s.key, to);
     }
-    if (this.laid.size > live.size) for (const k of this.laid.keys()) if (!live.has(k)) this.laid.delete(k);
+    if (this.laid.size > live.size) for (const k of this.laid.keys()) if (!live.has(k)) { this.laid.delete(k); this.since.delete(k); }
     for (const n of h.now) if (Math.random() < dt / n.every) this.mix.play(n.kind, n.loud * (0.7 + Math.random() * 0.4), n.x + (Math.random() - 0.5) * 0.2, at + 0.01 + Math.random() * 0.2);
   }
 }
@@ -274,6 +250,8 @@ export class Sounds {
   private readonly undo: (() => void)[] = [];
 
   constructor() {
+    player(1);
+    this.undo.push(() => player(-1));
     // Browsers let nothing sound until the page has been pressed, and nothing is made here until then either.
     const press = () => { if (soundChoice().on) safely(() => this.wake(), undefined); };
     for (const e of ['pointerdown', 'pointerup', 'keydown'] as const) { window.addEventListener(e, press, true); this.undo.push(() => window.removeEventListener(e, press, true)); }
@@ -281,14 +259,15 @@ export class Sounds {
     document.addEventListener('visibilitychange', seen);
     this.undo.push(() => document.removeEventListener('visibilitychange', seen));
     this.undo.push(onSoundChoice(pressed => safely(() => this.turned(pressed), undefined)));
+    // It was switched on, by a press, before this script was here: that press is kept.
+    if (pressedAlready() && soundChoice().on) safely(() => { this.wake(); this.tell('order'); }, undefined);
   }
 
   /** Only ever from inside a press. */
   private wake(): void {
     if (!this.c) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC || this.failed > 1) return;
-      try { this.c = new AC(); this.mix = new Mix(this.c); } catch { this.failed++; this.c?.close().catch(() => {}); this.c = null; this.mix = null; return; }
+      if (this.failed > 1) return;
+      try { this.c = primed(); if (!this.c) return; this.mix = new Mix(this.c); } catch { this.failed++; this.c?.close().catch(() => {}); this.c = null; this.mix = null; return; }
       this.ear = new Ear(this.mix);
       this.mix.master.gain.value = loudness(soundChoice().volume);
       this.mix.hush(this.still);
@@ -353,9 +332,12 @@ export class Sounds {
 
   close(): void {
     this.undo.forEach(f => f());
-    safely(() => this.mix?.stop(), undefined);
-    if (this.c && this.c.state !== 'closed') this.c.close().catch(() => {});
+    // Let down over a twentieth of a second, for a sound cut off short is a click; and then nothing of it is left.
+    const { c, mix } = this;
     this.c = null; this.mix = null; this.ear = null;
+    if (!c || !mix) return;
+    safely(() => mix.master.gain.setTargetAtTime(0, c.currentTime, 0.02), undefined);
+    window.setTimeout(() => { safely(() => mix.stop(), undefined); if (c.state !== 'closed') c.close().catch(() => {}); }, 140);
   }
 }
 /** The slider is by ear, which hears by ratios: half way is about a quarter of the strength. */

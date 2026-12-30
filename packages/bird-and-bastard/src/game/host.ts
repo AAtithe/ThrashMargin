@@ -6,17 +6,18 @@
  * next place and does not jump there, and who has fallen, so that he lies where he fell. With motion off, everybody is
  * simply where he should be.
  */
-import { MUSTER, NEVER_BURNT, count, isTower, roomIn } from '../sim/warrules';
+import { drawPole, drawRam, TENT_ROOM } from './camp';
+import { fires, type Tread } from './hosted';
+import { K, type P2, type Season } from './kit';
+import { MUSTER, count, isTower, roomIn } from '../sim/warrules';
 import { network, walkByRoad } from '../sim/route';
 import { GOODS, RULES } from '../sim/rules';
 import type { Arm, Band, Building, Fight, GameState, Good, Men, Siege } from '../sim/types';
-import { LANES, lanesOf } from './buildings';
+import { LANES, lanesOf } from './buildings/sorts';
 import { banner, drawLivePart } from './buildings/live';
 import { LOOSED, POLE, ramAt, shaftOf, shot } from './arms';
-import { TENT_ROOM, drawPole, drawRam } from './camp';
 import { wind } from './fx';
 import { TOP, type Ground } from './ground';
-import { K, type P2, type Season } from './kit';
 import { STRIDE, hash, offOf, type Animal, type Beast, type Person, type Pony } from './people';
 import { layShade, lay, type Kept, type Sprites } from './sprites';
 import { DECK, WET, along, stepsAt, type Line, type Ways } from './ways';
@@ -28,8 +29,6 @@ const frac = (v: number) => v - Math.floor(v);
 const HUE = (side: number) => (side < 0 ? 4 : side);
 const RIDE = 19;
 
-/** The way a man goes, carried on from frame to frame (scene.ts keeps the same for everybody else). */
-export interface Tread { walk: number; pace: number; v: number; stretch: number; rush: number }
 interface Man extends Tread {
   id: number; arm: Arm;
   /** Where he is on the flat of the ground, and how far a bridge lifts him. */
@@ -890,13 +889,10 @@ export class Hosts {
     }
   }
 }
-/** Whether this door is one they fire: the first two, of a band that came to burn, and never stone (warfare.ts, work). */
-export const fires = (b: Pick<Band, 'aim' | 'been'>, at: Building | undefined): boolean => b.aim === 'burn' && (b.been?.length ?? 0) < 2 && !!at && !NEVER_BURNT.includes(at.kind);
 const ORDER: Record<Arm, number> = { horse: 0, bill: 1, bow: 2 };
 /** Ticks the dead lie on the field, and a building goes on burning once it is down. */
 const LIES = 420;
 const BURNS = 260;
-export const SMOULDERS = 700;
 /** One pace that way. */
 const unit = (dx: number, dy: number, off = 0): { dx: number; dy: number } => { const m = Math.hypot(dx, dy) || 1; const a = Math.atan2(dy / m, dx / m) + off; return { dx: Math.cos(a), dy: Math.sin(a) }; };
 function turn(m: { a: number }, to: number, k: number): void { let q = to - m.a; q -= Math.round(q / (Math.PI * 2)) * Math.PI * 2; m.a += q * Math.min(1, k); }

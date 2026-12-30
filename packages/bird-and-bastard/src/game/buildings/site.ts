@@ -1,5 +1,6 @@
 /** Buildings on their way up: the plot staked, footings, frame, walls, rafters, roof. And the poles round an old one being raised. */
-import { K, OAK, ROOF, Stage, WALL, lit, mix, sun, up, within, type HouseShape, type P2, type P3, type Quad } from '../kit';
+import { K, lit, mix, OAK, ROOF, sun, up, WALL, within, type HouseShape, type P2, type P3, type Quad } from '../kit';
+import { Stage } from '../stage';
 import { LOG } from './pen';
 
 const part = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)));

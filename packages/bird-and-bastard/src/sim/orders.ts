@@ -11,7 +11,7 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
-import { isFieldOrder, fieldOrder, fieldRefusal, onField } from './bosworth';
+import { isFieldOrder, fieldOrder, fieldRefusal, mustering, onField } from './bosworth';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
@@ -19,7 +19,7 @@ import { isWarOrder, warOrder, warRefusal } from './war';
 import { keepBook, ordered } from './review';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
-import { BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
+import { an, BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
 import type { Building, Flag, GameAction, GameState, Kind, Road } from './types';
 
 export const MAX_ADVANCE = 2400;
@@ -35,7 +35,7 @@ export function closed(s: GameState, k: Kind): string | null {
   if (soon) return soon;
   if (tier === undefined) return null;
   if (!s.setup.growth) return 'That is not known in this dale yet.';
-  return s.tier < tier ? `That comes when the dale is a ${tierName(tier).toLowerCase()}.` : null;
+  return s.tier < tier ? `That comes when the dale is ${an(tierName(tier).toLowerCase())}.` : null;
 }
 
 export function refusal(s: GameState, a: GameAction): string | null {
@@ -49,7 +49,9 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
   if (s.saga?.ask) return 'An answer is waited for.';
   if (isFieldOrder(a)) return fieldRefusal(s, a);
-  if (waits(s)) return 'You are away with your men.';
+  // Until somebody is chosen nobody has gone: the gates can be shut, and the standing order changed.
+  const called = mustering(s);
+  if (waits(s) && !(called && (a.type === 'SHUT' || a.type === 'POSTURE'))) return called ? 'Lathom is waiting for your answer: who is to go?' : 'You are away with your men.';
   if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   const soon = tooSoon(s, a);
@@ -63,7 +65,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (WAR_BUILDINGS.includes(a.kind) && kindSoon(s, a.kind, true)) return kindSoon(s, a.kind, true);
       if (!BUILDABLE.includes(a.kind) && !(s.setup.conflict && WAR_BUILDINGS.includes(a.kind))) return 'That cannot be built.';
       if (closed(s, a.kind)) return closed(s, a.kind);
-      if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. A ${RULES[a.kind].name.toLowerCase()} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : a.kind === 'market' ? 'the king’s charter' : 'its gear'}.`;
+      if (toolsFor(s, a.kind) > s.silver) return `The strongbox holds ${money(s.silver)}. ${an(RULES[a.kind].name.toLowerCase()).replace(/^a/, 'A')} needs ${money(toolsFor(s, a.kind))} for ${a.kind === 'mill' ? 'its stones' : a.kind === 'market' ? 'the king’s charter' : 'its gear'}.`;
       return node(a.node) ? siteProblem(m, occupied(s), s, a.kind, a.node) : 'Off the edge of the dale.';
     case 'RAISE': {
       const b = s.buildings.find(x => x.id === a.id);
@@ -72,7 +74,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (b.kind === 'bridge' || b.kind === 'sheepfold' || b.kind === 'market' || b.kind === 'butts') return 'It is as good as it need be.';
       if (b.pile) return 'It is being raised already.';
       if (b.level >= MAX_LEVEL) return 'It is as fine as such a building can be.';
-      return b.level >= levelCap(s.tier) ? `A ${tierName(s.tier).toLowerCase()} can raise it no higher. The next tier will.` : null;
+      return b.level >= levelCap(s.tier) ? `${an(tierName(s.tier).toLowerCase()).replace(/^a/, 'A')} can raise it no higher. The next tier will.` : null;
     }
     case 'CROP': {
       const b = s.buildings.find(x => x.id === a.id);
@@ -124,7 +126,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
       if (!r) return 'There is no such path.';
       if (!s.setup.growth) return 'There are only plain paths in this dale.';
       if (r.track) return 'It is a stoned track already.';
-      if (s.tier < TRACK_TIER) return `Tracks can be laid once the dale is a ${tierName(TRACK_TIER).toLowerCase()}.`;
+      if (s.tier < TRACK_TIER) return `Tracks can be laid once the dale is ${an(tierName(TRACK_TIER).toLowerCase())}.`;
       return inStore(s, 'stone') < trackCost(r) ? `It takes ${trackCost(r)} ${trackCost(r) === 1 ? 'load' : 'loads'} of stone, and the stores hold ${inStore(s, 'stone')}.` : null;
     }
     case 'REMOVE_ROAD':

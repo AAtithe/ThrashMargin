@@ -151,12 +151,16 @@ export function hours(f: Field): void {
   // Otherwise he waits until the king is well past the marsh, or has been a while at blows with somebody who stopped him, or is long about it.
   if (mark(f, 'charge') && !mark(f, 'atWilliam')) {
     const lead = f.companies.find(c => c.id === king.company)!;
-    if (f.parties[0].side === 1 || mark(f, 'leg') > 1 || (lead.state === 'fight' && t - lead.since > 150) || t > mark(f, 'charge') + 900) f.marks.atWilliam = t + mark(f, 'slow');
+    if (f.parties[0].side === 1 || mark(f, 'leg') > 1 || (lead.state === 'fight' && t - lead.since > 150) || t > mark(f, 'charge') + 900) {
+      // How long he is about it is how long Henry has to live through. With the crown in play that goes by the difficulty, for whichever of them you are.
+      const by = open ? (mark(f, 'hard') - 1) * (f.parties[0].side === 1 ? -50 : 50) : 0;
+      f.marks.atWilliam = t + Math.max(1, mark(f, 'slow') + by);
+    }
   }
   if (mark(f, 'charge') && mark(f, 'atWilliam') && !mark(f, 'joined') && !mark(f, 'gone') && !mark(f, 'stays') && sirWilliam(f) && t >= mark(f, 'atWilliam') && t >= mark(f, 'until')) {
     // With the crown in play he may think better of it. What you are to him, and whose, tells.
     const mine = f.parties[0].side;
-    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'hard') - 1) * (mine === 1 ? -10 : 10);
+    const odds = !open ? 100 : 54 + (mine === 0 ? 24 + Math.floor(mark(f, 'trust') / 8) : mine === 1 ? -18 - Math.floor(mark(f, 'trust') / 8) : 0) - (mark(f, 'hard') - 1) * (mine === 1 ? -12 : 12);
     if (dice(f, 100) < odds) comes(f, 0); else { strikes(f, 'stays'); say(f, 'Sir William has not stirred.', 'plain'); }
   }
   // As it was: his horse stuck fast, and he would not leave.

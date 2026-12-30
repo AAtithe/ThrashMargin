@@ -1,25 +1,26 @@
 /** The ways a band goes: over open ground, by ford or bridge, never by deep water; and how far a watch sees. */
 import { around, distance, step, within as near } from './lattice';
-import { mapFor, passable, type DaleMap } from './maps';
+import { groundKey } from './makers';
+import { mapOf, passable, type DaleMap } from './maps';
 import { groundOf, manorsOf } from './land';
 import { CLIMB, FORD, PACE, SIGHT, SIGHT_HEIGHT_MOST, SIGHT_LEVEL, SKYLINE, SOFT, isTower, type Pace } from './warrules';
 import type { Building, GameState } from './types';
 
 /** The door of a building: what a band makes for. */
-export const doorAt = (s: Pick<GameState, 'seed' | 'setup'>, b: Pick<Building, 'node'>): number => step(mapFor(s.seed, s.setup.size), b.node, 1);
+export const doorAt = (s: Pick<GameState, 'seed' | 'setup'>, b: Pick<Building, 'node'>): number => step(mapOf(s), b.node, 1);
 
 /** The ground of the whole valley as it is walked today, with everybody's bridges and round everybody's walls. */
 interface Field { m: DaleMap; walk: Uint8Array; key: string }
 const fields = new Map<string, Field>();
 export function fieldOf(s: GameState): Field {
   const all = s.realm ? [s, ...s.realm.houses.map(h => h.dale)] : [s];
-  let key = `${s.seed}/${s.setup.size}/`;
+  let key = `${groundKey(s)}/`;
   let sum = 7;
   for (const d of all) for (const b of d.buildings) { sum = (Math.imul(sum, 31) + b.node) | 0; if (b.kind === 'bridge' && b.up) key += `${b.node},`; }
   key += sum;
   let f = fields.get(key);
   if (!f) {
-    const m = mapFor(s.seed, s.setup.size);
+    const m = mapOf(s);
     // 0 cannot be walked, 1 can, 2 is soft, 3 is a ford, 4 has a wall on it.
     const walk = new Uint8Array(m.w * m.h);
     for (let n = 0; n < walk.length; n++) walk[n] = !passable(m, n) ? 0 : m.ground[n] === 'w' ? 3 : m.ground[n] === 's' || m.ground[n] === 'd' || m.beck[n] ? 2 : 1;
@@ -114,20 +115,20 @@ export function sees(s: GameState, node: number): boolean {
 }
 /** Whether a beacon or a tower sees a node. */
 const watched = (s: GameState, node: number): boolean => {
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   return s.buildings.some(b => (lit(s, b) && distance(m, b.node, node) <= beaconSees(m, b)) || (isTower(b) && distance(m, b.node, node) <= 10 + b.level * 2));
 };
 /** Whether a beacon sees men up on the fell top. They stand against the sky, so it is farther than it sees in the valley, and nobody else sees them at all, whoever's land it is. */
 export const skyline = (s: GameState, node: number): boolean => {
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   return !!s.guard && s.buildings.some(b => lit(s, b) && distance(m, b.node, node) <= beaconSees(m, b) + SKYLINE);
 };
 const seen = new Map<string, readonly boolean[]>();
 export function sightOf(s: GameState): readonly boolean[] | null {
   if (!s.guard || !s.holds) return null;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const eyes = s.buildings.filter(b => lit(s, b) || isTower(b)).map((b): [number, number] => [b.node, b.kind === 'watch' ? beaconSees(m, b) : 10 + b.level * 2]);
-  const key = `${s.seed}/${s.setup.size}/${s.holds.join()}/${eyes.join('/')}`;
+  const key = `${groundKey(s)}/${s.holds.join()}/${eyes.join('/')}`;
   let l = seen.get(key);
   if (!l) {
     const out = groundOf(s, s.holds).slice();
@@ -139,4 +140,4 @@ export function sightOf(s: GameState): readonly boolean[] | null {
   return l;
 }
 /** The best a beacon would see from a node, for choosing where to build one. */
-export const wouldSee = (s: GameState, node: number): number => beaconSees(mapFor(s.seed, s.setup.size), { node, level: 1 });
+export const wouldSee = (s: GameState, node: number): number => beaconSees(mapOf(s), { node, level: 1 });

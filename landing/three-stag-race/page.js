@@ -41,7 +41,7 @@
       var payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
       if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return false;
       var last = Number(localStorage.getItem('tm_last_active'));
-      return !!last && Date.now() - last <= 60 * 60 * 1000;
+      return payload.rem === 1 || !!last && Date.now() - last <= 60 * 60 * 1000;
     } catch (e) {
       return false;
     }
@@ -66,6 +66,7 @@
     house_niccolo: { name: 'The House of Niccolò', img: 'house-of-niccolo', path: '/house/' },
     fireline: { name: 'Fireline', img: 'fireline', path: '/fireline/' },
     mahjong: { name: 'Mahjong', img: 'mahjong', path: '/mahjong/' },
+    bird_bastard: { name: 'Rise of The Bird and The Bastard', img: 'bird-and-bastard', path: '/bird-and-bastard/' },
   };
   // taste -> time -> [game, why, also]
   var ADVICE = {
@@ -77,12 +78,12 @@
     build: {
       quick: ['thrash_margin', 'Build settlements, raise an army and take the map. It saves after every move, so a few turns at a time works perfectly well.', 'Want it in real time instead? Try Fireline.'],
       evening: ['thrash_margin', 'Settlers-style building meets Risk-style conquest. Every soldier costs gold to raise and food to keep, so you win the war by winning the economy first.', 'Want a bigger empire? The House of Niccolò runs from Bruges to Timbuktu.'],
-      long: ['house_niccolo', 'Ships, mule trains, workshops, banks and a company of soldiers, from Bruges to Timbuktu over eight chapters. The one to get lost in.', 'Want something shorter first? Thrash Margin is a full war in an evening.'],
+      long: ['bird_bastard', 'Six households in the Lake District in 1345, and every log and sack carried along a path you laid. Eight chapters take you to Bosworth, and after that there are dales with no end to them. The one to get lost in.', 'Rather build an empire than a village? The House of Niccolò runs from Bruges to Timbuktu.'],
     },
     history: {
       quick: ['niccolo', 'Buy and sell, lend and borrow across fifteenth-century Europe, a week at a time. Stop whenever you like; the bank will wait for you.', 'When you are ready for more, The House of Niccolò carries the story on.'],
       evening: ['niccolo', 'Trade, credit and intelligence in 1460s Bruges. Pay for news before your rivals hear it, and watch out for the loan that looks generous.', 'The House of Niccolò is the same world, bigger and in real time.'],
-      long: ['house_niccolo', 'The big one in the Niccolò series: twenty-four years of a merchant house, from Bruges to Timbuktu, across eight chapters.', 'Start with Banco di Niccolò if you would like a gentler way in.'],
+      long: ['house_niccolo', 'The big one in the Niccolò series: twenty-four years of a merchant house, from Bruges to Timbuktu, across eight chapters.', 'Start with Banco di Niccolò if you would like a gentler way in, or try Rise of The Bird and The Bastard for history with more mud on it.'],
     },
     battle: {
       quick: ['fireline', 'Real-time strategy in the old style. A skirmish on a small map is a short, sharp fight with a guided tour to get you going.', 'Prefer to think between moves? Thrash Margin is turn by turn.'],
@@ -125,7 +126,7 @@
       go.href = game.path;
       go.textContent = 'Play ' + game.name;
     } else {
-      // Signing up from a pick lands the new player in that game, not on the list of seven.
+      // Signing up from a pick lands the new player in that game, not on the list of all of them.
       go.href = '/thrash-margin/login?mode=register&next=' + encodeURIComponent(game.path);
       go.textContent = 'Create a free account and play';
     }

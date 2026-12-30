@@ -13,16 +13,18 @@ import { ableTo, abreast, near, nearestFoe } from './fieldorders';
 import { FieldArmIcon, armMen, doing, foeOf, mineOf, spoken, standing } from './fieldwords';
 import { FieldChart, FieldRadar } from './FieldChart';
 import { SIDE_INK } from './fieldplain';
-import { many, said as listed, upper } from './warwords';
+import { many, said as listed } from './menpicker';
+import { upper } from './warwords';
 import { Button, LiveRegion } from '../lib/Kit';
 import { usePace } from '../lib/motion';
-import { captainWill, clockOf, heartOf, heeds, holding, inReach, outcome, watchWill, whyNot } from '../sim/battle';
+import { briefOf, captainWill, clockOf, heartOf, heeds, holding, inReach, outcome, watchWill, whyNot } from '../sim/battle';
 import { lostMost } from '../sim/bosworth';
 import { FIELDS } from '../sim/fields';
 import { dead } from '../sim/host';
 import { manorsOf } from '../sim/land';
 import { processAction, refusal } from '../sim/orders';
 import { TICKS_PER_SECOND } from '../sim/rules';
+import { SaveTrouble } from './SaveTrouble';
 import type { Company, CompanyOrder, Field, FieldSide, GameAction, GameState } from '../sim/types';
 
 const FAST = 3;
@@ -210,7 +212,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
     const small = window.matchMedia(NARROW).matches;
     const side = window.matchMedia('(max-height: 480px) and (orientation: landscape)').matches;
     const card = '.bb-field-lesson, .bb-field-offer';
-    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side || !small ? (size(card, 'offsetWidth') ? size(card, 'offsetWidth') + 14 : 0) : 0, right: small ? 0 : 62 };
+    return { top: small && !side ? size(card, 'offsetHeight') + 4 : 4, foot: size('.bb-field-foot', 'offsetHeight') + 4, left: side ? Math.max(size(card, 'offsetWidth'), size('.bb-field-side', 'offsetWidth')) + 14 : !small && size(card, 'offsetWidth') ? size(card, 'offsetWidth') + 14 : 0, right: side ? size('.bb-field-radar', 'offsetWidth') + 72 : small ? 0 : 62 };
   }, []);
   // A card that comes up over the field, before anything has moved on it, takes its room out of the view and lies over nobody.
   useEffect(() => {
@@ -318,7 +320,7 @@ export default function FieldScreen({ state, dispatch, leave, saveError, tools }
           </div>
           {narrow && more && !f.handed && <div className="bb-field-menu bb-oak" role="group" aria-label="More">{wholes}{hand}</div>}
         </div>
-        {saveError && <p role="alert" className="bb-alert bb-alert-bar bb-panel">{saveError}</p>}
+        {saveError && <SaveTrouble bar said={saveError} id={state.id} leave={leave} />}
       </div>
       <LiveRegion message={told.text} nonce={told.n} politeness="assertive" />
       <LiveRegion message={news?.text ?? ''} nonce={f.said.length} politeness="polite" />
@@ -380,7 +382,7 @@ function Brief({ state, close, again }: { state: GameState; close: () => void; a
         <h2 id="brief-title">{p.title}</h2>
         <p className="bb-leaf-when">{p.where}</p>
         <div className="bb-brief-two">
-          <div className="bb-prose">{paragraphs(p.brief)}</div>
+          <div className="bb-prose">{paragraphs(briefOf(f))}</div>
           <FieldChart f={f} />
         </div>
         <h3>Who is on it</h3>

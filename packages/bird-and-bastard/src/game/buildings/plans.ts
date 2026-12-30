@@ -2,8 +2,9 @@
  * The plan of every building: what stands where, at each of its four levels. (0, 0) is the middle of the plot, on the
  * node. Levels go from daub and thatch, to stone under thatch, to stone under slate, to limewash and slate.
  */
+import { lit, mix, SNOW, up, WALL, type HouseShape, type P2, type WallKind } from '../kit';
+import { Stage } from '../stage';
 import type { Kind } from '../../sim/types';
-import { SNOW, Stage, WALL, lit, mix, up, type HouseShape, type P2, type WallKind } from '../kit';
 import { hall } from './hall';
 import { cottage } from './homes';
 import { Pen, LOG, PLANK } from './pen';

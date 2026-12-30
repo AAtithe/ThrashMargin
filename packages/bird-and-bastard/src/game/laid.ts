@@ -8,15 +8,15 @@
  * worker (layer.ts); the shadows of what stands are put together here from the pictures of the things themselves. They are
  * solid, and laid down together with the shadows of people at one darkness, so two that meet are no darker than one.
  */
+import { FIELD_ROOM, type FieldState, type Joined } from './growing';
 import type { Season } from './kit';
+import type { Painted } from './pad';
+import { SIDE, touches, type Patch, type Way } from './patch';
 import { TOP, TX, TY, type Ground } from './ground';
 import { RANK, type Hands } from './hands';
-import { SIDE, touches, type Patch, type Way } from './layer';
-import type { Painted } from './picture';
 import type { MapSize } from '../sim/types';
 import { layShade, shut, type Kept, type Sprites } from './sprites';
 import type { Ways } from './ways';
-import { FIELD_ROOM, type FieldState, type Joined } from './flora';
 
 export interface Plough { state: FieldState; v: number; bits: number; edge: 'wall' | 'balk' }
 /** Something that stands and throws a shadow: how to lay it, and what its picture depends on. */
@@ -88,11 +88,13 @@ export class Laid {
   private count = 0;
   private res = 1;
   private closed = false;
+  /** Where shadows have been put together anew since whoever minds last looked: left, top and side. */
+  readonly recast: [number, number, number][] = [];
   /** Squares of the view with no paths on them yet, and those whose detail or shadows are still to come. */
   lacking = 0;
   rough = 0;
 
-  constructor(private readonly ground: Ground, private readonly ways: Ways, private readonly sprites: Sprites, private readonly seed: number, private readonly hands: Hands, private readonly dale: { seed: string; size: MapSize }) {
+  constructor(private readonly ground: Ground, private readonly ways: Ways, private readonly sprites: Sprites, private readonly seed: number, private readonly hands: Hands, private readonly dale: { seed: string; size: MapSize; maker?: string }) {
     const n = ground.map.w * ground.map.h;
     this.at = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
@@ -111,6 +113,8 @@ export class Laid {
   }
   private empty(q: Square): void { shut(q.c); shut(q.brush); shut(q.s); shut(q.was); }
 
+  /** Whether it has been told of anything yet. */
+  get begun(): boolean { return this.now !== null; }
   /** Take in what there is now. Cheap when nothing has changed. */
   set(l: Laying): void {
     if (this.now?.key === l.key) return;
@@ -291,7 +295,8 @@ export class Laid {
     const side = SIDE / 2;
     const c = q.s ?? document.createElement('canvas');
     if (c.width !== side) c.width = c.height = side;
-    const h = c.getContext('2d')!;
+    const h = c.getContext('2d');
+    if (!h) { c.width = c.height = 0; throw new Error('no room for a square of shadows'); }
     h.setTransform(1, 0, 0, 1, 0, 0);
     h.clearRect(0, 0, side, side);
     h.drawImage(q.brush!, 0, 0);
@@ -299,6 +304,7 @@ export class Laid {
     h.setTransform(r, 0, 0, r, -x0 * r, -y0 * r);
     list.forEach((t, i) => layShade(h, kept[i]!, t.x, t.y, t.k));
     q.s = c;
+    this.recast.push([x0, y0, w]);
     // Made with last season's pictures, or another size of them: it is done again when there are better.
     if (this.sprites.rough > was) q.again = performance.now() + 400; else q.cast = q.wantCast;
   }

@@ -2,7 +2,8 @@
  * What lies about a door: the things people were using a moment ago and will want again. Each is small, stands on its own
  * place in the drawing order and asks the Pen for its chances, so the same house always has the same yard.
  */
-import { K, SNOW, Stage, WALL, lit, mix, up, type P2, type P3 } from '../kit';
+import { K, lit, mix, SNOW, up, WALL, type P2, type P3 } from '../kit';
+import { Stage } from '../stage';
 import { LOG, type Pen } from './pen';
 
 const IRON = '#6f767a';

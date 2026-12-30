@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../lib/Kit';
 import { BuildingIcon } from './icons';
-import { done, keepTo, notNow, nothingKept, wayOn, type Advice as Said, type Kept } from '../sim/advice';
+import { done, given, keepTo, notNow, nothingKept, wayOn, type Advice as Said, type Kept } from '../sim/advice';
 import { TICKS_PER_SECOND } from '../sim/rules';
 import type { GameAction, GameState, Kind } from '../sim/types';
 import type { Picked } from '../game/scene';
@@ -21,6 +21,8 @@ export interface AdviceProps {
   begin: (k: Kind, node?: number) => void;
   /** A plot or a path is being chosen: it waits, and answers to nothing till that is done. */
   aside?: boolean;
+  /** There is a siege, which comes before all of it. */
+  second?: boolean;
 }
 
 /** What each dale's player has been told: the look it was worked out at, and the dale as it stood when the word was first given. */
@@ -34,7 +36,8 @@ export function adviceFor(s: GameState): Told {
   if (had?.look === look) return had;
   // The same dale opened again from an older save starts afresh.
   const old = had && had.since && had.since.tick > s.tick ? undefined : had;
-  const kept = keepTo(s, old?.kept ?? nothingKept());
+  // What has been done is not said a moment longer: a second mill could be built where the first was asked for, and a gift given twice, and so either would linger.
+  const kept = keepTo(s, old ? (old.since ? given(old.since, s, old.kept) : old.kept) : nothingKept());
   const now = settled(old, kept, s);
   told.set(s.id, { ...now, look });
   return told.get(s.id)!;
@@ -46,9 +49,9 @@ function settled(old: Told | undefined, kept: Kept, s: GameState): Told {
   return { look: '', kept, since: same ? old!.since : s, done: word ?? (old && s.tick - old.at < 8 * TICKS_PER_SECOND ? old.done : null), at: word ? s.tick : old?.at ?? 0 };
 }
 
-const HEAD: Record<Said['grade'], string> = { danger: 'Before anything else', held: 'Put this right first', aim: 'Nothing is badly held up. Next' };
+const HEAD: Record<Said['grade'], string> = { danger: 'Before anything else', held: 'Put this right first', aim: 'This is the time for it' };
 
-export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProps) {
+export function Advice({ state: s, act, choose, lead, begin, aside, second }: AdviceProps) {
   const [, again] = useState(0);
   const now = adviceFor(s);
   const word = now.done;
@@ -85,7 +88,7 @@ export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProp
   return (
     <section className="bb-advice" data-grade={x.grade} data-testid="advice" data-advice={x.id} aria-label="Advice" {...(aside ? { inert: '' } : {})}>
       {said}
-      <p className="bb-advice-head">{HEAD[x.grade]}</p>
+      <p className="bb-advice-head">{second ? 'Meanwhile, besides the siege' : x.calm ? 'Nothing is held up. Next' : HEAD[x.grade]}</p>
       <div className="bb-advice-what">
         {x.action.do === 'build' && <span className="bb-thumb"><BuildingIcon kind={x.action.kind} width={58} /></span>}
         <h3>{x.title}</h3>
@@ -101,5 +104,17 @@ export function Advice({ state: s, act, choose, lead, begin, aside }: AdviceProp
       </div>
       {x.more && x.action.do !== 'look' && <button type="button" className="bb-advice-show" onClick={() => choose(x.more, true)}>Show me the place</button>}
     </section>
+  );
+}
+
+/** The same in a line, over the stores of a phone, where the card is behind a button: what to do next is never out of sight. */
+export function NextLine({ state: s, open }: { state: GameState; open: () => void }) {
+  const x = adviceFor(s).kept.now;
+  if (!x || s.status !== 'active' || s.guard?.shut) return null;
+  return (
+    <button type="button" className="bb-next-line bb-panel" data-grade={x.grade} data-testid="next" onClick={open}>
+      <small>{x.grade === 'danger' ? 'First of all' : 'Next'}</small><b>{x.title}</b>
+      <svg viewBox="0 0 12 16" width="10" height="14" aria-hidden="true"><path d="M3 2l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </button>
   );
 }

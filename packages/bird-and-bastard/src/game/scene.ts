@@ -7,6 +7,9 @@
  * last seen, so that he turns and slows like a man and not like a counter; and what stood there a moment ago, so that a
  * felled tree is seen to fall and a finished house to settle.
  */
+import { drawCorn, drawFelling, drawFlag, drawSwaying, FIELD_ROOM, laid as layField, OUTCROP_ROOM, OUTCROP_VARIANTS, TREE_ROOM, treeLean, type Joined, type TreeKind } from './growing';
+import { rounded, kept, SHADE_ALPHA, stream, type P2, type Season } from './kit';
+import { HOLDER } from '../theme';
 import { around, step } from '../sim/lattice';
 import { manorsOf, WASTE, type Land } from '../sim/land';
 import { HOUSES, dales } from '../sim/realm';
@@ -16,31 +19,30 @@ import { alarms, inView, warRefusal } from '../sim/war';
 import { isTower } from '../sim/warrules';
 import { fieldOf } from '../sim/warroad';
 import { doorOf, fieldsFor, siteProblem } from '../sim/build';
-import { landOf } from '../sim/growth';
+import { landOf, quicker } from '../sim/growth';
 import { cropOf } from '../sim/farm';
 import { network, occupied, roadCanEnd, stepTicks, type Net } from '../sim/route';
 import { roadLoad } from '../sim/why';
 import { roadOpen } from '../sim/manor';
 import { isHome } from '../sim/tick';
 import { busyHands, totalHands } from '../sim/logistics';
-import { quicker } from '../sim/growth';
 import { GOES_OUT, inSeason } from '../sim/work';
 import { BRINGS, BUILD_TICKS, FLAG_CAP, GOODS, PACKMEN_AT, RECIPES, ROCK_LOADS, RULES, OFFROAD_STEP, SEASON, TREE_GROWS, seasonOf } from '../sim/rules';
 import type { Band, Building, GameState, Good, Kind, Road, Walker } from '../sim/types';
-import { ANCHORS, BUILDING_ROOM, FIRES, VARIANTS, shoreVariant, drawFire, drawLive } from './buildings';
-import { FIELD_ROOM, OUTCROP_ROOM, OUTCROP_VARIANTS, TREE_ROOM, drawCorn, drawFelling, drawFlag, drawSwaying, laid as layField, treeLean, type Joined, type TreeKind } from './flora';
-import { drawDust, drawLight, drawSplash, drawWeather, glow, rainAt, reek, smoke, wind } from './fx';
-import { Hosts, SMOULDERS, type Tread } from './host';
+import { BUILDING_ROOM, VARIANTS, shoreVariant } from './buildings/sorts';
+import { ANCHORS, FIRES, askAbout, drawFire, drawLive, learnt, unknown } from './standing';
+import { lightStep, drawDust, drawLight, drawSplash, drawWeather, glow, rainAt, reek, smoke, wind } from './fx';
+import type { Hosts } from './host';
+import { SMOULDERS, hosted, hostsHere, type Tread } from './hosted';
 import { GroundStore } from './groundStore';
 import { TOP, TX, TY, groundFor, type Ground } from './ground';
-import { SHADE_ALPHA, kept, stream, type P2, type Season } from './kit';
 import { Laid, type Laying, type Plough, type Standing } from './laid';
 import { DONE, NEEDS, extras, type SceneKind } from './life';
-import { LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
+import { another, LADEN, STRIDE, animal, castPerson, drawFlock, person, pony, stackLoads, type Act, type Animal, type Beast, type Person, type Pony } from './people';
 import { dismiss, hands } from './hands';
-import { HOLDER } from './small';
-import { lend } from './work';
 import { Plates } from './plates';
+import type { Spare, Thing } from './spare';
+import { CELL, frugal } from './spared';
 import { Sprites, bounds, facing, lay, layShade, solidAt, type Kept } from './sprites';
 import { drawCloudShade, drawWater } from './water';
 import { DECK, WET, PER, Ways, along, stepsAt, trace, type Line } from './ways';
@@ -126,9 +128,12 @@ interface Dale { d: GameState; net: Net; house: number; land: DaleMap }
 const YARDS: Partial<Record<Kind, { dog: P2; hens: P2; over: P2 }>> = { hall: { dog: [-24, 25], hens: [36, 39], over: [9, 3] }, farm: { dog: [-26, 51], hens: [22, 50], over: [15, 3] }, cottage: { dog: [-22, 37], hens: [15, 35], over: [12, 4] } };
 /** How long a scene lasts, in ticks: half a season. Each keeps its own time, so they do not all change at once. */
 const SCENE = 300;
+/** The moment at which water and cloth stand still, where they do. */
+const STOOD = 40;
 /** And how many homes there are to one of them. */
 const HOMES_TO_ONE = 3;
-interface Thing { d: number; draw: () => void }
+/** A box in pixels of the world: left, top, right and foot. */
+type Box = readonly [number, number, number, number];
 /** Strides a second at the most. He steps out further as he goes quicker, but at the highest speed of the clock nobody could move his legs so fast. */
 const CADENCE = 4;
 const PONY = 19;
@@ -165,6 +170,7 @@ export class Scene {
   /** The bare ground, and what lies on it, fitted to the screen. And whether each was all there and at rest when last looked at. */
   private readonly plates = { ground: new Plates(), laid: new Plates() };
   private rest = { ground: false, laid: false };
+  private less = false;
   private readonly laid: Laid;
   private wood: { of: string; at: Tree[] } = { of: '', at: [] };
   private sites: { key: string; at: [number, number][] } = { key: '', at: [] };
@@ -195,27 +201,34 @@ export class Scene {
   private before: { fields: { n: number; x: number; y: number; f: Plough }[]; season: Season; at: number } | null = null;
   private stood: { trees: string; built: Map<number, number>; goods: Map<number, number>; tick: number } | null = null;
   private readonly shadow = document.createElement('canvas');
+  /** The picture as it was a frame ago, for a machine that cannot keep up (spare.ts). */
+  private spare: Spare | null = null;
+  /** How much of a war, besides the men, was in the last frame. */
+  private mustered = 0;
+  private lit = '';
+  /** Then nothing that only stirs is drawn at every frame: this is the time each such thing was last drawn at. */
+  private readonly holds = new Map<number, number>();
   /** The picture's own seconds, at the last frame. */
   time = 0;
   private clock = 0;
   private readonly places = new Map<number, Gait & { there: boolean }>();
   private frame = 0;
-  private readonly hosts: Hosts;
+  /** Everybody under arms, once there is anything of the kind to draw (hosted.ts). */
+  private hosts: Hosts | null = null;
+  private host(): Hosts | null { return (this.hosts ??= (h => h && new h.Hosts(this.ground, this.ways, this.sprites, tread))(hosted())); }
   /** Which houses have trouble in sight, and which have shut themselves up. Asked once a state. */
   private trouble: { of: GameState | null; alarm: boolean[]; shut: boolean[]; bands: Band[] } = { of: null, alarm: [], shut: [], bands: [] };
   private posts: { of: string; at: number[] } = { of: '', at: [] };
 
-  constructor(seed: string, size: GameState['setup']['size']) {
-    this.ground = groundFor(seed, size);
+  constructor(seed: string, size: GameState['setup']['size'], maker: string | undefined) {
+    this.ground = groundFor(seed, size, maker);
     this.map = this.ground.map;
-    lend(seed, size, this.ground);
     this.hands.lend(seed, size, this.ground);
     this.store = new GroundStore(this.ground, seed, size, this.hands);
     this.ways = new Ways(this.ground);
-    this.hosts = new Hosts(this.ground, this.ways, this.sprites, tread);
     let n = 7;
     for (let i = 0; i < seed.length; i++) n = (n * 31 + seed.charCodeAt(i)) % 99991;
-    this.laid = new Laid(this.ground, this.ways, this.sprites, n, this.hands, { seed, size });
+    this.laid = new Laid(this.ground, this.ways, this.sprites, n, this.hands, { seed, size, maker });
     // Sheep in small flocks on the fell, and a heron here and there at the water.
     const r = stream(404);
     const m = this.map;
@@ -235,11 +248,14 @@ export class Scene {
     this.flock.push({ kind, x, y: TOP + y - this.ground.heightAt(x, y), d: y, id });
   }
 
-  close(): void { this.plates.ground.clear(); this.plates.laid.clear(); this.store.close(); this.laid.close(); this.sprites.close(); dismiss(); }
+  close(): void { this.plates.ground.clear(); this.plates.laid.clear(); this.store.close(); this.laid.close(); this.sprites.close(); this.spare?.close(); dismiss(); }
 
   /** Every picture thrown away and made again: the browser has lost what was on them. */
-  afresh(): void {
+  afresh(/** There was no room for them all: from now on less is kept, though it takes longer to draw. */ less = false): void {
+    if (less) this.less = this.sprites.less = true;
     kept.forEach(f => f());
+    this.spare?.close();
+    this.spare = null;
     this.plates.ground.clear(); this.plates.laid.clear(); this.store.clear(); this.laid.clear(); this.sprites.close();
     this.rest = { ground: false, laid: false };
     this.hands.help = true;
@@ -247,7 +263,7 @@ export class Scene {
 
   /** How the last frame stood: nothing of the ground, the paths and the buildings wanting, or nothing finer either. */
   get whole(): 'none' | 'shown' | 'full' {
-    if (this.store.lacking + this.laid.lacking + this.sprites.lacking) return 'none';
+    if (this.store.lacking + this.laid.lacking + this.sprites.lacking + unknown()) return 'none';
     return this.store.rough + this.laid.rough + this.sprites.rough ? 'shown' : 'full';
   }
 
@@ -338,7 +354,7 @@ export class Scene {
   }
   private heap(goods: readonly Good[], season: Season): Kept | null {
     const list = goods.slice(0, 12).sort();
-    return this.sprites.get(`heap/${season === 3 ? 3 : 1}/${list.join()}`, [34, 34, 14], 1, season, st => stackLoads(st.g, st.shade, list, 0, 0), { now: true });
+    return this.sprites.get(`heap/${season === 3 ? 3 : 1}/${list.join()}`, [34, 34, 14], 1, season, (body, shade) => stackLoads(body, shade, list, 0, 0));
   }
   private bridge(b: Building, season: Season): { kept: Kept | null; x: number; y: number; d: number } {
     const [a, z] = this.ways.banks(b);
@@ -506,7 +522,7 @@ export class Scene {
   }
 
   /** Where a fight at a node is drawn, on the picture. */
-  fightAt(node: number): readonly [number, number] { return this.hosts.fieldAt(node); }
+  fightAt(node: number): readonly [number, number] { return this.host()?.fieldAt(node) ?? (([x, y]) => [x, y] as const)(this.ground.at(node)); }
 
   /** The nearest node to a point on the picture, each where its path would run. */
   nodeAt(x: number, y: number): number {
@@ -542,7 +558,7 @@ export class Scene {
       }
       return best;
     };
-    const band = this.hosts.pick(x, y);
+    const band = this.hosts?.pick(x, y) ?? null;
     if (band !== null) return { type: 'band', id: band };
     if (flags(11)) return best;
     const every = dales(s).map((d, house) => ({ d, tag: house ? { house } : {} }));
@@ -773,6 +789,8 @@ export class Scene {
       /** Not on top of another scene, nor the same thing over again next door. */
       const apart = (p: Scenelet) => { for (const o of this.scenes.values()) { const m = Math.hypot(o.x - p.x, o.y - p.y); if (m < 40 || (m < 330 && o.kind === p.kind && !o.leaves)) return false; } return true; };
       for (const b of from) {
+        // Not yet told where its door is: it is asked again in a moment.
+        if (!ANCHORS(b.kind, b.level, this.variant(b)).work.length && unknown()) return;
         const [x, y] = this.ground.at(b.node);
         // Out of sight there is nothing to set.
         if (!seen(x, y, 420)) return;
@@ -829,10 +847,11 @@ export class Scene {
   }
 
   /** Everybody in the scenes in view, put among the rest. */
-  private live(t: number, season: Season, seen: (x: number, y: number, m?: number) => boolean, near: boolean, folk: { o: Person; d: number }[], beasts: Stray[], ponies: { o: Pony; d: number; fade?: number }[], add: (d: number, draw: () => void) => void, g: CanvasRenderingContext2D, h: CanvasRenderingContext2D): void {
+  private live(t: number, season: Season, seen: (x: number, y: number, m?: number) => boolean, near: boolean, folk: { o: Person; d: number }[], beasts: Stray[], ponies: { o: Pony; d: number; fade?: number }[], add: (d: number, draw: () => void, box?: Box, name?: string, a?: unknown, b?: number) => void, g: CanvasRenderingContext2D, h: CanvasRenderingContext2D, held: (id: number, every: number) => number): void {
     for (const q of this.scenes.values()) {
       if (q.come <= 0 || !seen(q.x, q.y, 70)) continue;
-      const own = t + hash(q.id, 9) * 31;
+      const now = q.come >= 1 ? held(q.id + 7e8, 2) : t;
+      const own = now + hash(q.id, 9) * 31;
       const there = q.come >= 1;
       const set = ease((q.come - 0.55) / 0.35);
       let n = 0;
@@ -868,16 +887,16 @@ export class Scene {
         else if (e.pony && !near) {
           // From further off a pony standing is a pony standing: one picture does for as long as it is there.
           const { x, y, ...as } = e.pony;
-          const p = set > 0 && this.sprites.get(`pack/${as.id}/${season}`, [34, 32, 16], 1, season, st => pony(st.g, st.shade, { ...as, x: 0, y: 0, walk: 0, t: 2, season, pace: 0, k: 1.12, near }), { now: true });
-          if (p) { h.globalAlpha = set; layShade(h, p, q.x + x, q.y + y); h.globalAlpha = 1; add(q.d + y + 3, () => { g.globalAlpha = set; lay(g, p, q.x + x, q.y + y); g.globalAlpha = 1; }); }
+          const p = set > 0 && this.sprites.get(`pack/${as.id}/${season}`, [34, 32, 16], 1, season, (body, shade) => pony(body, shade, { ...as, x: 0, y: 0, walk: 0, t: 2, season, pace: 0, k: 1.12, near }));
+          if (p) { h.globalAlpha = set; layShade(h, p, q.x + x, q.y + y); h.globalAlpha = 1; add(q.d + y + 3, () => { g.globalAlpha = set; lay(g, p, q.x + x, q.y + y); g.globalAlpha = 1; }, [q.x + x - p.w, q.y + y - p.up, q.x + x + p.w, q.y + y + p.h - p.up], `q${q.id}/${n}`, p, set); }
         } else if (e.pony) { if (set > 0) ponies.push({ fade: set, d: q.d + e.pony.y + 3, o: { ...e.pony, x: q.x + e.pony.x, y: q.y + e.pony.y, walk: 0, t: own, season, pace: 0, k: 1.12, near } }); }
         else if (e.prop && set > 0) {
           const { draw, cast, still } = e.prop;
           if (cast) { h.save(); h.globalAlpha = set; h.translate(q.x, q.y); cast(h); h.restore(); }
           const name = `prop/${q.kind}/${q.id}/${n}/${near}`;
           add(q.d + e.prop.y + 4, () => {
-            if (still) { const p = this.sprites.get(name, [30, 22, 10], 1, season, st => draw(st.g, near), { now: true }); if (p) { g.globalAlpha = set; lay(g, p, q.x, q.y); g.globalAlpha = 1; } return; }
-            g.save(); g.globalAlpha = set; g.translate(q.x, q.y); g.lineCap = g.lineJoin = 'round'; draw(g, near); g.restore(); });
+            if (still) { const p = this.sprites.get(name, [30, 22, 10], 1, season, body => draw(body as CanvasRenderingContext2D, near)); if (p) { g.globalAlpha = set; lay(g, p, q.x, q.y); g.globalAlpha = 1; } return; }
+            g.save(); g.globalAlpha = set; g.translate(q.x, q.y); g.lineCap = g.lineJoin = 'round'; draw(g, near); g.restore(); }, [q.x - 56, q.y - 60, q.x + 56, q.y + 30], `q${q.id}/${n}`, set, still ? 0 : own);
         }
       }
     }
@@ -885,7 +904,7 @@ export class Scene {
 
   /** Everything on the ground or throwing a shadow, looked at again a few times a second at most. */
   private gather(s: GameState, all: Dale[], land: Land | null, season: Season): void {
-    const orders = `${s.id}/${s.orders}`;
+    const orders = `${s.id}/${s.orders}/${learnt()}`;
     // While the new season waits for its ground, fields and paths lie as they did.
     const waits = this.store.turn < 0.06;
     if (waits && this.lie.of && this.lie.orders === orders) return;
@@ -925,7 +944,7 @@ export class Scene {
         if (b.kind === 'hall') for (const n of around(m, b.node)) for (const k of around(m, n)) taken.add(k);
         const { door: out, work: [from] } = ANCHORS(b.kind, b.level, this.variant(b));
         const door = dale.flags.find(f => f.id === b.flag);
-        if (door && b.kind !== 'bridge') { taken.add(door.node); doors.push({ from: out ? [x + out[0], y + out[1]] : [x + (from ? from.x * 0.6 : 6), y + (from ? Math.max(14, from.y) : 20)], to: door.node, key: b.id }); }
+        if (door && b.kind !== 'bridge') { taken.add(door.node); if (out || from) doors.push({ from: out ? [x + out[0], y + out[1]] : [x + (from ? from.x * 0.6 : 6), y + (from ? Math.max(14, from.y) : 20)], to: door.node, key: b.id }); }
         const now = this.turned(s, b.id);
         if (b.kind !== 'bridge' || !b.up) standing.push({ node: b.node, key: `b${b.kind}${b.level}${b.up ? now : `${b.masonAt && !b.mason ? 'r' : ''}${b.done}.${b.sown}.${GOODS.reduce((n, q) => n + b.stock[q], 0)}`}${b.mason ? 'm' : ''}`, x, y, k: 1, kept: () => this.house(b, now) });
         if (b.kind === 'bridge' && b.up) { const q = this.bridge(b, lies); standing.push({ node: this.ways.banks(b)[0], key: `k${b.level}`, x: q.x, y: q.y, k: 1, kept: () => this.bridge(b, lies).kept }); }
@@ -996,7 +1015,7 @@ export class Scene {
    * holds a man back at the edge of it, or walks him out of it, and lets him catch up when it is over.
    */
   private aside(key: number, l: Line, far: number, dt: number, still: boolean, passed: number): { far: number; way: number; held: boolean; /** How much of him is to be seen. */ fade?: number } {
-    const hot = this.hosts.hot;
+    const hot = this.hosts?.hot ?? [];
     const old = this.held.get(key);
     if (old === undefined && !hot.some(q => l.box[0] < q.x + q.rx && l.box[2] > q.x - q.rx && l.box[1] < q.y + q.ry && l.box[3] > q.y - q.ry - 60)) return { far, way: 0, held: false };
     const long = l.far[l.far.length - 1];
@@ -1081,39 +1100,55 @@ export class Scene {
    * when the player has turned motion off. `moving` is while the view is being brought in or out, and `plain` leaves out
    * what is smallest, for a machine that cannot keep up.
    */
-  draw(g: CanvasRenderingContext2D, s: GameState, cam: Camera, width: number, height: number, dpr: number, clock: number, t: number, over: Overlay, moving = false, plain = false): void {
+  draw(screen: CanvasRenderingContext2D, s: GameState, cam: Camera, width: number, height: number, dpr: number, clock: number, t: number, over: Overlay, moving = false, plain = false): void {
     const season = seasonOf(s.tick) as Season;
     const { z } = cam;
     const scale = dpr * z;
     // At rest or going over the dale, the picture keeps to whole points of the screen, so that what has been fitted to it once will do again.
     const [X, Y] = moving ? [cam.x * scale, cam.y * scale] : [Math.round(cam.x * scale), Math.round(cam.y * scale)];
-    const [L, T] = [X / scale, Y / scale];
-    const R = L + width / z;
-    const B = T + height / z;
+    let [L, T] = [X / scale, Y / scale];
+    let [R, B] = [L + width / z, T + height / z];
     const dt = clamp(t - this.time, 0, 0.1);
     const still = dt === 0;
     const passed = clamp(clock - this.clock, 0, 20);
     this.clock = clock;
     this.time = t;
     this.frame++;
+    another();
     const small = Math.min(width, height) < 600;
     this.sprites.begin(scale, moving, small);
-    const world = () => g.setTransform(scale, 0, 0, scale, -X, -Y);
-    world();
-    facing(g.canvas, scale, X, Y);
-    g.globalAlpha = 1;
-    g.fillStyle = season === 3 ? '#c4cdd1' : '#53693a';
-    g.fillRect(L, T, R - L, B - T);
-    // The pictures are kept at nearly the size they are shown, so the plain way of fitting them is enough.
-    g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'low';
+    let g = screen;
+    /** Where the corner of the canvas that is being drawn on lies. */
+    let [cx, cy] = [X, Y];
+    const world = () => g.setTransform(scale, 0, 0, scale, -cx, -cy);
+    const ready = () => {
+      world();
+      facing(g.canvas, scale, cx, cy);
+      g.globalAlpha = 1;
+      // The pictures are kept at nearly the size they are shown, so the plain way of fitting them is enough.
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'low';
+    };
+    ready();
     const { rest, plates, store, laid } = this;
     const ground = (on: CanvasRenderingContext2D | null) => store.draw(on, scale, season, L, T, R, B, moving, small);
     // A very large sharp screen has a graphics card behind it, and fitting it would only take memory.
-    const fitted = !moving && width * height * dpr * dpr < 7e6;
-    if (fitted && rest.ground && (rest.ground = ground(null))) { plates.ground.draw(g, scale, X, Y, (...q) => store.sign(...q), (c, ...q) => store.lay(c, ...q)); world(); }
-    else rest.ground = ground(g);
-    drawWater(g, this.ground, L, T, R, B, t, season);
+    const fitted = !this.less && !moving && width * height * dpr * dpr < 7e6;
+    /** Slow, and with no tents, wagons or banners of war in view: only what changes is drawn. */
+    const armed = this.mustered > 0;
+    // What is kept is kept in squares, and those at the edge are drawn whole.
+    if (plain && fitted && frugal()) { L = (Math.floor(X / CELL) * CELL) / scale; T = (Math.floor(Y / CELL) * CELL) / scale; R = L + ((Math.ceil((width * dpr) / CELL) + 1) * CELL) / scale; B = T + ((Math.ceil((height * dpr) / CELL) + 1) * CELL) / scale; }
+    let sparing = plain && fitted && frugal() !== null && rest.ground && rest.laid && !this.before && over.view !== 'load' && !armed && (rest.ground = ground(null));
+    const groundSign = (...q: [number, number, number, number]) => store.sign(...q);
+    const groundLay = (c: CanvasRenderingContext2D, ...q: [number, number, number, number]) => store.lay(c, ...q);
+    const bottom = () => {
+      g.fillStyle = season === 3 ? '#c4cdd1' : '#53693a';
+      g.fillRect(L, T, R - L, B - T);
+      if (fitted && rest.ground && (rest.ground = ground(null))) { plates.ground.draw(g, scale, X, Y, groundSign, groundLay); world(); }
+      else rest.ground = ground(g);
+      drawWater(g, this.ground, L, T, R, B, plain ? STOOD : t, season);
+    };
+    if (!sparing) bottom();
     const seen = (x: number, y: number, m = 60) => x > L - m && x < R + m && y > T - m && y < B + m;
     const all = this.all(s);
     const net = all[0].net;
@@ -1125,7 +1160,8 @@ export class Scene {
     const trees = this.trees(woodland);
     this.notice(s, all, woodland, t, season, still, seen);
     this.gather(s, all, land, season);
-    this.laid.set(this.lie.of!);
+    // The first paths are led to the doors, and wait to be told where the doors are.
+    if (!unknown() || this.laid.begun) this.laid.set(this.lie.of!);
     const faded = over.view !== 'dale' || over.placing !== null || over.from !== null;
     const close = z > 0.6;
     // Near enough for a face to be a face: below this, features are only noise and are left out.
@@ -1135,10 +1171,10 @@ export class Scene {
     const h = this.shadow.getContext('2d')!;
     const part = dpr > 1.4 ? 0.3 : 0.38;
     const q = scale * part;
-    const [sw, sh] = [Math.ceil(width * dpr * part), Math.ceil(height * dpr * part)];
-    if (this.shadow.width !== sw || this.shadow.height !== sh) { this.shadow.width = sw; this.shadow.height = sh; }
+    const [sw, sh2] = [Math.ceil((R - L) * q - 1e-6), Math.ceil((B - T) * q - 1e-6)];
+    if (this.shadow.width !== sw || this.shadow.height !== sh2) { this.shadow.width = sw; this.shadow.height = sh2; }
     h.setTransform(1, 0, 0, 1, 0, 0);
-    h.clearRect(0, 0, sw, sh);
+    h.clearRect(0, 0, sw, sh2);
     h.setTransform(q, 0, 0, q, -L * q, -T * q);
     const lies = this.lie.season;
     /** Ploughland as it is in view, or will be before long. */
@@ -1152,18 +1188,34 @@ export class Scene {
       }
       return out;
     };
+    /** Shadows of what lies on the ground, kept back until it is known whether any are wanted. */
+    const later: (() => void)[] = [];
     const plough = (c: CanvasRenderingContext2D, q: ReturnType<typeof till>[number], shade = false) => layField(c, shade ? q.p.shade : q.p.body, q.x, q.y, FIELD_ROOM, q.east, q.south);
     const come = this.before ? clamp((performance.now() - this.before.at) / 1800) : 1;
     if (this.before && come < 1) for (const q of till(this.before.fields, this.before.season)) plough(g, q); else this.before = null;
     const fields = till(this.lie.fields, lies);
-    for (const q of fields) plough(h, q, true);
-    const shades = (c: CanvasImageSource, x: number, y: number, w: number, from?: [number, number, number]) => { if (from) h.drawImage(c, from[0], from[1], from[2], from[2], x, y, w, w); else h.drawImage(c, x, y, w, w); };
+    if (sparing) later.push(() => { for (const q of fields) plough(h, q, true); }); else for (const q of fields) plough(h, q, true);
+    const shades = (c: CanvasImageSource, x: number, y: number, w: number, from?: [number, number, number]) => { if (sparing) later.push(() => { if (from) h.drawImage(c, from[0], from[1], from[2], from[2], x, y, w, w); else h.drawImage(c, x, y, w, w); }); else if (from) h.drawImage(c, from[0], from[1], from[2], from[2], x, y, w, w); else h.drawImage(c, x, y, w, w); };
     const lying = (on: CanvasRenderingContext2D | null) => laid.draw(on, scale, L, T, R, B, shades, moving, small);
-    if (fitted && !this.before && rest.laid && (rest.laid = lying(null))) {
-      const within = (q: { x: number; y: number }, x0: number, y0: number, x1: number, y1: number) => q.x > x0 - 50 && q.x < x1 + 50 && q.y > y0 - 50 && q.y < y1 + 50;
-      plates.laid.draw(g, scale, X, Y,
-        (...q) => { let s = laid.sign(...q); for (const f of fields) if (within(f, ...q)) s += f.of; return s; },
-        (c, ...q) => { for (const f of fields) if (within(f, ...q)) plough(c, f); laid.lay(c, ...q); });
+    const within = (q: { x: number; y: number }, x0: number, y0: number, x1: number, y1: number) => q.x > x0 - 50 && q.x < x1 + 50 && q.y > y0 - 50 && q.y < y1 + 50;
+    const laidSign = (...q: [number, number, number, number]) => { let s = laid.sign(...q); for (const f of fields) if (within(f, ...q)) s += f.of; return s; };
+    const laidLay = (c: CanvasRenderingContext2D, ...q: [number, number, number, number]) => { for (const f of fields) if (within(f, ...q)) plough(c, f); laid.lay(c, ...q); };
+    if (sparing && !(rest.laid = lying(null))) { sparing = false; for (const f of later) f(); bottom(); }
+    const spare = sparing ? (this.spare ??= new (frugal()!.Spare)()) : null;
+    if (spare) {
+      const own = land ? this.edges(s, land) && this.bounds.key : '';
+      spare.begin(screen.canvas.width, screen.canvas.height, scale, X, Y, `${s.id}/${season}/${faded ? JSON.stringify(over.picked) : ''}/${s.saga?.chapter ?? ''}/${own}`);
+      plates.ground.ready(screen.canvas, scale, X, Y, groundSign, groundLay);
+      plates.laid.ready(screen.canvas, scale, X, Y, laidSign, laidLay);
+      for (const l of [plates.ground, plates.laid]) for (const q of l.now) if (q.t.fresh) spare.points(q.x, q.y, 256, 256);
+      for (const [x, y, w] of laid.recast) spare.box(x, y, x + w, y + w);
+    } else {
+      this.spare?.drop();
+    }
+    laid.recast.length = 0;
+    if (spare) { /* laid down below, once it is known which squares of it are wanted */ }
+    else if (fitted && !this.before && rest.laid && (rest.laid = lying(null))) {
+      plates.laid.draw(g, scale, X, Y, laidSign, laidLay);
       world();
     } else {
       g.globalAlpha = ease(come);
@@ -1171,14 +1223,27 @@ export class Scene {
       g.globalAlpha = 1;
       rest.laid = lying(g);
     }
-    if (land && over.view === 'dale') this.merestones(g, h, s, land, season, seen);
+    if (land && over.view === 'dale' && !spare) this.merestones(g, h, s, land, season, seen);
 
     const inView = (r: Road) => { const b = this.ways.line(r.path).box; return b[2] > L - 40 && b[0] < R + 40 && b[3] > T - 40 && b[1] < B + 40; };
     const roads = all.flatMap(({ d: dale, net: ways, house, land: m }) => dale.roads.filter(inView).map(r => ({ r, ways, house, dale, land: m, l: this.ways.line(r.path) })));
     if (over.view === 'load') this.load(g, roads, t);
 
     const things: Thing[] = [];
-    const add = (d: number, draw: () => void) => things.push({ d, draw });
+    /** `name`, `a` and `b` say what it is and how it looks, for whoever only draws what has changed. Nothing said, and all of it is drawn. */
+    const add = (d: number, draw: () => void, box?: Box, name?: string, a?: unknown, b = 0, goes = false, solid?: Box, cast?: Thing['cast'], fade?: number) => { if (spare) { if (box) spare.note(!goes, name!, a, Math.round(b * 500), ...box); else spare.whole = true; } things.push({ d, draw, box, goes, solid, of: a, cast, fade }); };
+    const about = (x: number, y: number, half: number, up: number, low: number): Box => [x - half, y - up, x + half, y + low];
+    const fits = (p: Kept | null, x: number, y: number, k = 1): Box => (p ? [x - p.w * k, y - p.up * k, x + p.w * k, y + (p.h - p.up) * k] : about(x, y, 90, 100, 60));
+    /** As much of a tree as can hide anybody. */
+    const hides = (p: Kept | null, x: number, y: number, k = 1): Box | undefined => p ? [x - Math.min(p.bw, 36) * k, y - p.up * k, x + Math.min(p.bw, 36) * k, y + (p.bh - p.up) * k] : undefined;
+    /** The time for something that only stirs: on a slow machine, that of the last of every so many frames. */
+    const held = (id: number, every: number): number => {
+      if (!plain || still) return t;
+      let q = this.holds.get(id);
+      if (q === undefined || q > t || (this.frame + id) % every === 0) this.holds.set(id, (q = t));
+      return q;
+    };
+    if (this.holds.size > 4000) this.holds.clear();
     const body = (p: Kept | null, x: number, y: number, k = 1) => { if (p) lay(g, p, x, y, k); };
 
     for (const { x, y, n, f } of this.lie.fields) if (close && !plain && come > 0.5 && (f.state === 'green' || f.state === 'gold') && seen(x, y)) drawCorn(g, f.state, f.v, x, y, t, undefined, [0, 1, 2, 3, 4, 5].map(i => !!(f.bits & (1 << i))) as unknown as Joined, this.laid.slope(n)[0]);
@@ -1188,15 +1253,16 @@ export class Scene {
     for (const { d: dale } of all) for (const w of dale.walkers) if (w.role === 'out' && w.act) chopped.add(w.path[w.path.length - 1]);
     for (const list of [trees, this.gardens.at]) for (const tr of list) {
       if (!seen(tr.x, tr.y, 90)) continue;
+      const p = this.tree(tr.kind, tr.v, this.turned(s, tr.n));
+      const struck = !still && chopped.has(tr.n);
       add(tr.d, () => {
-        const p = this.tree(tr.kind, tr.v, this.turned(s, tr.n));
         if (!p) return;
         if (faded) g.globalAlpha = 0.55;
-        let lean = close ? treeLean(tr.kind, t, tr.x, tr.y, tr.n) : 0;
-        if (!still && chopped.has(tr.n)) lean += 0.012 * Math.sin(t * 24) * Math.max(0, Math.sin(t * 4.4)) ** 3;
+        let lean = close && !plain ? treeLean(tr.kind, t, tr.x, tr.y, tr.n) : 0;
+        if (struck) lean += 0.012 * Math.sin(t * 24) * Math.max(0, Math.sin(t * 4.4)) ** 3;
         drawSwaying(g, p.body, tr.x, tr.y, p.bw, p.up, p.bh, tr.k, lean);
         g.globalAlpha = 1;
-      });
+      }, fits(p, tr.x, tr.y, tr.k), `t${tr.n}`, p, struck ? t : 0, false, hides(p, tr.x, tr.y, tr.k));
     }
     for (let i = this.falls.length - 1; i >= 0; i--) {
       const { tree: tr, at, season: when } = this.falls[i];
@@ -1209,18 +1275,22 @@ export class Scene {
         drawFelling(g, p.body, tr.x, tr.y, p.bw, p.up, p.h, tr.k, fall, 1, t, p.shade, p.w);
         drawDust(g, tr.x + 34 * tr.k, tr.y, (fall - 0.78) / 0.22, 1.7, tr.n);
         g.globalAlpha = 1;
-      });
+      }, about(tr.x, tr.y, 125, 110, 60), `f${tr.n}`, p, t, true);
     }
     const chosen = (type: string, id: number, house: number) => over.picked?.type === type && over.picked.id === id && (over.picked.house ?? 0) === house;
     for (const { d: dale, house } of all) {
       for (const [n, due] of dale.saplings) {
         const tr = this.spot(n);
-        if (seen(tr.x, tr.y)) add(tr.d, () => { const p = this.tree('birch', n % 8, lies, 0.2 + 0.7 * (1 - Math.max(0, due - s.tick) / TREE_GROWS)); if (p) drawSwaying(g, p.body, tr.x, tr.y, p.bw, p.up, p.bh, tr.k, close ? treeLean('birch', t, tr.x, tr.y, n) * 1.4 : 0); });
+        if (!seen(tr.x, tr.y)) continue;
+        const p = this.tree('birch', n % 8, lies, 0.2 + 0.7 * (1 - Math.max(0, due - s.tick) / TREE_GROWS));
+        add(tr.d, () => { if (p) drawSwaying(g, p.body, tr.x, tr.y, p.bw, p.up, p.bh, tr.k, close && !plain ? treeLean('birch', t, tr.x, tr.y, n) * 1.4 : 0); }, fits(p, tr.x, tr.y, tr.k), `s${n}`, p);
       }
       for (const [n, left] of dale.rocks) {
         if (land && Math.max(0, s.realm!.owner[land.of[n]]) !== house) continue;
         const [x, y, d] = this.ground.at(n);
-        if (seen(x, y)) add(d, () => body(this.rock(n, left, lies), x, y));
+        if (!seen(x, y)) continue;
+        const p = this.rock(n, left, lies);
+        add(d, () => body(p, x, y), fits(p, x, y), `r${n}`, p);
       }
     }
 
@@ -1251,40 +1321,49 @@ export class Scene {
       const v = this.variant(b);
       const lived = (b.kind !== 'cottage' || isHome(b)) && !shut[house];
       const war = s.war;
-      const fire = war ? this.hosts.alight(s, house, b, clock) : 0;
-      const held = !!war && isTower(b) && (shut[house] || war.sieges.some(q => q.building === b.id && q.against === house));
+      const fire = war ? ((b.up ? war.bands.length : b.masonAt) ? this.host()?.alight(s, house, b, clock) ?? 0 : 0) : 0;
+      const held0 = !!war && isTower(b) && (shut[house] || war.sieges.some(q => q.building === b.id && q.against === house));
       if (war && (fire > 0 || (b.masonAt > 0 && !b.up && !b.mason && s.tick - b.masonAt < SMOULDERS))) {
         // The smoke of it is seen from the next dale, and hangs about the ruin long after.
         const k = b.up ? fire : Math.max(fire, 0.3 * (1 - (s.tick - b.masonAt) / SMOULDERS));
         for (const f of FIRES(b.kind, b.level, v).slice(0, 2)) reeks.push({ x: x + f.x, y: y + f.y + (b.up ? 0 : 16), k, w: f.w });
         if (this.douse(s, b, house)) this.buckets(b, house, x, y, d, t, still, near, size, season, folk);
       }
-      if (b.kind !== 'bridge' || !b.up) add(d + 4, () => {
+      const own = b.id * 8 + house;
+      const stands = b.kind !== 'bridge' || !b.up;
+      const p = stands ? this.house(b, this.turned(s, b.id)) : null;
+      const poles = b.mason && stands ? this.works(b, season) : null;
+      // What turns, turns; the washing and the banners hang still on a slow machine.
+      const turns = working && (b.kind === 'mill' || b.kind === 'fulling');
+      const lt = plain ? (turns ? held(own + 1e8, 2) : STOOD) : t;
+      const flutter = plain ? 0.4 : wind(t, x, y);
+      const looks = (working ? 1 : 0) + (lived ? 2 : 0) + (alarm[house] ? 4 : 0) + (held0 ? 8 : 0) + (b.fire > s.tick ? 16 : 0) + (shut[house] ? 32 : 0) + (poles ? 64 : 0);
+      if (stands) add(d + 4, () => {
         if (faded && !picked) g.globalAlpha = 0.66;
-        body(this.house(b, this.turned(s, b.id)), x, y);
-        if (b.mason) body(this.works(b, season), x, y);
+        body(p, x, y);
+        if (poles) body(poles, x, y);
         if (b.up && z > 0.42 && seen(x, y, 110)) {
           g.translate(x, y);
-          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: t + b.id * 1.7, season, wind: wind(t, x, y), house, lived, alarm: alarm[house], shut: held, robbed: war !== null && (b.fire > s.tick || shut[house]) && (b.kind === 'vaccary' || b.kind === 'sheepfold') });
+          drawLive(g, b.kind, b.level, v, { on: working || (!RECIPES[b.kind] && b.kind !== 'fishery'), t: lt + b.id * 1.7, season, wind: flutter, house, lived, alarm: alarm[house], shut: held0, robbed: war !== null && (b.fire > s.tick || shut[house]) && (b.kind === 'vaccary' || b.kind === 'sheepfold') });
           g.translate(-x, -y);
         }
         if (fire > 0.01) { const down = b.up ? 0 : 15; g.translate(x, y + down); drawFire(g, b.kind, b.level, v, fire, t + b.id, wind(t, x, y)); g.translate(-x, -y - down); }
         g.globalAlpha = 1;
-      });
-      if (b.kind === 'bridge' && b.up) { const w = this.bridge(b, lies); add(w.d - 20, () => body(w.kept, w.x, w.y)); }
+      }, fits(p, x, y), `b${own}`, p, fire > 0.01 ? t : looks + (turns ? lt : 0));
+      if (b.kind === 'bridge' && b.up) { const w = this.bridge(b, lies); add(w.d - 20, () => body(w.kept, w.x, w.y), fits(w.kept, w.x, w.y), `d${own}`, w.kept); }
       if (b.pile) {
         const goods = GOODS.flatMap(k => Array<Good>(Math.min(4, b.pile![k])).fill(k));
-        if (goods.length) { const p = this.heap(goods, season); const [hx, hy] = [x - 30, y + 32]; if (p) { layShade(h, p, hx, hy); add(d + 34, () => body(p, hx, hy)); } }
+        if (goods.length) { const p = this.heap(goods, season); const [hx, hy] = [x - 30, y + 32]; if (p) { layShade(h, p, hx, hy); add(d + 34, () => body(p, hx, hy), fits(p, hx, hy), `i${own}`, p); } }
       }
       const { smoke: flues, glow: fires, work } = ANCHORS(b.kind, b.level, v);
       if (b.up && lived) {
         for (const f of flues) if (f.always || working) smokes.push({ x: x + f.x, y: y + f.y, k: f.k, id: b.id });
-        if (dusk > 0.05) for (const f of fires) glows.push({ x: x + f.x, y: y + f.y, r: f.r, a: dusk * (season === 3 ? 0.6 : 0.8) });
+        if (dusk > 0.05) for (const f of fires) glows.push({ x: x + f.x, y: y + f.y, r: f.r, a: (plain ? Math.round(dusk * 8) / 8 : dusk) * (season === 3 ? 0.6 : 0.8) });
       }
       if (alarm[house] && b.kind === 'watch' && b.up) reeks.push({ x: x + 10, y: y - (b.level < 3 ? 44 : 50) - b.level * 3, k: 0.8, w: 10 });
       if (!close && z < 0.45) continue;
       // The watch does not come down with the rest.
-      if (b.kind === 'watch' && b.up && (b.staff > 0 || shut[house])) { const a = work[0]; worker(b, 0, x + a.x, y + a.y, d + a.y + 6, alarm[house] ? 'cheer' : 'shade'); continue; }
+      if (b.kind === 'watch' && b.up && (b.staff > 0 || shut[house]) && work[0]) { const a = work[0]; worker(b, 0, x + a.x, y + a.y, d + a.y + 6, alarm[house] ? 'cheer' : 'shade'); continue; }
       if (shut[house]) continue;
       // Hens scratch about most doors, and a dog lies by some.
       if (close && b.up && lived && season !== 3 && (b.kind === 'cottage' || b.kind === 'farm' || b.kind === 'hall')) {
@@ -1322,7 +1401,7 @@ export class Scene {
       if (!p.on && p.k <= 0) this.loiter.delete(id);
       else if (close && seen(p.x, p.y, 30)) folk.push({ d: p.d, o: { x: p.x, y: p.y, dx: 0, dy: 0, walk: 0, t, id, role: 'settler', season, pace: 0, k: 1.1, near, fade: p.k } });
     }
-    if (z > 0.7) { this.stage(s, all, season, t, dt, seen); this.live(t, season, seen, near, folk, beasts, ponies, add, g, h); }
+    if (z > 0.7) { this.stage(s, all, season, t, dt, seen); this.live(t, season, seen, near, folk, beasts, ponies, add, g, h, held); }
 
     // Flags, and the loads that wait at them.
     for (const { d: dale, house } of all) for (const f of dale.flags) {
@@ -1331,8 +1410,9 @@ export class Scene {
       // A full flag is news only on your own paths.
       const full = !house && f.goods.length >= FLAG_CAP;
       const p = f.goods.length ? this.heap(f.goods.map(l => l.g), season) : null;
-      if (p) { layShade(h, p, x + 1, y + 10); add(d + 9, () => body(p, x + 1, y + 10)); }
-      add(d + 1, () => this.flag(g, x, y, t, full, season, house));
+      if (p) { layShade(h, p, x + 1, y + 10); add(d + 9, () => body(p, x + 1, y + 10), fits(p, x + 1, y + 10), `h${f.node}`, p); }
+      const ft = held(f.node + 2e8, 7);
+      add(d + 1, () => this.flag(g, x, y, ft, full, season, house), about(x, y, 34, 36, 14), `g${f.node}`, full, ft, true);
     }
 
     // Everybody on the move.
@@ -1352,8 +1432,8 @@ export class Scene {
       return { x, y, d: p.d + (p.over === DECK ? 24 : 3), a, slope: clamp(p.climb * way * 2.4, -1, 1) };
     };
     const total = (l: Line) => l.far[l.far.length - 1];
-    if (!this.hosts.hot.length && this.held.size > 300) this.held.clear();
-    if (!this.hosts.hot.length && this.away.size) this.away.clear();
+    if (!this.hosts?.hot.length && this.held.size > 300) this.held.clear();
+    if (!this.hosts?.hot.length && this.away.size) this.away.clear();
     for (const { r, l, house, land: m } of roads) {
       const c = r.c;
       if (!c || shut[house]) continue;
@@ -1431,8 +1511,9 @@ export class Scene {
         goers.push(who);
       }
     }
-    if (s.war && (s.war.bands.length || this.hosts.busy || this.lie.practice.length || all.some(q => q.d.guard?.shut || q.d.guard?.men.bill || q.d.guard?.men.bow || q.d.guard?.men.horse || (q.d.guard?.post ?? -1) >= 0))) this.hosts.muster({ s, dales: all.map(q => q.d), bands: this.trouble.bands, dry: [0, 0], g, h, t, dt, clock, passed, season, size, near, frame: this.frame, seen, add, folk, beasts, ponies, smokes, splash, heap: goods => this.heap(goods, season), practice: close ? this.lie.practice : [] });
-    else if (s.war) this.hosts.quiet(all.map(q => q.d));
+    this.mustered = 0;
+    if (s.war && (s.war.bands.length || this.hosts?.busy || this.lie.practice.length || all.some(q => q.d.guard?.shut || q.d.guard?.men.bill || q.d.guard?.men.bow || q.d.guard?.men.horse || (q.d.guard?.post ?? -1) >= 0))) this.host()?.muster({ s, dales: all.map(q => q.d), bands: this.trouble.bands, dry: [0, 0], g, h, t, dt, clock, passed, season, size, near, frame: this.frame, seen, add: (d: number, draw: () => void) => { this.mustered++; add(d, draw); }, folk, beasts, ponies, smokes, splash, heap: goods => this.heap(goods, season), practice: close ? this.lie.practice : [] });
+    else if (s.war && hostsHere()) this.host()?.quiet(all.map(q => q.d));
     // Two who pass on the road look at each other and nod.
     if (near && !still) for (let i = 0; i < goers.length; i++) for (let j = i + 1; j < goers.length; j++) {
       const [a, b] = [goers[i], goers[j]];
@@ -1445,7 +1526,7 @@ export class Scene {
       a.heed = b.heed = k; a.nods = b.nods = true;
     }
     // Whoever is on a bridge is seen between its two rails.
-    for (const c of spans) if (c.front >= 0) { const p = this.rail(c.b, lies); if (p) add(c.front + 0.5, () => lay(g, p, c.x, c.y)); }
+    for (const c of spans) if (c.front >= 0) { const p = this.rail(c.b, lies); if (p) add(c.front + 0.5, () => lay(g, p, c.x, c.y), fits(p, c.x, c.y), `a${c.b.id}`, p); }
     if (this.frame % 900 === 0) for (const [k, a] of this.gaits) if (a.seen < this.frame - 900) this.gaits.delete(k);
     if (this.frame % 900 === 200) for (const [k, a] of this.errands) if (a.seen < this.frame - 900) this.errands.delete(k);
     if (this.frame % 900 === 450) for (const [k, a] of this.places) if (a.seen < this.frame - 900) this.places.delete(k);
@@ -1453,48 +1534,103 @@ export class Scene {
     // Shadows of whoever moves, and then the whole layer at once.
     // From a little way off a man walking is taken from frames already drawn; one who stands or works is always drawn whole.
     const fine = scale > 1.35 && folk.length < 140 && !plain;
+    if (plain && !still) {
+      // Whoever walks goes at every frame; who works, at every second; who only stands about, now and then.
+      for (const { o } of folk) if (o.pace === 0 && !o.fade) o.t += held(o.id + 3e8, o.act ? 2 : 5) - t;
+      beasts.forEach((a, i) => { if (!a.go) beasts[i] = { ...a, t: (a.t ?? t) + held(a.id + 5e8, a.kind === 'sheep' ? 7 : 4) - t }; });
+    }
     const beastly = (a: Stray): Animal => ({ x: a.x, y: a.y, t: a.t ?? t, id: a.id, season, roam: a.roam, flip: a.flip, go: a.go, near });
-    for (const p of folk) { h.globalAlpha = p.o.fade ?? 1; p.o.fine = fine || (scale > 0.8 && !plain && p.o.pace !== 1 && !p.o.as); castPerson(h, p.o); }
-    for (const p of ponies) { h.globalAlpha = p.fade ?? 1; pony(null, h, p.o); }
-    for (const a of beasts) { h.globalAlpha = a.fade ?? 1; animal(null, h, a.kind, beastly(a)); }
-    h.globalAlpha = 1;
-    if (!faded) drawFlock(null, h, L, T, R, B, t, season);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalAlpha = SHADE_ALPHA * (faded ? 0.7 : 1) * (season === 3 ? 0.82 : 1);
-    g.drawImage(this.shadow, 0, 0, sw / part, sh / part);
-    g.globalAlpha = 1;
-    world();
-
-    for (const p of folk) add(p.d, () => person(g, p.o));
-    for (const p of ponies) add(p.d, () => { g.globalAlpha = p.fade ?? 1; pony(g, null, p.o); g.globalAlpha = 1; });
-    for (const a of beasts) add(a.d, () => { g.globalAlpha = a.fade ?? 1; animal(g, null, a.kind, beastly(a)); g.globalAlpha = 1; });
+    for (const { o } of folk) { o.fine = fine || (scale > 0.8 && !plain && o.pace !== 1 && !o.as); o.rough = plain; }
+    if (!spare) {
+      for (const { o } of folk) { h.globalAlpha = o.fade ?? 1; castPerson(h, o); }
+      for (const p of ponies) { h.globalAlpha = p.fade ?? 1; pony(null, h, p.o); }
+      for (const a of beasts) { h.globalAlpha = a.fade ?? 1; animal(null, h, a.kind, beastly(a)); }
+      h.globalAlpha = 1;
+    }
+    if (!faded && !plain) drawFlock(null, h, L, T, R, B, t, season);
+    for (const { d, o } of folk) { const k = o.k ?? 1; const works = !!o.act && (!o.pace || o.act === 'plough'); add(d, () => person(g, o), works ? about(o.x, o.y, 60 * k, 48 * k, 20 * k) : [o.x - 20 * k, o.y - 38 * k, o.x + 32 * k, o.y + 12 * k], `p${o.id}${o.role}`, o.act, o.t + o.walk, true, works || o.load ? undefined : [o.x - 10 * k, o.y - 28 * k, o.x + 24 * k, o.y + 7 * k], on => castPerson(on, o), o.fade); }
+    for (const p of ponies) add(p.d, () => { g.globalAlpha = p.fade ?? 1; pony(g, null, p.o); g.globalAlpha = 1; }, about(p.o.x, p.o.y, 62, 50, 26), `y${p.o.id}`, null, p.o.t, true, undefined, on => pony(null, on, p.o), p.fade);
+    for (const a of beasts) add(a.d, () => { g.globalAlpha = a.fade ?? 1; animal(g, null, a.kind, beastly(a)); g.globalAlpha = 1; }, a.kind === 'ox' || a.kind === 'cow' || a.kind === 'pony' ? about(a.x, a.y, 52, 46, 24) : about(a.x, a.y, a.kind === 'hen' || a.kind === 'goose' ? 14 : 22, 20, 10), `e${a.id}${a.kind}`, a.fade, a.t ?? t, true, undefined, on => animal(null, on, a.kind, beastly(a)), a.fade);
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       const age = (t - p.at) / p.long;
       if (age >= 1 || still) { this.puffs.splice(i, 1); continue; }
-      add(p.d, () => drawDust(g, p.x, p.y, age, p.k, p.id));
+      add(p.d, () => drawDust(g, p.x, p.y, age, p.k, p.id), about(p.x, p.y, 44 * p.k, 50 * p.k, 16 * p.k), `u${p.id}`, null, t, true);
     }
-    for (const p of splash) add(p.y - TOP + 200, () => drawSplash(g, p.x, p.y, frac(t * 2.2 + hash(p.id, 1)), 0.55, p.id));
+    for (const p of splash) add(p.y - TOP + 200, () => drawSplash(g, p.x, p.y, frac(t * 2.2 + hash(p.id, 1)), 0.55, p.id), about(p.x, p.y, 16, 22, 10), `w${p.id}`, null, t, true);
+    const reach = (m: { x: number; y: number; k: number }): Box => [m.x - 26 * m.k, m.y - 74 * m.k, m.x + 112 * m.k, m.y + 14 * m.k];
+    const drift = smokes.filter(m => seen(m.x, m.y, 70)).map((m, i) => ({ ...m, k: m.k * 1.05, t: held(m.id * 4 + (i & 3) + 6e8, 4) }));
+    if (spare) {
+      drift.forEach((m, i) => spare.note(false, `m${m.id}/${i}`, null, m.t, ...reach(m)));
+      glows.forEach((a, i) => spare.note(true, `l${i}`, null, a.a, ...about(a.x, a.y, a.r * 2, a.r * 2, a.r * 2)));
+      reeks.forEach((m, i) => { if (seen(m.x, m.y, 190)) spare.note(false, `k${i}`, null, t, m.x - 100, m.y - 190, m.x + 190, m.y + 30); });
+    }
+    const want = spare?.settle();
+    const turn = this.store.turn;
+    const [dawn, day] = turn < 1 ? [(season + 3) % 4, 1 + 0.4 * turn] : [season, through];
+    const shade = SHADE_ALPHA * (faded ? 0.7 : 1) * (season === 3 ? 0.82 : 1);
+    if (spare) { g = spare.still; [cx, cy] = [spare.left, spare.top]; }
+    g.save();
+    if (spare && want) {
+      spare.cut();
+      ready();
+      const on = (x: number, y: number, w: number, h: number) => want((x + X) / scale, (y + Y) / scale, (x + w + X) / scale, (y + h + Y) / scale);
+      plates.ground.lay(g, on, X - cx, Y - cy);
+      world();
+      drawWater(g, this.ground, L, T, R, B, STOOD, season);
+      plates.laid.lay(g, on, X - cx, Y - cy);
+      world();
+      if (land && over.view === 'dale') this.merestones(g, h, s, land, season, seen);
+      for (const f of later) f();
+    }
+    if (!spare || want) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = shade;
+      g.drawImage(this.shadow, L * scale - cx, T * scale - cy, sw / part, sh2 / part);
+      g.globalAlpha = 1;
+      world();
+    }
+
     things.sort((a, b) => a.d - b.d);
-    for (const th of things) th.draw();
+    if (!spare) for (const th of things) th.draw();
+    else {
+      if (want) for (const th of things) if (!th.goes && (!th.box || want(...th.box))) th.draw();
+      if (want) for (const a of glows) if (seen(a.x, a.y)) { g.globalAlpha = a.a; glow(g, a.x, a.y, a.r * 1.5, STOOD); }
+      g.restore();
+      // What is chosen is drawn over the light, so with anything chosen the whole screen is made up again.
+      const lit = `${dawn}/${lightStep(day)}`;
+      const busy = over.picked !== null || over.placing !== null || over.from !== null || over.posting || over.view !== 'dale';
+      // And once more when it no longer is, to be rid of it.
+      const all = busy || this.lit !== lit;
+      this.lit = busy ? '' : lit;
+      g = screen;
+      [cx, cy] = [X, Y];
+      g.save();
+      const shown = spare.show(g, all, lit, (c, rects) => { c.setTransform(dpr, 0, 0, dpr, 0, 0); drawLight(c, width, height, dawn, 0, day, false, rects); });
+      ready();
+      spare.goers(g, c => { g = c; }, things, shown, shade);
+      world();
+    }
 
     // The air.
-    for (const a of glows) if (seen(a.x, a.y)) { g.globalAlpha = a.a; glow(g, a.x, a.y, a.r * 1.5, t); }
+    if (!spare) for (const a of glows) if (seen(a.x, a.y)) { g.globalAlpha = a.a; glow(g, a.x, a.y, a.r * 1.5, plain ? STOOD : t); }
     g.globalAlpha = 1;
-    for (const m of smokes) if (seen(m.x, m.y, 70)) smoke(g, m.x, m.y, t + m.id * 3, m.k * 1.05, wind(t, m.x, m.y), close && !plain ? 18 : 9);
+    for (const m of drift) smoke(g, m.x, m.y, m.t + m.id * 3, m.k, wind(m.t, m.x, m.y), close && !plain ? 18 : 9);
     for (const m of reeks) if (seen(m.x, m.y, 190)) reek(g, m.x, m.y, t, (0.62 + m.k * 0.7) * (m.w < 20 ? 0.62 : 0.8 + m.w / 160), wind(t, m.x, m.y), Math.round((close && !plain ? 24 : 14) * (0.4 + m.k * 0.6)));
-    if (!faded) drawFlock(g, null, L, T, R, B, t, season);
+    if (!faded && !plain) drawFlock(g, null, L, T, R, B, t, season);
     // From far off the shade of a cloud is no more than a stain, so it fades out.
     if (!plain) drawCloudShade(g, L, T, R, B, t, season, clamp((z - 0.55) / 0.2));
     if (land && s.saga) this.veil(g, s, land, L, T, R, B, season);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const air = faded ? 0.4 : close ? 1 : 0.65;
-    // The first snow comes a little before the ground is white.
-    const early = season === 2 ? ease((through - 0.965) / 0.035) : 0;
-    drawWeather(g, width, height, season === 2 ? t + 1554 : t, season, air * (1 - early * 0.7));
-    if (early > 0) drawWeather(g, width, height, t, 3, air * early);
-    const turn = this.store.turn;
-    drawLight(g, width, height, turn < 1 ? (season + 3) % 4 : season, t, turn < 1 ? 1 + 0.4 * turn : through);
+    g.restore();
+    if (!spare) {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const air = plain ? 0 : faded ? 0.4 : close ? 1 : 0.65;
+      // The first snow comes a little before the ground is white.
+      const early = season === 2 ? ease((through - 0.965) / 0.035) : 0;
+      if (air) drawWeather(g, width, height, season === 2 ? t + 1554 : t, season, air * (1 - early * 0.7));
+      if (air && early > 0) drawWeather(g, width, height, t, 3, air * early);
+      drawLight(g, width, height, dawn, plain ? 0 : t, day);
+    }
     world();
 
     // What is chosen, and what is being chosen, over the light so that it is always plain.
@@ -1507,6 +1643,7 @@ export class Scene {
     if (over.picked?.type === 'band') this.about(g, s, over.picked.id, z);
     if (land && (over.view === 'land' || over.picked?.type === 'manor')) this.bound(g, s, land, over, z, seen, season);
     this.choosing(g, s, over, season, t, z, seen);
+    askAbout(this.hands);
     if (this.hands.help && this.whole !== 'none') this.hands.help = false;
     this.hands.turn();
   }
@@ -1608,7 +1745,7 @@ export class Scene {
 
   /** A band that has been chosen: corners about it on the ground, as about a building, and how much heart it has. */
   private about(g: CanvasRenderingContext2D, s: GameState, id: number, z: number): void {
-    const q = this.hosts.bounds(id);
+    const q = this.hosts?.bounds(id);
     const b = s.war?.bands.find(n => n.id === id);
     if (!q || !b) return;
     this.frameOf(g, 0, 0, q[0] - 6, q[1] - 6, q[2] + 6, q[3] + 6, z);
@@ -1708,7 +1845,7 @@ export class Scene {
         if (warRefusal(s, { type: 'POST', node: over.hover }) !== null) cross(x, y);
         else {
           ring(g, x, y, 30, z);
-          this.hosts.plant({ g, h: this.shadow.getContext('2d')!, t, season, seen, add: (_, draw) => draw() }, x, d, 0);
+          this.host()?.plant({ g, h: this.shadow.getContext('2d')!, t, season, seen, add: (_, draw) => draw() }, x, d, 0);
         }
       }
     }
@@ -1861,7 +1998,7 @@ export class Scene {
       if (held && x + w / 2 > held[0] && x - w / 2 < held[2] && y + tall / 2 > held[1] && y - tall / 2 < held[3]) y = held[1] - tall / 2 - 6 * u;
       const top = y - tall / 2;
       g.fillStyle = 'rgba(24,19,12,.8)';
-      g.beginPath(); g.roundRect(x - w / 2, top, w, tall, 4 * u); g.fill();
+      g.beginPath(); rounded(g, x - w / 2, top, w, tall, 4 * u); g.fill();
       g.fillStyle = HOLDER[o] ?? '#8c8c80';
       g.fillRect(x - w / 2, top + 4 * u, 3 * u, tall - 8 * u);
       g.font = big; g.fillStyle = '#fffdf2'; g.fillText(m.name, x + u, top + 16 * u);

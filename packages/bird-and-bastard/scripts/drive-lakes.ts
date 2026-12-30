@@ -16,6 +16,7 @@ import { spotFor } from '../src/sim/suggest';
 import type { GameState, Kind } from '../src/sim/types';
 import { playBot } from './bot';
 import { playRealm } from './realm';
+import { slowness } from './yard';
 
 type Check = (ok: unknown, what: string) => void;
 /** What the ground adds up to. After release it may never change: every save made on it would be refused. */
@@ -33,9 +34,10 @@ export function lakesSections(section: (name: string, fn: () => void) => void, c
     const t = performance.now();
     const m = lakesMap();
     const took = performance.now() - t;
-    check(took < 1500, `the ground is made in under a second and a half (${took.toFixed(0)} ms)`);
+    const busy = slowness();
+    check(took < 1500 * busy, `the ground is made in under a second and a half (${took.toFixed(0)} ms, on a machine ${busy.toFixed(1)} times as slow as a quiet one)`);
     check(m.sum === LAKES && lakesMap().sum === LAKES, `the ground is what it was (${m.sum})`);
-    check(mapFor('one', 'lakes') === mapFor('another', 'lakes'), 'and the same whatever the dice');
+    check(mapFor('one', 'lakes', undefined) === mapFor('another', 'lakes', undefined), 'and the same whatever the dice');
     check(m.height.every(h => Number.isInteger(h) && h >= 0 && h <= 60), 'heights are whole');
     check(m.ground.every((g, n) => (g !== 'd' || m.height[n] === 0) && (!m.salt![n] || (g === 'w' && m.height[n] === 0))), 'sea and sand lie at the level of the sea');
     check(m.beck.every((b, n) => !b || m.ground[n] !== 'w') && m.ford.every((f, n) => !f || m.ground[n] === 'w'), 'a beck is on land and a ford in water');
@@ -52,7 +54,7 @@ export function lakesSections(section: (name: string, fn: () => void) => void, c
 
   section('the Western Lakes: the manors', () => {
     const s = { seed: 'x', setup };
-    const m = mapFor('x', 'lakes');
+    const m = mapFor('x', 'lakes', undefined);
     const l = manorsOf(s);
     check(l.manors.length === 42 && new Set(l.manors.map(x => x.name)).size === 42, 'forty-two manors, each its own name');
     check(l.of.every((id, n) => (id < 0 ? m.salt![n] : l.manors[id] !== undefined)), 'only the open sea is nobody’s');

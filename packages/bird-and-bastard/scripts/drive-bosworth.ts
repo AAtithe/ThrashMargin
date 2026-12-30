@@ -4,8 +4,10 @@
  * every difficulty with history open and as it was, and holds the muster's forecast of the harvest to what really happens.
  */
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
-import { CALLED, ENDINGS, GIVEN, HOME, KEPT_WORD, KNOWN, LETTERS, MARCH_DAYS, MILES, OUT, PACES, STAGE, THE_DAY, endingText, musterForecast, musterOf, partyFor, roadOf, spoken, strays, thrives } from '../src/sim/bosworth';
+import { CALLED, ENDINGS, GIVEN, fedOnly, loafCan, loafWants, roadPrice, HOME, KEPT_WORD, KNOWN, LETTERS, MARCH_DAYS, MILES, OUT, PACES, STAGE, THE_DAY, endingText, musterForecast, musterOf, partyFor, roadOf, spoken, strays, thrives, tideTakes } from '../src/sim/bosworth';
 import { CHAPTERS, closesAt, endOf, judge, questionOf, straightOn, tickOf } from '../src/sim/chapters';
 import { fromEve } from '../src/sim/eve';
 import { homesIn } from '../src/sim/growth';
@@ -15,12 +17,14 @@ import { inStore } from '../src/sim/logistics';
 import { lordOf } from '../src/sim/lords';
 import { processAction as act, refusal } from '../src/sim/orders';
 import { money } from '../src/sim/money';
+import { pay } from '../src/sim/manor';
+import { HALF_BREAD, NO_BREAD, READY_MILES } from '../src/sim/roadrules';
 import { packState } from '../src/sim/pack';
 import { seedFromString } from '../src/sim/rng';
 import { QUESTIONS } from '../src/sim/questions';
 import { GOODS, SEASON, YEAR } from '../src/sim/rules';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
-import { draft, waits } from '../src/sim/tick';
+import { waits } from '../src/sim/tick';
 import type { Difficulty, EndingKey, GameAction, GameState, Pace } from '../src/sim/types';
 import { calledOut, crowd, later, menAway, opened } from './drive-chapters';
 import { ROADS, SOUND, keenOpening, keenTurn, sagaTurn, whoGoes, type RoadPlan } from './saga';
@@ -198,6 +202,17 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
     const m = musterOf(s);
     sound(m.says, 'the call'); check(/History holds/.test(m.says) && /not settled/.test(musterOf({ ...s, setup: { ...s.setup, open: true } }).says) && /arrayed/.test(m.says), 'the page says what is in play, and which side is the law’s');
     check(m.rows.length > 4 && m.rows.every(r => r.most > 0 && r.loads >= 0 && r.name.length > 2) && new Set(m.rows.map(r => `${r.manor}/${r.arm}`)).size === m.rows.length, `townships and what each can send (${m.rows.length} rows, ${m.men} men)`);
+    // The page and the road are of the same length, and until somebody is chosen the gates can be shut.
+    for (const ready of [0, 1]) {
+      const r = structuredClone(s);
+      if (ready) r.saga!.marks.ready = 1; else delete r.saga!.marks.ready;
+      const miles = Number(/tenth: (\d+) miles/.exec(musterOf(r).says)?.[1]);
+      const off = act(r, { type: 'MUSTER', send: whoGoes(r) });
+      check(miles === off.march!.miles && miles === MILES - ready * READY_MILES, `${miles} miles are said, and ${off.march!.miles} are walked`);
+    }
+    const shut = act(s, { type: 'SHUT', shut: true });
+    check(refusal(s, { type: 'SHUT', shut: true }) !== null ? !/away with your men/.test(refusal(s, { type: 'SHUT', shut: true })!) : shut !== s && shut.guard!.shut && waits(shut), 'the gates can be shut while the muster waits');
+    check(act(s, { type: 'POSTURE', posture: s.guard!.posture === 'hide' ? 'stand' : 'hide' }) !== s && refusal(s, { type: 'TERMS', wage: 'good', rent: 'low' })!.includes('Lathom'), 'and the standing order changed, and nothing else');
     const first = m.rows.find(r => r.arm === 'bow' && r.most >= 12)!;
     const ok: Sent[] = [{ manor: first.manor, arm: 'bow', men: 12 }];
     const bad: [string, unknown][] = [['nobody named', []], ['half a man', [{ ...ok[0], men: 1.5 }]], ['no men', [{ ...ok[0], men: 0 }]], ['an arm there is not', [{ ...ok[0], arm: 'gun' }]], ['somebody else’s land', [{ ...ok[0], manor: s.realm!.owner.findIndex(o => o > 0) }]], ['more than it has', [{ ...ok[0], men: 999 }]],
@@ -212,7 +227,7 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
       const t = act(s, { type: 'MUSTER', send });
       check(t !== s && t.march !== null && t.tick === OUT && menIn(t.march.companies) === f.men && t.march.bread === f.bread && t.march.ponies === f.ridden + f.packs, 'they set out on the tenth as forecast');
       sound(f.says, 'what the road will cost');
-      check(f.short === f.want - f.bread && f.short >= 0 && (f.short === 0) === /that is what they have/.test(f.says) && (!f.short || (f.says.includes(money(f.costs)) && f.says.includes(`other ${f.short} `))), `the page says what the road wants: ${f.says}`);
+      check(f.short === Math.max(0, f.want - f.bread) && f.bread <= f.want + tideTakes(f.men) && (f.short === 0) === /that is what they have/.test(f.says) && (!f.short || (f.says.includes(money(f.costs)) && f.says.includes(`other ${f.short} `))), `the page says what the road wants: ${f.says}`);
       check(menAway(t) === levied && t.buildings.every(b => b.kind !== 'cottage' || (b.homes > 0) === (b.adults > 0)), 'out of real cottages, and no hearth is left empty');
       invariants(t, 'mustered');
     }
@@ -220,6 +235,58 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
     check(stay !== s && !waits(stay) && !stay.march && adults(stay) === adults(s) && inStore(stay, 'arms') === inStore(s, 'arms'), 'and nobody may be sent');
     const home = toEnding(stay, 'stay');
     check(home.saga!.ending!.key === 'home' && home.tick === THE_DAY && /Nobody of yours/.test(endingText(home)), 'which is an ending of its own');
+  });
+
+  section('bosworth: nobody who keeps to the page goes hungry', () => {
+    // Dales with little of everything: the page says how many could be fed, and as many go.
+    let most = 0; let cut = 0; let some = 0; let roads = 0; let hungriest = 0;
+    for (const [i, [food, silver]] of ([[0, 0], [0, 100], [0, 340], [4, 60], [9, 385], [14, 200], [22, 0], [40, 900]] as const).entries()) {
+      const s = structuredClone(atMuster(HARD[i % 3], i % 2 === 1, `hungry${i % 3}`));
+      // All but so much of what would keep, and of the oats that could be ground, is put out of reach.
+      for (const g of ['oats', 'bread', 'dairy', 'fish', 'meat', 'meal'] as const) for (const b of s.buildings) if (b.kind === 'hall' || b.kind === 'store') for (let over = musterOf(s).bread - food; over > 0 && b.stock[g] > 0; over = musterOf(s).bread - food) { const n = Math.min(b.stock[g], over); b.stock[g] -= n; s.book[g].used += n; }
+      pay(s, 'gifts', s.silver - silver);
+      check(musterOf(s).bread <= food && s.silver === silver, `a dale with ${food} loads to spare and ${money(silver)}`);
+      const m = musterOf(s);
+      const all: Sent[] = [];
+      let men = m.men;
+      for (const r of m.rows) if (r.arm === 'bow' && men > 0) { const n = Math.min(r.most, men, m.most.bow - all.reduce((k, x) => k + x.men, 0)); if (n > 0) { all.push({ manor: r.manor, arm: 'bow', men: n }); men -= n; } }
+      const f = musterForecast(s, all)!;
+      const send = fedOnly(s, all);
+      sound(f.says, 'what the road will cost a poor dale');
+      check((send ? send.reduce((n, x) => n + x.men, 0) : 0) <= f.fed && (f.fed === f.men) === !/to the end of it/.test(f.says) && (f.fed === f.men || f.says.includes(f.fed ? `for ${f.fed} of them` : 'not bread and silver')), `the page says how many can be fed: ${f.says}`);
+      if (f.fed < f.men) cut++;
+      if (!send) { check(f.fed === 0, 'and when that is nobody it says so'); }
+      // Those who go as the page says, by three lots of dice, and everybody all the same, once.
+      const greedy = f.fed < f.men ? all : null;
+      for (const [who, k] of [[send, 0], [send, 1], [send, 2], [greedy, 0]] as const) {
+        if (!who) continue;
+        let t = act(freeze({ ...s, rng: s.rng + k * 7919 }), { type: 'MUSTER', send: who as Sent[] });
+        // What want of bread has cost: those who go for the heart that it has taken, over and above those who would have gone anyway.
+        let lack = 0; let hungry = 0;
+        while (t.march && !t.field && t.status === 'active') {
+          const q = t.saga!.ask?.id === 'loaf' ? questionOf(t)! : null;
+          const c = q?.choices.find(x => x.id === 'some');
+          if (q) check(!c === (loafCan(t) === 0 || loafCan(t) === loafWants(t)), 'part of the bread can be bought when there is silver for part of it');
+          if (c) {
+            const u = act(t, { type: 'ANSWER', ask: 'loaf', choice: 'some' });
+            const n = loafCan(t);
+            check(t.silver - u.silver === roadPrice(t, n) && u.march!.bread === t.march!.bread + n && u.book.bread.in === t.book.bread.in + n && u.book.bread.used === t.book.bread.used + n && u.purse.war - t.purse.war === roadPrice(t, n) && t.silver < roadPrice(t, n + 1), `bought with the last of it: ${c.does}`);
+            sound(c.does, 'some of the bread');
+            some++;
+          }
+          const was = t.march;
+          t = freeze(sagaTurn(t, {}, { ...SOUND, road: 'turn' }));
+          if (!t.march || t.march.day === was.day) continue;
+          const said = t.march.said.filter(x => x.day === t.march!.day).map(x => x.text).join(' ');
+          lack += /There was not bread|They walked on nothing/.test(said) ? NO_BREAD : /Half bread, and all/.test(said) ? HALF_BREAD : 0;
+          // Hearts and feet as they were when they lay down, before any letter.
+          if (lack) hungry += (menIn(was.companies) * (strays({ heart: t.march.heart, feet: t.march.feet }) - strays({ heart: t.march.heart + lack, feet: t.march.feet }))) / 1000;
+        }
+        if (who === send) { roads++; most = Math.max(most, t.march?.strayed ?? 0); hungriest = Math.max(hungriest, hungry); check(hungry <= 20, `${food} loads and ${money(silver)}: about ${hungry.toFixed(0)} went home for want of bread, of ${who.reduce((n, x) => n + x.men, 0)} who could be fed`); }
+      }
+    }
+    console.log(`     ${roads} roads of as many as could be fed: at the worst ${most} went home, and about ${hungriest.toFixed(1)} of any for want of bread`);
+    check(cut >= 4 && some > 0 && roads >= 12, `and it was worth asking (${cut} dales, ${some} times)`);
   });
 
   section('bosworth: the road, and everybody accounted for', () => {
@@ -507,10 +574,10 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
   if (deep) section('bosworth: what the muster says is left undone', () => {
     // The same dale from the call to the homecoming, with the men gone and with nobody gone: what is not made is what the page said, within ten loads or a tenth.
     let near = 0; let of = 0;
-    for (let i = part - 1; i < 6; i += parts) {
-      const s = i % 2 ? builtUp(HARD[i % 3], false, `work-${i}`) : atMuster(HARD[i % 3], false, `work-${i}`);
-      // Half of these dales have nobody standing idle, as a thin one has not: there the work they leave is felt.
-      if (i > 1) for (const b of s.buildings) if (b.kind === 'cottage' && b.adults > b.homes * 2) b.adults = b.homes * 2;
+    // Two of these dales are out of whole stories, on the day of the call, and have hardly anybody standing idle: there the work that is left is felt.
+    const real = Object.values(JSON.parse(gunzipSync(readFileSync(path.join(__dirname, 'look', 'musters.json.gz'))).toString()) as Record<string, unknown>);
+    for (let i = part - 1; i < 2 + real.length; i += parts) {
+      const s = i > 1 ? migrateState(real[i - 2]) : i ? builtUp(HARD[i], false, `work-${i}`) : atMuster(HARD[i], false, `work-${i}`);
       const all = whoGoes(s)!;
       const send = i % 3 ? all : all.map(x => ({ ...x, men: Math.max(LEAST, x.men >> 1) }));
       const f = musterForecast(s, send);

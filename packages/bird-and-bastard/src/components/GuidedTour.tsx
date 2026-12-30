@@ -8,69 +8,14 @@
  * is being read.
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Button } from '../lib/Kit';
+import { Button, LiveRegion } from '../lib/Kit';
 import { insets } from './dialog';
-import { homesIn } from '../sim/growth';
-import { network } from '../sim/route';
-import { spotFor } from '../sim/suggest';
-import type { GameState, Kind } from '../sim/types';
-import type { View } from '../game/scene';
-
-export const TOUR_DONE_KEY = 'bird_tour_done';
-
-/** What the screen is doing, for the steps that ask for a button rather than an order. */
-export interface TourScreen {
-  s: GameState;
-  /** The group of the build list that is open, if any. */
-  building: string | null;
-  placing: Kind | null;
-  view: View;
-}
-interface Step {
-  id: string;
-  title: string | ((s: GameState) => string);
-  body: string | ((s: GameState) => string);
-  /** What to ring. Where there are several, the first that is on the screen: a list may have been shut again. */
-  target: string | readonly string[] | null;
-  manual: boolean;
-  done?: (now: TourScreen, start: TourScreen) => boolean;
-}
-const cutters = (s: GameState) => s.buildings.filter(b => b.kind === 'woodcutter');
-const joined = (s: GameState) => { const d = network(s).to(s.buildings[0].flag); return cutters(s).filter(b => d.has(b.flag)).length; };
-
-export const STEPS: Step[] = [
-  { id: 'welcome', title: s => (s.setup.mode === 'story' ? 'Austhwaite, Lady Day 1345' : s.name), body: s => (s.saga ? 'Everything here is carried by somebody, on foot, along a path. So your paths matter more than your buildings. This takes a minute or two, and makes the first of both.' : `${s.setup.mode === 'story' ? 'You have married its heiress. ' : ''}The dale is a hall, a farm and ${homesIn(s) === 6 ? 'six' : homesIn(s)} households. Nothing moves here unless somebody carries it, so your paths matter more than your buildings.`), target: null, manual: true },
-  { id: 'stock', title: 'What is in store', body: 'These are the chains the dale lives by, with the loads in store at each step. A green link is being worked, an amber one waits, and a red one has stopped. The oats need a mill and an oven before the bread runs out.', target: '[data-testid="supply"]', manual: true },
-  { id: 'build', title: 'Begin with timber', body: 'Most buildings are made of boards, and boards begin as trees. The pictures here are the trades. Open Timber.', target: '[data-testid="rail-timber"]', manual: false, done: n => n.building === 'timber' || n.placing !== null },
-  { id: 'choose', title: 'A woodcutter', body: 'He costs two loads of timber and takes one pair of hands. Choose him.', target: ['[data-build="woodcutter"]', '[data-testid="rail-timber"]'], manual: false, done: n => n.placing === 'woodcutter' },
-  { id: 'place', title: 'Where he can reach the trees', body: s => (spotFor(s, 'woodcutter') < 0 ? 'White marks show where he may live. Tap one with trees about it.' : 'White marks show where he may live. This spot stands by a good wood. Tap it.'), target: '[data-testid="map-target"]', manual: false, done: (n, a) => cutters(n.s).length > cutters(a.s).length },
-  { id: 'path', title: 'Give him a path', body: 'A building without a path gets nothing and sends nothing. You could tap any flag or path to lead one there. This button takes the quickest way.', target: '[data-testid="join"]', manual: false, done: (n, a) => joined(n.s) > joined(a.s) },
-  { id: 'watch', title: 'Watch it come', body: 'A carrier brings the timber from the hall, flag to flag. A builder walks out after it. Press Fast if you like.', target: '[data-testid="speed"]', manual: false, done: n => cutters(n.s).some(b => b.up) },
-  { id: 'ask', title: 'Why is it idle?', body: 'Tap anything and this panel tells you, in one sentence, whether it is working and what it lacks. With nothing chosen, the card at its head says what to put right first, and does it for you.', target: '[data-testid="side"]', manual: true },
-  { id: 'load', title: 'Find the bottleneck', body: 'This view paints every path by how hard its carrier works. Wide and red cannot keep up. Turn it on.', target: '[data-testid="view-load"]', manual: false, done: (n, a) => n.view === 'load' && a.view !== 'load' },
-  { id: 'finish', title: 'The dale is yours', body: s => `You need a sawpit, a mill by the beck and a bakehouse before the harvest, and peat before the winter. Each new cottage brings more hands, and every hand is needed.${s.saga ? ' Your aims are at the head of the console, and on a phone behind the date.' : ''}`, target: null, manual: true },
-];
-
-export function tourDone(id: string): boolean {
-  try {
-    const v = JSON.parse(localStorage.getItem(TOUR_DONE_KEY) || '[]');
-    return Array.isArray(v) && v.includes(id);
-  } catch {
-    return false;
-  }
-}
-function markDone(id: string): void {
-  try {
-    const v = JSON.parse(localStorage.getItem(TOUR_DONE_KEY) || '[]');
-    localStorage.setItem(TOUR_DONE_KEY, JSON.stringify([...new Set([...(Array.isArray(v) ? v : []), id])].slice(-100)));
-  } catch {
-    /* private mode */
-  }
-}
+import { STEPS, markDone, type TourScreen } from './toursteps';
+import type { GameState } from '../sim/types';
 
 interface Rect { top: number; left: number; width: number; height: number }
 
-export default function GuidedTour({ screen, index, setIndex, hidden }: { screen: TourScreen; index: number | null; setIndex: (i: number | null) => void; hidden?: boolean }) {
+export function GuidedTour({ screen, index, setIndex, hidden, narrow = false }: { screen: TourScreen; index: number | null; setIndex: (i: number | null) => void; hidden?: boolean; narrow?: boolean }) {
   const [rect, setRect] = useState<Rect | null>(null);
   const [ringed, setRinged] = useState<string | null>(null);
   const [tall, setTall] = useState(210);
@@ -107,8 +52,24 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
     return () => window.clearTimeout(t);
   }, [finished, index, setIndex]);
 
+  // The keyboard and whoever hears the screen go along with it. A card to be read takes the focus; one that asks for a button gives it to that
+  // button, and its words are said.
+  const [heard, setHeard] = useState({ text: '', n: 0 });
+  useEffect(() => {
+    if (!step || hidden) return;
+    const t = window.setTimeout(() => {
+      const c = card.current;
+      if (!c) return;
+      if (step.manual) { c.focus({ preventScroll: true }); return; }
+      // Whatever has it was the last step's, and is done with.
+      [step.target ?? []].flat().map(q => document.querySelector<HTMLElement>(q)).find(Boolean)?.focus({ preventScroll: true });
+      setHeard(p => ({ text: `${c.querySelector('h2')?.textContent}. ${c.querySelector('p')?.textContent}`, n: p.n + 1 }));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [step, hidden]);
+
   if (!step || hidden || index === null) return null;
-  const words = (t: string | ((s: GameState) => string)) => (typeof t === 'string' ? t : t(screen.s));
+  const words = (t: string | ((s: GameState, narrow: boolean) => string)) => (typeof t === 'string' ? t : t(screen.s, narrow));
   const last = index === STEPS.length - 1;
   const end = () => { markDone(screen.s.id); setIndex(null); };
   const edge = insets();
@@ -125,11 +86,14 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
   };
   return (
     <>
+      <LiveRegion message={heard.text} nonce={heard.n} politeness="polite" />
       {step.target === null && <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 58, background: 'var(--ui-scrim)' }} />}
       {rect && <div aria-hidden="true" data-tour-ring style={{ position: 'fixed', zIndex: 59, pointerEvents: 'none', top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, border: '3px solid var(--mark)', borderRadius: 8, boxShadow: '0 0 0 2px var(--on-mark)' }} />}
       <div
         ref={card}
         role="dialog"
+        tabIndex={-1}
+        aria-describedby="tour-body"
         aria-label={words(step.title)}
         className="bb-panel bb-tour"
         data-tour-step={step.id}
@@ -138,7 +102,7 @@ export default function GuidedTour({ screen, index, setIndex, hidden }: { screen
         style={{ position: 'fixed', zIndex: 60, width, padding: 16, borderRadius: 8, boxShadow: '0 6px 26px rgba(0, 0, 0, 0.5)', ...place() }}
       >
         <h2 style={{ fontFamily: 'var(--fell)', fontWeight: 400, fontSize: '1.4rem', margin: '0 0 6px', lineHeight: 1.1 }}>{words(step.title)}</h2>
-        <p style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{words(step.body)}</p>
+        <p id="tour-body" style={{ margin: '0 0 12px', lineHeight: 1.4 }}>{words(step.body)}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {step.manual && <Button tone="primary" data-testid="tour-next" onClick={() => (last ? end() : setIndex(index + 1))}>{last ? 'Begin' : index === 0 ? 'Show me' : 'Next'}</Button>}
           {!last && <Button tone="quiet" data-testid="tour-skip" onClick={end}>Skip the tour</Button>}

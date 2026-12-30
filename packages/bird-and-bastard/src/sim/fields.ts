@@ -52,7 +52,7 @@ const burn = (y: number): number => 31 + [0, 0, 1, 1, 2, 2, 2, 1, 1, 0, 0, -1, -
 
 export const FIELDS: Record<FieldId, FieldPlan> = {
   millom: {
-    id: 'millom', title: 'The rising near Millom', where: 'February 1466',
+    id: 'millom', title: 'The rising near Millom', where: 'February 1466, in the winter of 1465 as the year was then counted, from Lady Day',
     brief: 'Roland Kirkby is up near Millom with two of the Penningtons, and Sir John Hudleston has sent to you for help. Yours are here and Hudleston’s are not. They are coming on from the right of the field, and more of them than of you.\n\nThere is a hill between you and them, and you are the nearer to it. A line on a hill strikes harder than the men who climb to it. Bowmen do best in front until the enemy is close, and behind the billmen after that: they cannot stand hand to hand.',
     note: 'A small rising near Millom in February 1466, with Roland Kirkby and two Penningtons in it, is recorded, and so are the men sent to put it down; no record found says on what ground, how many or whether they fought, so this field and your part in it are invented.',
     w: 48, h: 32, wet: false, limit: 6000, rain: 25,
@@ -153,7 +153,7 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
   }
   const king = STOUT[h.difficulty];
   // Those sent to watch you are as many as you would seem to need.
-  const n = (own * { gentle: 78, fair: 92, hard: 106 }[h.difficulty]) / 100;
+  const n = (own * { gentle: 70, fair: 92, hard: 114 }[h.difficulty]) / 100;
   const watch: Row[] = own ? [
     { party: 'watch', name: 'The bowmen of the watch', arm: 'bow', men: men(n, 22), heart: 64 + king, x: 6000, y: 2950, face: 4 },
     { party: 'watch', name: 'The bills of the watch', arm: 'bill', men: men(n, 34), heart: 68 + king, x: 5900, y: 3250, face: 4 },

@@ -11,7 +11,7 @@ chapter of that name and nowhere else.
 Nine games served from one deployment, one Postgres/Supabase instance, and one account system:
 `packages/thrash-margin`, `packages/niccolo`, `packages/house-of-niccolo`,
 `packages/steady-eddie`, `packages/tea-race`, `packages/fireline`, `packages/mahjong`,
-`packages/bird-and-bastard` (Rise of The Bird and The Bastard, opt-in while it is built) and
+`packages/bird-and-bastard` (Rise of The Bird and The Bastard) and
 `packages/founders-ledger` (a CEO coaching game, opt-in: see below). Beside them, one private tool on the same accounts:
 `packages/wedding`, a wedding planner shared by two accounts (opt-in; `wedding-planner-design.md`).
 Each game's design document is at the repo root (`tea-race-design.md`, and so on) and carries its own
@@ -93,10 +93,13 @@ on every request, so suspension takes effect at once; suspending also stamps `pa
 so reinstating does not revive an old session. Admin actions on accounts (approve, reject, suspend,
 delete) never target the caller or an admin, and every one is written to the access history.
 
-A game marked `optIn` in `shared/games.ts` (The Founder's Ledger, the wedding planner, and
-Rise of The Bird and The Bastard until its release) is the exception to "NULL means every
+A game marked `optIn` in `shared/games.ts` (The Founder's Ledger and the wedding planner) is the exception to "NULL means every
 game": no account has it until an admin turns it on, so adding one never shows it to every account.
 Its landing card is `hidden` in the HTML for the same reason. `npm run test:api` covers the rules.
+**Releasing one** is taking `optIn` off in `shared/games.ts` and the bar, and showing its card: accounts at NULL have it
+at once, and accounts and a "new accounts" list chosen by an admin are never rewritten (no migration may do it). The
+owner turns it on for those, as `packages/thrash-margin/DEPLOY.md` section 6 says. Rise of The Bird and The Bastard was
+released this way (D10).
 
 **The wedding planner is the one shared save.** Every other row in `games` is read and written only
 by its `owner_id`. A plan's row also lists `config.members` (user ids the owner added by username), and
@@ -524,8 +527,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   the state is a whole number, any number of ticks at once equals the same ticks one by one, a save plays on the same
   with its keys in any order, and a dale that has stopped for a season always gives a reason (`src/sim/why.ts`: a new
   building or good needs its sentence there). `npm run ladder:bird` plays the chapter by four plans at each difficulty
-  (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **any
-  change to `src/sim/maps.ts` makes every existing save unopenable**, so after release it needs a versioned maker.
+  (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **never
+  change what `src/sim/maps.ts`, `lakes.ts` or the dividing in `land.ts` makes**: a save names its maker (`Setup.maker`, `makers.ts`; none is the first), and other ground is a second maker added beside the first in files of its own, its sums recorded in
+  `scripts/drive-makers.ts`, and `NEWEST` moved to it. Ask for the ground with `mapOf(s)`. A tick late in the story is held under 8 ms at p99 (`npx tsx scripts/pace.ts`). Anything else held to a time is multiplied by `slowness()` (`scripts/yard.ts`): a bare stopwatch fails on GitHub's crowded machine with nothing wrong.
   Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. Silver moves only through
   `pay` (`manor.ts`), so the Michaelmas account (`account.ts`) can be made up from the purse; it and everything else of the
   manor is off in Plain and in saves from before it (`migrateState`, schema 1). The harness checks the reeve's finding against
@@ -547,13 +551,25 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   in `kit.ts` (one projection, one sun, shadows on their own layer), and anything on or beside a path asks `ways.ts` where it runs, never `Ground.at`. A building's body, site, live parts and
   worker's place come from one plan (`buildings/plans.ts`). Look at a change with `node scripts/look/look.cjs game s_sum out.png` (its header has the options; `--fps` times a frame; the
   gallery pages beside it show every building, tree and person).
-  **The one decision** (`src/sim/advice.ts`) is pure and must only offer orders the rules take; its button goes through `act` like any other. The year's review is `review.ts`. Both are held by `drive-advice.ts` and `drive-review.ts` (inside
+  **The one decision** (`src/sim/advice.ts`) is pure and must only offer orders the rules take; its button goes through `act` like any other. What has been
+  ordered on it goes through `given`, or a gift is asked for twice; a plot it offers is one `goodPlot` (`suggest.ts`) has found a way to with the building already standing; and every aim of every chapter has a way or a true word on what
+  comes first in `aims.ts`: a new aim needs both, and `drive-advice.ts` fails without. The year's review is `review.ts`. Both are held by `drive-advice.ts` and `drive-review.ts` (inside
   `drive:bird`). The planner's `inWant` stops a hungry dale buying or building what does not feed it; valleys at peace keep the old planner on purpose (`PEACE` in `drive.ts`). The picture is painted by workers (`hands.ts`, `work.ts`,
   `picture.ts`): paint through them, never on the main thread, and measure with `scripts/look/perf.cjs`. Sound (`sound.ts`) is made by the browser, off by default, and must never throw into the game.
+  **The first load has a budget** (`scripts/size.mjs`, in `npm run check`: 400 KB compressed to the first screen of play, 75 for the lobby). The lobby imports nothing of `src/sim` but `rules.ts`
+  and types, and saves and lists through `hooks/useDales.ts`; what a first evening does not need is a piece in `components/parts.tsx` (`later.tsx` shows the loader and Try again; `ahead` says what is fetched quietly):
+  never import one from its own file elsewhere. The painters (`buildings.ts`, `flora.ts`, `stage.ts`, `layer.ts`, `paint.ts`, `tents.ts`) belong to the workers: the page asks a worker where a door or smoke is (`standing.ts`)
+  and fetches them only where no worker can paint. A machine found to be slow (`ease.ts`, remembered under `bird_ease`) is drawn for by `spare.ts`: what stands is
+  kept and only squares with something new in them are drawn. So anything added to the picture goes through `add` in `scene.ts` with its box, a name and whatever its look depends on, or on a slow phone it will not change until something near it does. A script gone because of a new deploy opens the page again with the dale kept (`hooks/fetched.ts`). The two addresses are `hooks/route.ts`, with no router library.
+  Run `node scripts/look/hardships.cjs` after touching any of it: older browsers, lost scripts, a new version mid-play, emptied canvases, sound. `scripts/look/sound.cjs out/ --play` measures the sound of real play.
   `npm run tours -- bird-and-bastard bird-levy` after touching a panel, the advice or either guided run.
   **The seven chapters** (preset `saga`; `setup.chapters`, `family`, `lords`): `chapters.ts` (aims, the last aims and their figures by difficulty), `questions.ts` (what is put to the player; every figure in an answer's text is checked against what the answer does),
   `between.ts` (the years between, a pure jump of whole years: every load and penny still goes through the books), `family.ts`, `lords.ts`, and `lakes.ts`, the one hand-made ground, whose sum is recorded: a change to it closes every save of the story. While a question waits (`waits(s)`)
   the clock does not run, so anything that advances must stop on it. `npx tsx scripts/saga.ts <seed> <difficulty>` plays the whole story by the scripted player, `saga.ts many 20 <difficulty>` counts; after any change to the rules, the planner or a figure, run 20 a difficulty (about 90 seconds a story).
+  **Coming in and coming back.** What goes to the save is `savedForm` (`hooks/store.ts`): the dale packed, with its chapter written after its name, which is how the list of dales names it on any device; `readSave` takes it off again. Each dale open on the account has a
+  keeper (`hooks/keeper.ts`) that outlives its screen, and each save a stamp: a refused save is looked into, and is a conflict only if the row's stamp is none of ours. What has not been seen to arrive is held in the browser for that account alone (`hooks/unsaved.ts`) and put back
+  only over the save it was played on from. The queue's extra behaviour is `SaverOptions` in `saveQueue.ts`, off for every other game. Times on the lobby come from `scripts/howlong.ts`. Goods counted for a reader go through `someOf` (`rules.ts`; `drive-words.ts` fails on "1 boards"). `npm run check:loading -- bird-and-bastard` tries an expired
+  sign-in, a lost line, a full account, two tabs and a fault; `check:ui` visits every panel and asks the browser's accessibility tree for a name on every control: a new panel wants a line in its `screens`.
   The seven chapters' screens (`Saga.tsx`, `Family.tsx`, `Lords.tsx`) take the screen in the one order written at the head of `src/components/front.ts`: anything new that wants the whole screen
   goes in `frontOf`, never in a state of its own. `npm run tours -- bird-saga` walks them all with every text as long as it may be.
   **The field and Bosworth** (chapter eight; `battle.ts` the door to `field*.ts`, `captain.ts`, `fields.ts`; `bosworth.ts` the muster, march and endings, `lastaccount.ts`, `host.ts`): while a field, a march or a muster is open (`away(s)`) the dale's clock stops and only

@@ -1,5 +1,5 @@
 /** The road as they walk it: a strip of the country over the page of the march (game/field/road.ts), with as many on it as went. */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RoadPicture, type Marching } from '../game/field/road';
 import { usePace } from '../lib/motion';
 
@@ -10,9 +10,14 @@ export function RoadStrip({ leg, men, ponies, tired }: { leg: number; men: reado
   const still = usePace() === 'off';
   const live = useRef({ men, ponies, tired, still });
   live.current = { men, ponies, tired, still };
+  /** Begun again, because the browser took back what was painted. */
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     const c = at.current!;
-    const g = c.getContext('2d', { alpha: false })!;
+    const g = c.getContext('2d', { alpha: false });
+    if (!g) return;
+    const lost = () => setAgain(n => n + 1);
+    c.addEventListener('contextrestored', lost);
     const p = new RoadPicture(leg);
     let raf = 0;
     let seconds = 0;
@@ -31,7 +36,7 @@ export function RoadStrip({ leg, men, ponies, tired }: { leg: number; men: reado
       try { p.draw(g, w, h, dpr, seconds, l.men, l.ponies, l.tired); } catch (e) { if (faults++ < 2) console.error(e); g.reset?.(); }
     };
     raf = requestAnimationFrame(frame);
-    return () => { cancelAnimationFrame(raf); p.close(); };
-  }, [leg]);
+    return () => { cancelAnimationFrame(raf); c.removeEventListener('contextrestored', lost); p.close(); };
+  }, [leg, again]);
   return <canvas ref={at} className="bb-road-strip" role="img" aria-label={SAYS[Math.max(0, Math.min(SAYS.length - 1, leg))]} data-testid="road-strip" />;
 }

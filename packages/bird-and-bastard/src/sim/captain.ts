@@ -114,7 +114,8 @@ export function press(f: Field, mine: Company[], o: { wait: number; keep: boolea
   for (const c of horse) {
     if (c.state === 'fight') { if (c.heart < 40 && f.tick - c.since > 150) bid(f, c, { do: 'back' }); continue; }
     if (c.wind < 35) { bid(f, c, { do: 'reserve' }); continue; }
-    const p = engaged || !foot.length || (o.with && foes.some(x => x.state === 'fight')) || (o.round && begun) ? prey(f, c, 2600) : null;
+    // Over the ford they wait until somebody is held: sent in by themselves at men who are standing ready they broke, and that lost more fields than anything else did.
+    const p = engaged || !foot.length || (o.with ? foes.some(x => x.state === 'fight') : o.round && begun) ? prey(f, c, 2600) : null;
     if (!p) { if (foot.length) { const to = closest(c, foot)!; if (near(c, to) > 900) bid(f, c, { do: 'go', x: to.x, y: to.y }); else bid(f, c, { do: 'reserve' }); } else bid(f, c, { do: 'charge', foe: closest(c, foes)!.id }); continue; }
     if (o.round) flank(f, c, p); else bid(f, c, { do: 'charge', foe: p.id });
   }

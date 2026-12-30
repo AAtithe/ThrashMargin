@@ -8,7 +8,7 @@ import { landOf } from './growth';
 import { manorsOf } from './land';
 import { busyHands, downTools, inStore, isStore, totalHands, within } from './logistics';
 import { handsOf, pay } from './manor';
-import { GOODS } from './rules';
+import { GOODS, noStock } from './rules';
 import { tell } from './tick';
 import { ARMS_KINDS, BOWMEN, CALL_MOST, FALSE_ALARM, HOMELESS, MEN_A_LOAD, MUSTER, PAY, PRACTICE_DOWN, PRACTICE_UP, count, isTower, less, noMen, noted, plus, reachOf, roomIn } from './warrules';
 import type { Building, GameState, Good, Guard, Men } from './types';
@@ -256,7 +256,9 @@ export function homeless(s: GameState): void {
 
 /** Everything a building held is burnt with it, and it is a site again. */
 export function burnDown(s: GameState, b: Building): void {
-  for (const g of GOODS) { const n = b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(x => x === g).length; s.book[g].used += n; noted(s, 'lost', g, n); b.stock[g] = 0; }
+  for (const g of GOODS) { const n = b.stock[g] + (b.pile?.[g] ?? 0) + b.out.filter(x => x === g).length; s.book[g].used += n; noted(s, 'lost', g, n); }
+  // New shelves, and not the old ones emptied: those of a cottage may be the last state's as well.
+  b.stock = noStock();
   for (const f of s.flags) f.goods = f.goods.map(l => (l.to === b.id ? { g: l.g, to: 0 } : l));
   for (const r of s.roads) if (r.c) for (const k of ['load', 'second'] as const) { const l = r.c[k]; if (l && l.to === b.id) r.c[k] = { g: l.g, to: 0 }; }
   s.walkers = s.walkers.filter(w => w.role === 'carrier' || w.to !== b.id);

@@ -41,8 +41,14 @@ export const PUBLIC_GAMES = [
     pitch: 'A race with a trader\'s head on it. Buy a cargo, choose your route and race the other captains home, because only the first two ships in are paid. The quickest of the games to pick up, and the one I would start with.',
   },
   {
+    key: 'mahjong', label: 'Mahjong', path: '/mahjong/', image: 'mahjong', tag: 'Tile game',
+    line: 'Hong Kong mahjong against three computer players, with seven short lessons and a coach who explains every discard, claim and score.',
+    short: 'Learn mahjong with a coach at your shoulder.',
+    pitch: 'Hong Kong mahjong against three computer players, with seven short lessons and a coach at your shoulder who explains every discard, claim and score. If you have always wanted to learn, this is the gentlest way in.',
+  },
+  {
     key: 'steady_eddie', label: 'Steady Eddie', path: '/steady-eddie/', image: 'steady-eddie', tag: 'UK haulage',
-    line: 'the same idea on British roads. Race rival hauliers to land a load first, from tomatoes to the Tesco depot in Kent to a flatpack run to IKEA Warrington.',
+    line: 'the idea of The Tea Race, moved onto British roads. Race rival hauliers to land a load first, from tomatoes to the Tesco depot in Kent to a flatpack run to IKEA Warrington.',
     short: 'Race rival hauliers to the depot on British roads.',
     pitch: 'The Tea Race, moved onto British roads. Pick up a load, plan the run and beat rival hauliers to the depot, from tomatoes into Kent to a flatpack run to IKEA Warrington. Familiar places make it oddly satisfying.',
   },
@@ -69,6 +75,12 @@ export const PUBLIC_GAMES = [
     line: 'real-time strategy. Build a base, harvest ore, keep the power on and send tanks and artillery against the Ashen Combine.',
     short: 'Build a base and fight the Ashen Combine.',
     pitch: 'Real-time strategy in the old style. Build a base, harvest ore, keep the power on and send tanks, rocket infantry and artillery against the Ashen Combine, through a fourteen-mission campaign or in skirmishes on maps from small to enormous.',
+  },
+  {
+    key: 'bird_bastard', label: 'Rise of The Bird and The Bastard', path: '/bird-and-bastard/', image: 'bird-and-bastard', tag: 'Settlement',
+    line: 'lay the paths of a Lake District hamlet in 1345, find what is holding it back, and take the house through eight chapters to Bosworth in 1485.',
+    short: 'Take a Lake District hamlet from 1345 to Bosworth.',
+    pitch: 'Six households, a ford and a wet valley floor in Eskdale, 1345. Nothing moves unless somebody carries it, so you lay the paths, find what is holding the dale back and have bread in store before the pestilence comes. Eight chapters lead to Bosworth in 1485, or you can leave the story out and keep a single dale for as long as you like.',
   },
 ] as const;
 
@@ -127,12 +139,14 @@ Tom`,
     subject: 'Which game to try first',
     body: portal => `Hi {{name}},
 
-A quick follow-up to my last email. Seven games is a lot to choose from, so here is how I would pick:
+A quick follow-up to my last email. Eight games is a lot to choose from, so here is how I would pick:
 
 - If you like a race and a bit of buying and selling, try The Tea Race or its road version, Steady Eddie.
 - If you grew up on board games like Risk or Settlers, try Thrash Margin.
 - If you like history and a slower, richer game, start the Niccolò story with Banco di Niccolò.
+- If you like building something up slowly, try Rise of The Bird and The Bastard.
 - If you want something fast and noisy, Fireline is a real-time battle.
+- If you want something calm, or have always wanted to learn mahjong, start with Mahjong.
 
 My own pick for a first evening:
 
@@ -179,8 +193,31 @@ If you remember losing whole weekends to this kind of game, I think you will enj
 Tom`,
   },
   {
+    key: 'bird',
+    label: '5. The Bird and The Bastard',
+    purpose: 'A closer look at the settlement game, from 1345 to Bosworth.',
+    subject: 'Six households and a ford',
+    body: () => `Hi {{name}},
+
+This one begins in the Lake District in 1345, with six households, a ford and a wet valley floor. If you see it through, it ends at Bosworth in 1485.
+
+[[game:bird_bastard]]
+
+Nothing in it moves unless somebody carries it. You lay the paths, and every log, sack and loaf goes along them on somebody's back, or later a pony's. When the bread runs short there is a reason, and the game will tell you what it is. There is also an account to make up every Michaelmas, which will surprise nobody who knows what I do for a living.
+
+There are eight chapters. The first takes about half an hour and teaches you the game as you play it, and all eight come to between two and five hours, depending on how fast you let the clock run. It saves as you go, so you can stop at any point. If you would rather not have a story, there are dales with no end to them, and no plague in them either.
+
+Some of the history is on record and some of it is made up. Each chapter has a note saying which is which. The title comes from an old story about a baby and an eagle's nest, and I will leave the game to tell you that one.
+
+If you do not have an account yet, the button takes you to where you can make one.
+
+If you get stuck, tell me where, because that is useful to know.
+
+Tom`,
+  },
+  {
     key: 'feedback',
-    label: '5. What would you change?',
+    label: '6. What would you change?',
     purpose: 'Asks for feedback once someone has had a chance to play.',
     subject: 'What would you change?',
     body: portal => `Hi {{name}},
@@ -230,7 +267,10 @@ export const monthName = (month: string) => MONTHS[Number(month.slice(5, 7)) - 1
 export const monthlyKey = (month: string) => `monthly-${month}`;
 export const isMonthlyKey = (key: string) => /^monthly-\d{4}-\d{2}$/.test(key);
 
-/** The game of the month: each game in turn, so a year of letters features every one. */
+/**
+ * The game of the month: each game in turn, so a year of letters features every one. It goes by the
+ * place in PUBLIC_GAMES, so adding a game or moving one changes whose turn it is from then on.
+ */
 export function featuredGame(month: string): PublicGame {
   const n = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
   return PUBLIC_GAMES[n % PUBLIC_GAMES.length];

@@ -2,8 +2,10 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../lib/Kit';
 import { BuildingIcon } from './icons';
-import { Abroad, Command } from './War';
-import { Bar, MenPicker, anyMen, lootWords, many, menWords, soon, upper, warKey, within } from './warwords';
+import { Abroad } from './Guard';
+import { Command } from './War';
+import { upper, warKey } from './warwords';
+import { Bar, MenPicker, anyMen, within, lootWords, many, menWords, soon } from './menpicker';
 import { money } from '../sim/money';
 import { refusal } from '../sim/orders';
 import { houseName } from '../sim/realm';

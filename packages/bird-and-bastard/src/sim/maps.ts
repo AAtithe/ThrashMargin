@@ -3,12 +3,15 @@
  * north and woods to the south. Plain arithmetic only (no trigonometry or powers), so every browser
  * builds the same ground; a save carries its checksum. `mapProblem` says why a ground would not do,
  * and the maker tries the next one until it finds a dale that can be played.
+ *
+ * All that makes ground in this file, in lakes.ts and in land.ts is the first maker's (makers.ts), and is finished with: not a node of it may move, or saves that people have will
+ * not open. Ground to be made differently is a second maker's, in files of its own.
  */
 import { around, distance, within, type Grid } from './lattice';
-import { lakesMap } from './lakes';
+import { FIRST, MAKERS } from './makers';
 import { roll, seedFromString } from './rng';
 import { MAP_DIMS, ROCK_LOADS } from './rules';
-import type { MapSize } from './types';
+import type { GameState, MapSize } from './types';
 
 /** g inbye grass, m water meadow, i intake (fellside), f open fell, s moss, c crag, w water, d sand the tide covers (the Western Lakes only). */
 export type Ground = 'g' | 'm' | 'i' | 'f' | 's' | 'c' | 'w' | 'd';
@@ -30,6 +33,8 @@ export interface DaleMap extends Grid {
   /** Where each house's hall stands, the player's first. One, but on the ground of four houses. */
   seats: number[];
   sum: number;
+  /** Whose work it is (makers.ts). Not in the sum. */
+  maker?: string;
   /** Which nodes this house may build on and walk over. Only on the copy growth.ts makes, where land is held by manors. */
   own?: readonly boolean[];
   /** The manor of each node, beside `own`. */
@@ -256,15 +261,18 @@ export function buildMap(seed: string, size: MapSize): DaleMap {
 }
 
 const made = new Map<string, DaleMap>();
-/** The same, kept: a map depends on nothing but its name, so remembering it changes no result. */
-export function mapFor(seed: string, size: MapSize): DaleMap {
+/** A maker's ground, kept: a map depends on nothing but its name, so remembering it changes no result. */
+export function mapFor(seed: string, size: MapSize, maker: string | undefined): DaleMap {
+  const name = maker ?? FIRST;
   // There is one Western Lakes, whatever dice are thrown on it.
-  const key = size === 'lakes' ? 'lakes' : `${seed}/${size}`;
+  const key = size === 'lakes' ? `${name}/lakes` : `${name}/${seed}/${size}`;
   let m = made.get(key);
   if (!m) {
-    m = size === 'lakes' ? lakesMap() : buildMap(seed, size);
+    m = { ...MAKERS[name].map(seed, size), maker: name };
     if (made.size > 6) made.clear();
     made.set(key, m);
   }
   return m;
 }
+/** The ground a game is played on. */
+export const mapOf = (s: Pick<GameState, 'seed' | 'setup'>): DaleMap => mapFor(s.seed, s.setup.size, s.setup.maker);

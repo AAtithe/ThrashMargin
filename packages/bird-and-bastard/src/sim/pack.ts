@@ -5,7 +5,8 @@
  * as it was, and migrateState unpacks before anything else reads the state. Pure, and the round trip is exact.
  */
 import { step, type Grid } from './lattice';
-import { mapFor } from './maps';
+import { mapOf } from './maps';
+import { knownMaker } from './makers';
 import { GOODS, MAP_DIMS } from './rules';
 import type { Building, GameState, Good, House, Load, Realm, Road, Role, Stock } from './types';
 
@@ -133,7 +134,7 @@ const tableBack = <T>(t: { k: string[]; r: unknown[][] } | T[]): T[] => (Array.i
 
 export function packState(s: GameState): GameState | Record<string, unknown> {
   if (!s.setup.growth && !s.realm) return s;
-  const m = mapFor(s.seed, s.setup.size);
+  const m = mapOf(s);
   const now = s.tick;
   let last = 0;
   const id = (n: number) => { const d = n - last; last = n; return d; };
@@ -160,8 +161,8 @@ export function packState(s: GameState): GameState | Record<string, unknown> {
 function unpackSecond(p: Record<string, unknown>): unknown {
   const { packed, ...rest } = p;
   const s = rest as unknown as GameState;
-  if (typeof s.seed !== 'string' || !s.setup || !(s.setup.size in MAP_DIMS) || typeof p.trees !== 'string') return p;
-  const m = mapFor(s.seed, s.setup.size);
+  if (typeof s.seed !== 'string' || !s.setup || !(s.setup.size in MAP_DIMS) || !knownMaker(s.setup) || typeof p.trees !== 'string') return p;
+  const m = mapOf(s);
   const now = s.tick;
   let last = 0;
   const id = (d: number) => (last += d);

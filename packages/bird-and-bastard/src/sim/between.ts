@@ -27,7 +27,7 @@ import { distance, within } from './lattice';
 import { siteProblem } from './build';
 import { inStore, isStore } from './logistics';
 import { IN, OUT, drift, handsOf, loadsAVisit, meanHeart, michaelmasDues, pay, payWages, priceOf, takeUpHolding } from './manor';
-import { mapFor, type DaleMap } from './maps';
+import { mapOf, type DaleMap } from './maps';
 import { money } from './money';
 import { clear, closed, layRoad, ownTools, place, roadProblem, setFlag, spots, toolsFor } from './orders';
 import { placeFor, wanted } from './plan';
@@ -81,8 +81,8 @@ export const RATES = {
 } as const;
 /** What each puts first, in figures out of the table above. A gap shorter than `whole` years has its part of them. */
 export const POLICIES: Record<Policy, { label: string; does: string }> = {
-  plant: { label: 'Plant', does: `Over ten years or more, about ${RATES.grow.plant / 10} households more in every 100. It costs ${RATES.spend.plant} in 100 of the chest, and a little for repairs.` },
-  save: { label: 'Save', does: `The family lives a little closer, and the chest is left alone. Less is mended: one building in ${RATES.decay.save} goes down or falls each year, and not one in ${RATES.decay.plant}.` },
+  plant: { label: 'Plant', does: `About ${RATES.grow.plant / 10} households more in every 100 where ten years or more go by, and fewer where it is less. It costs ${RATES.spend.plant} in 100 of the chest, and a little for repairs.` },
+  save: { label: 'Save', does: `The family lives a little closer, and the chest is left alone. Less is mended: in a year one building in ${RATES.decay.save} falls or goes down a level, where it would have been one in ${RATES.decay.plant}.` },
   arm: { label: 'Arm', does: `A load of arms for every ${RATES.armsTo} households, and better bowmen. It costs ${RATES.spend.arm} in 100 of the chest, and rather fewer people come.` },
 };
 /**
@@ -510,7 +510,7 @@ function riders(d: GameState, armed: boolean): string {
 }
 /** Wood comes back where there was wood, and nobody has cleared it to build on or plough. */
 function woods(d: GameState, years: number): void {
-  const was = mapFor(d.seed, d.setup.size).trees;
+  const was = mapOf(d).trees;
   const m = landOf(d);
   const o = occupied(d);
   const now = d.trees.split('');
@@ -668,7 +668,7 @@ export function goBy(s: GameState, policy: Policy, years: number): void {
       const land = { homes: 'land that changed hands', buildings: 'land that changed hands', food: 'land that changed hands', arms: 'land that changed hands' };
       during('land that changed hands', () => wallsClose(s));
       during('suits settled', law, land);
-      during('taxes paid, a church kept, and the years’ dealings', () => michaelmas(s), { ...land, manors: 'land that changed hands' });
+      during(s.buildings.some(b => b.kind === 'chapel' && b.up && b.level > 1) ? 'taxes paid, a church kept, and the years’ dealings' : 'taxes paid, and the years’ dealings', () => michaelmas(s), { ...land, manors: 'land that changed hands' });
       if (s.war) during('Percy’s judgement', () => peace(s), { ...land, manors: 'Percy’s judgement' });
     }
     if (s.family) during('the family', () => familyYear(s));

@@ -21,13 +21,13 @@ function destination(): string {
 const GAME_TITLES: { prefix: string; title: string; subtitle: string }[] = [
   { prefix: '/thrash-margin/', title: 'Thrash Margin', subtitle: 'Territory · Economy · Conquest' },
   { prefix: '/house/', title: 'The House of Niccolò', subtitle: 'Real-time strategy · Trade · Condotte · 1460 to 1484' },
-  { prefix: '/niccolo/', title: 'Banco di Niccolo', subtitle: 'Trade · Credit · Intelligence' },
+  { prefix: '/niccolo/', title: 'Banco di Niccolò', subtitle: 'Trade · Credit · Intelligence' },
   { prefix: '/tea-race/', title: 'The Tea Race', subtitle: 'Clippers · Cargo · First home' },
   { prefix: '/steady-eddie/', title: 'Steady Eddie', subtitle: 'Haulage · Loads · First to the depot' },
   { prefix: '/founders-ledger/', title: "The Founder's Ledger", subtitle: 'CEO coaching · Profit · Space' },
   { prefix: '/fireline/', title: 'Fireline', subtitle: 'Real-time strategy · Build · Harvest · Conquer' },
   { prefix: '/mahjong/', title: 'Mahjong', subtitle: 'Hong Kong rules · Lessons · A coach at your shoulder' },
-  { prefix: '/bird-and-bastard/', title: 'Rise of The Bird and The Bastard', subtitle: 'Settlement · Roads · The Lake District, 1345' },
+  { prefix: '/bird-and-bastard/', title: 'Rise of The Bird and The Bastard', subtitle: 'Settlement · Roads · The Lake District, 1345 to 1485' },
   { prefix: '/wedding/', title: 'Wedding planner', subtitle: 'London · The Lake District · August 2027' },
 ];
 

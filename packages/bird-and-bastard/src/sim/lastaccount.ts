@@ -8,7 +8,7 @@ import { CHAPTERS, closesAt } from './chapters';
 import { ageOf, traitOf } from './family';
 import { inStore } from './logistics';
 import { manorsOf } from './land';
-import { PRESETS, RULES } from './rules';
+import { PRESETS, RULES, an } from './rules';
 import { settleDale } from './state';
 import type { Building, GameState, Own } from './types';
 
@@ -56,7 +56,7 @@ function told(s: GameState, c: Own): string {
     fed ? `The nearest bread to them was from ${fed}.` : '',
     c.arm === 'bow' ? 'Their staves came out of your own timber.' : c.arm === 'arms' ? 'They had their own harness, and you had their word.' : forge ? `The nearest forge was ${forge}.` : 'Their arms were none of this dale’s making.',
     gate ? `They left your land by ${gate}.` : '',
-    c.men === c.went ? 'All of them came home.' : c.men ? `${c.men} came home with it, of ${c.went}.` : 'Nobody came home with it.',
+    c.men === c.went ? 'All of them came home.' : c.men ? `${c.men} of the ${c.went} came home.` : `None of the ${c.went} came home.`,
   ].filter(Boolean).join(' ');
 }
 const AFTER = {
@@ -73,7 +73,7 @@ export function lastAccount(s: GameState): LastAccount | null {
   const e = g.ending;
   return {
     title: 'The last account',
-    text: `${closesAt(CHAPTERS[7])}. There were ${homesIn(was)} households at Austhwaite when it was yours to feed, and a ${tierName(0).toLowerCase()} was what anybody would have called it. There are ${homesIn(s)} now, and it is ${/^H/.test(tierName(s.tier)) && s.tier > 0 ? 'an' : 'a'} ${tierName(s.tier).toLowerCase()}. ${kingName(e.king)} has the crown. ${AFTER[e.key]}`,
+    text: `${closesAt(CHAPTERS[7])}. There were ${homesIn(was)} households at Austhwaite when it was yours to feed, and ${an(tierName(0).toLowerCase())} was what anybody would have called it. There are ${homesIn(s)} now, and it is ${/^H/.test(tierName(s.tier)) && s.tier > 0 ? 'an' : 'a'} ${tierName(s.tier).toLowerCase()}. ${kingName(e.king)} has the crown. ${AFTER[e.key]}`,
     lines: LINES.map(l => ({ name: l.name, then: l.at(was), now: l.at(s), ...(l.pence ? { pence: true } : {}), why: l.why(s) })),
     heads: (f?.heads ?? []).map(h => {
       const p = f!.people.find(x => x.id === h.id)!;
@@ -84,4 +84,4 @@ export function lastAccount(s: GameState): LastAccount | null {
     fact: FACT,
   };
 }
-const FACT = 'No record puts anybody from Dalegarth at Bosworth, on either side. Parliament met on 7 November 1485 and attainted 27 men beside the dead king. None of them came from the north-western counties, and no fine or loss of land has been found against this house.\n\nWho was head of it that year is not known: Thomas, who married Anne Hudleston, or William, his son. William had it by 1501. The family did not end. A John Stanley was fined as a Royalist in about 1648, and another moved to Ponsonby. Dalegarth was sold in 1888, and bought back by a Stanley in 1947.\n\nLord Stanley was made Earl of Derby in October 1485. Sir William, who came in when it mattered, was beheaded for treason ten years after.';
+const FACT = 'No record puts anybody from Dalegarth at Bosworth, on either side. Parliament met on 7 November 1485 and attainted some 27 or 28 men beside the dead king. No Stanley of Dalegarth was among them, and no fine or loss of land has been found against this house.\n\nWho was head of it that year is not known: Thomas, who married Anne Hudleston, or William, his son. William had it by 1501. The family did not end. A John Stanley was fined as a Royalist in about 1648, and another moved to Ponsonby. Dalegarth was sold in 1888, and bought back by a Stanley in 1947.\n\nLord Stanley was made Earl of Derby in October 1485. Sir William, who came in when it mattered, was beheaded for treason ten years after.';

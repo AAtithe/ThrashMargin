@@ -20,7 +20,7 @@ import { SEASON, seasonOf, yearOf } from '../sim/rules';
 import type { Arm, GameState, Men } from '../sim/types';
 import { ARMS_KINDS, alarms, canCall, count, isTower, levyForecast, mostMen, noMen, underArms } from '../sim/war';
 import { WAR_FROM, WAR_TIER } from '../sim/warrules';
-import { many, said } from './warwords';
+import { many, said } from './menpicker';
 
 export interface WarTourScreen {
   state: GameState;

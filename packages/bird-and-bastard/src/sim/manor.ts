@@ -5,8 +5,9 @@
 import { DIFFICULTY, ENTRY_FINE, GOODS, HAVEN_LOADS, HAVEN_PRICE, KIND_RENT, LOADS_A_VISIT, MARKET_LOADS, PACKMEN_AT, PRICE, QUAY_LOADS, RENTS, SEASON, SILVER_RENT, TAX_EACH, WAGES, YEAR, plagueOf, seasonOf } from './rules';
 import { distance } from './lattice';
 import { landOf } from './growth';
+import { inStore } from './logistics';
 import { money } from './money';
-import { SERVICE } from './warrules';
+import { INDENTURE, SERVICE } from './warrules';
 import { havens, woolOver } from './chapters';
 import { taxed } from './lords';
 import { WARD_TAKES, headGives, toOverlord, withHead } from './family';
@@ -75,9 +76,10 @@ export const SULLEN = 30;
 export const heartWord = (h: number) => (h >= 70 ? 'Content' : h >= 45 ? 'Settled' : h >= SULLEN ? 'Uneasy' : 'Sullen');
 
 export function meanHeart(s: GameState): number {
-  const homes = s.buildings.filter(home);
-  const n = homes.reduce((t, b) => t + b.homes, 0);
-  return n ? Math.floor(homes.reduce((t, b) => t + b.heart * b.homes, 0) / n) : 0;
+  let n = 0;
+  let hearts = 0;
+  for (const b of s.buildings) if (home(b)) { n += b.homes; hearts += b.heart * b.homes; }
+  return n ? Math.floor(hearts / n) : 0;
 }
 
 /** A season's drift: a heart moves a little toward what its reasons add up to. Returns the homes that give up. */
@@ -96,6 +98,26 @@ export function drift(s: GameState): Building[] {
 // Silver by the season and the year.
 
 export const wageBill = (s: GameState) => s.buildings.reduce((n, b) => n + handsOf(b), 0) * WAGES[s.terms.wage].pence;
+
+/**
+ * What the next two quarter days will want, for whoever would have something by him: wages at each, and at Michaelmas the rent of leased land and the fees of indentured
+ * men as well. The king's tax is left out: that day's own rents come in before it.
+ */
+export function billsAhead(s: GameState): number {
+  const next = Math.floor(s.tick / SEASON) + 1;
+  const wages = wageBill(s);
+  const fixed = (s.realm?.leases.reduce((n, x) => n + x.rent, 0) ?? 0) + (s.guard?.kept?.men ?? 0) * INDENTURE;
+  return [next, next + 1].reduce((n, q) => n + wages + (q % 4 === 2 ? fixed : 0), 0);
+}
+
+/** What the packmen will take in the next two seasons for what they have been told to bring: all of it, or as much as they can carry. */
+export function spentAhead(s: GameState): number {
+  if (!roadOpen(s)) return 0;
+  let loads = 0; let pence = 0;
+  for (const g of GOODS) { const n = Math.max(0, s.trade[g].buy - inStore(s, g)); loads += n; pence += n * priceOf(s, g).ask; }
+  const most = loadsAVisit(s) * 2;
+  return loads > most ? Math.floor((pence * most) / loads) : pence;
+}
 
 /** Wages at each quarter day. What the strongbox cannot cover goes unpaid, and is remembered for a season. */
 export function payWages(s: GameState): number {
@@ -183,10 +205,12 @@ export function deal(s: GameState): Dealt {
   }
   pay(s, 'sales', d.got);
   room = loadsAVisit(s);
+  // Silver that men who are setting out will want for bread on the road is not there to be spent (bosworth.ts).
+  const free = () => Math.max(0, s.silver - (s.saga?.marks['host:keep'] ?? 0));
   for (const g of GOODS) {
     const upTo = s.trade[g].buy;
     const ask = priceOf(s, g).ask;
-    const n = Math.min(room, Math.max(0, upTo - held(g)), Math.floor(s.silver / ask));
+    const n = Math.min(room, Math.max(0, upTo - held(g)), Math.floor(free() / ask));
     if (n <= 0) continue;
     room -= n;
     hall.stock[g] += n;

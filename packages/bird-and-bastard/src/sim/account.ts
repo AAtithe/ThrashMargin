@@ -94,9 +94,12 @@ export const lostIn = (b: Building) => Math.floor((IDLE_EVERY * 100) / (WORK_TIC
 /** One look round the dale, added to the year's tally. */
 export function lookRound(s: GameState, net: Net): void {
   handsNow(s);
+  // Asked of many buildings, answered once for each good.
+  const short = new Map<Good, boolean>();
+  const wanted = (g: Good) => { let y = short.get(g); if (y === undefined) short.set(g, (y = isWanted(s, g))); return y; };
   for (const b of s.buildings) {
     const gives = RULES[b.kind].gives;
-    if (!gives || !b.up || !isWanted(s, gives)) continue;
+    if (!gives || !b.up || !wanted(gives)) continue;
     const c = holdUp(s, net, b);
     if (!c) continue;
     let line = s.idle.find(x => x.kind === c.kind && x.good === c.good && x.road === c.road);
@@ -143,6 +146,7 @@ export function askOf(s: GameState, a: Account, top: IdleLine | null): string {
   const food = foodOf(a);
   // Another year like this one would empty the stores. The first account has no harvest in it, and proves nothing.
   if (a.whole && food.eaten > food.made && food.left < food.eaten - food.made) return 'Where is next year’s bread to come from?';
+  if (a.review?.quern) return s.buildings.some(b => b.kind === 'mill' && b.up) ? 'Why is corn ground by hand, when there is a mill for it?' : 'When is there to be a mill, and no more corn ground by hand?';
   if (s.setup.manor) {
     if (a.owed > 0) return 'How is the king to be paid what he is owed?';
     const wages = wageBill(s);

@@ -27,7 +27,7 @@
     // session, straight to the Three Stag Race page (landing/three-stag-race/), which sends
     // the visitor on to the sign-in page, which returns here afterwards. The same rules as the
     // games' session helper (shared/portal/client/session.ts): 12 hours from sign-in, 60 minutes
-    // idle, and a session from before those limits counts as expired.
+    // idle (30 days and no idle limit for "Keep me signed in on this device"), and a session from before those limits counts as expired.
     (function () {
       var TOKEN = 'tm_token', USER = 'tm_user', ACTIVE = 'tm_last_active';
       function expired() {
@@ -37,7 +37,8 @@
           var payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
           if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return true;
           var last = Number(localStorage.getItem(ACTIVE));
-          if (!last || Date.now() - last > 60 * 60 * 1000) return true;
+          // "Keep me signed in on this device" (rem) has no idle limit, as in session.ts.
+          if (payload.rem !== 1 && (!last || Date.now() - last > 60 * 60 * 1000)) return true;
           var u = JSON.parse(localStorage.getItem(USER) || 'null');
           return !u || typeof u.isAdmin !== 'boolean';
         } catch (e) {

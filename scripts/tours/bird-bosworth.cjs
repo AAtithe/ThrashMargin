@@ -394,6 +394,7 @@ async function runOne(browser, run) {
     } else {
       // The card in the lobby, and what it begins.
       await page.click(T('preset-eve'));
+      await page.click(T('settings'));
       await page.click(T('open-switch'));
       if (!/Either king/.test(await page.locator(T('new-game')).innerText())) await fail('Open history does not say what it does');
       await page.click(T('open-switch'));
