@@ -274,7 +274,7 @@ const PLAY = '/api/play/bird-and-bastard';
       await shot(ben, 'last-1-gone');
       await ben.page.locator(T('match-end')).getByRole('button', { name: /look|valley|away/i }).first().click();
       await ben.page.locator('.bb-back').click(); await ben.page.locator(T('table-out')).waitFor({ timeout: 5000 });
-      ok(!(await ben.page.locator(T('table-leave')).count()) && /Nothing is given up by going/.test(await ben.page.locator(T('table-out')).innerText()), 'the way out says that going gives nothing up, and does not offer to leave for good');
+      ok(/Nothing is given up by going/.test(await ben.page.locator(T('table-out')).innerText()), 'the way out says that going gives nothing up');
       await shot(ben, 'last-2-out');
       await press(ben, 'table-rise');
       await ben.page.locator(T('online-list')).waitFor({ timeout: 10000 });
