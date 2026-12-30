@@ -11,14 +11,14 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
-import { isFieldOrder, fieldOrder, fieldRefusal, mustering, onField } from './bosworth';
+import { fieldRefusal, isFieldOrder, mustering } from './abroad';
+import { wing } from './wings';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
 import { isWarOrder, warOrder, warRefusal } from './war';
 import { keepBook, ordered } from './review';
 import { STORY, codaRefusal, landing } from './pielbase';
-import { piel } from './pielhere';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
 import { an, BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
@@ -51,7 +51,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
   if (s.saga?.ask) return 'An answer is waited for.';
-  if (a.type === 'LANDING') return landing(s) ? piel().landingRefusal(s, a.hide) : 'Nobody has landed that you have heard of.';
+  if (a.type === 'LANDING') return landing(s) ? wing('piel').landingRefusal(s, a.hide) : 'Nobody has landed that you have heard of.';
   if (isFieldOrder(a)) return fieldRefusal(s, a);
   // Until somebody is chosen nobody has gone: the gates can be shut, and the standing order changed.
   const called = mustering(s) || landing(s);
@@ -189,8 +189,7 @@ export function roadProblem(s: GameState, m: DaleMap, p: readonly number[]): str
 export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
   if (a.type === 'ADVANCE') return advanceAll(s, a.ticks);
-  const f = onField(s, a);
-  if (f) return f;
+  if (s.field && isFieldOrder(a)) { const f = wing('field').onField(s, a); if (f) return f; }
   const d = draft(s);
   keepBook(d);
   carryOut(d, a);
@@ -204,12 +203,12 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   d.orders++;
   if (isLandOrder(a)) return landOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
-  if (isFieldOrder(a)) return fieldOrder(d, a);
+  if (isFieldOrder(a)) return wing('field').fieldOrder(d, a);
   switch (a.type) {
     case 'ANSWER': answer(d, a.choice); break;
     case 'TURN': passYears(d, a.policy); break;
-    case 'CODA': piel().openCoda(d); break;
-    case 'LANDING': piel().landed(d, a.hide); break;
+    case 'CODA': wing('piel').openCoda(d); break;
+    case 'LANDING': wing('piel').landed(d, a.hide); break;
     case 'SCHOOL': sendToSchool(d, a.person, a.school); break;
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));

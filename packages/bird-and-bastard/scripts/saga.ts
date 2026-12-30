@@ -8,6 +8,7 @@
  *   npx tsx scripts/saga.ts many <seeds> [difficulty] [policy] [answers] [from]
  *       so many stories, and what they came to by chapter
  */
+import '../src/sim/allwings';
 import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
 import { given, keepTo, notNow, nothingKept, wayOn, type Kept } from '../src/sim/advice';
 import { MARCH_DAYS, PACES, TOO_LATE, fedOnly, musterForecast, musterOf } from '../src/sim/bosworth';

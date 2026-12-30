@@ -9,8 +9,8 @@ import { inStore } from './logistics';
 import { billsAhead, meanHeart, pay, priceOf as goodPrice } from './manor';
 import { money } from './money';
 import { comeHome } from './company';
-import { copyEnding, onTheRoad, year1485 } from './bosworth';
-import { cloneOwn, comeIn, copyHomeward } from './host';
+import { cloneOwn, copyEnding, copyHomeward } from './abroad';
+import { wing } from './wings';
 import { LORDS, lordName, lordOf, lordsYear, newLords, pleased } from './lords';
 import { QUESTIONS, type Put } from './questions';
 import { PAGES } from './chaptertext';
@@ -22,7 +22,6 @@ import { canCall, underArms } from './warmen';
 import { MEN_A_LOAD, WAR_TIER, newGuard, newWar } from './warrules';
 import { INDENTURE } from './warrules';
 import { PIEL, STORY, copyCoda } from './pielbase';
-import { piel } from './pielhere';
 import type { Objective } from './objectives';
 import type { Difficulty, GameAction, GameState, Kind, Result, Saga } from './types';
 
@@ -60,7 +59,7 @@ const DATES: readonly [string, number, number][] = [
   ['The Heiress', 1345, 1351], ['Empty Tofts', 1362, 1370], ['Ponsonby', 1386, 1394], ['The Sea Gate', 1415, 1423], ['Dalegarth', 1452, 1460], ['The King on the Fell', 1461, 1467], ['Gloucester’s North', 1478, 1484], ['Bosworth', 1484, 1485],
 ];
 /** The words of the ninth come with its rules (pielwing.ts), and are asked for only in it. */
-const CODA: Chapter = { no: PIEL, title: 'Piel', from: 1485, to: 1487, begins: 'Michaelmas', closes: 'Christmas', get opening() { return piel().PAGE.opening; }, get opens() { return piel().PAGE.opens; }, get aim() { return piel().PAGE.aim; }, get note() { return piel().PAGE.note; } };
+const CODA: Chapter = { no: PIEL, title: 'Piel', from: 1485, to: 1487, begins: 'Michaelmas', closes: 'Christmas', get opening() { return wing('piel').PAGE.opening; }, get opens() { return wing('piel').PAGE.opens; }, get aim() { return wing('piel').PAGE.aim; }, get note() { return wing('piel').PAGE.note; } };
 export const CHAPTERS: readonly Chapter[] = [...DATES.map(([title, from, to], i): Chapter => ({ no: i + 1, title, from, to, begins: 'Lady Day', closes: i === 7 ? 'Michaelmas' : 'Lady Day', opening: PAGES[i].opening, opens: PAGES[i].opens, aim: PAGES[i].aim, note: PAGES[i].note })), CODA];
 export const tickOf = (year: number) => (year - FIRST_YEAR) * YEAR;
 const QUARTER = { 'Lady Day': 0, Michaelmas: 2 * SEASON, Christmas: 3 * SEASON };
@@ -78,7 +77,7 @@ const chapterAt = (tick: number): number => { let n = 1; for (const [i, d] of DA
 export function openingOf(s: GameState): string {
   const c = chapterOf(s);
   if (!c) return '';
-  if (c.no === PIEL) return piel().openingFor(s);
+  if (c.no === PIEL) return wing('piel').openingFor(s);
   const p = PAGES[c.no - 1];
   const gone = s.realm?.houses.map(h => h.failed) ?? [];
   return p.without.reduce((t, [house, say, instead]) => (gone[house - 1] ? t.replace(say, instead) : t), p.opening).replace(/ {2,}/g, ' ').trim();
@@ -252,7 +251,7 @@ function courting(s: GameState, aim: string): ReturnType<typeof wayTo> {
   return { order: { type: 'GIFT', house: to.house, good: null, n }, label: `Send ${money(n)} to ${to.name.replace(/^The /, 'the ')}`, cost: `${money(n)}, of the ${money(s.silver)} in the strongbox. He thinks ${to.favour} of you, and it is worth ${most} more.` };
 }
 /** The aims of the chapter in hand. In the first they are the first chapter's own (objectives.ts). */
-export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga?.chapter === PIEL ? piel().aims(s) : s.saga?.marks.asks && s.saga.chapter === 8 ? ALONE : s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
+export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga?.chapter === PIEL ? wing('piel').aims(s) : s.saga?.marks.asks && s.saga.chapter === 8 ? ALONE : s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
 
 /** The last aim: the figure it asks for at each difficulty, the figure as it stands, and how much of it is enough to have held. */
 export interface Last {
@@ -306,9 +305,9 @@ const LAST: readonly Last[] = [
     told: (n, w, s) => (s.saga?.ending?.key === 'attainted' ? 'The king has your name on a list, and it is not a list of his friends. No number of households makes up for that.' : `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the king had ${n > 0 ? '' : 'not '}thanked you.`),
   },
 ];
-const lastOf = (s: GameState, no = s.saga?.chapter ?? 1): Last => (no === PIEL ? piel().LAST : LAST[no - 1]);
+const lastOf = (s: GameState, no = s.saga?.chapter ?? 1): Last => (no === PIEL ? wing('piel').LAST : LAST[no - 1]);
 /** The lone start asks a figure of its own, by the house it opens with (eve.ts). */
-const wantOf = (s: GameState, no = s.saga?.chapter ?? 1): number => (no === PIEL ? piel().wanted(s) : (no === 8 && s.saga!.marks.asks) || lastOf(s, no).want[s.setup.difficulty]);
+const wantOf = (s: GameState, no = s.saga?.chapter ?? 1): number => (no === PIEL ? wing('piel').wanted(s) : (no === 8 && s.saga!.marks.asks) || lastOf(s, no).want[s.setup.difficulty]);
 /** The last aim with its figure, as the list of aims shows it, and how it stands today. */
 export const aimText = (s: GameState): string => lastOf(s).text(wantOf(s), chapterOf(s)!.to);
 export const lastAim = (s: GameState): [number, number] => { const n = lastOf(s).at(s); return [Math.min(n < 0 ? wantOf(s) - 1 : wantOf(s), Math.abs(n)), wantOf(s)]; };
@@ -331,7 +330,7 @@ export function whyJudged(s: GameState): string {
 // Questions.
 
 /** Everything that may be put to him in this chapter and those before it. The ninth has its own. */
-const putsOf = (s: GameState): readonly Put[] => (s.saga?.chapter === PIEL ? piel().QUESTIONS : QUESTIONS);
+const putsOf = (s: GameState): readonly Put[] => (s.saga?.chapter === PIEL ? wing('piel').QUESTIONS : QUESTIONS);
 /** What is put to the head of the house, as the screen shows it. */
 export function questionOf(s: GameState): Question | null {
   const q = s.saga?.ask && putsOf(s).find(x => x.id === s.saga!.ask!.id);
@@ -354,7 +353,7 @@ export function answer(s: GameState, choice: string): void {
   g.ask = null;
   if (s.realm) s.realm = draftRealm(s.realm);
   c.act(s);
-  onTheRoad(s);
+  if (s.march) wing('field').onTheRoad(s);
 }
 
 /** Nobody is at the door, or on the way to it: orders are refused while a question waits, and that is no time for one. */
@@ -371,8 +370,9 @@ export function chapterTick(s: GameState): void {
   if (g.marks['had:sales'] === undefined && g.chapter > 1) { for (const k of ['wool', 'ale', 'cloth', 'iron', 'arms'] as const) g.marks[`had:${k}`] = s.book[k].made; g.marks['had:sales'] = s.purse.sales; }
   if (s.tick % 10 || g.chapter < 2) return;
   if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
-  comeIn(s);
-  if (g.chapter === PIEL) { if (!g.done) piel().pielTick(s); } else year1485(s);
+  if (g.homeward) wing('field').comeIn(s);
+  if (g.chapter === STORY && !g.done) wing('field').year1485(s);
+  if (g.chapter === PIEL && !g.done) wing('piel').pielTick(s);
   if (s.tick === CROWNED && g.lords) crowned(s);
   if (g.chapter === 3 && s.tick === endOf(c) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }

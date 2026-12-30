@@ -149,6 +149,7 @@ async function play(page, cdp, touch, what, ctx) {
   // The rules themselves, to carry a dale on to the eve of a new season.
   // With a cache of its own, so as not to upset another dev server of the same package.
   const rules = await createServer({ root, logLevel: 'error', cacheDir: path.join(dir, '.vite'), server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  await rules.ssrLoadModule('/src/sim/allwings.ts');
   const { processAction } = await rules.ssrLoadModule('/src/sim/orders.ts');
   const { migrateState } = await rules.ssrLoadModule('/src/sim/state.ts');
   const browser = await chromium.launch();

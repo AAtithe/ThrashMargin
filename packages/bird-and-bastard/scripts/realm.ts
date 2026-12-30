@@ -2,6 +2,7 @@
  * Four houses on one valley: `npx tsx scripts/realm.ts [seed] [years] [difficulty]` plays your house by the planner and by
  * a plain policy for land, beside the three neighbours, and prints each few years.
  */
+import '../src/sim/allwings';
 import { writeFileSync } from 'node:fs';
 import { homesIn, tierName } from '../src/sim/growth';
 import { manorsOf } from '../src/sim/land';

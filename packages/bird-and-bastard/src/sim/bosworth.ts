@@ -2,64 +2,33 @@
  * From the dale to the field and home again (dalegarth-design.md, D9): the two smaller fields, the muster, the march, and
  * the endings. Who goes, what they carry and how they come home is host.ts; the letters on the road are questions like any other (questions.ts).
  */
-import { copyField, fight, giveOrder, newField, orderRefusal } from './battle';
+import { FIGHT_MOST, cloneOwn, copyField, copyHomeward, mustering, type AwayOrder } from './abroad';
+import { fight, giveOrder, newField } from './battle';
 import { THRIVES_AT, landOpen } from './chapters';
 import { homesIn } from './growth';
 import {
-  MOST as MOST_MEN, LEAST, beasts, bringBack, cloneOwn, companiesOf, copyHomeward, dead, drawn, lose, lostGear, menIn, missedFor, reach, rowsOf, sentRefusal, setOut, takeOut, type Sent,
+  MOST as MOST_MEN, LEAST, beasts, bringBack, companiesOf, dead, drawn, lose, lostGear, menIn, missedFor, reach, rowsOf, sentRefusal, setOut, takeOut, type Sent,
 } from './host';
 import { FREEHOLD, WASTE, manorsOf } from './land';
 import { inStore } from './logistics';
 import { lordOf, pleased } from './lords';
 import { meanHeart, pay, priceOf } from './manor';
+import { wing } from './wings';
 import { money } from './money';
 import { advanceAll, borders, deed, draftRealm, passTo } from './realm';
 import { roll } from './rng';
 import { CALLED, CALLED_LAST, EATS, GIVEN, HALF_BREAD, HOME, KEPT_WORD, KNOWN, MARCH_DAYS, MILES, NO_BREAD, OUT, PACES, PACK, READY_MILES, SMALL, SMALL_BRINGS, STAGE, THE_DAY, TIDE, WAYPOINTS, WET, dayOf, type SmallField } from './roadrules';
 import { QUERN, yearOf } from './rules';
-import { piel } from './pielhere';
 import { foodInStore, tell } from './tick';
 import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Good, Homeward, March, Own, Pace, Tone } from './types';
 
-export type AwayOrder = Extract<GameAction, { type: 'MUSTER' | 'MARCH' | 'FIELD' | 'FIGHT' | 'HAND_OVER' | 'LEAVE' }>;
-const ORDERS: readonly string[] = ['MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE'];
-export const isFieldOrder = (a: GameAction): a is AwayOrder => ORDERS.includes(a.type);
-export const FIGHT_MOST = 600;
 
 /** The last place they have come to, with so many miles still to go. */
 export const placeAt = (miles: number): string => WAYPOINTS.reduce((at, w) => (MILES - miles >= w[0] ? w[1] : at), 'Eskdale');
 
-/** The muster has been called, and waits for an answer. */
-export const mustering = (s: GameState): boolean => (s.saga?.marks.muster ?? 0) === 1;
-/** The dale's clock waits: on the muster, on the road, or on a field. */
-export const away = (s: GameState): boolean => !!s.field || !!s.march || mustering(s);
-export const copyMarch = (m: March): March => ({ ...m, companies: cloneOwn(m.companies), paces: m.paces.slice(), said: m.said.slice() });
-const ownShape = (l: unknown): boolean => Array.isArray(l) && l.every(c => c && [c.id, c.manor, c.men, c.went, c.fed, c.forge, c.gate].every(Number.isInteger) && c.men >= 0 && c.men <= c.went && ['bill', 'bow', 'horse', 'arms'].includes(c.arm) && typeof c.name === 'string' && Array.isArray(c.from) && c.from.every((r: unknown) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger)));
-const has = (o: object, k: unknown): boolean => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
-export const marchShape = (m: March): boolean => ownShape(m.companies) && Array.isArray(m.said) && Array.isArray(m.paces) && [m.day, m.miles, m.bread, m.ponies, m.strayed, m.feet, m.heart].every(Number.isInteger) && m.day >= 0 && m.day <= MARCH_DAYS && m.paces.every(p => has(PACES, p));
-/** What the saga keeps of men away, as a save has it. */
-export function awayShape(s: GameState): boolean {
-  const g = s.saga!;
-  if (g.host !== undefined && !ownShape(g.host)) return false;
-  if (g.fields !== undefined && !(Array.isArray(g.fields) && g.fields.every(f => f && [f.year, f.went, f.dead].every(Number.isInteger) && f.dead <= f.went))) return false;
-  if (g.homeward !== undefined && !(Array.isArray(g.homeward) && g.homeward.every(h => h && [h.at, h.kept, h.arms, h.timber, h.bread, h.ponies, h.lost].every(Number.isInteger) && Array.isArray(h.from)))) return false;
-  if (g.ending !== undefined && !(g.ending && has(ENDINGS, g.ending.key) && ownShape(g.ending.companies) && Array.isArray(g.ending.land) && Number.isInteger(g.ending.pence))) return false;
-  return !s.field || (s.field.id === 'bosworth' ? !!s.march : !!g.host);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Orders.
 
-export function fieldRefusal(s: GameState, a: AwayOrder): string | null {
-  if (a.type === 'MUSTER') return !mustering(s) ? 'Nobody has been called.' : a.send === null ? null : sentRefusal(s, a.send);
-  if (a.type === 'MARCH') return !s.march || s.field ? 'You are not on the road.' : has(PACES, a.pace) ? null : 'That is not a pace.';
-  if (!s.field) return 'There is no field.';
-  if (a.type === 'FIELD') return orderRefusal(s.field, a.order);
-  if (a.type === 'LEAVE') return s.field.won === null ? 'It is not over.' : null;
-  if (s.field.won !== null) return 'It is over.';
-  if (a.type === 'HAND_OVER') return s.field.handed ? 'Your captain has the field.' : null;
-  return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= FIGHT_MOST ? null : 'Not a length of time.';
-}
 /** An order that has not been refused, on a draft. */
 export function fieldOrder(s: GameState, a: AwayOrder): void {
   switch (a.type) {
@@ -438,7 +407,7 @@ function leave(s: GameState): void {
   const took = letGo(s);
   if (f.id !== 'bosworth') {
     delete g.host;
-    if (f.id === 'esk') { goHome(s, 'esk', own, live, took, lost, s.tick + 10, 0, riders(live, took.ponies)); piel().fordEnds(s, f.won); return; }
+    if (f.id === 'esk') { goHome(s, 'esk', own, live, took, lost, s.tick + 10, 0, riders(live, took.ponies)); wing('piel').fordEnds(s, f.won); return; }
     goHome(s, f.id, own, live, took, lost, s.tick + SMALL[f.id].home, 0, riders(live, took.ponies));
     smallEnds(s, f.id, f.won);
     return;
@@ -606,8 +575,7 @@ function sums(went: number, e: Ending): string {
   ].filter(Boolean).join(' ');
 }
 export const endingOf = (s: GameState): Ending | null => s.saga?.ending ?? null;
-export const copyEnding = (e: Ending): Ending => ({ ...e, companies: cloneOwn(e.companies), land: e.land.slice() });
-export { copyField, copyHomeward, cloneOwn };
+export { FIGHT_MOST, copyField, copyHomeward, cloneOwn, mustering };
 export type { FieldId };
 export { MARCH_DAYS, CALLED, CALLED_LAST, OUT, STAGE, THE_DAY, HOME, KNOWN, dayOf, MILES, PACES, WET, HALF_BREAD, NO_BREAD, EATS, PACK, READY_MILES, WAYPOINTS, SMALL, SMALL_BRINGS, GIVEN, KEPT_WORD } from './roadrules';
 export type { SmallField } from './roadrules';

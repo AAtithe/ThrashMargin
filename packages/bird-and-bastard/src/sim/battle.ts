@@ -75,7 +75,6 @@ export function newField(id: FieldId, h: Host): Field {
   if (dice(f, 100) < plan.rain) { f.marks.rain = 1; say(f, 'It is raining, and the bowstrings are wet. Arrows will do less today.', 'plain'); }
   return f;
 }
-export const copyField = (f: Field): Field => ({ ...f, parties: f.parties.map(p => ({ ...p, captain: p.captain && { ...p.captain } })), companies: f.companies.map(c => ({ ...c })), said: f.said.slice(), marks: { ...f.marks } });
 
 /** Why a company cannot be told a thing, or null. The captains' orders are held to it as well as yours. */
 export function companyRefusal(f: Field, c: Company | undefined, o: CompanyOrder): string | null {
@@ -296,8 +295,7 @@ export function decided(f: Field, won: FieldSide): void {
   f.marks.day = won === 0 ? 1 : won === 1 ? 2 : 0;
   if (f.id !== 'bosworth') say(f, won === 0 ? 'The field is yours.' : won === 1 ? 'The field is theirs.' : 'Nobody has the field.', won === 0 ? 'good' : won === 1 ? 'bad' : 'plain');
 }
-/** A field as a save keeps it. */
-export const fieldShape = (f: Field): boolean => Array.isArray(f.companies) && Array.isArray(f.parties) && Array.isArray(f.said) && !!f.marks && Number.isInteger(f.tick) && Number.isInteger(f.rng);
+export { copyField, fieldShape } from './abroad';
 export { BRINK, heeds };
 export { watchWill } from './fieldhours';
 export { SURE } from './fieldstep';

@@ -1,4 +1,5 @@
 /** Scripted players of a field, for the ladder and the harness. Each knows one thing, but the last, who knows them all. */
+import '../src/sim/allwings';
 import { arrows, copyField, fight, giveOrder, newField, orderRefusal, outcome, type Host } from '../src/sim/battle';
 import { bearing, closest, flank as goRound, foesOf, isFoot, near, prey } from '../src/sim/captain';
 import { FILE } from '../src/sim/fieldbody';

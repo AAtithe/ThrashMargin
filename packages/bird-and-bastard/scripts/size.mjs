@@ -15,7 +15,7 @@ const BUDGET = 400;
 /** What the lobby may be, by itself. */
 const LOBBY = 75;
 /** Never in the first load, whatever the figure says: nobody sees them in a first evening. */
-const LATER = ['components/FieldScreen', 'components/March', 'components/LastAccount', 'components/Succession', 'components/Close', 'components/Guard', 'components/Valley', 'components/Manor', 'game/field/', 'game/host.ts', 'game/sound.ts', 'game/voices', 'game/work.ts', 'game/buildings/plans', 'data/eve'];
+const LATER = ['components/FieldScreen', 'components/March', 'components/LastAccount', 'components/Succession', 'components/Close', 'components/Guard', 'components/Valley', 'components/Manor', 'game/field/', 'game/host.ts', 'game/sound.ts', 'game/voices', 'game/work.ts', 'game/buildings/plans', 'data/eve', 'data/piel', 'sim/piel.ts', 'sim/pielwords', 'sim/pielquestions', 'sim/pielaccount', 'components/Piel'];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
