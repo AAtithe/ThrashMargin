@@ -250,8 +250,9 @@ export function landWorth(s: GameState, id: number): number {
 }
 /** A computer's house sells land at three times that, and gives what the bare ground is worth for it and nothing for huts put up to be sold. A lease wants an eighth of it a year. */
 export const SELLS_AT = 300;
-/** Loads it will take of everybody together in a season, as many as the packmen bring, and only of what it is short of. */
-export const TAKES_A_SEASON = 8;
+/** Loads it will take of everybody together in a season, and only of what it is short of; and what it gives, in a hundredth part of the packmen's price. */
+export const TAKES_A_SEASON = 3;
+export const GOODS_AT = 50;
 /** How many loads of a good a house has a use for beyond what is in its stores. What it eats is one good to it, whichever it is. */
 function shortOf(d: GameState, g: Good): number {
   const h = homesIn(d);
@@ -294,7 +295,7 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   const Me = The(s, me);
   if (t.asks.silver) has.push({ text: 'Silver', pence: t.asks.silver });
   const uses = usesFor(s, me, t.asks.goods);
-  t.asks.goods.forEach(([g, n], i) => has.push({ text: `${n} of ${GOOD_NAME[g]}, ${uses[i] === n ? 'at the packmen’s price' : uses[i] ? `of which it has a use for ${uses[i]}, at the packmen’s price` : 'which it has no use for'}`, pence: uses[i] * PRICE[g] }));
+  t.asks.goods.forEach(([g, n], i) => has.push({ text: `${n} of ${GOOD_NAME[g]}, ${uses[i] === n ? 'at half the packmen’s price' : uses[i] ? `of which it has a use for ${uses[i]}, at half the packmen’s price` : 'which it has no use for'}`, pence: Math.floor((uses[i] * PRICE[g] * GOODS_AT) / 100) }));
   const spare = t.asks.goods.filter(([, n], i) => uses[i] < n).map(([g]) => GOOD_NAME[g]);
   if (t.asks.manor >= 0) has.push({ text: `${l[t.asks.manor].name}, at the worth of the bare ground`, pence: l[t.asks.manor].worth });
   if (t.gives.silver) out.push({ text: 'Silver', pence: t.gives.silver });

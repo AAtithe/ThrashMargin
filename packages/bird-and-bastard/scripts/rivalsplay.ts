@@ -12,7 +12,7 @@ import { processAction, refusal } from '../src/sim/orders';
 import { growTurn } from '../src/sim/plan';
 import { FOOD, GOODS, PRICE, SEASON, YEAR } from '../src/sim/rules';
 import { feudOf, noTerms, priceOf, offersTo, truceOf } from '../src/sim/online';
-import { MARGIN, reckon } from '../src/sim/rivalsbargain';
+import { GOODS_AT, MARGIN, reckon } from '../src/sim/rivalsbargain';
 import { homesIn } from '../src/sim/growth';
 import { manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
@@ -48,7 +48,7 @@ function dump(s: GameState, forLand = true): GameState {
       const has = p.has.reduce((n, x) => n + x.pence, 0);
       if (manor >= 0) t.gives.silver = Math.max(0, p.wants - has); else {
         // Only what it pays for, and all the silver it comes to.
-        t.gives.goods = goods.filter((_, i) => p.has[i].pence > 0).map(([g, n], i) => [g, Math.min(n, Math.floor(p.has.filter(x => x.pence > 0)[i].pence / PRICE[g]))]);
+        t.gives.goods = goods.filter((_, i) => p.has[i].pence > 0).map(([g, n], i) => [g, Math.min(n, Math.floor((p.has.filter(x => x.pence > 0)[i].pence * 100) / (PRICE[g] * GOODS_AT) + 0.99))]);
         t.asks.silver = Math.floor((has * 100) / MARGIN[s.setup.difficulty]) - 1;
         if (t.asks.silver < 12) continue;
       }
