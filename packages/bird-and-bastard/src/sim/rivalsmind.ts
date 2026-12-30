@@ -38,11 +38,13 @@ export interface Skill {
   rests: number;
   /** Walls in waste when it has so many households to a manor. */
   crowd: number;
+  /** Households in a hundred it would have paying rent in silver, over the third that any steward has: silver is land. */
+  rents: number;
 }
 export const SKILL: Record<Difficulty, Skill> = {
-  gentle: { looks: 200, keep: 400, slow: 700, sues: 0, counsel: false, raids: 0, rests: 0, crowd: 3 },
-  fair: { looks: 150, keep: 280, slow: 400, sues: 46, counsel: false, raids: 80, rests: 3 * YEAR, crowd: 2 },
-  hard: { looks: 100, keep: 140, slow: 50, sues: 40, counsel: true, raids: 70, rests: 2 * YEAR, crowd: 0 },
+  gentle: { looks: 200, keep: 400, slow: 700, sues: 0, counsel: false, raids: 0, rests: 0, crowd: 3, rents: 0 },
+  fair: { looks: 150, keep: 280, slow: 400, sues: 46, counsel: false, raids: 80, rests: 3 * YEAR, crowd: 2, rents: 0 },
+  hard: { looks: 100, keep: 140, slow: 50, sues: 40, counsel: true, raids: 70, rests: 2 * YEAR, crowd: 0, rents: 50 },
 };
 
 /** What a house does for land at one look, asked and ordered as house 0. */
@@ -51,6 +53,11 @@ export function playForLand(s: GameState, memo: Memo, k: Skill): GameState {
   const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
   const l = manorsOf(s);
   const r = s.realm;
+  const h = homesIn(s);
+  if (k.rents && s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0) * 100 < h * k.rents) {
+    const b = s.buildings.find(x => x.kind === 'cottage' && x.tenure === 'cottar' && x.adults >= 3 && x.homes >= Math.min(x.level, 2) && refusal(s, { type: 'TENURE', id: x.id, tenure: 'customary' }) === null);
+    if (b) order({ type: 'TENURE', id: b.id, tenure: 'customary' });
+  }
   // What a suit in hand will want is not there to be spent.
   const fees = feesDue(s, 0);
   k = { ...k, keep: k.keep + fees };

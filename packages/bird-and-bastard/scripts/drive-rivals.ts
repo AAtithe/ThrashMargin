@@ -362,6 +362,14 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     check(sold === 8, `one after another comes to the same (${sold})`);
     const later = advanceMatch(x, SEASON);
     check((later.rivals!.bought ?? []).every(n => n <= 8) && later.rivals!.bought![1] < 8, 'and the next season it may want some again');
+    // And nobody buys a match at the last with silver that is of no use to whoever sells.
+    const late = { ...s, tick: 14 * YEAR };
+    const l = manorsOf(s);
+    const m = l.manors.find(q => s.realm!.owner[q.id] > 0 && q.seat < 0)!;
+    const buy = noTerms();
+    buy.asks.manor = m.id;
+    buy.gives.silver = 90000;
+    check(priceOf(s, s.realm!.owner[m.id], buy)!.takes && !priceOf(late, s.realm!.owner[m.id], buy)!.takes && /so near the end/.test(priceOf(late, s.realm!.owner[m.id], buy)!.says), 'land is sold at a price, and not at the last');
     // Peace is sold only for the years somebody might ride in.
     const young = match('early', null, 14, 'fair');
     const line = (g: GameState) => priceOf(g, 1, { ...noTerms(), truce: 2 })!.out.reduce((n, q) => n + q.pence, 0);

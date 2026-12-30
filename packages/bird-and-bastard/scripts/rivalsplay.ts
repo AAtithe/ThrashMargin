@@ -23,7 +23,7 @@ import { careful, feesDue, playForLand, type Skill } from '../src/sim/rivalsmind
 import type { GameAction, GameState, Good, Memo } from '../src/sim/types';
 
 export type Folk = 'sound' | 'careless' | 'dumper' | 'trader' | 'card';
-export const SOUND: Skill = { looks: 100, keep: 240, slow: 0, sues: 45, counsel: true, raids: 0, rests: 0, crowd: 1 };
+export const SOUND: Skill = { looks: 100, keep: 240, slow: 0, sues: 45, counsel: true, raids: 0, rests: 0, crowd: 1, rents: 0 };
 
 /** The dale run by the planner, with what a suit in hand will cost put by. */
 const house = (s: GameState, memo: Memo): GameState => { const fees = feesDue(s, 0); return fees ? { ...careful(s, fees, memo, 100) } : growTurn(s, memo, 100, true); };
