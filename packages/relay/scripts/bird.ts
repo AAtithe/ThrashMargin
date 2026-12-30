@@ -4,7 +4,7 @@
  */
 import '../../bird-and-bastard/src/sim/allwings';
 import { WebSocket } from 'ws';
-import { ORDER_DELAY as BIRD_DELAY, SAVE_EVERY, TICK_MS as BIRD_TICK, openSavePoint, savePoint, stateHash } from '../../bird-and-bastard/src/sim/lockstep';
+import { ORDER_DELAY as BIRD_DELAY, SAVE_EVERY, TICK_MS as BIRD_TICK, advanceTo, openSavePoint, savePoint, stateHash } from '../../bird-and-bastard/src/sim/lockstep';
 import { houseView, noTerms, offersTo } from '../../bird-and-bastard/src/sim/online';
 import { newBirdOnline, openingMatch } from '../../bird-and-bastard/src/sim/onlineMatch';
 import { refusal } from '../../bird-and-bastard/src/sim/orders';
@@ -151,6 +151,27 @@ async function lone(ok: (c: unknown, what: string) => void, secret: string): Pro
     const d2 = sit('false', 1);
     ok(await until(() => d2.behind < 20 && d2.state.tick > t1 + 100), 'bird line: and he comes back to look on, where they are');
     c.close(); d2.close();
+    // The relay stands at an older save point than the portal has kept since, and one waits there.
+    const s1 = advanceTo(openingMatch(record, 'older'), [], SAVE_EVERY).state;
+    const s2 = advanceTo(s1, [], SAVE_EVERY * 2).state;
+    let opened = 0;
+    const now2: (TableLink | null)[] = [null, null];
+    const at2 = (seat: number, start: GameState): void => {
+      opened++;
+      if (opened > 200) return;
+      now2[seat] = new TableLink({
+        start, seat, WebSocketImpl: WebSocket as unknown as typeof globalThis.WebSocket,
+        getTicket: async () => ({ ticket: signTicket(secret, { m: 'older', s: seat, n: 2, u: `p${seat}`, e: Date.now() + 60_000, t0: start.tick }), url: `ws://127.0.0.1:${relay.port()}` }),
+        onBehind: () => at2(seat, s2),
+      });
+      all.push(now2[seat]!);
+    };
+    at2(0, s1);
+    await until(() => now2[0]!.status === 'waiting');
+    at2(1, s2);
+    ok(await until(() => now2.every(l => l!.status === 'playing' && l!.state.tick > SAVE_EVERY * 2 + 210), 8000) && opened === 3 && relay.rooms.get('older')!.desyncAt === null,
+      `bird line: a room begun from an older save point goes on from the later one with both, each opened once more at the most (${opened} openings)`);
+    for (const l of now2) l!.close();
     // The save point was the last page itself.
     const s = openingMatch(record, 'done');
     const late: GameState = { ...s, rivals: { ...s.rivals!, over: { tick: 0, winner: 1, shared: [1], why: 'time', rows: [] } as never } };

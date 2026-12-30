@@ -16,7 +16,7 @@ import { fetchWing } from '../hooks/wings';
 import { useNavigate, wanted } from '../hooks/route';
 import { dismiss, hands } from '../game/hands';
 import { NOT_OPEN, insist, tables } from '../online/portal';
-import { TableLink } from '../online/tableLink';
+import { Returns, TableLink } from '../online/tableLink';
 import type { Table } from '../online/table';
 import { Button } from '../lib/Kit';
 import { BusyLabel, LoadingScreen, SIGN_IN_AGAIN } from '../lib/Loading';
@@ -188,6 +188,7 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
   const [held, setHeld] = useState<number | null>(null);
   /** Another browser's word that it is over has been put to him, and he plays on. */
   const [heeded, setHeeded] = useState(false);
+  const returns = useRef(new Returns());
   const readNow = useRef(read);
   readNow.current = read;
   const latest = useRef(match);
@@ -220,7 +221,14 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
         onDropped: setNote,
         onClosedOut: (closed, proof) => { void tables.closeOut(match.id, closed, proof); },
         onSavePoint: (tick, hash, state) => { void tables.checkpoint(match.id, tick, hash, savePoint(state)); },
-        onBehind: () => { if (live) { setNote('The relay has begun afresh. The match goes on from the last half year that was kept.'); setSitting(n => n + 1); } },
+        onBehind: () => {
+          if (!live) return;
+          setLink(null);
+          const ms = returns.current.next();
+          if (ms === null) { setLost('The table could not be taken up where the others are, after several tries. Nothing that was kept of the match is lost. Wait a little, and try again.'); return; }
+          setNote('The relay has begun afresh. The match goes on from the last half year that was kept.');
+          window.setTimeout(() => { if (live) setSitting(n => n + 1); }, ms);
+        },
         onOver: () => { void readNow.current(); },
         onEnd: (winner, tick, hash, state) => {
           reading();
@@ -241,6 +249,10 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
     return () => { live = false; made?.close(); };
   }, [match.id, seat, sitting]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Going on for some way with the others: whatever sent him back before is over with.
+  const satAt = useMemo(() => link?.state.tick ?? 0, [link]);
+  const well = (link?.state.tick ?? 0) > satAt + 100;
+  useEffect(() => { if (well) returns.current.well(); }, [well]);
   const report = async (winner: number) => { await insist(() => tables.act(match.id, { type: 'report', winner })); await readNow.current(); };
   // A house that is gone: the relay and the portal are told that nobody need wait for it, and he may look on or go as he likes.
   const fallen = !!link?.state.rivals!.seats[seat].failed && link.winner === null;
@@ -297,7 +309,7 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
   const state = link?.state ?? null;
   const view = useMemo(() => (state ? houseView(state, seat) : null), [state, seat]);
   const clock = useCallback(() => link?.drawn ?? 0, [link]);
-  if (!link || !view || !state) return <LoadingScreen motif="ledger" caption="Taking your seat" error={lost} actions={<><Button tone="primary" onClick={() => setSitting(n => n + 1)}>Try again</Button><Button onClick={leave}>Back to your dales</Button></>} />;
+  if (!link || !view || !state) return <LoadingScreen motif="ledger" caption="Taking your seat" error={lost} actions={<><Button tone="primary" onClick={() => { returns.current.well(); setSitting(n => n + 1); }}>Try again</Button><Button onClick={leave}>Back to your dales</Button></>} />;
 
   const c = link.clock;
   const names = record.names;

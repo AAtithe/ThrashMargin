@@ -28,7 +28,7 @@ import { houseView, processActionFor } from '../../house-of-niccolo/src/sim/onli
 import { HouseLink, SAVE_EVERY } from '../../house-of-niccolo/src/online/houseLink';
 import { houseWinner, newHouseOnline, openingHouseGame, seatHouses } from '../../house-of-niccolo/src/sim/onlineMatch';
 import '../../bird-and-bastard/src/sim/allwings';
-import { TableLink } from '../../bird-and-bastard/src/online/tableLink';
+import { Returns, TableLink } from '../../bird-and-bastard/src/online/tableLink';
 import { newBirdOnline, openingMatch } from '../../bird-and-bastard/src/sim/onlineMatch';
 import { birdLinks } from './bird';
 import { botTurn } from '../../house-of-niccolo/scripts/bot';
@@ -265,6 +265,35 @@ function over(): void {
   ok(g.some(m => m.t === 'order' && m.order.side === 1), 'afresh: and whoever is there hears it');
   ok('refused' in readTicket(SECRET, signTicket(SECRET, { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000, g: [2] } as Ticket), T0) && 'refused' in readTicket(SECRET, signTicket(SECRET, { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000, i: 'x' } as never), T0)
     && !('refused' in readTicket(SECRET, signTicket(SECRET, { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000, g: [1], i: [] } as Ticket), T0)), 'afresh: a ticket names only seats there are');
+}
+
+/** A room begun from an older save point than the portal has since kept. */
+function older(): void {
+  const prove = () => 'p';
+  const r = new Room('old', 3, T0, 1000, 1200, 1, { ms: 60_000, action: 'LEAVE_TABLE', prove });
+  const a: any[] = [];
+  const c = (): void => {};
+  r.join(0, m => a.push(m));
+  r.join(2, c);
+  r.order(2, { type: 'LEAVE_TABLE' }, T0);
+  r.depart(2, c, T0);
+  const was = r.begun;
+  r.catchUp(1200);
+  r.catchUp(0);
+  ok(r.begun === was && r.log.length === 1, 'older: a ticket from where the room began, or before it, changes nothing');
+  r.catchUp(2400);
+  const w = a.filter(m => m.t === 'welcome').at(-1);
+  ok(r.begun !== was && r.tick === 2400 && w.from === 2400 && w.begun === r.begun && w.orders.length === 1 && w.orders[0].side === 2, 'older: a later save point begins it again there, whoever is in it is told, and who left has left');
+  const b: any[] = [];
+  r.join(1, m => b.push(m));
+  for (let k = 0; k < 50; k++) r.advance();
+  const at = r.begun;
+  for (const t0 of [0, 1200, 2400, 2450]) r.catchUp(t0);
+  ok(r.begun === at && r.tick === 2450 && b[0].from === 2400, 'older: a room in play is past every save point, and no ticket sets it back or on');
+  const tries = new Returns();
+  const waits = Array.from({ length: 7 }, () => tries.next());
+  tries.well();
+  ok(waits.join() === '500,1000,2000,4000,8000,,' && tries.next() === 500, 'older: a browser sits down again by itself more slowly each time, and five times at the most');
 }
 
 /** A browser, in the test: a WebSocket and the messages it has received. */
@@ -927,6 +956,7 @@ function closeOut(): void {
   l.join(1, m => lb.push(m));
   ok(lb[0].t === 'refused' && lb[0].why === 'left', 'leaving: and seat 1 is told that it has, if it comes back');
   over();
+  older();
   // The proof: the portal believes the relay's word, and nothing else.
   ok(portalProof(SECRET, 'co', 2) === prove(2) && outProof(SECRET, 'co', 2, prove(2)) === 'closed', 'close-out: the portal checks the relay\'s word exactly as the relay makes it');
   const gone = closeOutProof(SECRET, 'co', 2, 'left');

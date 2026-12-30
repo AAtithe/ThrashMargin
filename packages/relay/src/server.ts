@@ -86,6 +86,7 @@ export function startRelay(opts: RelayOptions): Promise<Relay> {
         }
         if (r.seats !== t.n) return refuse('The ticket does not match the room');
         clearTimeout(hello);
+        r.catchUp(t.t0 ?? 0);
         room = r;
         seat = t.s;
         if (!room.join(seat, send)) {

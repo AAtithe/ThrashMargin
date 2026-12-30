@@ -2,12 +2,12 @@
  * A match between people played for real on this machine: the built game in two and then four browsers, the portal's own handlers over a real Postgres, and
  * the relay itself as a process of its own. What is not real is Vercel (a small server here answers for it), the encrypted line, and the email service.
  *
- *   API_TEST_DATABASE_URL=postgresql://postgres@localhost:5571/postgres NODE_PATH=$(npm root -g) npx tsx scripts/table-check.ts [two] [end] [four] [close] [last]
+ *   API_TEST_DATABASE_URL=postgresql://postgres@localhost:5571/postgres NODE_PATH=$(npm root -g) npx tsx scripts/table-check.ts [two] [end] [four] [close] [last] [stuck]
  *
  * two: a table opened and joined on the lobby, orders both ways, a bargain struck, the pace, a pause, a reload, a dropped line, and one of them leaving.
  * end: the last season of a match to its last page in both browsers, and the last page opened again. four: four people for a year and more, with save points
  * agreed. last: a house that is gone, a leaving the portal never heard, a result one browser gave alone, a false word that it is over, and the lobby with no relay.
- * TABLE_SIDE=1 lays the phone on its side. close: one of three goes away for good, and is closed out after five minutes. The database is wiped; it must be a local one. Not in `npm run check`.
+ * stuck: a relay that stands elsewhere in the match, whatever is done. TABLE_SIDE=1 lays the phone on its side. close: one of three goes away for good, and is closed out after five minutes. The database is wiped; it must be a local one. Not in `npm run check`.
  */
 import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -252,6 +252,24 @@ const PLAY = '/api/play/bird-and-bastard';
       await goBird(ann);
       await until('it is over on the lobby', async () => /Over/.test(await ann.page.locator(T('online-list')).innerText()));
       await shot(ann, 'end-2-lobby');
+    }
+    if (doing('stuck')) {
+      // A relay that stands at an older place in the match, whatever is done: the page tries a few times, more slowly each time, and then says so.
+      const [ann, ben] = [await person('ann'), await person('ben')];
+      const id = await seated([ann, ben]);
+      const s = advanceTo(openingMatch((await get(`${PLAY}?op=get&match=${id}`, ann.token)).match.state, id), [], 1200).state;
+      for (const p of [ann, ben]) await post(`${PLAY}?op=checkpoint&match=${id}`, { tick: 1200, hash: stateHash(s), state: savePoint(s) }, p.token);
+      let lines = 0;
+      await ann.page.routeWebSocket(new RegExp(`:${RELAY}`), (ws: Any) => { lines++; ws.onMessage(() => ws.send(JSON.stringify({ t: 'welcome', begun: 'old', from: 0, seat: 0, seats: 2, upTo: 0, orders: [], nextSeq: 0, desyncAt: null, ended: null }))); });
+      await goBird(ann, `online/${id}`);
+      await until('ann is told that the table could not be taken up, and may try again', async () => /could not be taken up/.test(await ann.page.locator('body').innerText()) && await ann.page.getByRole('button', { name: 'Try again' }).count(), 40000);
+      ok(lines === 6, `after six tries in all (${lines})`);
+      await shot(ann, 'stuck');
+      await wait(4000);
+      ok(lines === 6, 'and it tries no more by itself');
+      await ann.page.getByRole('button', { name: 'Try again' }).click();
+      await until('until she asks', async () => lines > 6);
+      await ann.page.goto(`${BASE}/bird-and-bastard/theme-init.js`);
     }
     if (doing('last')) {
       // What a hostile review found. The house of one of three is gone: he may go and come back, and nobody waits.

@@ -55,6 +55,18 @@ export interface TableLinkOptions {
   WebSocketImpl?: typeof WebSocket;
 }
 
+/**
+ * How often a table is sat down at again by itself, when the relay stands somewhere else in the match: after half a second, and twice as long each time, and
+ * after a few tries not at all until the player asks. `well` once a match is going on: the next time is the first again.
+ */
+export class Returns {
+  static readonly MOST = 5;
+  private n = 0;
+  /** Milliseconds to wait before the next try, or null when there have been enough. */
+  next(): number | null { return this.n >= Returns.MOST ? null : 500 * 2 ** this.n++; }
+  well(): void { this.n = 0; }
+}
+
 export class TableLink {
   state: GameState;
   status: LinkStatus = 'connecting';
@@ -154,7 +166,7 @@ export class TableLink {
         // played it yet or not. Only whoever stands just where it begins has nothing to go back for.
         const afresh = this.begun !== '' && this.begun !== m.begun;
         this.begun = m.begun ?? '';
-        if (!this.ended && (m.upTo < this.state.tick || (afresh && m.from !== this.state.tick))) { this.close(); this.opts.onBehind?.(); return; }
+        if (!this.ended && (m.upTo < this.state.tick || m.from > this.state.tick || (afresh && m.from !== this.state.tick))) { this.close(); this.opts.onBehind?.(); return; }
         if (afresh && !this.ended) { this.upTo = m.upTo; this.at = this.state.tick; }
         this.retry = 0;
         this.unsent = 0;

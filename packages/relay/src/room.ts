@@ -58,8 +58,8 @@ export class Room {
   /** Seats that have said the game is over, or that only watch: nobody waits for them, and they may come and go. */
   said: boolean[];
   /** What tells this room from another of the same match: a relay begun afresh numbers its orders from the beginning again. */
-  readonly begun = randomUUID();
-  readonly from: number;
+  begun = randomUUID();
+  from: number;
   private last = 'The battle is over';
   private seq: number[];
   private hashes = new Map<number, Map<number, string>>();
@@ -141,9 +141,12 @@ export class Room {
     if (old) old({ t: 'gone', reason: 'This seat was opened somewhere else' });
     this.conns[seat] = send;
     this.emptySince = null;
-    send({ t: 'welcome', begun: this.begun, from: this.from, seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, over: this.said.flatMap((x, i) => (x ? [i] : [])), ...this.clock() });
+    this.welcome(seat, send);
     this.tellWaiting();
     return true;
+  }
+  private welcome(seat: number, send: Send): void {
+    send({ t: 'welcome', begun: this.begun, from: this.from, seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, over: this.said.flatMap((x, i) => (x ? [i] : [])), ...this.clock() });
   }
 
   /**
@@ -162,6 +165,25 @@ export class Room {
     }
     for (const seat of idle) this.said[seat] = true;
     if (gone.length || idle.length) this.tellWaiting();
+  }
+  /**
+   * The portal has kept a save point this room has not reached: it was begun from an older one. Whoever has stood here
+   * agreed to the later one before he came, or it would not have been kept, so nobody has anything to lose by it: the
+   * room begins again there, and everybody in it is told, as by a relay begun afresh. A room in play is always past every
+   * save point agreed in it, and a ticket's word on that is the portal's, so no seat can bring this about by itself.
+   */
+  catchUp(t0: number): void {
+    if (t0 <= this.tick) return;
+    this.tick = this.from = t0;
+    this.begun = randomUUID();
+    this.log = [];
+    this.seq.fill(0);
+    this.said.fill(false);
+    this.hashes.clear();
+    this.desyncAt = null;
+    this.ended = null;
+    this.departed.forEach((d, i) => { if (d && this.closeOut) this.give(i, { type: this.closeOut.action }); });
+    this.conns.forEach((c, i) => { if (c) this.welcome(i, c); });
   }
   private give(seat: number, action: unknown): void {
     const o: Order = { tick: this.tick + this.delay, side: seat, seq: this.seq[seat]++, action };

@@ -65,7 +65,9 @@ portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/
 - What the portal knows and a fresh room does not comes on the ticket: `g`, the seats gone for good (their leaving
   order is given if it has not been) and `i`, the seats nobody waits for.
 - Two seats' fingerprints differing at a tick is a desync: everyone is told and the clock stops.
-- A ticket may carry `t0`, the match's save point on the portal: a fresh room's clock starts there.
+- A ticket may carry `t0`, the match's save point on the portal: a fresh room's clock starts there. A room that has not
+  reached it was begun from an older one, and begins again from it with everybody in it (`catchUp`). A room in play is
+  past every save point agreed in it, and only the portal writes `t0`, so nobody can set a room back or on with it.
 - A player who surrenders sends the surrender as an order, then `{ t: 'leave' }`: the relay stops waiting
   for that seat, refuses it ever after (`why: 'left'`), and sends the others its signed word for the portal
   (`{ t: 'closed', seat, why: 'left', proof }`), so that a leaver whose own request to the portal failed is out there too. A seat that merely drops still stops the clock until it is back.
