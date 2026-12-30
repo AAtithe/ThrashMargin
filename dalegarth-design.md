@@ -1,7 +1,7 @@
 # RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-25): D0 to D6 built, behind the admin switch. At D3 the owner chose to go on. This
+Status (2026-12-30): D0 to D10 built and released. At D3 the owner chose to go on, and D11 waits to be asked for. This
 file is the contract the build is held to. Every number in it is a starting value to be measured by the
 harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
 otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
@@ -673,7 +673,7 @@ end. Rows live in `games` with `game = 'dalegarth'`. No schema change is needed.
 The Mahjong package is the pattern: it touches `shared/games.ts`, `PortalNav.tsx`, `api/play/[kind].ts`, `build-portal.sh`,
 `check.sh`, `sync-shared.mjs`, `vercel.json`, the landing page and `portal.js`, `Login.tsx`, `api-test.ts`, the tours, loading and UI checks, and root
 `package.json`. The lobby is gated on a signed-in account with no guest path (invariant 1), and its row is added to the table in
-`CLAUDE.md`. The game is `optIn` while it is built, so no account sees it until an admin turns it on. The public page and emails gain it only at release.
+`CLAUDE.md`. The game was `optIn` while it was built, so no account saw it until an admin turned it on (D10 took it off). The public page and emails gain it only at release.
 
 ### Tests
 
@@ -836,7 +836,7 @@ Each has a default. Work proceeds on the default unless overruled.
 
 ### 2026-12-25: D0 to D3, the hamlet
 
-Package `packages/bird-and-bastard`. Everything below is on the live saves endpoint, behind sign-in and the opt-in switch.
+Package `packages/bird-and-bastard`. Everything below is on the live saves endpoint, behind sign-in (and, until D10, the opt-in switch).
 
 **D0 Shell.** Lobby with the sign-in gate, two presets (The Heiress, 1345 and Plain), saves in the shared table, the
 portal wiring, card and checks. `test:api` covers the setup being cleaned, the 403 before the switch, the list and the ownership rules.
@@ -1173,3 +1173,49 @@ Still weak:
 - On an upright phone with the whole of Bosworth in view the ground runs out into mist above and below.
 - Speed: 60 frames a second at a desk with no graphics card. A Pixel 7 slowed four times gives 19 to 27, and 12 close in on a fight as it begins, against the 15 asked for.
 - Played by scripts that press the real buttons, and by nobody's hand. A real phone, Safari and a screen reader have never been tried, and nobody has judged the sound by ear.
+
+### 2026-12-30: D10, release
+
+No new system. What the earlier phases left owing was paid, two strangers were set on the game, and the door was opened. Saves are still schema 7.
+
+**The targets**, measured on a quiet machine with no graphics chip. The phone is a Pixel 7 slowed four times.
+
+| What | Before | Asked for | Now |
+|---|---|---|---|
+| Script to the first screen of play | 617 KB | 400 KB | 399 KB, and the lobby 66 of 75 |
+| A tick late in the story, p99 | 18 to 33 ms | 8 ms | 6.0 to 6.5 ms, 12 to 13 at the longest; `GOLDEN`, `PEACE` and `GROUND` did not move |
+| Phone, the whole field, 300 ticks in and 1900 | 23 and 13 frames a second | 15 | 28 and 14 |
+| Phone, close in on a fight, the same | 8 and 12 | 15 | 34 and 22 |
+| Phone, a summer dale: opening, at rest, moving about | 3, 5, 6 | 15 | 5, 10, 12: **missed** |
+| Phone, a dale of 110 households, the same | 3, 3, 4 | 15 | 6, 7, 6: **missed** |
+| Stories of 60 that lost over 20 men to hunger on the road | 11 | none | none |
+| Bosworth with history open, a sound player, 300 seeds | 86, 83, 79 | in order, 6 apart | 90, 83, 76; handed over 91, 78, 76 |
+| Hard, second and sixth chapters thriving, of 20 | 8 and 6 | 5 each, Hard the hardest | 19 and 9; Hard asks for 19 households in the second |
+
+**Whole stories**, the scripted player, 20 a difficulty, chapters thriving in order, before the last two rounds on the advice (which the player follows in the first chapter only):
+
+| | Before | Now |
+|---|---|---|
+| Gentle | 20 18 14 14 15 15 17 18 | 20 20 19 20 18 17 18 16 |
+| Fair | 20 15 7 13 8 13 8 7 | 20 20 12 14 15 15 15 13 |
+| Hard | 9 8 7 9 9 6 4 9 | 12 19 15 10 11 9 8 14 |
+
+Hard came out above Fair in the third and eighth. Over 40 more seeds it did not: 24 against 15 in the third, 30 against 28 in the eighth, which is even within the noise.
+
+- **The ground is frozen** (`makers.ts`): a save names the maker its ground came from, the first maker is held by its sums, and a second is added beside it and never over it.
+- **The advice was the worst thing in the game.** A scripted player that did only what the advice said was not lost, so it had passed for good. A stranger pressed its button twice. It sent Lord Stanley the same £4 again and again; it built where no path could go, and had the building pulled down; it courted Pennington and sued him in the same weeks; it stopped the brewhouse and then waited two years for the ale. All mended, a check for each, and every aim of every chapter now has a way or a true word on what comes first (`aims.ts`). Over the same 30 stories, orders undone within a year for nothing went from 280, 262 and 273 to 6, 18 and 12; chapters thriving, of 80, from 55, 63 and 56 to 69, 65 and 63.
+- **A slow phone is drawn for differently** (`spare.ts`): what stands is kept and only what changes is drawn. It goes without sway, cloud shade, weather, moving water and birds. An ordinary machine is not touched.
+- **The first ten minutes**: the lobby says which way in is meant for a new player and how long each takes; a dale left in the middle of a question, a march or a battle is named so in the list, on any device.
+- **Every way of looking at it**: keyboard alone, names on every control in the browser's own tree, a phone on its side, motion off. Each browser feature that an older Safari or Firefox lacks was taken away in turn (`scripts/look/hardships.cjs`). Sound peaks at -3.8 dBFS and sits near -31 LUFS.
+- **The door**: `optIn` off, the card, the public page, an introduction in the emails and Mahjong with it, and the privacy notice. No account's own list of games was touched, and nothing was emailed.
+- **Raids and fields**, run again at 150 seeds: a house that prepares ends with 104, 105 and 107 in 100 of a careless one's wealth and loses a sixth to an eighth of the people. Handing a field over is within two points of a sound player everywhere. The Solway on Gentle, which was the border case, is one apart.
+- **Two reviews by people who built none of it** came before the end. The second found two blockers and nine serious faults that no harness had seen, said "not ready" twice, and was right twice.
+
+Departures from the contract: the phone misses its frame rate in the dale; the lone start asks 158, 158 and 159 households.
+
+Still weak:
+- **The first load has no room.** 399 of 400. The next thing on the first screen must take the place of another.
+- A phone's first ten seconds in a big dale are rough: the picture shows in seven and is whole in eleven.
+- The advice alone rarely carries the fourth chapter (6 of 30 thriving, before its last round), and can still choose a plot a long way off.
+- With 1,900 ticks gone and the whole field in view, the slowed phone gives 14 frames a second.
+- A real phone, a real Safari and a real screen reader have still never been tried, and nobody has judged the sound by ear.
