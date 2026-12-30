@@ -15,7 +15,9 @@ const BUDGET = 400;
 /** What the lobby may be, by itself. */
 const LOBBY = 75;
 /** Never in the first load, whatever the figure says: nobody sees them in a first evening. */
-const LATER = ['components/FieldScreen', 'components/March', 'components/LastAccount', 'components/Succession', 'components/Close', 'components/Guard', 'components/Valley', 'components/Manor', 'game/field/', 'game/host.ts', 'game/sound.ts', 'game/voices', 'game/work.ts', 'game/buildings/plans', 'data/eve'];
+const LATER = ['components/FieldScreen', 'components/March', 'components/LastAccount', 'components/Succession', 'components/Close', 'components/Guard', 'components/Valley', 'components/Manor', 'game/field/', 'game/host.ts', 'game/sound.ts', 'game/voices', 'game/work.ts', 'game/buildings/plans', 'data/eve',
+  // The wings of the engine (src/sim/wings.ts).
+  'sim/battle', 'sim/captain', 'sim/field', 'sim/bosworth', 'sim/host', 'sim/lastaccount', 'sim/questions', 'sim/between', 'sim/storywing'];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -35,7 +37,7 @@ const inside = [...play].flatMap(c => Object.entries(c.modules).map(([id, m]) =>
 const faults = [];
 if (b > BUDGET) faults.push(`The first screen of play fetches ${b.toFixed(0)} KB of script, past the ${BUDGET} it may.`);
 if (a > LOBBY) faults.push(`The lobby alone fetches ${a.toFixed(0)} KB of script, past the ${LOBBY} it may. Does it import something of src/sim beyond rules.ts?`);
-for (const [m, n] of inside) if (n && LATER.some(x => m.startsWith(x))) faults.push(`${m} is in the first load, and belongs in what is fetched later (components/parts.tsx).`);
+for (const [m, n] of inside) if (n && LATER.some(x => m.startsWith(x))) faults.push(`${m} is in the first load, and belongs in what is fetched later (components/parts.tsx, or a wing of src/sim/wings.ts).`);
 console.log(`Rise of The Bird and The Bastard, first load: lobby ${a.toFixed(0)} KB of ${LOBBY}, first screen of play ${b.toFixed(0)} KB of ${BUDGET} (compressed; workers apart)`);
 if (faults.length || process.argv.includes('--all')) for (const [m, n] of inside.slice(0, process.argv.includes('--all') ? undefined : 15)) console.log(`  ${(n / 1000).toFixed(1).padStart(7)} KB before it is packed  ${m}`);
 for (const f of faults) console.error(`FAILED: ${f}`);

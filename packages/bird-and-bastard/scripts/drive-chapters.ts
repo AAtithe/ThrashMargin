@@ -27,6 +27,8 @@ import { COUNSEL_COST, SUIT_COST, oddsOf } from '../src/sim/realm';
 import { goBy } from '../src/sim/between';
 import { money } from '../src/sim/money';
 import { loadsAVisit, priceOf as priceOfGood, rentOf } from '../src/sim/manor';
+import { fitAll, fitOnly } from './drive-wings';
+import { needs } from '../src/sim/wings';
 import { SOUND, playChapter, playSaga, sagaTurn, type Chooser } from './saga';
 
 type Check = (ok: unknown, what: string) => void;
@@ -581,6 +583,8 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     for (let i = part - 1; i < 4; i += parts) {
       let looks = 0;
       const { s, lines } = playSaga(`deep-${i}`, ['gentle', 'fair', 'hard'][i % 3], { ...SOUND, answers: all[i % 4] }, x => {
+        // With nothing fitted but the wings it said it would want: one asked for late stops the story (sim/wings.ts).
+        fitOnly(needs(x));
         if (++looks % 6) return;
         const l = manorsOf(x).manors;
         x.realm!.owner.forEach((o, id) => check(o === l[id].first || landOpen(x, id), `${l[id].name} is not anybody’s before its year`));
@@ -589,6 +593,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
         check(x.saga!.chapter > 2 || !x.war, 'no bands before 1386');
         if (looks % 60 === 0) invariants(x, `story ${i}, ${x.saga!.chapter}`);
       });
+      fitAll();
       check(s.saga!.done && s.result !== 'lost' && lines.length === 8, `story ${i} is finished (${s.result}, chapter ${s.saga!.chapter})`);
       for (const n of s.saga!.past) for (const id of n.met) (met.get(n.chapter) ?? met.set(n.chapter, new Set()).get(n.chapter)!).add(id);
       console.log(`     story ${i}: ${lines.map(x => `${x.result} ${x.households}`).join(', ')}`);

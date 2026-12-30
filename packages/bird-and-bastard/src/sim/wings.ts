@@ -7,12 +7,16 @@
  * LATER (scripts/size.mjs). What stays outside asks for it by `wing('mine').something(s)`, behind a test that is never true of a dale that `WANTED`
  * would not have fetched it for. Types may be imported from anywhere: they weigh nothing. Reading a save, and making a new dale, must want no wing.
  */
+import { CHAPTERS, endOf } from './chapters';
+import { YEAR } from './rules';
 import type { GameState } from './types';
 
 /** Every wing, and what it gives. */
 export interface Wings {
   /** Battles, the march and the endings: battle.ts, bosworth.ts, host.ts and theirs. */
   field: typeof import('./fieldwing');
+  /** What the story asks, and the years between its chapters: questions.ts and between.ts. */
+  story: typeof import('./storywing');
 }
 export type WingName = keyof Wings;
 
@@ -36,6 +40,8 @@ const chapter = (s: GameState): number => s.saga?.chapter ?? 0;
 const WANTED: Record<WingName, { now: (s: GameState) => boolean; soon: (s: GameState) => boolean }> = {
   // The first field is in the winter of 1465, in the sixth chapter.
   field: { now: s => chapter(s) > 5 || !!s.field || !!s.march, soon: s => chapter(s) > 4 },
+  // The first question is in 1362, in the second chapter, and the first years between are chosen when the first closes.
+  story: { now: s => chapter(s) > 1 || (chapter(s) === 1 && s.tick >= endOf(CHAPTERS[0]) - YEAR), soon: s => chapter(s) > 0 },
 };
 const NAMES = Object.keys(WANTED) as WingName[];
 /** The wings this dale may want at its next order or tick. */

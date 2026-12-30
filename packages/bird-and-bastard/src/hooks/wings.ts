@@ -6,6 +6,7 @@ import { mend, renew } from './fetched';
 
 const FROM: { [K in WingName]: () => Promise<Wings[K]> } = {
   field: () => import('../sim/fieldwing'),
+  story: () => import('../sim/storywing'),
 };
 const get = async <K extends WingName>(name: K): Promise<void> => { if (!isFitted(name)) fit(name, await FROM[name]()); };
 export const fetchWing = (name: WingName): Promise<void> => get(name);
