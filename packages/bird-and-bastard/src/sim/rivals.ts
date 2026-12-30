@@ -3,12 +3,15 @@
  * is ahead, and how it ends. Everything that is true of any four houses on one valley is where it always was; what is otherwise is in the files beside this.
  */
 import { homesIn, landOf } from './growth';
-import { FREEHOLD, WASTE, manorsOf, type Land } from './land';
+import { FREEHOLD, manorsOf } from './land';
 import { NEWEST } from './makers';
+import { within } from './lattice';
+import { siteProblem } from './build';
+import { network, occupied } from './route';
 import { keepBook } from './review';
 import { snapshot } from './account';
 import { money } from './money';
-import { layRoad, place, setFlag, spots } from './orders';
+import { clear, layRoad, place, setFlag, spots } from './orders';
 import { COURT, MATCH_HOUSES, The, dales, draftRealm, manorOf, passTo, the } from './realm';
 import { spotFor, wayToHall } from './suggest';
 import { GOODS, SEASON, YEAR, seasonOf, yearOf } from './rules';
@@ -26,42 +29,8 @@ import { takeTurn } from './rivalsmind';
 import type { MatchEnd, MatchYears, RivalSeat } from './rivalstypes';
 import type { GameState, Kind, Setup } from './types';
 
-/** The seats' lands are within so many in a hundred of each other. */
-export const ALIKE = 5;
-
 // ---------------------------------------------------------------------------------------------
 // The beginning.
-
-/**
- * Who holds what at the start. A seat's own land is its hall's manor and two beside it, chosen so that all four are worth the same, or as nearly as the
- * ground allows: the ground itself is the maker's, and is not touched. Null when it cannot be done to within ALIKE.
- */
-export function dealLand(l: Land): number[] | null {
-  const home = [0, 1, 2, 3].map(k => l.manors.find(x => x.seat === k)!);
-  // The broad manors of the valley floor belong to nobody at the start. They are what the match is about.
-  const free = (id: number, k: number) => l.manors[id].seat < 0 && (l.manors[id].first === k || (l.manors[id].first < 0 && l.manors[id].worth < 700));
-  const pairs = home.map((x, k) => {
-    const near = x.beside.filter(id => free(id, k));
-    return near.flatMap((a, i) => near.slice(i + 1).map(b => ({ ids: [a, b], worth: x.worth + l.manors[a].worth + l.manors[b].worth, own: Number(l.manors[a].first === k) + Number(l.manors[b].first === k) })));
-  });
-  let best: { spread: number; own: number; owner: number[] } | null = null;
-  for (const target of [...new Set(pairs.flat().map(p => p.worth))].sort((a, b) => a - b)) {
-    const owner = l.manors.map(x => (x.seat >= 0 ? x.seat : x.first >= 0 ? (x.worth >= 400 ? FREEHOLD : WASTE) : x.first));
-    const got: number[] = [];
-    let own = 0;
-    pairs.forEach((all, k) => {
-      const x = all.filter(p => p.ids.every(id => owner[id] < 0)).sort((p, q) => Math.abs(p.worth - target) - Math.abs(q.worth - target) || q.own - p.own || p.ids[0] - q.ids[0])[0];
-      if (!x) return;
-      for (const id of x.ids) owner[id] = k;
-      got.push(x.worth);
-      own += x.own;
-    });
-    if (got.length < 4) continue;
-    const spread = Math.max(...got) * 1000 - Math.min(...got) * (1000 + ALIKE * 10);
-    if (spread <= 0 && (!best || own > best.own || (own === best.own && spread < best.spread))) best = { spread, own, owner };
-  }
-  return best?.owner ?? null;
-}
 
 /** Everything a township has at its beginning, set down by the orders' own changes and finished at once, as the first hamlet is (state.ts). */
 function raiseTownship(s: GameState): void {
@@ -73,13 +42,30 @@ function raiseTownship(s: GameState): void {
     for (const n of spots(s, m, r)) setFlag(s, m, n);
   };
   const stand = (kind: Kind) => {
-    const node = spotFor(s, kind, 60);
-    if (node < 0) return null;
-    const b = place(s, m, kind, node);
-    b.up = true;
-    join(b.flag);
-    return b;
+    // A plot that no path reaches is no plot: another is tried, and the dale left as it was.
+    const o = occupied(s);
+    const best = spotFor(s, kind, 60);
+    let tries = 0;
+    for (const node of best < 0 ? [] : [best, ...within(m, m.hall, 60)]) {
+      if (node !== best && (tries > 30 || siteProblem(m, o, s, kind, node) !== null)) continue;
+      tries++;
+      const was = { ...s };
+      const t = draft(s);
+      const b = place(t, m, kind, node);
+      b.up = true;
+      Object.assign(s, t);
+      join(b.flag);
+      if (network(s).to(s.buildings[0].flag).has(b.flag)) return b;
+      Object.assign(s, was);
+    }
+    return null;
   };
+  // Here and there the hamlet itself has a door no path came to. It is taken down, and another put where one does.
+  for (const b of s.buildings.slice(1)) if (!network(s).to(s.buildings[0].flag).has(b.flag)) {
+    clear(s, b);
+    const n = stand(b.kind);
+    if (n && b.kind === 'cottage') settle(s, n, b.adults);
+  }
   for (const kind of MATCH_START.also) stand(kind);
   for (let k = homesIn(s); k < MATCH_START.homes; k++) { const b = stand('cottage'); if (b) settle(s, b, k % 2 ? 3 : 2); }
   const hall = s.buildings[0];
@@ -94,9 +80,9 @@ export function foundMatch(id: string, name: string, o: NewGameOptions & { setup
   const setup: Setup = { ...o.setup, maker: o.maker ?? NEWEST };
   const asked = (o.seed ?? '').trim().slice(0, 56) || id.slice(0, 56);
   let seed = asked;
-  let owner: number[] | null = null;
+  let owner: readonly number[] | null = null;
   for (let i = 1; ; i++) {
-    owner = dealLand(manorsOf({ seed, setup }));
+    owner = manorsOf({ seed, setup }).dealt ?? null;
     if (owner || i > 60) break;
     seed = `${asked}~${i}`;
   }
@@ -129,7 +115,7 @@ export function foundMatch(id: string, name: string, o: NewGameOptions & { setup
   s.war = newWar(seedFromString(`${seed}/war`), 3);
   s.rivals = {
     seats: all.map((_, i): RivalSeat => ({ name: played(i) ? folk[i].slice(0, 40) : '', person: played(i), left: false, failed: false, memo: {}, own: i ? { standing: 40, courted: 0, gained: none(), reports: [] } : null })),
-    table: !!o.people, next: 1, bargains: [], truces: [], weddings: [], feuds: [], leases: [], suits: [], told: [], heard: [0, 0, 0, 0], half: null, over: null, post: [],
+    table: !!o.people, next: 1, bargains: [], truces: [], weddings: [], feuds: [], leases: [], suits: [], told: [], heard: [0, 0, 0, 0], bought: [0, 0, 0, 0], half: null, over: null, post: [],
   };
   return s;
 }
@@ -317,6 +303,7 @@ function court(from: GameState): GameState {
   r.walling = r.walling.filter(x => x.until > s.tick);
   for (const b of s.rivals.bargains.filter(x => x.until <= s.tick)) sayTo(s, b.from, `Your offer to ${the(s, b.to, b.from)} has lapsed.`);
   s.rivals.bargains = s.rivals.bargains.filter(x => x.until > s.tick);
+  if (s.tick % SEASON === 0) s.rivals.bought = [0, 0, 0, 0];
   if (s.tick % SEASON === 0) { matchHears(s); if (seasonOf(s.tick) === 2) matchMichaelmas(s); }
   decide(s);
   return s;

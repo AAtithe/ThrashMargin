@@ -11,8 +11,9 @@ import { pay } from './manor';
 import { money } from './money';
 import { FEAST, LEASE_YEARS, The, WEDDING_EVERY, borders, dales, draftRealm, open, passTo, send, standing, the } from './realm';
 import { played, sayTo, type BargainOrder } from './rivalsseat';
-import { kinOf, draftRivals, feudOf, gainedBy, makePeace, pledgeWord, proclaim, raiseStanding, truceOf, BREAK_COSTS, standingWith } from './rivalswar';
+import { kinOf, draftRivals, feudOf, gainedBy, makePeace, pledgeWord, proclaim, raiseStanding, truceOf, BREAK_COSTS, MATCH_WAR_FROM, standingWith } from './rivalswar';
 import { owedTo } from './warpeace';
+import { foodInStore } from './tick';
 import { afield } from './warfare';
 import { FOOD, GOODS, GOOD_NAME, PRICE, SEASON, YEAR, someOf, yearOf } from './rules';
 import type { Bargain, BargainSide, Terms } from './rivalstypes';
@@ -177,6 +178,8 @@ function strike(s: GameState, b: Bargain): void {
     const d = open(s, to);
     if (x.silver) { pay(f, other.manor >= 0 || other.lease >= 0 ? 'land' : b.truce ? 'war' : 'gifts', x.silver); pay(d, 'received', x.silver); }
     for (const [g, n] of x.goods) send(f, d, g, n);
+    const got = x.goods.reduce((n, g) => n + g[1], 0);
+    if (got && !played(s, to)) { const v = s.rivals!; v.bought = (v.bought ?? [0, 0, 0, 0]).map((n, i) => (i === to ? n + got : n)); }
     if (feast) { pay(f, 'gifts', FEAST.silver); send(f, null, 'ale', FEAST.ale); }
   }
   // The land last: what is in its stores goes with it.
@@ -245,9 +248,29 @@ export function landWorth(s: GameState, id: number): number {
   const on = standing(s, id);
   return manorsOf(s).manors[id].worth + on.homes * 120 + on.buildings * 30;
 }
-/** A computer's house sells land at three times that, and gives once and a quarter for it. A lease wants an eighth of it a year. */
+/** A computer's house sells land at three times that, and gives what the bare ground is worth for it and nothing for huts put up to be sold. A lease wants an eighth of it a year. */
 export const SELLS_AT = 300;
-export const BUYS_AT = 125;
+/** Loads it will take of everybody together in a season, as many as the packmen bring, and only of what it is short of. */
+export const TAKES_A_SEASON = 8;
+/** How many loads of a good a house has a use for beyond what is in its stores. What it eats is one good to it, whichever it is. */
+function shortOf(d: GameState, g: Good): number {
+  const h = homesIn(d);
+  if (FOOD.includes(g)) return Math.max(0, h - foodInStore(d));
+  const wants: Partial<Record<Good, number>> = { oats: h, peat: Math.ceil((h * 4) / 5), timber: 10, boards: 10, stone: 12, ale: Math.ceil(h / 5), tools: 1, arms: 2 };
+  return Math.max(0, (wants[g] ?? 0) - inStore(d, g));
+}
+/** Of goods offered to a house, the loads it would pay for, good by good. */
+export function usesFor(s: GameState, me: number, goods: readonly (readonly [Good, number])[]): number[] {
+  const d = dales(s)[me];
+  let room = Math.max(0, TAKES_A_SEASON - (s.rivals!.bought?.[me] ?? 0));
+  let food = 0;
+  return goods.map(([g, n]) => {
+    const k = Math.min(n, room, Math.max(0, shortOf(d, g) - (FOOD.includes(g) ? food : 0)));
+    if (FOOD.includes(g)) food += k;
+    room -= k;
+    return k;
+  });
+}
 export const LET_AT = 8;
 /** Pence for a year of peace, of a house that has as many people as you or more, and of one that has fewer. */
 export const PEACE_YEAR = { greater: 120, lesser: 48 } as const;
@@ -267,8 +290,10 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   const him = dales(s)[other];
   const Me = The(s, me);
   if (t.asks.silver) has.push({ text: 'Silver', pence: t.asks.silver });
-  for (const [g, n] of t.asks.goods) has.push({ text: `${n} of ${GOOD_NAME[g]}, at the packmen’s price`, pence: n * PRICE[g] });
-  if (t.asks.manor >= 0) has.push({ text: `${l[t.asks.manor].name}, at once and a quarter of what it is worth`, pence: Math.floor((landWorth(s, t.asks.manor) * BUYS_AT) / 100) });
+  const uses = usesFor(s, me, t.asks.goods);
+  t.asks.goods.forEach(([g, n], i) => has.push({ text: `${n} of ${GOOD_NAME[g]}, ${uses[i] === n ? 'at the packmen’s price' : uses[i] ? `of which it has a use for ${uses[i]}, at the packmen’s price` : 'which it has no use for'}`, pence: uses[i] * PRICE[g] }));
+  const spare = t.asks.goods.filter(([, n], i) => uses[i] < n).map(([g]) => GOOD_NAME[g]);
+  if (t.asks.manor >= 0) has.push({ text: `${l[t.asks.manor].name}, at the worth of the bare ground`, pence: l[t.asks.manor].worth });
   if (t.gives.silver) out.push({ text: 'Silver', pence: t.gives.silver });
   for (const [g, n] of t.gives.goods) out.push({ text: `${n} of ${GOOD_NAME[g]}, at half as much again as the packmen give`, pence: Math.ceil((n * PRICE[g] * 3) / 2) });
   if (t.gives.manor >= 0) out.push({ text: `${l[t.gives.manor].name}, at three times what it is worth`, pence: Math.floor((landWorth(s, t.gives.manor) * SELLS_AT) / 100) });
@@ -277,7 +302,9 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   const greater = homesIn(d) >= homesIn(him);
   const years = t.wed ? KIN_YEARS : t.truce;
   if (years) {
-    out.push({ text: `${years} years of peace with you, at ${money(greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)} a year to a house with ${greater ? 'no more' : 'more'} people than its own`, pence: years * (greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser) });
+    // Years in which nobody may ride are not peace that anybody has to be paid for.
+    const paid = Math.max(0, years * YEAR - Math.max(0, MATCH_WAR_FROM - s.tick));
+    out.push({ text: `${years} years of peace with you${s.tick < MATCH_WAR_FROM ? `, counted from Lady Day ${yearOf(MATCH_WAR_FROM)}, since nobody may ride before` : ''}, at ${money(greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)} a year to a house with ${greater ? 'no more' : 'more'} people than its own`, pence: Math.ceil((paid * (greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)) / YEAR) });
     if (owed > 0) out.push({ text: 'What you have done to it, over what it has done to you', pence: owed });
   }
   const sum = (x: PriceLine[]) => x.reduce((n, q) => n + q.pence, 0);
@@ -289,6 +316,6 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   if (t.gives.manor >= 0 && d.holds!.length <= 2) return no(`${Me} has too little land to part with any.`);
   if (t.gives.lease >= 0 && t.gives.rent * LET_AT < landWorth(s, t.gives.lease)) return no(`${Me} would want ${money(Math.ceil(landWorth(s, t.gives.lease) / LET_AT))} a year for ${l[t.gives.lease].name}.`);
   for (const [g] of t.gives.goods) if (FOOD.includes(g) && inStore(d, g) - (t.gives.goods.find(q => q[0] === g)![1]) < homesIn(d)) return no(`${Me} has none to spare of ${GOOD_NAME[g]}.`);
-  if (sum(has) < wants) return told(`${Me} would want ${money(wants)} or its worth, and this comes to ${money(sum(has))}.`);
+  if (sum(has) < wants) return told(`${Me} would want ${money(wants)} or its worth, and this comes to ${money(sum(has))}.${spare.length ? ` It has no use for ${s.rivals!.bought?.[me] ? 'more ' : 'so much '}${spare.length > 1 ? `${spare.slice(0, -1).join(', ')} or ${spare[spare.length - 1]}` : spare[0]}.` : ''}`);
   return { has, out, wants, takes: true, says: `${Me} would shake hands on it.` };
 }

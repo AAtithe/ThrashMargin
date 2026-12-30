@@ -3,3 +3,4 @@ export { advanceMatch, deliver, endsAt, foundMatch, ranking } from './rivals';
 export { bargainOrder, bargainRefusal } from './rivalsbargain';
 export { demesne, matchLandOrder, matchLandRefusal, matchOdds } from './rivalsland';
 export { broughtToPercy, draftRivals, gainedBy, rivalsPeace, strikeRefusal, wrongDone, yielded } from './rivalswar';
+export { landSaved, matchAim, matchCases } from './rivalsadvice';

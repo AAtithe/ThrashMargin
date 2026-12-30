@@ -47,7 +47,7 @@ export const MATCH_STEPS: Step[] = [
   },
   {
     id: 'price', title: 'What they would say', manual: true, target: () => [T('match')],
-    body: () => <p>Make a house an offer and you see how it reckons it, line by line, before you put it to them. A truce is the cheapest thing there is, and is worth having before Lady Day {yearOf(MATCH_WAR_FROM)}, when raids may begin.</p>,
+    body: () => <p>Make a house an offer and you see how it reckons it, line by line, before you put it to them. A truce can be asked for too, but nobody may ride against you before Lady Day {yearOf(MATCH_WAR_FROM)}, truce or none: it is the years after that which are worth having.</p>,
   },
   {
     id: 'valley', title: 'Land for the taking', manual: false, target: () => [T('valley-open')], done: n => n.panel === 'valley',

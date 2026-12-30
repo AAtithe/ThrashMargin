@@ -28,10 +28,13 @@ export const RIDERS_ONE_IN = 48;
 /** What Percy takes off, or puts on, for a point between the standing of the two. */
 export const PERCY_LEAN = 6;
 
+/** Said where peace is offered for years in which there is nobody to keep it from: or null, once there is. */
+export const nobodyRides = (s: GameState): string | null => (s.tick < MATCH_WAR_FROM ? `Nobody may ride before Lady Day ${yearOf(MATCH_WAR_FROM)}, truce or none.` : null);
+
 /** So that whatever is written to is new: the same as draftRealm for the realm. */
 export const draftRivals = (v: Rivals): Rivals => ({
   ...v, seats: v.seats.map(x => ({ ...x, memo: { ...x.memo }, own: x.own && { ...x.own, gained: { ...x.own.gained }, reports: x.own.reports.slice() } })), bargains: v.bargains.slice(), truces: v.truces.slice(), weddings: v.weddings.slice(),
-  feuds: v.feuds.map(f => ({ ...f, done: { ...f.done }, had: { ...f.had } })), leases: v.leases.map(x => ({ ...x })), suits: v.suits.map(x => ({ ...x })), told: v.told.slice(), heard: v.heard.slice(), half: v.half && { ...v.half }, post: v.post.slice(),
+  feuds: v.feuds.map(f => ({ ...f, done: { ...f.done }, had: { ...f.had } })), leases: v.leases.map(x => ({ ...x })), suits: v.suits.map(x => ({ ...x })), told: v.told.slice(), heard: v.heard.slice(), ...(v.bought ? { bought: v.bought.slice() } : {}), half: v.half && { ...v.half }, post: v.post.slice(),
 });
 
 export const standingWith = (s: GameState, i: number): number => (i === 0 ? s.realm!.standing : s.rivals!.seats[i].own!.standing);

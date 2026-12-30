@@ -11,7 +11,7 @@ import { SideMark, upper } from './warwords';
 import { when } from './Panels';
 import { between, known, wouldStand, worthOf } from './matchwords';
 import { cannotPass } from '../sim/rivalsbargain';
-import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, houseName, landWorth, leader, noTerms, offersFrom, offersTo, orderAs, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
+import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, houseName, landWorth, leader, noTerms, nobodyRides, offersFrom, offersTo, orderAs, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
 import { inStore } from '../sim/logistics';
 import { manorsOf } from '../sim/land';
 import { money } from '../sim/money';
@@ -76,7 +76,7 @@ function Side({ s, x, set, giver, house }: { s: GameState; x: BargainSide; set: 
       {shown.length > 0 && <SelectField label="Land" value={at} data-testid={mine ? 'deal-give-land' : 'deal-ask-land'}
         onChange={e => { const id = Number(e.target.value); set({ ...x, manor: x.lease >= 0 ? -1 : id, lease: x.lease >= 0 ? id : -1, rent: id < 0 ? 0 : x.rent }); }}>
         <option value={-1}>None</option>
-        {shown.map(m => <option key={m.id} value={m.id}>{m.name}, worth {money(landWorth(s, m.id))}</option>)}
+        {shown.map(m => <option key={m.id} value={m.id}>{worthOf(s, m.id)}</option>)}
       </SelectField>}
       {shown.length === 0 && <p className="kit-hint">{mine ? 'Nothing of yours that you could part with borders theirs.' : 'Nothing of theirs that they could part with borders yours.'}</p>}
       {at >= 0 && (
@@ -145,6 +145,7 @@ function Means({ s, b, house, part }: { s: GameState; b: { id: number; from: num
       {land && <p data-testid="deal-worth">{[b.gives.manor, b.asks.manor].filter(id => id >= 0).map(id => worthOf(s, id).replace(', worth', ' is worth')).join(', and ')} in the match.</p>}
       {stand && <p data-tone={stand.tone} data-testid="deal-stand">{stand.text}</p>}
       {words && (b.gives.lease >= 0 || b.asks.lease >= 0) && <p className="bb-soft">Land on a lease still counts, in the match, for whoever lets it.</p>}
+      {words && b.truce > 0 && nobodyRides(s) && <p data-testid="deal-rides">{nobodyRides(s)}</p>}
       {words && b.truce > 0 && <p className="bb-soft">Until {yearOf(s.tick + b.truce * YEAR)} you may not ride against {other}, nor they against you. Either may still go to law, and whoever breaks it is known to everybody for it.</p>}
       {words && b.wed && <p className="bb-soft">Until {yearOf(s.tick + KIN_YEARS * YEAR)} you may neither ride against {other} nor sue them, nor they you, and it cannot be broken.</p>}
     </div>

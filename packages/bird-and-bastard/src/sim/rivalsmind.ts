@@ -10,11 +10,11 @@ import { processAction, refusal } from './orders';
 import { growTurn } from './plan';
 import { COUNSEL_COST, SUIT_COST, SUIT_TERMS, WALL_STONE, askingPrice, borders, oddsOf, priceOf, wallFee } from './realm';
 import { leader } from './rivals';
-import { bargainRefusal, noTerms, priceOf as priceOfTerms, reckon } from './rivalsbargain';
+import { allSuits, bargainRefusal, noTerms, priceOf as priceOfTerms, reckon } from './rivalsbargain';
 import { bare, sitAt } from './rivalsswap';
 import { MATCH_WAR_FROM, feudOf, kinOf, truceOf } from './rivalswar';
 import { played } from './rivalsseat';
-import { SEASON, YEAR, seasonOf } from './rules';
+import { GOODS, SEASON, YEAR, seasonOf } from './rules';
 import { levyForecast, mostMen, raidForecast, raidTargets } from './war';
 import { count, noMen } from './warrules';
 import { foodInStore } from './tick';
@@ -42,7 +42,7 @@ export interface Skill {
 export const SKILL: Record<Difficulty, Skill> = {
   gentle: { looks: 200, keep: 720, slow: YEAR, sues: 0, counsel: false, raids: 0, rests: 0, crowd: 5 },
   fair: { looks: 150, keep: 320, slow: 500, sues: 47, counsel: false, raids: 80, rests: 3 * YEAR, crowd: 2 },
-  hard: { looks: 100, keep: 160, slow: 150, sues: 42, counsel: true, raids: 70, rests: 2 * YEAR, crowd: 0 },
+  hard: { looks: 100, keep: 140, slow: 50, sues: 40, counsel: true, raids: 70, rests: 2 * YEAR, crowd: 0 },
 };
 
 /** What a house does for land at one look, asked and ordered as house 0. */
@@ -51,6 +51,9 @@ export function playForLand(s: GameState, memo: Memo, k: Skill): GameState {
   const order = (a: GameAction) => { if (refusal(s, a) !== null) return false; s = processAction(s, a); return true; };
   const l = manorsOf(s);
   const r = s.realm;
+  // What a suit in hand will want is not there to be spent.
+  const fees = feesDue(s, 0);
+  k = { ...k, keep: k.keep + fees };
   const near = l.manors.filter(x => r.owner[x.id] !== 0 && borders(l, s.holds!, x.id));
   const price = (id: number) => (r.owner[id] > 0 ? askingPrice(s, id) : priceOf(s, id));
   // The best of what is for sale, and it waits for that rather than spend on less when it is most of the way there.
@@ -58,7 +61,7 @@ export function playForLand(s: GameState, memo: Memo, k: Skill): GameState {
   for (const x of sale) if (s.silver >= price(x.id) + k.keep && order({ type: 'BUY', manor: x.id })) return s;
   const saving = sale.length > 0 && k.keep < 400 && s.silver * 2 > price(sale[0].id);
   if (!saving && homesIn(s) >= s.holds!.length * k.crowd) for (const x of near.filter(q => r.owner[q.id] === WASTE).sort((p, q) => q.worth - p.worth || p.id - q.id)) {
-    if (s.silver >= wallFee(s, x.id) + k.keep / 2 && inStore(s, 'stone') >= WALL_STONE && order({ type: 'WALL', manor: x.id })) break;
+    if (s.silver >= wallFee(s, x.id) + (k.keep - fees) / 2 + fees && inStore(s, 'stone') >= WALL_STONE && order({ type: 'WALL', manor: x.id })) break;
   }
   // Stone for the next wall, from the packmen if it must be.
   if (!saving && s.silver > k.keep + 300 && inStore(s, 'stone') < WALL_STONE + 4 && near.some(q => r.owner[q.id] === WASTE)) order({ type: 'TRADE', good: 'stone', sell: 40, buy: WALL_STONE + 6 });
@@ -135,7 +138,7 @@ export function makeOffers(s: GameState, memo: Memo, k: Skill): GameState {
   }
   // Bread, when there is not a load to a household, of whoever has people enough to have some.
   const food = foodInStore(s);
-  if (food * 2 < homesIn(s) && s.silver > 300 && !asked('bread')) for (const h of others) { const t = noTerms(); t.asks.goods = [['bread', 6]]; t.gives.silver = 6 * 36 + 12; if (once('bread', h, t)) return s; }
+  if (food * 2 < homesIn(s) && s.silver > 300 && !asked('bread')) for (const h of others) { const t = noTerms(); t.asks.goods = [['bread', 6]]; t.gives.silver = 6 * 36; if (once('bread', h, t)) return s; }
   // Land of another's that lies against its own, for what it would think a good price.
   if (s.silver > k.keep + 900) for (const x of l.manors.filter(q => s.realm!.owner[q.id] > 0 && q.seat < 0 && borders(l, s.holds!, q.id)).sort((p, q) => q.worth - p.worth || p.id - q.id)) {
     const house = s.realm!.owner[x.id];
@@ -147,6 +150,18 @@ export function makeOffers(s: GameState, memo: Memo, k: Skill): GameState {
     if (t.gives.silver >= fair / 2 && once(`land${x.id}`, house, t)) return s;
   }
   return s;
+}
+
+/** What a house has still to find for a suit it has brought, to the last quarter day of it. */
+export const feesDue = (s: GameState, i: number): number => allSuits(s).reduce((n, x) => n + (x.by === i ? (SUIT_TERMS - x.heard) * SUIT_COST : 0), 0);
+/** The dale run with that much put by: the steward does not see it, and the packmen bring nothing but bread while there is little over. */
+export function careful(d: GameState, fees: number, memo: Memo, looks: number): GameState {
+  if (!fees) return growTurn(d, memo, looks, true);
+  const by = Math.min(fees, d.silver);
+  let n = growTurn({ ...d, silver: d.silver - by }, memo, looks, true);
+  n = { ...n, silver: n.silver + by };
+  if (n.silver < fees + 240) for (const g of GOODS) if (g !== 'bread' && n.trade[g].buy) n = processAction(n, { type: 'TRADE', good: g, sell: n.trade[g].sell, buy: 0 });
+  return n;
 }
 
 /** The computer's house, at one of the court's looks. The state it is given is new, and the match in it a draft. */
@@ -164,7 +179,7 @@ export function takeTurn(from: GameState, i: number): GameState {
     if (w.bands.some(b => b.against === i && b.seen > 0) || [0, 1, 2, 3].some(h => h !== i && (feudOf(s, i, h)?.heat ?? 0) > 0)) memo.raided = s.tick;
     if (s.tick >= YEAR) memo.armed = s.tick;
     const was = i ? s.realm!.houses[i - 1].dale : bare(s);
-    const grown = growTurn(was, memo, k.looks);
+    const grown = careful(was, feesDue(s, i), memo, k.looks);
     // Old accounts are nobody's business, and would only fill the save.
     const d = { ...grown, accounts: grown.accounts.slice(-1) };
     if (i) s.realm!.houses[i - 1].dale = d;

@@ -94,6 +94,8 @@ export interface Rivals {
   told: Told[];
   /** By house: the tick until which Percy's court will hear nobody else against it, having heard one suit to its end. */
   heard: number[];
+  /** By house: loads a house of the computer's has taken in bargains since the season began. It has no use for more than a visit's worth. */
+  bought?: number[];
   /** Whoever holds more than half the worth of the valley, and since when. */
   half: { house: number; since: number } | null;
   over: MatchEnd | null;

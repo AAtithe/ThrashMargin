@@ -15,7 +15,7 @@ import { between, known, placed, standingOf, worthOf } from './matchwords';
 import type { Deal } from './Bargain';
 import { cannotPass } from '../sim/rivalsbargain';
 import { demesne } from '../sim/rivalsland';
-import { MATCH_WAR_FROM, feudOf, landWorth, houseName, matchAward, standingWith, the, truceOf, kinOf, The, speaksFor } from '../sim/online';
+import { MATCH_WAR_FROM, feudOf, houseName, matchAward, standingWith, the, truceOf, kinOf, The, speaksFor } from '../sim/online';
 import { homesIn, tierName } from '../sim/growth';
 import { FREEHOLD, WASTE, manorsOf } from '../sim/land';
 import { money } from '../sim/money';
@@ -165,7 +165,7 @@ function RivalCard({ state: s, act, i, look, see, plan, offer }: Order & { i: nu
         {!s.rivals!.over && <Button size="small" tone="primary" onClick={() => offer({ house: i })} data-testid={`offer-${i}`}>Make an offer</Button>}
         <Button size="small" onClick={() => look(l.of[d.buildings[0]?.node ?? 0])}>Show me</Button>
       </div>
-      {theirs.length > 0 && <><p className="bb-soft">Of theirs, lying against yours:</p><ul className="bb-lines">{theirs.map(m => <li key={m.id}><button type="button" onClick={() => look(m.id)}>{m.name}, worth {money(landWorth(s, m.id))} with what stands on it</button></li>)}</ul></>}
+      {theirs.length > 0 && <><p className="bb-soft">Of theirs, lying against yours:</p><ul className="bb-lines">{theirs.map(m => <li key={m.id}><button type="button" onClick={() => look(m.id)}>{worthOf(s, m.id)}</button></li>)}</ul></>}
       {!s.rivals!.over && <Feud state={s} act={act} i={i} look={see} plan={plan} offer={offer} />}
     </section>
   );
