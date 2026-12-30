@@ -24,7 +24,7 @@ export const copyField = (f: Field): Field => ({ ...f, parties: f.parties.map(p 
 
 /** A field as a save keeps it. */
 export const fieldShape = (f: Field): boolean => Array.isArray(f.companies) && Array.isArray(f.parties) && Array.isArray(f.said) && !!f.marks && Number.isInteger(f.tick) && Number.isInteger(f.rng);
-const ownShape = (l: unknown): boolean => Array.isArray(l) && l.every(c => c && [c.id, c.manor, c.men, c.went, c.fed, c.forge, c.gate].every(Number.isInteger) && c.men >= 0 && c.men <= c.went && ['bill', 'bow', 'horse', 'arms'].includes(c.arm) && typeof c.name === 'string' && Array.isArray(c.from) && c.from.every((r: unknown) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger)));
+export const ownShape = (l: unknown): boolean => Array.isArray(l) && l.every(c => c && [c.id, c.manor, c.men, c.went, c.fed, c.forge, c.gate].every(Number.isInteger) && c.men >= 0 && c.men <= c.went && ['bill', 'bow', 'horse', 'arms'].includes(c.arm) && typeof c.name === 'string' && Array.isArray(c.from) && c.from.every((r: unknown) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger)));
 const has = (o: object, k: unknown): boolean => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 export const marchShape = (m: March): boolean => ownShape(m.companies) && Array.isArray(m.said) && Array.isArray(m.paces) && [m.day, m.miles, m.bread, m.ponies, m.strayed, m.feet, m.heart].every(Number.isInteger) && m.day >= 0 && m.day <= MARCH_DAYS && m.paces.every(p => has(PACES, p));
 /** What the saga keeps of men away, as a save has it. */

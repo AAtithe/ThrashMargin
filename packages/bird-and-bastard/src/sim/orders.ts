@@ -17,7 +17,7 @@ import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
 import { isWarOrder, warOrder, warRefusal } from './war';
 import { keepBook, ordered } from './review';
-import { STORY, codaRefusal, landing } from './pielbase';
+import { STORY, codaRefusal, cornIn, landing } from './pielbase';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
 import { an, BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
@@ -250,6 +250,8 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
     }
     case 'CONTINUE':
       d.status = 'active';
+      // What there was in the barn when the story closed, for whoever goes on to Piel from a later day.
+      if (d.saga?.done && d.saga.chapter === STORY) d.saga.marks['last:corn'] = cornIn(d);
       // The first chapter teaches with twelve buildings; past it, a dale with its manor may grow.
       if (d.setup.manor && !d.setup.growth) { d.setup = { ...d.setup, growth: true }; tell(d, 'The dale goes on, and may grow: there is a chapel to build, and sheep for the fell.', 'good'); } else tell(d, 'The dale goes on.');
       break;

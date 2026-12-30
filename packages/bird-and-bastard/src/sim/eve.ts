@@ -4,6 +4,7 @@
  */
 
 import { IN, OUT, openingSilver } from './manor';
+import { ALONE } from './pielrules';
 import { mapOf } from './maps';
 import { seedFromString } from './rng';
 import { migrateState } from './state';
@@ -28,7 +29,7 @@ export function fromEve(raw: unknown, o: Kept): GameState {
 export function fromPiel(raw: unknown, o: Kept): GameState {
   const e = given(raw, { ...o, open: false }, MORE_PIEL[o.difficulty]);
   const c = e.saga!.coda!;
-  return { ...e, saga: { ...e.saga!, coda: { ...c, then: { ...c.then, 'Silver in the strongbox': e.silver, 'Arms in store, in loads': (c.then['Arms in store, in loads'] ?? 0) + MORE_PIEL[o.difficulty].arms } } } };
+  return { ...e, saga: { ...e.saga!, coda: { ...c, then: { ...c.then, asks: ALONE[o.difficulty], 'Silver in the strongbox': e.silver, 'Arms in store, in loads': (c.then['Arms in store, in loads'] ?? 0) + MORE_PIEL[o.difficulty].arms } } } };
 }
 function given(raw: unknown, o: Kept, more: { silver: number; arms: number }): GameState {
   const s = migrateState(structuredClone(raw));

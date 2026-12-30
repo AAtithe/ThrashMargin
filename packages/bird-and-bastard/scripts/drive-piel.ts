@@ -14,22 +14,25 @@ import { fromPiel } from '../src/sim/eve';
 import { homesIn } from '../src/sim/growth';
 import { lastAccount } from '../src/sim/lastaccount';
 import { lordOf } from '../src/sim/lords';
+import { FREEHOLD } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
-import { openingSilver } from '../src/sim/manor';
+import { openingSilver, priceOf } from '../src/sim/manor';
+import { money } from '../src/sim/money';
 import { processAction as act, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
-import { askedFor, atFord, cornIn, hiding, landingOf, sendWith, wanted } from '../src/sim/piel';
+import { askedFor, atFord, cornIn, foes, hiding, landingOf, sendWith, wanted } from '../src/sim/piel';
 import { pielAccount } from '../src/sim/pielaccount';
-import { ASKS, BOUND, COMES, LANDED, LAST_CALL, OPENS, PIEL, STORY, TOLD, codaRefusal, landing } from '../src/sim/pielbase';
+import { ASKS, ACT, BOUND, COMES, LANDED, LAST_CALL, OPENS, EATS, PIEL, STORY, TOLD, TOLD_LAST, cornFor, codaRefusal, landing } from '../src/sim/pielbase';
 import { QUESTIONS } from '../src/sim/pielquestions';
-import { BOND, CALL, FRIEND_AT, GO, SPOILT } from '../src/sim/pielrules';
+import { ALONE, ARMS, BOND, CALL, FRIEND_AT, GO, MORE_ARMS, PAYS, SPEAKS, SPOILT, SPOKEN_FINE } from '../src/sim/pielrules';
 import { ENDS } from '../src/sim/pielwords';
 import { GOODS, SEASON } from '../src/sim/rules';
 import { isCurrentShape, migrateState } from '../src/sim/state';
 import { draft, waits } from '../src/sim/tick';
 import { fit, unfit } from '../src/sim/wings';
 import * as wing from '../src/sim/pielwing';
-import type { CodaEnd, Difficulty, EndingKey, GameAction, GameState } from '../src/sim/types';
+import type { Band, CodaEnd, Difficulty, EndingKey, GameAction, GameState } from '../src/sim/types';
+import { heartsSaid, said } from './said';
 import { PIEL_PLANS, type PielPlan } from './piel-plans';
 import { SOUND, playHeeding, sagaTurn } from './saga';
 
@@ -57,6 +60,7 @@ function heard(difficulty: Difficulty = 'fair', was: EndingKey = 'home', friend?
   c.was = was;
   s.saga!.ending!.key = was;
   c.friend = friend ?? FRIEND_AT[was];
+  c.then.asks = ALONE[difficulty];
   return s;
 }
 const purse = (s: GameState, pence: number): GameState => { s.silver += pence; s.purse.received += pence; return s; };
@@ -86,6 +90,9 @@ const living = (s: GameState): number => census(s) - (s.saga!.homeward ?? []).re
 /** What each of the three makes of you. */
 const three = (s: GameState) => ({ king: lordOf(s, 'crown')!.favour, earl: lordOf(s, 'stanley')!.favour, friend: s.saga!.coda!.friend });
 
+/** A finished dale carried on to a day. */
+const more9 = (end: GameState, day: number): GameState => { let s = act(end, { type: 'CONTINUE' }); while (s.tick < day) s = waits(s) ? sagaTurn(s, {}, SOUND) : on(s, Math.min(100, day - s.tick)); return s; };
+
 export function drivePiel(section: Section, check: Check, invariants: (s: GameState, at: string) => void, deep: boolean, part = 1, parts = 1, shuffle: (o: unknown) => unknown = x => x): void {
   const plain = (t: string, at: string) => check(t.trim().length > 0 && !/—|undefined|NaN|null|  |\{|\}|\b1 loads|\b1 men\b|\bone (loads|men|are)\b/.test(t) && /[.?”]$/.test(t.trim()), `${at} is badly put: ${t}`);
   const c9 = CHAPTERS[PIEL - 1];
@@ -112,6 +119,37 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
     no(s => { delete s.saga!.ending; }, /never came to Bosworth/, 'it never came to Bosworth');
     no(s => { for (const b of s.buildings) { b.homes = 0; b.adults = 0; } }, /nobody left/, 'the dale is empty');
     no(s => { s.status = 'active'; s.tick = LAST_CALL; }, /too late/, 'it is 1487');
+    // Whoever is left out of the pardon by name is offered the only one there is, whenever he begins, and has his land back by it.
+    const carried = more9(end, LAST_CALL - 600);
+    for (const was of ['attainted', 'pardon'] as const) {
+      const late = structuredClone(carried);
+      late.saga!.ending!.key = was;
+      const out = act(late, { type: 'CODA' });
+      check((out.saga!.marks['put:oath'] === undefined) === (was === 'attainted'), `${was}: begun in the winter of 1486, the oath is ${was === 'attainted' ? 'still to be taken' : 'long since taken'}`);
+      check(/Broughton/.test(openingOf(out)) && !/He is in the woods/.test(openingOf(out)) && /at home in his tower/.test(openingOf(out)), `${was}: and Broughton is not said to be in the woods, who has been out of them since August`);
+      if (was !== 'attainted') continue;
+      // Two manors the king had of him.
+      out.saga!.ending!.land = out.realm!.owner.flatMap((o, id) => (!o || out.holds!.includes(id) ? [] : [id])).slice(-2);
+      for (const id of out.saga!.ending!.land) out.realm!.owner[id] = FREEHOLD;
+      let t = out;
+      for (let k = 0; k < 60 && !t.saga!.ask; k++) t = on(t, 10);
+      check(t.saga!.ask?.id === 'oath' && /last August/.test(questionOf(t)!.text), 'it is asked, and says when the rest were asked');
+      const land = t.saga!.ending!.land;
+      const u = act(t, { type: 'ANSWER', ask: 'oath', choice: 'swear' });
+      check(land.length === 2 && land.every(id => u.holds!.includes(id)), `and ${land.length} manors come back with it`);
+    }
+    // What is sold between the last account and the first page of this one is no reason to ask for less.
+    {
+      const again = act(end, { type: 'CONTINUE' });
+      const bare = structuredClone(again);
+      for (const b of bare.buildings) for (const g of EATS) { bare.book[g].sold += b.stock[g]; b.stock[g] = 0; }
+      const [a, b] = [act(end, { type: 'CODA' }), act(bare, { type: 'CODA' })];
+      check(b.saga!.coda!.then.corn === a.saga!.coda!.then.corn && wanted(b) === wanted(a) && cornIn(b) < cornIn(a), `with the barn sold up it still asks for ${wanted(a)} (${wanted(b)})`);
+    }
+    // The offer says what will be asked, and it is what is asked.
+    { const out = act(end, { type: 'CODA' }); check(cornFor(end.setup.difficulty, homesIn(end), cornIn(end)) === wanted(out), 'what the offer says will be asked is what is asked'); }
+    // A company with nothing in it is no company, and a save with one is not opened.
+    { const bad = JSON.parse(JSON.stringify(heard())); bad.saga.coda.men = { to: 'derby', companies: [null], dead: 0 }; check(!isCurrentShape(bad), 'a save with a company of nothing in it is not taken for whole'); }
     // Carried on, it comes in on the day it has got to, and is not asked last year's questions.
     let more = act(end, { type: 'CONTINUE' });
     more = { ...more, tick: OPENS + 2400 };
@@ -183,17 +221,54 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
         const [x, y] = [three(s), three(t)];
         // Every figure of opinion in the words, and no opinion moved that is not in them. What the dice decide is said to be a chance.
         const chance = /chance/.test(a.does);
-        for (const [who, by] of [['king', y.king - x.king], ['earl', y.earl - x.earl], ['friend', y.friend - x.friend]] as const) if (by && !chance) check(new RegExp(`\\b${Math.abs(by)}\\b`).test(a.does), `${at}: ${who} moves by ${by}, and it does not say so: ${a.does}`);
-        if (y.king < x.king && !chance) check(/king/.test(a.does) && /worse|think 40|thinks 40/.test(a.does), `${at}: the king thinks worse, and it says so`);
+        // Who, which way and how much, for everybody it moves and nobody else.
+        const words = said(a.does);
+        const odds = Number(/then he thinks (\d+) the worse|does not, he thinks (\d+) the worse/.exec(a.does)?.slice(1).find(Boolean) ?? 0);
+        for (const [who, by] of [['king', y.king - x.king], ['stanley', y.earl - x.earl], ['broughton', y.friend - x.friend]] as const) check((words.get(who) ?? 0) === by || (chance && who === 'king' && odds > 0 && by === -odds), `${at}: ${who} moves by ${by}, and it says ${words.get(who) ?? 'nothing'}: ${a.does}`);
+        const [was1, now1] = [s, t].map(d => d.buildings.filter(b => b.kind === 'cottage' && b.homes > 0));
+        check(now1.every((b, i) => b.heart === Math.max(0, Math.min(100, was1[i].heart + heartsSaid(a.does)))), `${at}: hearts move as it says: ${a.does}`);
         const paid = s.silver - t.silver;
         const sum = /£(\d+)(?: (\d+)s)?(?: (\d+)d)?|(\d+)s(?: (\d+)d)?/.exec(a.does);
-        if (paid) check(sum, `${at}: silver moves by ${paid}, and it names a sum`);
+        if (paid) check(sum && a.does.includes(money(Math.abs(paid))), `${at}: silver moves by ${paid}, and it says how much: ${a.does}`);
+        // The price they pay, worked out here from what the packmen would give.
+        if (a.id === 'sell') { const full = GOODS.reduce((n, g) => n + (inStore(s, g) - inStore(t, g)) * priceOf(s, g).give, 0); check(full > 0 && -paid === Math.floor((full * PAYS.fair) / 100) && a.does.includes(`${PAYS.fair} in 100`), `${at}: ${-paid} for what is worth ${full}`); }
+        if (q.id === 'oath' && a.id === 'surety') check(a.does.includes(money(BOND)) && t.saga!.marks.surety === 1, `${at}: the bond is named`);
         check(t.holds!.length - s.holds!.length === (q.id === 'oath' && a.id !== 'home' && was === 'attainted' ? s.saga!.ending!.land.length : 0), `${at}: land comes back to those who swear for it, and to nobody else`);
         invariants(t, at);
         check(census(t) === census(s) && t.saga!.answers.at(-1)!.join() === `${q.id},${a.id}`, `${at}: nobody is lost by saying it, and it is remembered`);
       }
     }
     check(asked > 40, `${asked} answers were given`);
+    // A friend is paid in full.
+    { const s = heard('hard', 'attainted', 80); s.saga!.marks.landing = 3; s.saga!.marks.stand = 60; s.saga!.ask = { id: 'asked', at: s.tick }; const t = act(s, { type: 'ANSWER', ask: 'asked', choice: 'sell' }); check(t.silver - s.silver === GOODS.reduce((n, g) => n + (inStore(s, g) - inStore(t, g)) * priceOf(s, g).give, 0), 'and a friend is paid what the packmen would give'); }
+    // The Earl's word is had by whoever stands well with him, for less, and by nobody else.
+    for (const did of ['went', 'sold'] as const) for (const favour of [SPEAKS, SPEAKS - 1]) {
+      const s = purse(heard('fair', 'home'), 12000);
+      lordOf(s, 'stanley')!.favour = favour; s.saga!.coda!.did = did; s.saga!.marks.landing = 3; s.saga!.ask = { id: 'progress', at: s.tick };
+      const no = answerRefusal(s, 'progress', 'earl');
+      check(favour >= SPEAKS ? no === null : !!no && no.includes(`${favour}`) && no.includes(`${SPEAKS}`), `${did}, at ${favour} with the Earl: ${no ?? 'he will say a word'}`);
+      if (!no) { const t = act(s, { type: 'ANSWER', ask: 'progress', choice: 'earl' }); check(s.silver - t.silver === SPOKEN_FINE / (did === 'went' ? 1 : 2) && t.saga!.marks.sued === 1, `${did}: and it costs less for it`); }
+    }
+    // Stoke by the dice, many times over: never more than half of those who went with Broughton, and sometimes just half.
+    {
+      const s = through(heard('fair', 'home'), 'named', undefined, 10, TOLD - 10);
+      const dead = Array.from({ length: 80 }, (_, i) => on({ ...s, rng: s.rng + i * 7919 }, 10).saga!.coda!.men!.dead);
+      check(Math.max(...dead) === GO / 2 && Math.min(...dead) < GO / 3, `of ${GO} with Broughton between ${Math.min(...dead)} and ${Math.max(...dead)} are lost, and never more than half`);
+    }
+    // The corn alone is not enough, nor the arms.
+    for (const d of HARD) {
+      const s = heard(d);
+      const [need, want] = [aimsOf(s)!.find(a => a.id === 'arms')!.at(s)[1], wanted(s)];
+      s.chapter.met = [];
+      const hall = s.buildings.find(b => b.kind === 'hall')!;
+      hall.stock.oats += Math.max(0, want - cornIn(s));
+      hall.stock.arms += need - 1 - inStore(s, 'arms');
+      check(judge(s) !== 'thriving' && need === Math.max(ARMS, s.saga!.coda!.then['Arms in store, in loads'] + MORE_ARMS[d]), `${d}: a load of arms short is short`);
+      hall.stock.arms++;
+      check(judge(s) === 'thriving', `${d}: and with it, and ${want} loads of corn, the house thrives`);
+      hall.stock.oats -= cornIn(s) - want + 1;
+      check(judge(s) !== 'thriving', `${d}: a load of corn short is short`);
+    }
     // The four orders that belong to it, refused by the same object.
     const s = freeze(heard());
     const l = landingOf(s);
@@ -211,6 +286,8 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
         let t = act(s, { type: 'LANDING', hide });
         const at = `${difficulty}, ${hide} hide`;
         invariants(t, at);
+        const line = atFord(t);
+        check(h.line === (line ?? []).reduce((n, x) => n + x.men, 0) && h.seat === (line ?? []).filter(x => x.arm === 'arms').reduce((n, x) => n + x.men, 0), `${at}: the page says how many would stand (${h.line}, ${h.seat} of them men at arms)`);
         check(cornIn(t) === h.found && l.food - h.found === h.hidden && s.ponies - t.ponies === h.ponies && t.saga!.marks.stand === h.stand && !landing(t), `${at}: what was said is what is done`);
         const people = census(t);
         while (!t.saga!.ask) t = on(t, 5);
@@ -228,6 +305,8 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
           if (id === 'go') { check(c.men!.companies.reduce((n, x) => n + x.men, 0) === GO && census(u) === census(t) && food - cornIn(u) === c.took.loads, `${at}: ${GO} go, and ${c.took.loads} loads`); check(answerRefusal(u, 'asked', 'go') !== null, 'once'); }
           if (id !== 'hold') continue;
           const n = u.field!.companies.filter(x => x.party === 0).reduce((k, x) => k + x.men, 0);
+          const them = u.field!.companies.filter(x => x.party !== 0).reduce((k, x) => k + x.men, 0);
+          check(Math.abs(them - foes(t)) <= 5 && does.includes(`about ${foes(t)}`) && questionOf(t)!.text.includes(`about ${foes(t)} of them`), `${at}: and about as many come as it said (${them}, ${foes(t)})`);
           check(u.field!.id === 'esk' && does.startsWith(`${n} men`) && census(u) === census(t), `${at}: as many stand as it said (${n})`);
           for (const won of [0, 1, -1] as const) {
             const f = structuredClone(u);
@@ -248,7 +327,9 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
         const loose = t.saga!.coda!.hid;
         const v = through(t, 'shut', undefined, 10, t.tick + 50);
         check(!v.saga!.coda!.hid.goods.length && v.ponies - t.ponies === loose.ponies, `${at}: it is all down off the fell`);
-        if (hide) check((v.guard!.raid?.lost ?? []).reduce((n, r) => n + r[1], 0) - (t.guard!.raid?.lost ?? []).reduce((n, r) => n + r[1], 0) === Math.floor(h.hidden / SPOILT), `${at}: one load in ${SPOILT} spoilt`);
+        const lost = Math.floor(h.hidden / SPOILT);
+        if (hide) check(lost ? v.news.some(n => new RegExp(`${lost === 1 ? 'One was' : `${lost} were`} spoilt`).test(n.text)) : !v.news.some(n => /spoilt/.test(n.text)), `${at}: one load in ${SPOILT} spoilt (${lost})`);
+        check(JSON.stringify(v.guard!.raid?.lost ?? []) === JSON.stringify(t.guard!.raid?.lost ?? []), `${at}: and it is not put down in the account to raiders and fire`);
         check(census(v) >= people - 6, `${at}: nobody was mislaid`);
       }
     }
@@ -256,6 +337,32 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
     const host = (friend: number) => newField('esk', { own: [{ id: 1, name: 'x', manor: 0, arm: 'bill', men: 40, went: 40, from: [], fed: 0, forge: 0, gate: 0 }], seed: 1, difficulty: 'fair', practice: 50, open: false, trust: friend, wind: 100, heart: 70, late: false });
     check(host(90).parties.length === 2 && host(40).parties.length === 3 && host(40).companies.filter(c => c.arm === 'pike').length === 2, 'Broughton’s people stay out of it for a friend');
     check(askedFor(heard('fair', 'home', 90), 90) < askedFor(heard('fair', 'home', 40), 90), 'and he asks for less');
+  });
+
+  section('piel: whatever is asked is asked in time, whoever is at the door', () => {
+    const band = (s: GameState): GameState => {
+      const b: Band = { id: 999999, side: -3, against: 0, aim: 'lift', stage: 'out', men: { bill: 0, bow: 0, horse: 6 }, began: 6, morale: 100, target: s.buildings[0].id, path: [s.buildings[0].node, s.buildings[0].node], i: 0, t0: s.tick, t1: s.tick + 1e6, loot: [], beasts: 0, seen: 0, since: s.tick, from: [] };
+      return { ...s, war: { ...s.war!, bands: [...s.war!.bands.filter(x => x.id !== b.id), b] } };
+    };
+    // Riders lie out on the fell from the first days of June to November, and never go.
+    for (const plan of deep ? (['sued', 'named', 'paid'] as const) : (['sued'] as const)) {
+      let s = heard('fair', 'home');
+      if (plan === 'sued') s = purse(draft(s), 6000);
+      const asked: Record<string, number> = {};
+      while (s.status === 'active') {
+        s = band(s);
+        if (s.saga!.ask) asked[s.saga!.ask.id] ??= s.tick;
+        check(!s.saga!.marks.act || asked.progress, `${plan}: nobody is condemned before he is asked`);
+        s = waits(s) ? sagaTurn(s, {}, { ...SOUND, piel: plan }) : on(s, 10);
+      }
+      check(asked.stoke === TOLD_LAST && asked.barn > asked.stoke && asked.progress === QUESTIONS.find(q => q.id === 'progress')!.by && asked.progress < BOUND, `${plan}: with riders out all summer, Stoke is told, and the rest is asked, before Michaelmas (${JSON.stringify(asked)})`);
+      check(s.saga!.coda!.end === plan, `${plan}: and it ends as it was meant to (${s.saga!.coda!.end})`);
+    }
+    // The dates themselves: each before whatever it could be overtaken by.
+    const by = (id: string) => QUESTIONS.find(q => q.id === id)!.by!;
+    const at = (id: string) => QUESTIONS.find(q => q.id === id)!.at;
+    check(QUESTIONS.every(q => q.road || (q.by! > q.at && q.by! < endOf(c9) - 60)), 'every one that waits for a quiet day has a last one');
+    check(by('oath') < at('bench') && by('bench') < at('call') && by('call') < LANDED && by('barn') < at('progress') && by('progress') < BOUND && BOUND < ACT, 'and it comes before what follows from it');
   });
 
   section('piel: by any number of ticks at once, and from any save', () => {
@@ -319,6 +426,24 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       const u = on(t, 20);
       check(u.saga!.marks.bound === 1 && u.news.some(n => /You were bound for Sir Thomas Broughton/.test(n.text)) && u.purse.law - t.purse.law === Math.min(BOND, t.silver + u.purse.rents + u.purse.fines + u.purse.received - t.purse.rents - t.purse.fines - t.purse.received - (u.purse.wages - t.purse.wages) - (u.purse.tax - t.purse.tax) - (u.purse.gifts - t.purse.gifts) - (u.purse.war - t.purse.war) - (u.purse.land - t.purse.land) - (u.purse.bought - t.purse.bought) - (u.purse.tools - t.purse.tools) + (u.purse.sales - t.purse.sales)), `with ${box} in the box he pays what he owes, or what there is (${u.purse.law - t.purse.law})`);
     }
+    // The bond is in the aims from the day it is sealed, and on the last page whatever became of it. All of these from one autumn.
+    const autumn = through(heard(), 'shut', undefined, 50, BOUND - 10);
+    const ended = (change: (s: GameState) => void): GameState => { const s = structuredClone(autumn); change(s); return through(s, 'shut', undefined, 100); };
+    for (const box of [BOND * 2, 300, 0]) {
+      const end = ended(t => {
+        t.saga!.marks.surety = 1; const by = box - t.silver; t.silver += by; t.purse.received += by;
+        check(aimsOf(t)!.find(a => a.id === 'purse')!.text.includes('£20') && /£20/.test(comesFirst(t, 'purse')), 'whoever is bound can read it among his aims');
+      });
+      const text = pielAccount(end)!.text;
+      check(/You were bound in £20/.test(text) && !/owing nothing to anybody, and there/.test(text), `with ${box} in the box the last page says what became of the bond: ${text.slice(-120)}`);
+    }
+    {
+      const end = ended(t => { t.saga!.coda!.was = 'attainted'; delete t.saga!.marks.sworn; });
+      const text = `${pielAccount(end)!.text} ${whyJudged(end)} ${end.news.map(n => n.text).join(' ')}`;
+      check(!/owing nothing to anybody|Nobody from Eskdale is\.|did not mention you/.test(text) && /dead man in law/.test(text) && /done to you two years ago/.test(text), `attainted in 1485 and never sworn, he is told so: ${text.slice(0, 200)}`);
+      const swore = ended(t => { t.saga!.coda!.was = 'attainted'; t.saga!.marks.sworn = 1; });
+      check(/owing nothing to anybody, and there/.test(pielAccount(swore)!.text) && swore.news.some(n => /Nobody from Eskdale is\./.test(n.text)), 'and one who has sworn since is not');
+    }
     const wants = HARD.map(d => wanted(heard(d)));
     check(wants[0] < wants[1] && wants[1] < wants[2], `the last aim is higher the harder the game (${wants.join()})`);
     for (const when of [OPENS, LANDED, BOUND + 40]) for (const silver of [0, 24000]) {
@@ -352,6 +477,9 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
   section('piel: by itself, with its house', () => {
     for (const d of HARD) {
       const s = alone(d);
+      check(s.buildings.every(b => !b.up || b.on), `${d}: everything in it is at work`);
+      const gift = leadTo(s, 'crown');
+      check(!gift || !('order' in gift) || gift.order.type !== 'GIFT' || gift.order.n * 5 <= s.silver || gift.order.n === 480, `${d}: and nobody is told to send the king more than a fifth of what there is`);
       check(isCurrentShape(s) && s.id === 'piel' && s.setup.difficulty === d && !s.setup.open && s.tick === OPENS && s.saga!.chapter === 9 && s.status === 'active' && s.saga!.past.length === 8 && homesIn(s) > 80 && (RAW as GameState).schema === s.schema, `${d}: it opens on Michaelmas 1485`);
       invariants(s, `Piel alone, ${d}`);
       check(s.saga!.coda!.then['Silver in the strongbox'] === s.silver && s.saga!.coda!.then['Arms in store, in loads'] === inStore(s, 'arms'), `${d}: and what it had then is what it has`);

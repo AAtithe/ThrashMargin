@@ -8,6 +8,7 @@ import { inStore, totalHands } from './logistics';
 import { billsAhead, meanHeart, priceOf, roadOpen, spentAhead, wageBill } from './manor';
 import { lordOf } from './lords';
 import { PIEL } from './pielbase';
+import { BOND } from './pielrules';
 import { money } from './money';
 import { objectives } from './objectives';
 import { closed, refusal, toolsFor } from './orders';
@@ -139,8 +140,8 @@ export function leadTo(s: GameState, aim: string): Way {
   }
   const w = wayTo(s, aim);
   if (w && 'order' in w && w.order.type === 'GIFT' && w.order.house < 0) {
-    // Nor with what the packmen are already to be paid.
-    const n = Math.min(w.order.n, Math.floor(toSpare(s) / A_POINT) * A_POINT);
+    // Nor with what the packmen are already to be paid; and in the ninth, which has a use for silver later, never more than a fifth of the box at once.
+    const n = Math.min(w.order.n, no === PIEL ? Math.max(1, Math.floor(s.silver / 5 / A_POINT)) * A_POINT : Infinity, Math.floor(toSpare(s) / A_POINT) * A_POINT);
     if (n < A_POINT) return null;
     return n === w.order.n ? w : { order: { ...w.order, n }, label: w.label.replace(money(w.order.n), money(n)), cost: `${money(n)}, of the ${money(s.silver)} in the strongbox, and it is worth ${n / A_POINT} more of his good opinion.` };
   }
@@ -225,11 +226,10 @@ export function comesFirst(s: GameState, aim: string): string {
     case 'kept': { const n = (6 - (s.guard?.kept?.men ?? 0)) * INDENTURE; return `Six men want ${money(n)} at the sealing, and ${purse}.`; }
     case 'purse': {
       const o = objectives(s).find(x => x.id === 'purse');
-      if (no === PIEL && !s.saga!.marks.bound) return `It is counted from Michaelmas 1487, while the corn is cut. There is ${money(s.silver)} today.`;
+      if (no === PIEL && !s.saga!.marks.bound) return `It is counted from Michaelmas 1487. There is ${money(s.silver)} today.${s.saga!.marks.surety ? ` You are bound in ${money(BOND)} for Sir Thomas Broughton, and if he is out against the king it will be had at Michaelmas, or as much of it as there is.` : ''}`;
       return `There is ${money(Math.max(0, (o ? o.at(s)[1] : 2400) - s.silver))} still to find: goods sold, and cottages let at a rent.`;
     }
     case 'crown': return `${s.saga!.marks.told ? 'He has heard, and thinks' : 'It is counted when word of the summer has come to him, in June 1487. Today he thinks'} ${lordOf(s, 'crown')?.favour ?? 0} of you. Favour is bought at ${money(A_POINT)} a point, or earned by an answer, and ${purse}.`;
-    case 'harvest': return s.saga!.marks.bound ? 'Every farm that is at work wants its hands, and a clear path from its door.' : 'It is cut between Michaelmas and Christmas 1487, by whoever is there to cut it.';
     case 'men': return 'Men come of households: more cottages, and none away.';
     case 'ponies': return s.buildings.some(b => b.kind === 'stable' && b.up) ? 'The stable breeds them, one at a time, while it has hay and leather.' : stepsFor(s, 'stable');
     case 'last':
@@ -238,7 +238,7 @@ export function comesFirst(s: GameState, aim: string): string {
       if (no === 4) return 'Goods sold to the packmen and the boats are what counts: whatever there is over, put on sale.';
       if (no === 5) return s.buildings[0].level < MAX_LEVEL ? stepsFor(s, 'hall', s.buildings[0].level + 1) : comesFirst(s, 'homes');
       if (no === 6) return comesFirst(s, 'lord');
-      if (no === PIEL) return `What is in store on the day is what counts. ${comesFirst(s, 'harvest')}`;
+      if (no === PIEL) { const [now, need] = objectives(s).find(x => x.id === 'arms')!.at(s); return now < need && !s.chapter.met.includes('arms') ? `There ${now === 1 ? 'is 1 load' : `are ${now || 'no'} loads`} of arms in store, of ${need}. ${comesFirst(s, 'arms')}` : 'What is in store on the day is what counts. The corn of 1487 is cut between Michaelmas and Christmas, by whoever is there to cut it.'; }
       if (no === 7) return 'Men, and something to put in their hands: households, arms in store, and timber for bows.';
       return comesFirst(s, 'homes');
   }

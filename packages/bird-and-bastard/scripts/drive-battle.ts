@@ -254,6 +254,10 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
     check(sound.won >= rush.won + 0.4 && sound.home > rush.home, `a hill, bows in front and a reserve beat a rush (${sound.won} against ${rush.won})`);
     const [round, stay] = [many('solway', 'handed'), many('solway', 'hold')];
     check(round.won >= stay.won + 0.4, `and at the Solway standing still does not do (${round.won} against ${stay.won})`);
+    // The captain at the ford does better than nobody does, and there is nothing to be had by walking away from it.
+    const [held, left, away] = [many('esk', 'handed'), many('esk', 'none'), many('esk', 'away')];
+    check(held.won >= left.won + (deep ? 0.1 : 0) && held.won >= 0.5, `the ford handed over is held oftener than if nobody says anything (${held.won} against ${left.won})`);
+    check(away.won === 0 && away.home > 0.95, `and falling back from it gives it them, with nobody hurt (${away.won}, ${away.home})`);
   });
 
   section('the field: Bosworth', () => {

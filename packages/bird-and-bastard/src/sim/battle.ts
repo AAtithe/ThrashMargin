@@ -283,12 +283,23 @@ function ends(f: Field): void {
   // A side with less than a third of it on its feet does not wait for the rest.
   for (const s of [0, 1]) if (left[s] && left[s] * 100 < came[s] * 34) { f.marks[`sunk${s}`] ??= f.tick; for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === s && c.state !== 'fight') breakUp(f, c, 'they saw the rest go'); }
   if (!left[0] || !left[1]) return decided(f, left[0] ? 0 : left[1] ? 1 : -1);
+  if (f.id === 'esk' && leftOpen(f)) return decided(f, 1);
   if (f.tick < FIELDS[f.id].limit) return;
   f.marks.dusk = f.tick;
   if (f.id === 'solway') { say(f, 'The tide is making. The host goes home the long way, with the ford unwon.', 'bad'); return decided(f, 1); }
   say(f, 'The light is going, and both sides draw off.', 'plain');
   decided(f, men[0] * 2 > men[1] * 3 ? 0 : men[1] * 2 > men[0] * 3 ? 1 : -1);
 }
+/** They came for what is behind the ford, and not for you. Whoever leaves it to them, and is at blows with nobody, has given it them: it is said, and then they have gone by. */
+function leftOpen(f: Field): boolean {
+  const [x, y] = FIELDS.esk.posts.bank;
+  const over = f.companies.some(c => c.party && up(c) && sideOf(f, c) === 1 && c.x < x + 340);
+  const met = f.companies.some(c => !c.party && up(c) && (c.state === 'fight' || farFrom(c.x, c.y, x - 260, y) < 1300));
+  if (!over || met) { delete f.marks.open; return false; }
+  if (!f.marks.open) { f.marks.open = f.tick; say(f, 'They are over, and there is nobody between them and the barn.', 'bad'); }
+  return f.tick - f.marks.open >= GONE_BY;
+}
+const GONE_BY = 400;
 /** The day is decided. What follows is running and riding after. */
 export function decided(f: Field, won: FieldSide): void {
   if (mark(f, 'turn')) return;
