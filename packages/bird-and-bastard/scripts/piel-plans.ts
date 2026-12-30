@@ -9,7 +9,7 @@ import type { CodaEnd, GameState } from '../src/sim/types';
 export type PielPlan = CodaEnd;
 export const PIEL_PLANS: readonly PielPlan[] = ['ford', 'corn', 'earl', 'both', 'paid', 'shut', 'sued', 'named'];
 /** What each says, best first; what is not here is answered as SOUND has it. */
-const SOUND: Record<string, string[]> = { fells: ['none'], lovell: ['none'], oath: ['swear'], call: ['silver', 'none'], stoke: ['on'], barn: ['none'], progress: ['word', 'earl', 'truth'] };
+const SOUND: Record<string, string[]> = { fells: ['none'], dearth: ['ask'], again: ['ask'], bench: ['none'], lovell: ['none'], oath: ['swear'], call: ['silver', 'none'], stoke: ['on'], barn: ['none'], progress: ['word', 'earl', 'truth'] };
 const SAYS: Record<PielPlan, Record<string, string[]>> = {
   ford: { asked: ['hold', 'shut'] },
   corn: { asked: ['hold', 'shut'], fells: ['tell'], progress: ['silver'] },

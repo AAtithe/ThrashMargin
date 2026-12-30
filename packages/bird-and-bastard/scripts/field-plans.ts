@@ -9,7 +9,7 @@ import type { Arm, Company, CompanyOrder, Field, FieldId, Own } from '../src/sim
 
 export const IDS: FieldId[] = ['millom', 'solway', 'bosworth', 'esk'];
 export const HARD = ['gentle', 'fair', 'hard'] as const;
-export type PlanName = 'none' | 'rush' | 'hold' | 'bows' | 'flank' | 'reserve' | 'sound' | 'handed' | 'king' | 'turn' | 'nobody';
+export type PlanName = 'none' | 'rush' | 'hold' | 'bows' | 'flank' | 'reserve' | 'sound' | 'handed' | 'king' | 'turn' | 'nobody' | 'away';
 export const PLANS: PlanName[] = ['none', 'rush', 'hold', 'bows', 'flank', 'reserve', 'sound', 'handed'];
 const NAMES = ['Boot', 'Eskdale Green', 'Birker', 'Ulpha', 'Wasdale', 'Miterdale'];
 /** What a dale of that year might send: a little different by seed. */
@@ -32,6 +32,8 @@ const attack = (f: Field, c: Company, foes: Company[]): void => { if (c.state ==
 const forHenry = (f: Field): void => { if (f.id === 'bosworth' && !orderRefusal(f, { do: 'cause', side: 0 })) giveOrder(f, { do: 'cause', side: 0 }); };
 const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
   none() {},
+  /** One order to everybody, to fall back. It ought never to be the best that can be done. */
+  away(f, mine) { mine.forEach(c => tell(f, c, { do: 'back' })); },
   rush(f, mine, foes) { forHenry(f); mine.forEach(c => attack(f, c, foes)); },
   hold(f, mine) {
     forHenry(f);

@@ -33,7 +33,7 @@ export const LINES: readonly { name: string; pence?: boolean; at: (s: GameState)
   { name: 'Lengths of path, flag to flag', at: s => s.roads.length, why: s => `${s.roads.filter(r => r.track).length} of them are laid with stone.` },
   { name: 'Ponies', at: s => s.ponies, why: () => 'Counted after everybody was home.' },
   { name: 'Food in store, in loads', at: s => (['bread', 'fish', 'dairy', 'meat', 'meal'] as const).reduce((n, g) => n + inStore(s, g), 0), why: () => 'Whatever can be eaten without being ground first.' },
-  { name: 'Arms in store, in loads', at: s => inStore(s, 'arms'), why: s => `${s.book.arms.made} ${s.book.arms.made === 1 ? 'was' : 'were'} made here since 1345, and ${s.book.arms.in} came from elsewhere.` },
+  { name: 'Arms in store, in loads', at: s => inStore(s, 'arms'), why: s => `${s.book.arms.made} ${s.book.arms.made === 1 ? 'was' : 'were'} made here since 1345, and ${s.book.arms.in + s.book.arms.open} came from elsewhere.` },
   { name: 'Dead in the field', at: s => (s.saga?.fields ?? []).reduce((n, f) => n + f.dead, 0), why: s => { const l = s.saga?.fields ?? []; const say = l.map(f => `${f.dead || 'nobody'} ${AT[f.of]} in ${f.year}, of ${f.went}`); return l.length ? `Killed: ${say.length > 1 ? `${say.slice(0, -1).join('; ')}; and ${say[say.length - 1]}` : say[0]}.` : 'You sent nobody to any of them.'; } },
   { name: 'Silver in the strongbox', pence: true, at: s => s.silver, why: () => 'As the reeve counted it, twice.' },
 ];

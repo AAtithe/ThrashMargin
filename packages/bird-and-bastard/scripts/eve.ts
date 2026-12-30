@@ -50,4 +50,6 @@ else {
 let p = playChapter(fromEve(JSON.parse(readFileSync(EVE, 'utf8')), { id: '', name: '', difficulty: 'fair', open: false, seed: 'eve', createdAt: 0 }), {}, { ...SOUND, road: 'stay' });
 p = processAction(p, { type: 'CODA' });
 if (!p.saga!.coda) throw new Error('that house did not come to Piel');
+// The scripted player had stopped what he could not man in the summer he left it: whoever comes to the house finds everything at work.
+for (const b of p.buildings) if (b.up && !b.on) p = processAction(p, { type: 'WORK', id: b.id, on: true });
 write(p, new URL('../src/data/piel.json', import.meta.url), 'It is Michaelmas, 1485. There has been a battle in Leicestershire, and nobody from here went to see it.');

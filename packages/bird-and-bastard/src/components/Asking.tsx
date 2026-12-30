@@ -1,6 +1,7 @@
 /** What is asked of the head of the house, and the answers. The first of it comes years into a dale, so it is fetched soon after the game and not with it. */
 import { useEffect, useRef, useState } from 'react';
 import { useDialog } from './dialog';
+import { MoreBelow } from './morebelow';
 import { paragraphs } from './Saga';
 import { Button } from '../lib/Kit';
 import { answerRefusal, questionOf } from '../sim/chapters';
@@ -34,6 +35,7 @@ export function QuestionCard({ title, text, answers, give, fold, testid }: { tit
         <div className="bb-prose" id="question-text">{paragraphs(text)}</div>
         <Picks of={answers} at={at} set={setAt} label="Your answer" />
         <div className="bb-card-foot">
+          <MoreBelow box={box} find=".bb-answers button:last-child">There is another answer below</MoreBelow>
           <Button tone="primary" disabled={at === null} onClick={() => at && give(at)} data-testid="answer">Give this answer</Button>
           <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>
         </div>

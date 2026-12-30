@@ -1020,6 +1020,10 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-answers button:disabled { cursor: default; border-style: dashed; }
 .bb-answers b { display: block; font-family: var(--fell); font-weight: 400; font-size: 1.28rem; line-height: 1.15; margin-bottom: 2px; }
 .bb-answers span { display: block; color: var(--kit-text-soft); }
+/* What is still below the foot of a sheet. */
+.bb-more-below { all: unset; box-sizing: border-box; flex: 1 0 100%; cursor: pointer; display: flex; align-items: center; min-height: 40px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.bb-more-below::before { content: "\2193"; margin-right: 8px; }
+.bb-more-below:focus-visible { outline: 2px solid var(--kit-accent); outline-offset: 2px; }
 .bb-answers .bb-answer-no { color: var(--bad-ink); font-weight: 700; margin-top: 3px; }
 .bb-question { width: 620px; padding-bottom: 0; overflow: clip; }
 .bb-question .bb-prose p { font-size: 1.08rem; line-height: 1.45; margin: 9px 0 0; }

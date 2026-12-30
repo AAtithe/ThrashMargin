@@ -373,6 +373,14 @@ Archive.org items are at archive.org/details/ID. BEES, BOOTH, JEFF, N&B, SEN: as
 - Eskdale, Millom, Muncaster and Dalegarth in those weeks: nothing found. Weather and harvest of 1487: nothing found.
 - No fine, forfeiture or pardon of a Stanlawe found, 1485-89.
 
+**The act, counted.** Its enacting words name twenty-eight, all told: Lincoln, Bodrugan, Sir Thomas Broughton and John Beaumont, then twenty-four more in the order of the recital, from Thomas Harrington to Rowland Robinson. So Broughton was attainted with twenty-seven others. [sourced: ATT in BROOKE, app. V, pp. 315-17; counted, the enacting list being cut short there with "&c."] William Kay "of Halyfax, gentilman" comes near the end, and those after him are "yomen". [sourced: the same] Lovell was left out of it, and was attainted in 1495. [sourced: BROOKE, app. VI]
+
+**The true Earl of Warwick.** Clarence's son, born in 1475. [sourced: WIKW] In the Tower from the age of ten, but for once at St Paul's; beheaded on Tower Hill on 28 November 1499, at twenty-four. [sourced: AMINW] The day at St Paul's is given above as 8 July 1487, after the landing: no showing of him before it is to be put in anybody's mouth in May.
+
+**The Irish at Stoke.** "Half-naked", with darts and skeins, and thinned by the king's archers. [sourced late: BROOKE, p. 179; WIKS] Not in the papers of that year. Lay it to what people said.
+
+**Lovell** was made chamberlain of King Richard's household on 28 June 1483. [sourced: LOVC]
+
 ## 9. What in the contract must change
 
 1. **The army does not come through your land.** It went east over the Leven. What reaches the Esk is one company from it, brought by Broughton's men to buy, and it is invented.
@@ -399,6 +407,7 @@ Bennett's and Baldwin's books on Stoke (route, abbey: at second hand); Molinet a
 
 - ATT: Rotuli Parliamentorum vi, 397, printed in POLL, pp. 51-4, and in BROOKE, app. V
 - POLL: archive.org, reignofhenryviif01polluoft. BROOKE: https://www.gutenberg.org/files/58147/58147-h/58147-h.htm
+- WIKW, WIKS: Wikipedia, "Edward Plantagenet, 17th Earl of Warwick" with "Lambert Simnel", and "Battle of Stoke Field". AMINW: https://nathenamin.substack.com/p/the-cold-execution-that-bloodied
 - YCR2: archive.org, YASRS103, pp. 20-7, 75, 87. YCR: as above. LEL: archive.org, b30528100_0004 (Leland's *Collectanea* iv, pp. 185-6, 210-15)
 - MAT1, MAT2: as above, at the pages given. RMS: archive.org, registrummagnisi02scot, no. 1738
 - PHIL: http://medievalgenealogy.org.uk/families/LambertSimnel.pdf. SMITH: https://r3.org/wp-content/uploads/2021/12/2012_09.pdf

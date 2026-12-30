@@ -5,6 +5,7 @@
 import { Fragment, useState } from 'react';
 import { useDialog } from './dialog';
 import { Bar, Counter, many } from './menpicker';
+import { MoreBelow } from './morebelow';
 import { Button } from '../lib/Kit';
 import { CHAPTERS, whyJudged } from '../sim/chapters';
 import { STAND_LEAST, CARRIES } from '../sim/pielrules';
@@ -23,7 +24,8 @@ export function LandingPage({ state: s, act, fold }: { state: GameState; act: (a
   const [hide, setHide] = useState(Math.min(Math.floor(l.ready / 2), Math.ceil(l.food / CARRIES)));
   const box = useDialog<HTMLElement>();
   const h = hiding(s, hide);
-  const line = h.stand >= STAND_LEAST;
+  const line = h.line >= STAND_LEAST;
+  const at = h.seat ? `, ${h.seat} of them the men at arms, who are always there` : '';
   return (
     <div className="bb-over">
       <section ref={box} className="bb-paper bb-leaf bb-muster" role="dialog" aria-modal="true" aria-labelledby="landing-title" data-testid="landing">
@@ -43,12 +45,12 @@ export function LandingPage({ state: s, act, fold }: { state: GameState; act: (a
           <div className="bb-row"><Button size="small" onClick={() => setHide(l.ready)}>All of them hide</Button><Button size="small" onClick={() => setHide(Math.floor(l.ready / 2))}>Half and half</Button><Button size="small" onClick={() => setHide(0)}>All of them stand</Button></div>
         </>}
         <dl className="bb-stood bb-landing-sum" role="status" data-testid="landing-sum">
-          <div><dt>Up to the fell</dt><dd><b>{many(h.hidden, 'load')}</b><small>{hide ? `${CARRIES === 1 ? 'A load' : `${CARRIES} loads`} to a man, and ${many(h.ponies, 'pony', 'ponies')}. ${h.spoilt ? `About ${h.spoilt} will be spoilt.` : 'Little of it will be spoilt.'}` : 'Nobody is carrying.'}</small></dd></div>
-          <div><dt>Left to be found</dt><dd><b>{many(h.found, 'load')}</b><Bar share={l.food ? h.found / l.food : 0} label={`${h.found} loads of ${l.food} are left where they can be found`} tone={h.found * 2 > l.food ? 'bad' : 'good'} /><small>They would ask to buy {h.asked}, or take {h.taken}.</small></dd></div>
-          <div><dt>At the ford</dt><dd><b>{many(h.stand, 'man', 'men')}</b><small>{line ? 'As many as there are arms for could hold it.' : `It wants ${STAND_LEAST} at the least to hold it.`}</small></dd></div>
+          <div><dt>Up to the fell</dt><dd><b>{many(h.hidden, 'load')}</b><small>{hide ? `A load to a man${h.ponies ? `, and ${h.ponies === 1 ? 'the pony driven' : `${h.ponies} ponies driven`} up besides` : ''}. ${h.spoilt ? `About ${h.spoilt} will be spoilt.` : 'Little of it will be spoilt.'}` : 'Nobody is carrying.'}</small></dd></div>
+          <div><dt>Left to be found</dt><dd><b>{many(h.found, 'load')}</b><Bar share={l.food ? h.found / l.food : 0} label={`${h.found} loads of ${l.food} are left where they can be found`} tone={h.found * 2 > l.food ? 'bad' : 'good'} /><small>{h.asked ? `They would ask to buy ${h.asked}, or take ${h.taken}.` : 'It is not enough for them to ask about.'}</small></dd></div>
+          <div><dt>At the ford</dt><dd><b data-testid="landing-line">{many(line ? h.line : h.stand, 'man', 'men')}</b><small>{line ? `They would stand${at}.${h.stand + h.seat > h.line ? ` There are not the arms or the ponies for ${many(h.stand + h.seat - h.line, 'other', 'others')}.` : ''}` : `It wants ${STAND_LEAST} at the least, with something in their hands, to hold it.`}</small></dd></div>
         </dl>
         <p className="bb-soft">Nothing more is settled today. When they come you may sell to them, hold the ford, shut the door, or go with them.</p>
-        <div className="bb-leaf-foot"><div className="bb-row">
+        <div className="bb-leaf-foot">{l.ready > 0 && <MoreBelow box={box} find=".bb-landing">How many hide is settled below</MoreBelow>}<div className="bb-row">
           <Button tone="primary" onClick={() => act({ type: 'LANDING', hide })} data-testid="landing-go">{hide ? `Send ${many(hide, 'man', 'men')} up` : 'Hide nothing'}</Button>
           <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>
         </div></div>
@@ -62,6 +64,8 @@ export function PielAccountPage({ state: s, on, leave }: { state: GameState; on:
   const a = pielAccount(s)!;
   const past = s.saga!.past;
   const c = CHAPTERS[8];
+  // The figures are of the day it was begun, which for a dale carried on is not 1485.
+  const began = yearOf(s.saga!.coda!.from);
   return (
     <div className="bb-over bb-closing-over">
       <article ref={box} className="bb-paper bb-closing" role="dialog" aria-modal="true" aria-labelledby="closing-title" data-testid="piel-account" data-ending={a.key}>
@@ -74,14 +78,14 @@ export function PielAccountPage({ state: s, on, leave }: { state: GameState; on:
         <section aria-labelledby="closing-then">
           <h3 id="closing-then">Then and now</h3>
           <table className="bb-closing-then">
-            <thead><tr><td /><th scope="col">1485</th><th scope="col">1487</th></tr></thead>
+            <thead><tr><td /><th scope="col">{began}</th><th scope="col">1487</th></tr></thead>
             <tbody>{a.lines.map(l => { const show = l.pence ? money : String; return <Fragment key={l.name}><tr><th scope="row">{l.name}</th><td>{show(l.then)}</td><td>{show(l.now)}</td></tr>{l.why && <tr className="why"><td colSpan={3}>{l.why}</td></tr>}</Fragment>; })}</tbody>
           </table>
         </section>
         <section aria-labelledby="closing-friends">
           <h3 id="closing-friends">What they think of you</h3>
           <table className="bb-closing-then">
-            <thead><tr><td /><th scope="col">1485</th><th scope="col">1487</th></tr></thead>
+            <thead><tr><td /><th scope="col">{began}</th><th scope="col">1487</th></tr></thead>
             <tbody>{a.friends.map(f => <Fragment key={f.name}><tr><th scope="row">{f.name}</th><td>{f.then}</td><td>{f.now}</td></tr><tr className="why"><td colSpan={3}>{f.text ? `The last he heard: ${f.text.charAt(0).toLowerCase()}${f.text.slice(1)}.` : 'He has heard nothing of you since.'}</td></tr></Fragment>)}</tbody>
           </table>
         </section>

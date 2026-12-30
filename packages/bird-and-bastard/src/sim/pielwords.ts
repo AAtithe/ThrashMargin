@@ -4,6 +4,8 @@
  */
 import { menIn } from './host';
 import { money } from './money';
+import { PARDONED } from './pielbase';
+import { BOND } from './pielrules';
 import type { CodaEnd, EndingKey, GameState } from './types';
 
 const NUMBERS = ['nobody', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
@@ -20,12 +22,14 @@ const FIRST: Record<EndingKey, string> = {
   pardon: `You were for King Richard, and have the king’s pardon with everybody else in the north, all but a few men. ${FELLS}`,
   attainted: 'King Henry has pardoned the north, all but a few men by name, and yours is one of the names. Sir Thomas Broughton’s is another. He is in the woods above Furness with a number of friends. You are at home, because nobody has come to say that you may not be.',
 };
-export const openingFor = (s: GameState): string => `${FIRST[s.saga?.coda?.was ?? 'home']}\n\nThe war is over, and everybody is tired of it. There is Ireland, too, where nobody seems to have been told. You have until Christmas 1487 to feed your people, and to be known for as little as possible.`;
+/** A dale that was carried on comes in later, when he is out of them. */
+const OUT = 'Sir Thomas Broughton was not to have it, and was a year in the woods above Furness with a number of friends. He has it now, and is at home in his tower.';
+export const openingFor = (s: GameState): string => `${(s.saga?.coda?.from ?? 0) < PARDONED ? FIRST[s.saga?.coda?.was ?? 'home'] : FIRST[s.saga?.coda?.was ?? 'home'].replace(FELLS, OUT).replace('Sir Thomas Broughton’s is another. He is in the woods above Furness with a number of friends.', 'Sir Thomas Broughton’s was another. He was a year in the woods above Furness, and then was pardoned after all, and is at home in his tower.')}\n\nThe war is over, and everybody is tired of it. There is Ireland, too, where nobody seems to have been told. You have until Christmas 1487 to feed your people, and to be known for as little as possible.`;
 
 export const PAGE = {
   opening: '',
   opens: ['The landing in Furness, in June 1487, and who is to have your corn.', 'A fight at your own ford, if you choose it.'],
-  aim: 'Keep the house whole, and out of an act of parliament',
+  aim: 'Fill the barn, lay in arms, and keep your name out of an act of parliament',
   note: 'Recorded: Broughton was left out of the king’s pardon in 1485, was told in July 1486 to come out of hiding, was pardoned that August, and in March 1487 was made a magistrate for Cumberland. The boy was crowned in Dublin in the last week of May. An army landed in Furness on Monday 4 June and was at Masham, eighty-eight miles off, on the Friday. The act that condemned it says that there were eight thousand of them. Stoke was fought on 16 June.\n\nDisputed: that they landed on Piel itself, and by which way they went east. The number of King Edward the Sixth is what a clerk at York wrote over his copy of the boy’s letter. The letter says only “By the King”.\n\nInvented: everything that happens in Eskdale. No record brings any of that army here, or puts anybody from Dalegarth on either side. The letters to you, the men the Earl asks for, the bond, the ponies, the company at the ford and the man in the barn are the game’s own. Their letter from Masham says that they would pay for what they took, and no robbery in Furness or Cumberland is recorded of them.',
 };
 
@@ -34,7 +38,7 @@ const spelt = (n: number, one: string, many: string): string => `${cap(words(n))
 export function stokeText(s: GameState): string {
   const c = s.saga!.coda!;
   const x = c.men;
-  const battle = 'It was fought on the sixteenth, at a village called Stoke, near Newark. The Germans stood until there were hardly any of them. The Irish had no armour, and the king had archers. They say four thousand dead, and that the king lost nobody whom anybody has heard of.\n\nThe Earl of Lincoln is dead, and so is the German captain. The boy is taken, and is to be found something to do in the kitchens. Of Broughton some say one thing, and some another.';
+  const battle = 'It was fought on the sixteenth, at a village called Stoke, near Newark. The Germans stood until there were hardly any of them. They say that the Irish had no armour, and that the king had archers. They say four thousand dead, and that the king lost nobody whom anybody has heard of.\n\nThe Earl of Lincoln is dead, and so is the German captain. The boy is taken, and is to be found something to do in the kitchens. Of Broughton some say one thing, and some another.';
   if (!x) return battle;
   const home = menIn(x.companies);
   const went = home + x.dead;
@@ -62,6 +66,15 @@ function stoke(s: GameState): string {
 /** Of a house that held the ford, or lost it, with men away besides. */
 const earls = (s: GameState): string => (s.saga!.coda!.men?.to === 'derby' ? ` You had men with the Earl’s son besides.${stoke(s)}` : '');
 
+/** Excepted by name in 1485, and never sworn or pardoned since. */
+export const stillOut = (s: GameState): boolean => s.saga!.coda!.was === 'attainted' && !s.saga!.marks.sworn && !s.saga!.marks.sued;
+/** The bond for Broughton, in a sentence of its own for every ending, or ''. */
+export function bondText(s: GameState): string {
+  const m = s.saga!.marks;
+  if (!m.surety) return '';
+  const had = m.bond ?? 0;
+  return `You were bound in ${money(BOND)} for Sir Thomas Broughton’s good behaviour. ${had === BOND ? 'The king’s receiver had it at Michaelmas.' : had ? `The king’s receiver had what there was at Michaelmas, which was ${money(had)}.` : 'There was nothing in the strongbox at Michaelmas for the king’s receiver to have.'}`;
+}
 export const ENDS: Record<CodaEnd, { name: string; text: (s: GameState) => string }> = {
   ford: {
     name: 'The Ford Was Held',
@@ -85,7 +98,7 @@ export const ENDS: Record<CodaEnd, { name: string; text: (s: GameState) => strin
   },
   shut: {
     name: 'The Door Stayed Shut',
-    text: s => `They came, and knocked, and nobody was in. ${took(s)}\n\nThere were two kings and a great many earls in it, and none of it was about you. You have come out owing nothing to anybody, and there are not many houses between the Duddon and the Derwent that can say as much.`,
+    text: s => `They came, and knocked, and nobody was in. ${took(s)}\n\nThere were two kings and a great many earls in it, and none of it was about you. ${s.saga!.marks.surety ? 'You would have come out of it owing nothing to anybody, if you had not put your name to a paper about Sir Thomas Broughton.' : stillOut(s) ? 'It has left you as you were: a dead man in law since 1485, with a good barn.' : 'You have come out owing nothing to anybody, and there are not many houses between the Duddon and the Derwent that can say as much.'}`,
   },
   sued: {
     name: 'Home by the High Ways',

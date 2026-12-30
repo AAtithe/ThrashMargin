@@ -379,8 +379,10 @@ export function chapterTick(s: GameState): void {
   if (g.chapter === 3 && s.tick === endOf(c) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
   if (g.done || g.ask || s.field || g.marks.landing === 1 || s.tick >= endOf(c) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
-  const q = putsOf(s).find(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
-  if (!q || !quiet(s)) return;
+  const due = putsOf(s).filter(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
+  // With riders at the door it waits for them to go, but never so long that what it asks about has happened.
+  const q = !due.length || quiet(s) ? due[0] : due.find(x => x.by !== undefined && s.tick >= x.by);
+  if (!q) return;
   g.marks[`put:${q.id}`] = 1;
   g.ask = { id: q.id, at: s.tick };
 }

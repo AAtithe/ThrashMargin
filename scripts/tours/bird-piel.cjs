@@ -207,6 +207,12 @@ async function runOne(browser, run) {
     await put(days.landing, { ...ENDS[0], until: 'asked' });
     await expect('question', ['answer']);
     if (await page.locator('[data-pick]').count() !== 4) await fail('there are not four answers at the ford');
+    // Whatever is under the foot of the sheet is said to be, and gone to.
+    const under = await page.evaluate(() => { const f = document.querySelector('.bb-card-foot').getBoundingClientRect(); const b = [...document.querySelectorAll('[data-pick]')].pop().getBoundingClientRect(); return b.top + b.height / 2 > f.top; });
+    if (under) {
+      if (!(await page.locator(T('more-below')).count())) await fail('an answer is below the foot of the sheet, and nothing says so');
+      else { await press(T('more-below')); await wait(500); if (await page.locator(T('more-below')).count()) await fail('it does not go to the answer that is below'); }
+    }
     await choose('hold');
     await expect('field-brief', ['field-begin']);
     if (!/ford of the Esk/.test(await page.locator(T('field-brief')).innerText())) await fail('the brief is of another field');

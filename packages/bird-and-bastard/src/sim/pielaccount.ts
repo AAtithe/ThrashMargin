@@ -5,7 +5,7 @@
 import { CHAPTERS, closesAt } from './chapters';
 import { LINES } from './lastaccount';
 import { lordOf } from './lords';
-import { ENDS } from './pielwords';
+import { ENDS, bondText } from './pielwords';
 import type { CodaEnd, GameState } from './types';
 
 export interface PielAccount {
@@ -28,7 +28,7 @@ export function pielAccount(s: GameState): PielAccount | null {
   const [king, earl] = [lordOf(s, 'crown')!, lordOf(s, 'stanley')!];
   const at = c.men;
   return {
-    key: c.end, title: ENDS[c.end].name, text: ENDS[c.end].text(s),
+    key: c.end, title: ENDS[c.end].name, text: [ENDS[c.end].text(s), bondText(s)].filter(Boolean).join('\n\n'),
     lines: LINES.map(l => ({ name: l.name, then: c.then[l.name] ?? 0, now: l.at(s), ...(l.pence ? { pence: true } : {}), why: l.why(s) })),
     friends: [
       { name: 'King Henry', then: c.then.king ?? 0, now: king.favour, text: last(king.deeds) },
