@@ -22,6 +22,7 @@
  *   bargainSays(v, terms)        a bargain in words, the giver's side first.             offersTo(v), offersFrom(v).
  *   priceOf(v, house, terms)     what a computer's house would say to such an offer, line by line, and whether it takes it; null for a person.
  *   truceOf(v, 0, h), kinOf(v, 0, h), feudOf(v, 0, h)   the tick a truce or a kinsman's peace runs to, or 0; and the feud between two houses.
+ *   nobodyRides(v)               before raids may begin, a sentence to stand beside any offer of a truce; null after.
  *   standingWith(v, i)           Percy's opinion of house i.        speaksFor(suit, i): whether a serjeant speaks for house i in it.
  *   v.realm.leases, v.realm.suits, v.war.feuds, v.war.reports, v.news, v.accounts, v.year   yours, as in every game.
  *   oddsOf, wallFee, realm.priceOf (land), raidForecast, raidTargets, levyForecast, alarms, inView   as in every game.
@@ -44,7 +45,7 @@ import type { GameAction, GameState } from './types';
 
 export { bargainSays, landWorth, noTerms, nothing, sideSays, termsFrom, KIN_YEARS, OFFER_STANDS, TRUCE_MOST, WORD_NEEDS, type Price, type PriceLine } from './rivalsbargain';
 export { endsAt, howItEnded, landOfEach, leader, ranking, valleyWorth, whatDecides, type Rank } from './rivals';
-export { BREAK_COSTS, MATCH_WAR_FROM, feudOf, kinOf, matchAward, standingWith, truceOf } from './rivalswar';
+export { BREAK_COSTS, MATCH_WAR_FROM, feudOf, kinOf, matchAward, nobodyRides, standingWith, truceOf } from './rivalswar';
 export { MATCH_HOUSES, The, houseName, the } from './realm';
 export { MATCH_START, MATCH_YEARS, isBargainOrder, people, played } from './rivalsseat';
 export { speaksFor } from './rivalsswap';

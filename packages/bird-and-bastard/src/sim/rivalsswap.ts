@@ -60,7 +60,7 @@ export function sitAt(s: GameState, k: number): GameState {
   const rivals: Rivals = {
     ...v, seats, leases: leases.filter(x => x.to), suits: suits.filter(x => !yours(x)), feuds: feuds.filter(f => f.of),
     bargains: v.bargains.map((b): Bargain => ({ ...b, from: p(b.from), to: p(b.to) })), truces: words(v.truces), weddings: words(v.weddings),
-    heard: v.heard.map((_, i) => v.heard[p(i)]), told: v.told.map(x => ({ ...x, who: x.who.map(p) })), half: v.half && { ...v.half, house: p(v.half.house) },
+    heard: v.heard.map((_, i) => v.heard[p(i)]), ...(v.bought ? { bought: v.bought.map((_, i) => v.bought![p(i)]) } : {}), told: v.told.map(x => ({ ...x, who: x.who.map(p) })), half: v.half && { ...v.half, house: p(v.half.house) },
     over: v.over && { ...v.over, winner: v.over.winner < 0 ? -1 : p(v.over.winner), shared: v.over.shared.map(p) }, post: v.post.map(x => ({ ...x, to: p(x.to) })),
   };
   return {
