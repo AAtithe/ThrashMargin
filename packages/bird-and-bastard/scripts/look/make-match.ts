@@ -40,14 +40,17 @@ const keep = (name: string, s: GameState) => {
 
 const first = begin('match', 'fair', 8);
 keep('match_new', first);
+/** Nobody out on the road or at anybody's door: the bargains are looked at in peace. */
+const quiet = (x: GameState): boolean => !x.war!.bands.length && !x.war!.fights.length;
 // Late enough for a feud, and with silver to bargain with.
-let s = play(first, 6 * YEAR, x => x.tick > 2.5 * YEAR && x.silver > 500 && (x.tick > 3.5 * YEAR || [1, 2, 3].some(h => feudOf(x, 0, h))));
+let s = play(first, 6 * YEAR, x => x.tick > 2.5 * YEAR && x.silver > 500 && (x.tick > 3.5 * YEAR || [1, 2, 3].some(h => feudOf(x, 0, h))) && quiet(x));
 // A truce sworn with one of them, an offer of theirs to be answered, and one of yours to be thought about.
 const l = manorsOf(s);
 for (const h of [1, 2, 3]) {
   const terms = { ...noTerms(), truce: 3, gives: { ...noTerms().gives, silver: Math.min(480, s.silver - 240) } };
   if (truceOf(s, 0, h) || feudOf(s, 0, h) || !priceOf(s, h, terms)?.takes || refusal(s, { type: 'OFFER', house: h, terms }) !== null) continue;
   s = play(give(s, { type: 'OFFER', house: h, terms }), 200);
+  if (!quiet(s)) s = play(s, YEAR, quiet);
   break;
 }
 const theirs = l.manors.find(x => s.realm!.owner[x.id] > 0 && x.seat < 0 && borders(l, s.holds!, x.id));
