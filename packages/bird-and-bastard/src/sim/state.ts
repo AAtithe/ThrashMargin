@@ -7,7 +7,8 @@ import { mapOf } from './maps';
 import { NEWEST, knownMaker } from './makers';
 import { manorsOf } from './land';
 import { landOf } from './growth';
-import { HOUSES, foundRealm } from './realm';
+import { HOUSES, MATCH_HOUSES, foundRealm } from './realm';
+import { foundMatch, matchShape } from './rivals';
 import { occupied, network, findRoad } from './route';
 import { siteProblem } from './build';
 import { place, layRoad } from './orders';
@@ -45,10 +46,13 @@ export function setupFrom(raw: unknown): Setup {
     family: mode === 'plain' && r.family === true && (r.manor === true || r.neighbours === 3),
     lords: false,
     open: false,
+    rivals: 0,
   };
   // The seven chapters are played on their own ground, with their own neighbours, and turn the rest on as they come to it.
   if (mode === 'story' && r.chapters === true) return { ...setup, size: 'lakes', neighbours: 3, chapters: true, family: true, lords: true, open: r.open === true };
   // Neighbours need the ground of four houses, and everything a house can do; that ground is of no use without them.
+  // Rivals is Four Houses with an end, and nothing else about it is to be chosen.
+  if (mode === 'plain' && (r.rivals === 8 || r.rivals === 14 || r.rivals === 20)) return { ...setup, size: 'houses', weather: true, manor: true, growth: true, neighbours: 3, conflict: true, family: false, rivals: r.rivals };
   if (mode === 'plain' && r.neighbours === 3) return { ...setup, size: 'houses', manor: true, growth: true, neighbours: 3, conflict: typeof r.conflict === 'boolean' ? r.conflict : true };
   return setup.size === 'houses' || setup.size === 'lakes' ? { ...setup, size: base.size } : setup;
 }
@@ -59,6 +63,8 @@ export interface NewGameOptions {
   createdAt: number;
   /** Whose ground, if not the newest maker's: for the harness. */
   maker?: string;
+  /** In Rivals, whoever sits down to the houses, in their order: the first is yours. With this there may be people elsewhere at the table. */
+  people?: readonly string[];
 }
 
 /** How long the first bread lasts six households: a load each every half year (the lobby says the same). */
@@ -71,6 +77,7 @@ export const STORY_SEED = 'austhwaite';
 
 export function createInitialState(id: string, name: string, opts: NewGameOptions): GameState {
   const setup: Setup = { ...setupFrom(opts.setup), maker: opts.maker ?? NEWEST };
+  if (setup.rivals) return foundMatch(id, name, { ...opts, setup });
   const seed = (opts.seed ?? '').trim().slice(0, 64) || (setup.mode === 'story' ? STORY_SEED : id);
   const s = settleDale({ id, name, createdAt: opts.createdAt, seed, setup }, 0, null);
   if (setup.neighbours) foundRealm(s);
@@ -161,8 +168,9 @@ function storyShape(s: GameState): boolean {
   if (!!r !== setup.neighbours > 0 || !!g !== setup.chapters || !!f !== setup.family || !!s.guard !== setup.conflict || (setup.chapters && !r)) return false;
   if (r) {
     if (![r.owner, r.sale, r.leases, r.suits, r.walling, r.houses].every(Array.isArray) || r.houses.length !== HOUSES.length || r.owner.length !== manorsOf(s).manors.length || !whole(r.standing) || !r.gained || !Array.isArray(s.holds)) return false;
-    if (!r.houses.every((h, k) => h && h.key === HOUSES[k].key && whole(h.favour) && Array.isArray(h.deeds) && h.memo && isCurrentShape(h.dale)) || (setup.conflict && !s.war)) return false;
+    if (!r.houses.every((h, k) => h && h.key === (setup.rivals ? MATCH_HOUSES[k + 1] : HOUSES[k]).key && whole(h.favour) && Array.isArray(h.deeds) && h.memo && isCurrentShape(h.dale)) || (setup.conflict && !s.war)) return false;
   }
+  if (!!s.rivals !== (!!setup.rivals && !!r) || (s.rivals && !matchShape(s))) return false;
   if ((s.field && (!g || !fieldShape(s.field))) || (s.march && (!g || !marchShape(s.march)))) return false;
   if (g && !awayShape(s)) return false;
   if (g) {
@@ -197,7 +205,12 @@ export function migrateState(raw: unknown): GameState {
   if (s.schema === 4) s = withoutWar(s);
   if (s.schema === 5) s = withoutSaga(s);
   if (s.schema === 6) s = beforeBosworth(s);
+  if (s.setup.rivals === undefined) s = withoutMatch(s);
   return s as GameState;
+}
+/** Before Rivals: a game that is not one. */
+function withoutMatch(old: Old): Old {
+  return { ...old, setup: { ...old.setup, rivals: 0 }, realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: h.dale?.setup ? (withoutMatch(h.dale as Old) as GameState) : h.dale })) } };
 }
 /** Before the neighbours: nothing to add but the word that there are none, and the purse's new lines. */
 function withRealm(old: Old): Old {

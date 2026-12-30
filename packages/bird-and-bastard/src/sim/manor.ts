@@ -10,6 +10,7 @@ import { money } from './money';
 import { INDENTURE, SERVICE } from './warrules';
 import { havens, woolOver } from './chapters';
 import { taxed } from './lords';
+import { MATCH_START } from './rivalsseat';
 import { WARD_TAKES, headGives, toOverlord, withHead } from './family';
 import type { Building, GameState, Good, PurseLine, Tenure } from './types';
 
@@ -224,4 +225,4 @@ export function deal(s: GameState): Dealt {
 
 /** A household from outside pays a fine to take up its holding: the gressum of the northern manors. */
 export const takeUpHolding = (s: GameState) => { if (s.setup.manor) pay(s, 'fines', ENTRY_FINE); };
-export const openingSilver = (s: Pick<GameState, 'setup'>) => (s.setup.manor ? DIFFICULTY[s.setup.difficulty].silver : 0);
+export const openingSilver = (s: Pick<GameState, 'setup'>) => (s.setup.rivals ? MATCH_START.silver : s.setup.manor ? DIFFICULTY[s.setup.difficulty].silver : 0);

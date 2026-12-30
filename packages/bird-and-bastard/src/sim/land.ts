@@ -45,10 +45,13 @@ const WORTH = { g: 9, m: 12, i: 4, f: 1, s: 5, c: 1, w: 0, d: 0 } as const;
 const kept = new Map<string, Land>();
 /** The manors of a ground. Remembered: they depend on nothing but its seed and size. */
 export function manorsOf(s: Pick<GameState, 'seed' | 'setup'>): Land {
-  const key = groundKey(s);
+  // The fourth seat of a match is the Broughtons' and not the abbey's.
+  const match = !!s.setup.rivals;
+  const key = `${groundKey(s)}${match ? '/match' : ''}`;
   let l = kept.get(key);
   if (!l) {
     l = MAKERS[makerName(s.setup)].land(mapOf(s), s.setup.size, seedFromString(`${s.seed}/manors`));
+    if (match) l = { ...l, manors: l.manors.map(x => (x.seat === 3 ? { ...x, name: 'Broughton' } : x)) };
     if (kept.size > 6) kept.clear();
     kept.set(key, l);
   }

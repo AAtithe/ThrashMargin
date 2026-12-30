@@ -16,7 +16,7 @@ import type { Difficulty, MapSize, Setup } from '../sim/types';
  * guided start, and whoever finishes it goes on in the same dale and not back to this page. The Heiress is for somebody who wants the one evening.
  */
 /** The presets of the rules, and the last chapter by itself, which is not begun from the beginning (sim/eve.ts). */
-type Card = PresetId | 'eve';
+type Card = Exclude<PresetId, 'rivals'> | 'eve';
 /** What each way in is, in a line, and how long it takes a person: the clock at Normal speed, with the pages and the fields (scripts/howlong.ts). */
 const WAYS: Record<Card, { label: string; what: string; time: string; dale: string }> = {
   saga: { label: 'The Stanleys, 1345 to 1485', what: 'Take a hall and six households in 1345, and bring the family through to the field of Bosworth. The first chapter teaches the game as you play.', time: 'The first chapter is about half an hour. All eight are two to five hours, by how fast you run the clock.', dale: 'The Stanleys' },
