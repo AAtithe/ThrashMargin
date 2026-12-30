@@ -1,5 +1,5 @@
 /**
- * The three fields, each its ground and who stands on it (dalegarth-design.md, D9). Content only: battle.ts has the rules.
+ * The three fields, each its ground and who stands on it (dalegarth-design.md, D9 and D11). Content only: battle.ts has the rules.
  * A field is a grid of squares CELL paces on a side; `ground` has a letter a square, row by row, and `height` a figure from 0 to 9.
  */
 import type { Host } from './battle';
@@ -50,6 +50,9 @@ const paint = (w: number, h: number, of: (x: number, y: number) => string | numb
 /** The river at the Solway: the square its middle runs through on each row. */
 const burn = (y: number): number => 31 + [0, 0, 1, 1, 2, 2, 2, 1, 1, 0, 0, -1, -1, -2, -2, -2, -1, -1, 0, 0, 1, 1, 1, 1, 0, 0, 0, -1, -1, -2, -2, -3, -3, -3, -2, -2, -1, -1, 0, 0, 1, 1, 2, 2][y];
 
+/** The Esk at the ford, in the same way: it comes down from the top, and bends toward your own bank below the ford. */
+const esk = (y: number): number => 30 + [2, 2, 2, 1, 1, 1, 1, 0, 0, 0, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -2, -2, -3, -3, -3, -3, -4, -4, -4, -4, -4][y];
+
 export const FIELDS: Record<FieldId, FieldPlan> = {
   millom: {
     id: 'millom', title: 'The rising near Millom', where: 'February 1466, in the winter of 1465 as the year was then counted, from Lady Day',
@@ -86,6 +89,21 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
     height: paint(80, 52, (x, y) => Math.max(hill(x, y, 47, 49, 19, 9, 4), hill(x, y, 24, 51, 13, 7, 3))),
     posts: { vans: [4000, 1900], gap: [5500, 3300], henry: [1500, 2800], standard: [1700, 2800], own: [5300, 4350], road: [5350, 3750] },
   },
+  esk: {
+    id: 'esk', title: 'The ford of the Esk', where: '7 June 1487',
+    brief: 'They have come for the corn, and you have said no. Yours stand on the near bank, with a rise behind them. They are over the water, to the right of the field, and will come by the ford in the middle, because it is the shortest way to a loaf.\n\nThe first of them are hired pikes. The points are eighteen feet long, and while they keep their order whoever goes at them from in front is wasted. They are slow to turn, arrows tell on them, and in the side they are only men with long sticks. The ford breaks them up. The bank as they come out of it is the place to have somebody waiting on either hand.\n\nThere are stepping stones higher up, at the top of the field. Somebody may think of those, on one side or the other.',
+    note: 'An army from Ireland landed in Furness on Monday 4 June 1487, and was at Masham in Yorkshire by the Friday. Pikes and hired Germans are recorded with it. It went east, and no record brings any of it to Eskdale: that a company came to the Esk for corn is invented, and so are this ford and the fight. Their own letter says that they paid for what they took.',
+    w: 56, h: 38, wet: true, limit: 6000, rain: 20,
+    ground: paint(56, 38, (x, y) => {
+      const b = x - esk(y);
+      if (b >= 0 && b <= 2) return y >= 17 && y <= 22 ? 'f' : y >= 4 && y <= 6 ? 'f' : '~';
+      if (oval(x, y, 24, 31, 4, 4)) return 'm';
+      if (oval(x, y, 38, 6, 4, 3) || oval(x, y, 45, 31, 6, 4)) return 'w';
+      return x === 17 && y >= 24 && y <= 30 ? 'h' : '.';
+    }),
+    height: paint(56, 38, (x, y) => Math.max(hill(x, y, 15, 17, 9, 9, 4), hill(x, y, 48, 17, 8, 10, 3))),
+    posts: { ford: [3150, 1980], bank: [2560, 1980], stones: [3250, 550], over: [2700, 700] },
+  },
 };
 
 const inside = (p: FieldPlan, x: number, y: number) => Math.max(0, Math.min(p.h - 1, Math.floor(y / SQUARE))) * p.w + Math.max(0, Math.min(p.w - 1, Math.floor(x / SQUARE)));
@@ -100,6 +118,7 @@ export interface Row { party: string; name: string; arm: FieldArm; men: number; 
 export const HOME: Record<FieldId, Record<string, number>> = {
   millom: { you: 8, risen: 0 },
   solway: { you: 8, hudleston: 8, scots: 0 },
+  esk: { you: 8, piel: 0, furness: 0 },
   bosworth: { you: 4, william: 4, lathom: 4, oxford: 8, henry: 8, norfolk: 0, king: 0, watch: 0, north: 0 },
 };
 /** Where your line first stands: the middle of it, and the way it faces. */
@@ -107,9 +126,12 @@ export const START: Record<FieldId, { x: number; y: number; face: number }> = {
   millom: { x: 750, y: 1500, face: 0 },
   solway: { x: 1500, y: 1350, face: 0 },
   bosworth: { x: 5650, y: 4350, face: 12 },
+  esk: { x: 2050, y: 1850, face: 0 },
 };
 /** How many of them there are at the two smaller fields, in hundredths, and what is added to their hearts. */
-const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 74, fair: 82, hard: 95 } };
+const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 74, fair: 82, hard: 95 }, esk: { gentle: 84, fair: 96, hard: 108 } };
+/** Broughton keeps his own people out of it when he thinks so well of you as this. */
+export const FRIENDLY = 60;
 const STOUT = { gentle: -5, fair: 0, hard: 3 };
 
 /** Everybody but you. The enemy at the two smaller fields is as many as your coming would draw: more of you bring more of them, but not as many more. */
@@ -148,6 +170,25 @@ export function others(id: FieldId, h: Host): { parties: PartyPlan[]; rows: Row[
         { party: 'scots', name: 'The Annandale bowmen', arm: 'bow', men: men(n, 12), heart, x: 3900, y: 2600, face: 8 },
         { party: 'scots', name: 'The Annandale riders', arm: 'horse', men: men(n, 14), heart: heart + 2, x: 5400, y: 1200, face: 8 },
         { party: 'scots', name: 'The Lochmaben riders', arm: 'horse', men: men(n, 10), heart, x: 5400, y: 3300, face: 8 },
+      ],
+    };
+  }
+  if (id === 'esk') {
+    const n = ((40 + own * 0.9) * HARDER.esk[h.difficulty]) / 100;
+    const kind = h.trust >= FRIENDLY;
+    return {
+      parties: [
+        { key: 'piel', name: 'The company from Piel', side: 1, captain: 'the German captain', with: 0 },
+        ...(kind ? [] : [{ key: 'furness', name: 'Broughton’s people', side: 1 as const, captain: null, with: 0 }]),
+      ],
+      rows: [
+        { party: 'piel', name: 'The first pikes', arm: 'pike', men: men(n, 27), heart: heart + 12, x: 4200, y: 1850, face: 8 },
+        { party: 'piel', name: 'The second pikes', arm: 'pike', men: men(n, 23), heart: heart + 8, x: 4550, y: 2200, face: 8 },
+        { party: 'piel', name: 'The Irish', arm: 'bill', men: men(n, 24), heart: heart - 6, x: 4350, y: 1250, face: 8 },
+        ...(kind ? [] : [
+          { party: 'furness', name: 'Broughton’s bowmen', arm: 'bow' as const, men: men(n, 14), heart: heart - 8, x: 3950, y: 2250, face: 8 },
+          { party: 'furness', name: 'Broughton’s bills', arm: 'bill' as const, men: men(n, 12), heart: heart - 8, x: 4700, y: 1700, face: 8 },
+        ]),
       ],
     };
   }

@@ -1,0 +1,47 @@
+/** The numbers of the ninth chapter (dalegarth-design.md, D11, "Piel, 1487"), in one place. piel.ts and pielquestions.ts have what is done with them. */
+import type { Difficulty, EndingKey } from './types';
+
+type By = Record<Difficulty, number>;
+/** What Sir Thomas Broughton thinks of a house on the morrow of Bosworth, by how it came out of it. He is supposed to have been on the other side. */
+export const FRIEND_AT: Record<EndingKey, number> = { honour: 15, thanks: 20, late: 30, home: 45, pardon: 60, attainted: 75 };
+/** A friend at this and over keeps his own people out of a fight with you, takes a third less, and sees that you are paid in full. Under LITTLE they help themselves to more. */
+export const FRIEND = 60;
+export const LITTLE = 25;
+/** Men who can be called together in two days. The rest are too far off, or have not heard. */
+export const READY: By = { gentle: 90, fair: 80, hard: 72 };
+/** Loads one man can hide or drive in the time; and one load in so many is spoilt by it. */
+export const CARRIES = 2;
+export const SPOILT = 10;
+/** Of the food they can find, what they ask to buy, and what they take where nobody sells it to them, in a hundred. Never more than they can carry. */
+export const ASKED: By = { gentle: 22, fair: 27, hard: 32 };
+export const TAKEN: By = { gentle: 34, fair: 40, hard: 46 };
+export const CARTS = 90;
+/** Of what the packmen would give for it, in a hundred. */
+export const PAYS: By = { gentle: 90, fair: 75, hard: 60 };
+export const PONIES = 6;
+/** Those who stand at the ford: at the least, and the most of them who can be ordered about in one place. */
+export const STAND_LEAST = 16;
+export const STAND_MOST = 100;
+export const AT_FORD = 24;
+/** Men asked for by the Earl in May, and men who go with Broughton in June. One in ten of the first does not come home, and two in five of the second, but never more than half. */
+export const CALL = 24;
+export const EARL_LOSES = 10;
+export const GO = 32;
+export const REBEL_LOSES = 40;
+export const SCUTAGE = 1920;
+/** The bond for Broughton's good behaviour. */
+export const BOND = 4800;
+export const FELLS_FOOD = 8;
+export const LOVELL_PONIES = 2;
+/** August 1487: a king's thanks, a fine for a pardon, and what a word from the Earl brings it down to. */
+export const THANKS = 3600;
+export const FINE = 4800;
+export const SPOKEN_FINE = 1200;
+export const SPEAKS = 60;
+/** Households asked for at the close, in a hundred of those there were when it opened. */
+export const GROWS: By = { gentle: 104, fair: 107, hard: 110 };
+/** The aims. */
+export const KING_AT = 50;
+export const BOWS_AT = 60;
+/** Loads of corn asked of the harvest of 1487 for every ten households there were when it opened. */
+export const CORN: By = { gentle: 14, fair: 16, hard: 18 };

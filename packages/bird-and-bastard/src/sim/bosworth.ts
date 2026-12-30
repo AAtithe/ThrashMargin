@@ -17,6 +17,7 @@ import { advanceAll, borders, deed, draftRealm, passTo } from './realm';
 import { roll } from './rng';
 import { CALLED, CALLED_LAST, EATS, GIVEN, HALF_BREAD, HOME, KEPT_WORD, KNOWN, MARCH_DAYS, MILES, NO_BREAD, OUT, PACES, PACK, READY_MILES, SMALL, SMALL_BRINGS, STAGE, THE_DAY, TIDE, WAYPOINTS, WET, dayOf, type SmallField } from './roadrules';
 import { QUERN, yearOf } from './rules';
+import { piel } from './pielhere';
 import { foodInStore, tell } from './tick';
 import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Good, Homeward, March, Own, Pace, Tone } from './types';
 
@@ -95,14 +96,20 @@ function pass(s: GameState, ticks: number): void {
 export function partyFor(s: GameState, id: SmallField, led: boolean): Sent[] | null {
   const want = SMALL[id];
   const r = reach(s);
-  const rows = r.townships.map(x => ({ ...x }));
+  const rows = r.townships;
   const whole = want.bill + want.bow + want.horse;
   const n = Math.min(r.men, led ? whole : whole >> 1);
   if (n < (led ? want.least : want.least >> 1)) return null;
   const part = (k: number) => { const x = Math.floor((k * n) / whole); return x >= LEAST ? x : 0; };
   const horse = part(want.horse) <= s.ponies ? part(want.horse) : 0;
+  const out = spread(rows, [['bill', n - horse - part(want.bow)], ['bow', part(want.bow)], ['horse', horse]]);
+  return out && sentRefusal(s, out, true) === null ? out : null;
+}
+/** So many of each arm out of the townships that can spare most, or null when they cannot. */
+export function spread(townships: readonly { manor: number; men: number }[], want: readonly (readonly [Own['arm'], number])[]): Sent[] | null {
+  const rows = townships.map(x => ({ ...x }));
   const out: Sent[] = [];
-  for (const [arm, men] of [['bill', n - horse - part(want.bow)], ['bow', part(want.bow)], ['horse', horse]] as const) for (let left = men; left > 0;) {
+  for (const [arm, men] of want) for (let left = men; left > 0;) {
     const x = rows.reduce((p, q) => (q.men > p.men ? q : p));
     if (x.men < 1) return null;
     const k = Math.min(left, x.men, MOST_MEN);
@@ -110,8 +117,10 @@ export function partyFor(s: GameState, id: SmallField, led: boolean): Sent[] | n
     x.men -= k;
     left -= k;
   }
-  return sentRefusal(s, out, true) === null ? out : null;
+  return out;
 }
+/** Your indentured men, who are at the hall. */
+export const thrownIn = (s: GameState): Sent[] => rowsOf(s).filter(r => r.arm === 'arms').map(r => ({ manor: r.manor, arm: r.arm, men: r.most }));
 /** On a small field the companies are small ones, so that there are three or four of them to order about. */
 export const SMALL_MOST = 20;
 export const countOf = (l: readonly { men: number }[]): number => l.reduce((n, x) => n + x.men, 0);
@@ -120,7 +129,7 @@ export const cottagesOf = (l: readonly Own[]): number => new Set(l.flatMap(c => 
 /** The most of them who can be lost where you lead them. */
 export const lostMost = (men: number): number => Math.floor(men / 3);
 const HELD = ['host:arms', 'host:timber', 'host:ponies'] as const;
-const hold = (s: GameState, x: { arms: number; timber: number; ponies: number }) => { Object.assign(s.saga!.marks, { 'host:arms': x.arms, 'host:timber': x.timber, 'host:ponies': x.ponies }); };
+export const hold = (s: GameState, x: { arms: number; timber: number; ponies: number }) => { Object.assign(s.saga!.marks, { 'host:arms': x.arms, 'host:timber': x.timber, 'host:ponies': x.ponies }); };
 const letGo = (s: GameState): { arms: number; timber: number; ponies: number } => { const m = s.saga!.marks; const out = { arms: m['host:arms'] ?? 0, timber: m['host:timber'] ?? 0, ponies: m['host:ponies'] ?? 0 }; for (const k of HELD) delete m[k]; return out; };
 
 /** You lead them yourself: the field opens. On a draft. */
@@ -133,7 +142,7 @@ export function openSmall(s: GameState, id: SmallField): void {
 }
 const seedOf = (s: GameState): number => dice(s, 1 << 30);
 /** The heart men set out with: half of it is what their households make of you. */
-const heartOut = (s: GameState): number => clamp(42 + (meanHeart(s) >> 1));
+export const heartOut = (s: GameState): number => clamp(42 + (meanHeart(s) >> 1));
 /** They go under somebody else, and nothing is seen of it until they are home. On a draft. */
 export function sendSmall(s: GameState, id: SmallField): void {
   const own = companiesOf(s, partyFor(s, id, false)!, SMALL_MOST);
@@ -144,9 +153,9 @@ export function sendSmall(s: GameState, id: SmallField): void {
 }
 type Armed = Pick<Own, 'arm' | 'men'>;
 /** The year of each as people count it now. The valley's own year turns on Lady Day, and by that February 1466 is still 1465. */
-const FOUGHT: Record<FieldId, number> = { millom: 1466, solway: 1482, bosworth: 1485 };
+const FOUGHT: Record<FieldId | 'stoke', number> = { millom: 1466, solway: 1482, bosworth: 1485, esk: 1487, stoke: 1487 };
 /** They turn for home. What the dead carried is lost with them; `live` is everybody else who set out, for a man who left the road took his bill with him. */
-function goHome(s: GameState, of: Homeward['of'], own: readonly Own[], live: readonly Armed[], took: { arms: number; timber: number }, lost: number, at: number, bread: number, ponies: number): void {
+export function goHome(s: GameState, of: Homeward['of'], own: readonly Own[], live: readonly Armed[], took: { arms: number; timber: number }, lost: number, at: number, bread: number, ponies: number): void {
   const back = bringBack(live, took);
   lostGear(s, took, back);
   if (of !== 'road') (s.saga!.fields ??= []).push({ of, year: FOUGHT[of], went: menIn(own) + lost, dead: lost });
@@ -429,6 +438,7 @@ function leave(s: GameState): void {
   const took = letGo(s);
   if (f.id !== 'bosworth') {
     delete g.host;
+    if (f.id === 'esk') { goHome(s, 'esk', own, live, took, lost, s.tick + 10, 0, riders(live, took.ponies)); piel().fordEnds(s, f.won); return; }
     goHome(s, f.id, own, live, took, lost, s.tick + SMALL[f.id].home, 0, riders(live, took.ponies));
     smallEnds(s, f.id, f.won);
     return;
@@ -527,17 +537,26 @@ export function reckoning(s: GameState): void {
     e.pence = 0 - paid;
     tell(s, `The king’s pardon to the northern counties covers you. To have it in writing is ${money(fine)}${paid === fine ? ', and it is paid.' : `. You had ${paid ? money(paid) : 'nothing'}, and are covered all the same.`}`, 'bad');
   } else if (e.key === 'attainted') {
-    e.pence = 0 - s.silver;
-    pay(s, 'law', s.silver);
-    // Nobody can be found to turn out whoever lives on the land. What nobody lives or works on is easier.
-    const used = new Set([...s.buildings, ...s.flags].map(b => l.of[b.node]));
-    for (const r of s.roads) for (const n of r.path) used.add(l.of[n]);
-    for (const x of s.saplings) used.add(l.of[x[0]]);
-    e.land = s.holds!.filter(id => !used.has(id) && l.manors[id].seat < 0 && !s.realm!.leases.some(q => q.manor === id) && !s.realm!.suits.some(q => q.manor === id));
-    for (const id of e.land) s.realm!.owner[id] = FREEHOLD;
-    s.holds = s.holds!.filter(id => !e.land.includes(id));
+    const x = forfeits(s);
+    e.pence = 0 - x.pence;
+    e.land = x.land;
     tell(s, `You are excepted from the pardon, by name. ${e.pence ? `The king’s men have had ${money(-e.pence)} out of the strongbox.` : 'The king’s men have opened the strongbox, and shut it again.'}${e.land.length ? ` ${e.land.length === 1 ? 'One manor is' : `${e.land.length} manors are`} in the king’s hand, where nobody was living to object.` : ''}`, 'bad');
   }
+}
+
+/** What the king has of a house that is in his bad books by name: the strongbox, and whatever land it is easy to have. On a draft, with the realm one too. */
+export function forfeits(s: GameState): { pence: number; land: number[] } {
+  const l = manorsOf(s);
+  const pence = s.silver;
+  pay(s, 'law', pence);
+  // Nobody can be found to turn out whoever lives on the land. What nobody lives or works on is easier.
+  const used = new Set([...s.buildings, ...s.flags].map(b => l.of[b.node]));
+  for (const r of s.roads) for (const n of r.path) used.add(l.of[n]);
+  for (const x of s.saplings) used.add(l.of[x[0]]);
+  const land = s.holds!.filter(id => !used.has(id) && l.manors[id].seat < 0 && !s.realm!.leases.some(q => q.manor === id) && !s.realm!.suits.some(q => q.manor === id));
+  for (const id of land) s.realm!.owner[id] = FREEHOLD;
+  s.holds = s.holds!.filter(id => !land.includes(id));
+  return { pence, land };
 }
 
 /** Written against whoever is king: {king}, {fell} for the other, and {dead} for what became of him. `endingText` fills them in. */

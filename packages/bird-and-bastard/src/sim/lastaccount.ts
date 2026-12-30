@@ -22,9 +22,9 @@ export interface LastAccount {
   /** What became of the Stanleys of Dalegarth in fact. */
   fact: string;
 }
-const AT = { millom: 'near Millom', solway: 'over the Solway', bosworth: 'at Bosworth' } as const;
+const AT = { millom: 'near Millom', solway: 'over the Solway', bosworth: 'at Bosworth', esk: 'at the ford of the Esk', stoke: 'at Stoke' } as const;
 const count = (s: GameState, ok: (b: Building) => boolean): number => s.buildings.filter(ok).length;
-const LINES: readonly { name: string; pence?: boolean; at: (s: GameState) => number; why: (now: GameState) => string }[] = [
+export const LINES: readonly { name: string; pence?: boolean; at: (s: GameState) => number; why: (now: GameState) => string }[] = [
   { name: 'Households', at: homesIn, why: () => 'Those with a roof and a hearth, on the day.' },
   { name: 'Grown people', at: s => s.buildings.reduce((n, b) => n + b.adults, 0), why: () => 'Nobody counted the children.' },
   { name: 'Manors', at: s => s.holds?.length ?? 1, why: s => { const g = s.realm!.gained; const l = ([['walled', 'walled in'], ['bought', 'bought'], ['leased', 'leased'], ['married', 'by marriage'], ['won', 'at law'], ['taken', 'by the sword']] as const).filter(([k]) => g[k] > 0).map(([k, t]) => `${g[k]} ${t}`); return l.length ? `Gained: ${l.join(', ')}. Not all that is gained is kept.` : 'What came with Constance, and no more.'; } },

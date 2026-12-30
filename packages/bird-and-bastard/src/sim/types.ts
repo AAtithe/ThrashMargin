@@ -395,7 +395,7 @@ export interface Lord {
   deeds: Deed[];
 }
 export interface Saga {
-  /** 1 to 8. Its dates, aims and events are in chapters.ts. */
+  /** 1 to 8, and 9 for a story that has gone on to Piel. Its dates, aims and events are in chapters.ts. */
   chapter: number;
   ask: Ask | null;
   /** Every answer given, oldest first: [ask, choice]. */
@@ -407,16 +407,42 @@ export interface Saga {
   tale: Chronicle | null;
   /** Null until lords matter. */
   lords: Lord[] | null;
-  /** The last chapter there is has closed. */
+  /** The last chapter there is has closed: the eighth, or the ninth for a story that went on to it. */
   done: boolean;
   /** How the story ended, once it has (bosworth.ts). Left out until then. */
   ending?: Ending;
   /** Your companies on one of the smaller fields. Left out when there is no such field. */
   host?: Own[];
   /** Every field men of yours were on, led by you or sent: who went on to it, and who was killed there. Left out until there is one. */
-  fields?: { of: FieldId; year: number; went: number; dead: number }[];
+  fields?: { of: FieldId | 'stoke'; year: number; went: number; dead: number }[];
   /** Men on their way home from a field or the road, party by party. Left out when nobody is. */
   homeward?: Homeward[];
+  /** The ninth chapter (piel.ts). Left out of every story that has not gone on to it. */
+  coda?: Coda;
+}
+
+/** What was done when the company from Piel came to the ford: sold to, held against, lost to, shut out, or gone with. */
+export type AtFord = 'sold' | 'held' | 'lost' | 'shut' | 'went';
+export type CodaEnd = 'ford' | 'corn' | 'earl' | 'both' | 'paid' | 'shut' | 'sued' | 'named';
+/** What the ninth chapter keeps, and nothing else reads. */
+export interface Coda {
+  /** The tick the page was turned. */
+  from: number;
+  /** How the house had come out of Bosworth: remembered by the king, by the Earl of Derby and by Broughton. */
+  was: EndingKey;
+  /** What Sir Thomas Broughton makes of you, 0 to 100, and why. */
+  friend: number;
+  deeds: Deed[];
+  /** The house as it stood on the day it opened, line by line, for the last page to set beside it (pielaccount.ts). */
+  then: Record<string, number>;
+  /** Men set to hiding and driving when the landing was heard of, and what is out on the fell: loads, by good, and ponies. */
+  hid: { men: number; goods: [Good, number][]; ponies: number };
+  did: AtFord | null;
+  /** What went south with them: loads and ponies, and pence paid for them. */
+  took: { loads: number; ponies: number; pence: number };
+  /** Men who were with Lord Strange at Stoke, or with Broughton, and what came of them. */
+  men: { to: 'derby' | 'broughton'; companies: Own[]; dead: number } | null;
+  end: CodaEnd | null;
 }
 
 export type School = 'land' | 'law' | 'arms';
@@ -453,7 +479,7 @@ export interface Family {
 }
 
 export interface GameState {
-  schema: 7;
+  schema: 8;
   id: string;
   name: string;
   createdAt: number;
@@ -521,9 +547,9 @@ export interface GameState {
 
 // ---- Fields (D9): a battle on ground of its own. battle.ts runs it, fields.ts has the ground, captain.ts orders whoever you do not.
 
-export type FieldId = 'millom' | 'solway' | 'bosworth';
-/** Men at arms are your indentured men, and the households of the great. Only the king has guns. */
-export type FieldArm = Arm | 'arms' | 'gun';
+export type FieldId = 'millom' | 'solway' | 'bosworth' | 'esk';
+/** Men at arms are your indentured men, and the households of the great. Only the king has guns. Pikes are hired, and are met once, at the ford of the Esk. */
+export type FieldArm = Arm | 'arms' | 'gun' | 'pike';
 /** Whose victory a party fights for: one of the two that are at odds, or nobody's. At Bosworth 0 is Henry's and 1 is Richard's. On the other fields yours is 0. */
 export type FieldSide = 0 | 1 | -1;
 /** What a company has been told. Places are in tenths of a pace. */
@@ -636,7 +662,7 @@ export interface Homeward {
   /** The tick they are home. */
   at: number;
   /** Which field they are from, or 'road' for men who left it. */
-  of: FieldId | 'road';
+  of: FieldId | 'stoke' | 'road';
   /** [cottage, men]. */
   from: [number, number][];
   /** Indentured men, who are of no cottage. */
@@ -965,4 +991,8 @@ export type GameAction =
   | { type: 'FIGHT'; ticks: number }
   | { type: 'HAND_OVER' }
   | { type: 'LEAVE' }
+  /** From the last account on to Piel, 1487: a story that has closed goes on only when this is asked for. */
+  | { type: 'CODA' }
+  /** The landing is heard of: so many of the men who can be had in two days are put to hiding and driving, and the rest stand ready. */
+  | { type: 'LANDING'; hide: number }
   | { type: 'CONTINUE' };

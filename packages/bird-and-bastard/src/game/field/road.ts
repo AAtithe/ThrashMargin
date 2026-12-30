@@ -241,7 +241,7 @@ export class RoadPicture {
     });
   }
 }
-const ORDER: Record<FieldArm, number> = { horse: 0, arms: 1, bow: 2, bill: 3, gun: 4 };
+const ORDER: Record<FieldArm, number> = { horse: 0, arms: 1, bow: 2, bill: 3, pike: 4, gun: 5 };
 const FIRES: readonly (readonly [number, number])[] = [[24.6, 7.1], [32.4, 7.5], [40.2, 6.9]];
 const TENTS: readonly (readonly [number, number])[] = [[21.6, 6.2], [25.4, 5.9], [28.8, 6.3], [36.4, 6.2], [32.8, 6], [39.6, 5.8], [43.4, 6.2], [20.4, 8], [44.6, 8.1]];
 

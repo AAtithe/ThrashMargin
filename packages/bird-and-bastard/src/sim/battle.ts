@@ -35,7 +35,7 @@ export interface Host {
 /** Once it is decided it goes on so long, for whoever is running and whoever is after them. */
 export const AFTER = 200;
 const HARD = { gentle: 0, fair: 1, hard: 2 };
-const WITH = { arms: 4, bill: 3, horse: 2, bow: 1, gun: 0 };
+const WITH = { arms: 4, bill: 3, horse: 2, bow: 1, gun: 0, pike: 5 };
 const fresh = (id: number, party: number, name: string, arm: Company['arm'], men: number, heart: number, wind: number, x: number, y: number, face: number): Company =>
   ({ id, party, name, arm, men, began: men, heart, wind, x: Math.round(x), y: Math.round(y), face, files: filesFor(arm, men), order: { do: 'hold' }, state: 'stand', foe: -1, shafts: SHAFTS[arm], since: 0, turned: false });
 
