@@ -1268,17 +1268,17 @@ The ninth chapter, a wing of the engine by itself (`src/sim/piel*.ts`). Saves ar
 
 **What it is.** Michaelmas 1485 to Christmas 1487, half an hour at Normal (26 minutes by `howlong.ts`, 10 of them with the clock stopped). Broughton in the woods, Lord Lovell with no luggage, two knights with a box of pardons, a call from Lathom. On 5 June 1487 the landing is heard of: so many men, so many hours, and it is said who drives the ponies and corn to the fell and who stands. Two days after, a company is at the ford and asks to buy. Sell, hold, shut the door, or go with them. Then Stoke, told; Broughton in the barn; the king at Durham; the harvest; and parliament in November. Eight endings.
 
-**Balance.** Every way out of Bosworth, 40 codas a difficulty from each of the six, a plan a seed in turn: 717 codas. One plan in eight is to do nothing about being a traitor, which can only fade.
+**Balance**, as it stands after two reviews (below). The last aim is so much corn at Christmas, arms laid in at some time before it, and no act of parliament. Played by the advice card alone, and by somebody who answers what he is asked and does nothing else, on seeds nobody had looked at (`scripts/piel-idle.ts`, prefix `final`): the six ways out of Bosworth by five plans in turn, and the lone start.
 
-| | Thriving | Held | Faded | Thriving, by the way out of Bosworth |
-|---|---|---|---|---|
-| Gentle | 74 in 100 | 10 | 16 | 27 to 32 of 40 |
-| Fair | 68 | 18 | 14 | 24 to 30 of 40 |
-| Hard | 34 | 39 | 27 | 11 to 16 of 40 |
+| | Stories, by the advice | Lone start, by the advice | Doing nothing |
+|---|---|---|---|
+| Gentle | 26 of 30 thrive | 10 of 10 | 0 of 22 |
+| Fair | 20 of 30 | 7 of 10 | 0 of 22 |
+| Hard | 9 of 30 | 2 of 10 | 0 of 22 |
 
-All eight endings were reached at each difficulty, the rarest 16 times. What is asked for at the last (`KEEPS`) was set from these same games: how they were played does not hang on it. The first setting was made on 20 seeds and gave Hard 33 in 100 on those and 18 on the next 20, so set nothing by 20. Eighteen whole stories played on, by four plans each: five of the 18 fade by every road, because the scripted player has let the barn run down before June, whoever comes to it.
+Three sets of seeds were spent on the way to those figures, and gave Hard 16 in 100 twice. The figures are `LASTS`, `KEEPS`, `HUNGRY`, `ALONE` and `MORE_ARMS` (`pielrules.ts`).
 
-**The ford**, 150 seeds: a sound player wins 89, 81 and 59 in 100, and handing it over 93, 81 and 60. Six minutes at Normal. The other three fields play as they did, seed for seed.
+**The ford**, 450 seeds: a sound player wins 94, 83 and 59 in 100, and handing it over 96, 80 and 54. Six minutes at Normal. Whoever walks away from it loses it. The other three fields play as they did, seed for seed.
 
 By the one decision alone the lone house is through the chapter in all of nine tries, and no order was taken back for nothing.
 
@@ -1294,7 +1294,16 @@ What went wrong on the way, for whoever is next:
 - The box with the offer in it stood under the last account as well as beside a dale that goes on, and the keyboard found it there first. Only the tour saw it.
 - "Faded" was written in the ink of dark mode on a page that is always light.
 
+**Two reviews by people who had not built it**, and what came of them:
+- **A pardon could be offered after the sentence.** A question waits for riders to leave the door, and the act of parliament did not. Every question that can be overtaken now has a last day (`by`, `asked.ts`), in the first eight chapters too, and parliament waits for the answer.
+- **The dale could be ignored.** Answering and nothing else throve in three lone starts of four. The harvest aim is gone, iron is in its place, and arms are part of the last aim.
+- **The harness read the size of a change and not whose it was, or which way.** `scripts/said.ts` reads who, which way and how much out of the words, for every answer of every chapter. No wrong sentence was found in the first eight. Twelve rules broken on purpose are now each caught.
+- **One order to fall back beat the captain.** A ford left open for forty seconds is lost.
+- **A hungry house was hungry whatever it did.** The offer says what is in the barn and what will be asked, and the Earl has corn for whoever asks him, twice. Of the six story houses that had faded, played by the advice three ways each, 17 of 18 end held or better.
+- **Words that were untrue of one house in six**: a man attainted in 1485, a man bound for Broughton, a dale begun late. Each has its own now.
+- Between the oath and the call from Lathom two true things were put: a priest's evidence of 17 February 1487, and Broughton on the bench for Cumberland from 24 March.
+
 Still weak:
-- The harvest aim was met in every one of the 360. It is only missed by whoever has stopped his farms or sent away too many.
-- The aim for arms is met one time in five by script, and by the advice alone in six of nine.
+- The arms are one order to the packmen. Somebody who gives that and nothing else would have corn enough in most houses at Gentle and Fair (37 idle games of 44), and thrive.
+- The lone start is one house, and its games are much alike.
 - The attainted seldom stand well with the king by the end, whatever they do.
