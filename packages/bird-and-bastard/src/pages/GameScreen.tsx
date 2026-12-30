@@ -11,7 +11,7 @@ import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import { AimsBox, ChapterPage, Waiting, aimsMet } from '../components/Saga';
-import { AccountSheet, ChapterClose, ChapterQuestion, EndingPage, FieldScreen, GuardPanel, LastAccountPage, ManorPanel, MarchPage, MusterPage, QuestionCard, Reckoning, Sound, Succession, ValleyPanel, WarStrip, WarTour, ahead } from '../components/parts';
+import { AccountSheet, ChapterClose, ChapterQuestion, EndingPage, FieldScreen, GuardPanel, GuidedTour, LastAccountPage, ManorPanel, MarchPage, MusterPage, QuestionCard, Reckoning, Sound, Succession, ValleyPanel, WarStrip, WarTour, ahead } from '../components/parts';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/familywords';
 import { endingRead, headsRead, readEnding, readHeads } from '../hooks/told';
@@ -21,7 +21,7 @@ import { CHAPTERS, questionOf } from '../sim/chapters';
 import { Advice, NextLine, adviceFor } from '../components/Advice';
 import { useDialog } from '../components/dialog';
 import { SoundToggle } from '../components/SoundToggle';
-import GuidedTour, { STEPS, noteTour, stepAt, tourAt, unjoined } from '../components/GuidedTour';
+import { STEPS, noteTour, stepAt, tourAt, unjoined } from '../components/toursteps';
 import { BuildList, GROUPS, SidePanel, goodsSeen, groupsOpen, when } from '../components/Panels';
 import { Feed, Hands, Heard, Rail, RailButton, Works } from '../components/Console';
 import { SupplyStrip } from '../components/Supply';
@@ -394,6 +394,9 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   // Where the run has got to is kept, so that leaving in the middle of it is not leaving it.
   const step = tour === null ? null : STEPS[tour].id;
   useEffect(() => { noteTour(state.id, tour); }, [state.id, tour]);
+  // The clock stands while a card is read: a card that could not be fetched is not waited for, and the dale is simply played.
+  const guided = tour !== null;
+  useEffect(() => { if (guided) GuidedTour.fetch().catch(() => setTour(null)); }, [guided]);
   // Put away in the middle, the plot is chosen again from its list, and the path is taken up again: a step never waits for what is no longer on the screen.
   const stood = useRef(0);
   useEffect(() => { stood.current = latest.current.buildings.length; }, [step]);

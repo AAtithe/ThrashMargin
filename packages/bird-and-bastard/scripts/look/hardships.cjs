@@ -112,6 +112,22 @@ const OLD = [
         ok(`${what}: Try again brings it`, await page.waitForSelector(there, { timeout: 15000 }).then(() => true, () => false));
         await done(page, what);
       }
+      // The guided start holds the clock while a card is read: one that never comes must not hold it for ever.
+      for (const no of [false, true]) {
+        const s = saved('s_sum');
+        const page = await open(s, { first: `localStorage.setItem('bird_tour_at', JSON.stringify({ '${s.id}': 'stock' }))`, prep: p => p.route(/GuidedTour-.*\.js/, r => (no ? r.abort() : r.continue())) });
+        await full(page);
+        if (!no) ok('the guided start’s card comes, and waits to be read', await page.waitForSelector('[data-tour-step=stock]', { timeout: 15000 }).then(() => true, () => false));
+        else {
+          await page.click('[data-testid=resume]', { timeout: 15000 }).catch(() => {});
+          await page.waitForTimeout(6000);
+          await page.click('[data-testid=pause]').catch(() => {});
+          await page.waitForTimeout(2500);
+          const tick = await keptTick(page, s.id);
+          ok('a guided start that will not come: the dale is simply played', tick > s.tick, `${s.tick} to ${tick}`);
+        }
+        await done(page, no ? 'no guided start' : 'the guided start');
+      }
       const save = saved('s_sum');
       const page = await open(save);
       await page.click('[data-testid=resume]');

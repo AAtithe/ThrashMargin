@@ -23,6 +23,7 @@ export const WarBuilding = later(() => guard().then(m => m.WarBuilding), 'nowher
 export const WarStrip = later(() => import('./War').then(m => m.WarStrip), 'nowhere', '');
 export const Reckoning = later(() => import('./War').then(m => m.Reckoning), 'nowhere', '');
 export const ChapterClose = later(() => import('./Close').then(m => m.ChapterClose), 'over', 'Closing the chapter');
+export const GuidedTour = later(() => import('./GuidedTour').then(m => m.GuidedTour), 'nowhere', '');
 export const WarTour = later(() => import('./WarTour').then(m => m.WarTour), 'nowhere', '');
 export const Succession = later(() => import('./Succession').then(m => m.Succession), 'over', 'There is news from the hall');
 export const LastAccountPage = later(() => import('./LastAccount').then(m => m.LastAccountPage), 'over', 'Making up the last account');
