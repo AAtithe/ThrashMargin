@@ -6,7 +6,7 @@
  *
  * two: a table opened and joined on the lobby, orders both ways, a bargain struck, the pace, a pause, a reload, a dropped line, and one of them leaving.
  * end: the last season of a match to its last page in both browsers, and the last page opened again. four: four people for a year and more, with save points
- * agreed. close: one of three goes away for good, and is closed out after five minutes. The database is wiped; it must be a local one. Not in `npm run check`.
+ * agreed. TABLE_SIDE=1 lays the phone on its side. close: one of three goes away for good, and is closed out after five minutes. The database is wiped; it must be a local one. Not in `npm run check`.
  */
 import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -75,6 +75,7 @@ function portal() {
       Promise.resolve(handlers[api[1]]({ method: req.method, headers: req.headers, url: `${u.pathname}?${u.searchParams}`, body, socket: req.socket }, out)).catch(e => { console.log('HANDLER', e); res.statusCode = 500; res.end(); });
     });
   });
+  server.keepAliveTimeout = 300_000;
   return new Promise<typeof server>(r => server.listen(PORT, () => r(server)));
 }
 
@@ -103,7 +104,7 @@ const PLAY = '/api/play/bird-and-bastard';
     if (had) return had;
     const r = await post('/api/auth/register', { username: name, email: `${name}@x.test`, password: 'secret11' });
     if (r.status !== 201) throw new Error(`${name} could not register: ${JSON.stringify(r)}`);
-    const ctx = await browser.newContext({ viewport: phone ? { width: 375, height: 812 } : { width: 1280, height: 800 }, hasTouch: phone });
+    const ctx = await browser.newContext({ viewport: phone ? (process.env.TABLE_SIDE ? { width: 812, height: 375 } : { width: 375, height: 812 }) : { width: 1280, height: 800 }, hasTouch: phone });
     await ctx.addInitScript((u: Any) => { localStorage.setItem('tm_token', u.token); localStorage.setItem('tm_user', JSON.stringify({ userId: u.userId, username: u.username, isAdmin: false, games: u.games })); localStorage.setItem('tm_last_active', String(Date.now())); localStorage.setItem('tm_motion', 'off'); }, r.body);
     const page = await ctx.newPage();
     const p: Person = { name, token: r.body.token, page, ctx, errors: [] };
@@ -235,6 +236,8 @@ const PLAY = '/api/play/bird-and-bastard';
       ok((await get(`${PLAY}?op=checkpoint&match=${id}`, ann.token)).tick === at, `a match at tick ${at} of ${endsAt(8)}, agreed by both`);
       await goBird(ann, `online/${id}`); await goBird(ben, `online/${id}`);
       await playing(ann); await playing(ben);
+      await shot(ben, 'end-0');
+      await ben.page.locator('.bb-back').click(); await ben.page.locator(T('table-out')).waitFor(); await shot(ben, 'end-0-out'); await press(ben, 'table-back');
       await faster([ann, ben]);
       await until('the last Michaelmas comes, and both have the last page', async () => (await ann.page.locator(T('match-end')).count()) && (await ben.page.locator(T('match-end')).count()), 120000);
       await until('and the portal has the word of both', async () => /so recorded/.test(await ann.page.locator(T('table-word')).innerText()), 20000);
