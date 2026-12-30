@@ -562,6 +562,37 @@ Until now the game has been seen by a few accounts who knew it was unfinished. A
 
 **Not in D10:** online play, the coda of 1487, and any new system (D11).
 
+### D11 as it is to be built: Rivals, and Piel 1487
+
+Two things, each whole by itself. The Lancashire campaign for the great Stanleys, which §14 names with them, is a third game's worth of map, lords and chapters: it is left out and scoped by itself if it is ever asked for.
+
+**Room first.** The first load stands at 399 KB of 400 and nothing here is wanted on a first evening. So the engine is divided: what a dale cannot need yet (the field and its captains, the coda, people in other houses) is a *wing* (`src/sim/wings.ts`), fetched before the dale that needs it goes on. A wing that is wanted and not there throws, loudly; it never answers as if there were nothing. The harness, the server and the workers fit every wing at the start. The results do not move: `GOLDEN`, `PEACE`, `GROUND`, `LATE`. Asked for: 370 KB before D11's own code, and never over 400 after it.
+
+#### Rivals
+
+Four houses, all alike, and a winner.
+
+- **Seats.** Always four: Austhwaite, Muncaster, Millom and Broughton. Each is a person or the computer. In Rivals the fourth seat is the Broughtons and not the abbey, so that nobody is a monk: no house has an advantage at law, in leases or in marriage. Every seat begins with the same people, goods, silver and land of the same worth, to within 5 in 100; the ground is made as Four Houses' is, and the harness measures it.
+- **What it is played for.** Land. A match lasts 8, 14 or 20 years, chosen at the start (a year is four minutes at Normal). At the last Michaelmas whoever holds manors of the greatest worth wins; then households; then silver; then it is shared. Sooner: a house that has held more than half the worth of the valley for a whole year, or the last house left. Everybody can see the standing at any time, and what would decide it.
+- **Between people there is no favour to be earned.** One person's favour is not a number the other's gifts can move. In its place a **bargain**: silver, goods, a manor, a lease, a marriage or a truce, offered by one and taken, refused or let lapse by the other, kept or broken in front of everybody. What a bargain moves goes through both books. A truce broken is told to the valley and costs standing. The computer's houses take and offer bargains too, by a price anybody can work out from what the screen says.
+- **Everything else is the game as it stands**: walls, purchases, law, leases, raids, feuds, sieges, on the rules of Four Houses. Family, chapters, lords and the pestilence are off; weather, growth, conflict, manor and silver are on (§12's table had tenure off; without the manor there is no silver to bargain with, so it is on).
+- **Alone** it is played against three computer houses at three difficulties, saved like any dale. It needs no other person and no relay, so it is a finished game the day it is released. Over 150 seeds a sound scripted player wins about half at Gentle (45 to 65 in 100), a third at Fair and a fifth at Hard, in that order; four computer houses alike win about a quarter each (18 to 32), whichever seat.
+- **Online**, two to four people, by lockstep through the relay as Fireline and The House of Niccolò are (`multiplayer-scope.md`, `packages/relay/README.md`): the same record, tickets, save points, close-out and table's call, no new Vercel function and no new table. Orders carry their seat (`processActionFor(s, seat, action)`); a seat sees the game as its own house (`houseView`), so one screen serves every seat; what belongs to a person (accounts, news, review, guard) is kept by person. Leaving, or being closed out, gives the house to the computer, and it cannot win. Every browser holds the whole valley, as in Fireline; the screen shows a rival's land, buildings and what is seen of his men, never his stores or silver.
+- **Until the relay is running** the lobby says that online play is not open yet, as the other two do, and nothing public claims it is.
+
+#### Piel, 1487
+
+A ninth chapter, and the last: from Michaelmas 1485 to Michaelmas 1487. On 4 June 1487 an army of German and Irish soldiers landed at Piel in Furness for a boy they called King Edward the Sixth. Sir Thomas Broughton, your neighbour, joined it and lost everything.
+
+- **History first.** Nothing is written until `bird-and-bastard-history.md` has the two years against sources: who landed, when and where, how they went, who joined, what was forfeited and to whom, what is legend. Each figure on screen is recorded, or is said to be invented.
+- **Who may play it.** Any story that has come to its last account with people still on the land, from all six of Bosworth's endings, and what you did there is remembered: by the king, by Derby and by Broughton. It is offered on the last account and never begun unasked: a story that is finished stays finished. And by itself from the lobby, "Piel, 1487", on a house ready made.
+- **What it is about.** An army is coming through your own land and is hungry. What can be driven to the fell, hidden, sold or lost; whose friend you were; whether you go with Broughton, hold for the king, send to Derby or bar the door. Everything taken goes through the books. The harvest of 1487 is cut by whoever is left.
+- **One field**, at home: foragers of the army at your ford. It is invented, and says so. It uses the field engine as it stands, with hired pikemen as the one new thing to meet. Stoke is told and not fought; if men of yours were sent, the telling counts them.
+- **Endings** for every road, none of them empty, each reached by script at each difficulty: and a last page that sets 1485 beside 1487, and says what became of the Broughtons, of Dalegarth and of the boy.
+- It is short: 25 to 40 minutes at Normal. It has the same promises as every chapter: aims with a way told, advice that never sends you wrong, no field over twelve minutes, handing over within five points.
+
+**Held to**: the first load; the late tick; saves of every schema open, and an older game never overwrites a newer; `test:api` for every new server rule; both tours' conventions; every screen in both modes and at 375 wide; text for every refusal; nothing public that is not so.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |
