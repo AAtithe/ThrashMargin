@@ -382,7 +382,8 @@ export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: G
     for (const b of s.buildings) {
       // What stands on land by itself, lost to the hall or come by marriage, is not raised, and does its work as it did: nothing is held up, and no order would mend it.
       if (b.up && (!b.pile || !network(s).to(s.buildings[0].flag).has(b.flag))) { site.delete(b.id); continue; }
-      const at = `${b.done}/${b.mason}/${FOOD.length && Object.values(b.up ? b.pile! : b.stock).join()}`;
+      // What is on its way to it and has moved since the last look is something done: a coppice a mile off waits years for two loads that never stop.
+      const at = `${b.done}/${b.mason}/${FOOD.length && Object.values(b.up ? b.pile! : b.stock).join()}/${s.flags.filter(f => f.goods.some(l => l.to === b.id)).map(f => f.id).join()}`;
       const was = site.get(b.id);
       if (!was || was.at !== at) site.set(b.id, { at, since: s.tick }); else still = Math.max(still, s.tick - was.since);
     }
