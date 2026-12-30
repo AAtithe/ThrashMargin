@@ -7,7 +7,7 @@ import { FIELDS } from '../src/sim/fields';
 import { shoots, up } from '../src/sim/fieldfight';
 import type { Arm, Company, CompanyOrder, Field, FieldId, Own } from '../src/sim/types';
 
-export const IDS: FieldId[] = ['millom', 'solway', 'bosworth'];
+export const IDS: FieldId[] = ['millom', 'solway', 'bosworth', 'esk'];
 export const HARD = ['gentle', 'fair', 'hard'] as const;
 export type PlanName = 'none' | 'rush' | 'hold' | 'bows' | 'flank' | 'reserve' | 'sound' | 'handed' | 'king' | 'turn' | 'nobody';
 export const PLANS: PlanName[] = ['none', 'rush', 'hold', 'bows', 'flank', 'reserve', 'sound', 'handed'];
@@ -15,12 +15,12 @@ const NAMES = ['Boot', 'Eskdale Green', 'Birker', 'Ulpha', 'Wasdale', 'Miterdale
 /** What a dale of that year might send: a little different by seed. */
 export function hostOf(id: FieldId, seed: number, difficulty: Host['difficulty'], more: Partial<Host> = {}): Host {
   const v = (n: number, k: number) => Math.abs(Math.imul(seed + 11 * k, 2654435761) >> 8) % n;
-  const arms: (Arm | 'arms')[] = id === 'millom' ? ['bill', 'bow', 'bill', ...(v(2, 1) ? ['horse' as const] : [])] : id === 'solway' ? ['bill', 'bow', 'bill', 'horse'] : ['bill', 'bow', 'bill', 'arms', ...(v(2, 1) ? ['horse' as const] : [])];
+  const arms: (Arm | 'arms')[] = id === 'millom' ? ['bill', 'bow', 'bill', ...(v(2, 1) ? ['horse' as const] : [])] : id === 'solway' ? ['bill', 'bow', 'bill', 'horse'] : id === 'esk' ? ['bill', 'bow', 'bill', ...(v(2, 1) ? ['horse' as const] : [])] : ['bill', 'bow', 'bill', 'arms', ...(v(2, 1) ? ['horse' as const] : [])];
   const own: Own[] = arms.map((arm, i) => {
     const men = (arm === 'horse' ? 14 : arm === 'arms' ? 14 : arm === 'bow' ? 24 : 24) + v(9, i + 2);
     return { id: i + 1, name: NAMES[i], manor: 0, arm, men, went: men, from: [], fed: 0, forge: 0, gate: 0 };
   });
-  return { own, seed: Math.imul(seed + 1, 7919), difficulty, practice: 60, open: false, trust: 50, wind: 90, heart: 70, late: false, ...more };
+  return { own, seed: Math.imul(seed + 1, 7919), difficulty, practice: 60, open: false, trust: id === 'esk' ? 30 : 50, wind: 90, heart: 70, late: false, ...more };
 }
 const tell = (f: Field, c: Company, order: CompanyOrder): void => { const o = { do: 'company' as const, id: c.id, order }; if (JSON.stringify(c.order) !== JSON.stringify(order) && !orderRefusal(f, o)) giveOrder(f, o); };
 const go = (f: Field, c: Company, x: number, y: number, slack = 70): void => { if (near(c, { x, y }) > slack) tell(f, c, { do: 'go', x: Math.round(x), y: Math.round(y) }); else tell(f, c, { do: 'hold' }); };
@@ -37,6 +37,7 @@ const TURN: Record<Exclude<PlanName, 'handed'>, Turn> = {
     forHenry(f);
     if (f.id === 'millom') line(f, mine, ...FIELDS.millom.posts.hill);
     if (f.id === 'solway') line(f, mine, 2700, 2000);
+    if (f.id === 'esk') line(f, mine, ...FIELDS.esk.posts.bank);
   },
   bows(f, mine, foes) {
     forHenry(f);
@@ -117,6 +118,21 @@ function soundly(f: Field, mine: Company[], foes: Company[], cause: 0 | 1 | -1):
       line(f, front, x, y);
       if (last && last.state !== 'fight' && !(front.some(c => c.state === 'fight' && c.heart < 55) && round(last, 900))) go(f, last, x - 260, y);
       horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 && held.length ? prey(f, c, 1500) : null; if (p) goRound(f, c, p); else go(f, c, x - 300, y + 420); });
+      return;
+    }
+    if (f.id === 'esk') {
+      // Arrows while they are in the water, and somebody in front of whatever comes out of it. Whoever is not met goes in at the side, and nobody goes over.
+      const [x, y] = FIELDS.esk.posts.bank;
+      const over = foes.filter(o => o.x < 3000);
+      const pressed = over.some(o => !shoots(o) && near(o, { x, y }) < 650);
+      if (!foes.some(isFoot)) return mine.forEach(c => attack(f, c, foes));
+      line(f, bows, pressed ? x - 260 : x + 180, y);
+      const free = foot.filter(c => c.state !== 'fight' && !round(c, 1000));
+      const irish = over.filter(o => o.state !== 'fight' && o.y < 1300)[0];
+      const guard = irish && free.length > 1 ? free.reduce((p, q) => (near(q, irish) < near(p, irish) ? q : p)) : null;
+      if (guard && irish) { if (near(guard, irish) < 900) tell(f, guard, { do: 'charge', foe: irish.id }); else go(f, guard, 2450, 1350); }
+      line(f, free.filter(c => c !== guard), x, y);
+      horse.forEach(c => { if (c.state === 'fight') return; const p = c.wind > 35 && held.length ? prey(f, c, 1600) : null; if (p) goRound(f, c, p); else go(f, c, x - 350, y + 450); });
       return;
     }
     const [bx, by] = FIELDS.solway.posts.beyond;

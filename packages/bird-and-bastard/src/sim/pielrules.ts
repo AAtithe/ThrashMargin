@@ -11,11 +11,12 @@ export const LITTLE = 25;
 export const READY: By = { gentle: 90, fair: 80, hard: 72 };
 /** Loads one man can hide or drive in the time; and one load in so many is spoilt by it. */
 export const CARRIES = 2;
-export const SPOILT = 10;
-/** Of the food they can find, what they ask to buy, and what they take where nobody sells it to them, in a hundred. Never more than they can carry. */
-export const ASKED: By = { gentle: 22, fair: 27, hard: 32 };
-export const TAKEN: By = { gentle: 34, fair: 40, hard: 46 };
-export const CARTS = 90;
+export const SPOILT = 20;
+/** Of the corn and food they can find, what they ask to buy, and what they take where nobody sells it to them, in a hundred. Never more of either than so many loads. */
+export const ASKED: By = { gentle: 13, fair: 16, hard: 19 };
+export const ASKED_MOST = 45;
+export const TAKEN: By = { gentle: 20, fair: 25, hard: 30 };
+export const CARTS = 140;
 /** Of what the packmen would give for it, in a hundred. */
 export const PAYS: By = { gentle: 90, fair: 75, hard: 60 };
 export const PONIES = 6;
@@ -36,12 +37,15 @@ export const LOVELL_PONIES = 2;
 /** August 1487: a king's thanks, a fine for a pardon, and what a word from the Earl brings it down to. */
 export const THANKS = 3600;
 export const FINE = 4800;
+/** Whoever has not so much in the strongbox may have it for what there is, if there is this. */
+export const FINE_LEAST = 960;
 export const SPOKEN_FINE = 1200;
 export const SPEAKS = 60;
-/** Households asked for at the close, in a hundred of those there were when it opened. */
-export const GROWS: By = { gentle: 104, fair: 107, hard: 110 };
-/** The aims. */
-export const KING_AT = 50;
-export const BOWS_AT = 60;
+/** Loads of corn and food asked for at the close, for every ten households there were when it opened: what will see them to the next harvest, with something over. */
+export const LASTS: By = { gentle: 24, fair: 26, hard: 28 };
+/** The aims: households, in a hundred of those there were; the king's opinion once word of Stoke has come; and silver when the last harvest is in. */
+export const HOMES = 102;
+export const KING_AT = 60;
+export const PURSE = 3600;
 /** Loads of corn asked of the harvest of 1487 for every ten households there were when it opened. */
-export const CORN: By = { gentle: 14, fair: 16, hard: 18 };
+export const CORN: By = { gentle: 17, fair: 18, hard: 19 };

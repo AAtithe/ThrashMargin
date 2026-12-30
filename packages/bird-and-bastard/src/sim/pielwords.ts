@@ -46,7 +46,7 @@ export function stokeText(s: GameState): string {
 function took(s: GameState): string {
   const t = s.saga!.coda!.took;
   const ponies = `${t.ponies === 1 ? 'a pony' : `${words(t.ponies)} ponies`}`;
-  return t.loads ? `${spelt(t.loads, 'load', 'loads')} of food went with them${t.ponies ? `, and ${ponies} to carry it` : ''}${t.pence ? `, and ${money(t.pence)} came` : ''}.` : t.ponies ? `They found nothing to eat, and took ${ponies}.` : 'They found nothing worth the carrying.';
+  return t.loads ? `${spelt(t.loads, 'load', 'loads')} of corn and food went with them${t.ponies ? `, and ${ponies} to carry it` : ''}${t.pence ? `, and ${money(t.pence)} came` : ''}.` : t.ponies ? `They found nothing to eat, and took ${ponies}.` : 'They found nothing worth the carrying.';
 }
 /** Those killed at the ford. */
 function fallen(s: GameState): string {

@@ -29,6 +29,10 @@ export const GuidedTour = later(() => import('./GuidedTour').then(m => m.GuidedT
 export const WarTour = later(() => import('./WarTour').then(m => m.WarTour), 'nowhere', '');
 export const Succession = later(() => import('./Succession').then(m => m.Succession), 'over', 'There is news from the hall');
 export const LastAccountPage = later(() => import('./LastAccount').then(m => m.LastAccountPage), 'over', 'Making up the last account');
+const piel = () => import('./Piel');
+export const LandingPage = later(() => piel().then(m => m.LandingPage), 'over', 'There is news from Furness');
+export const PielAccountPage = later(() => piel().then(m => m.PielAccountPage), 'over', 'Making up the last account');
+export const PielOffer = later(() => import('./PielOffer').then(m => m.PielOffer), 'nowhere', '');
 export const MusterPage = later(() => road().then(m => m.MusterPage), 'over', 'Calling the muster');
 export const MarchPage = later(() => road().then(m => m.MarchPage), 'over', 'Taking the road');
 export const EndingPage = later(() => road().then(m => m.EndingPage), 'over', 'Waiting for word');
@@ -60,6 +64,8 @@ export function ahead(s: GameState): (() => Promise<unknown>)[] {
     ...(s.saga ? [ChapterClose.fetch, YearsBetween.fetch] : []),
     ...(s.family && chapter > 1 ? [Succession.fetch] : []),
     ...(chapter >= FIELDS_FROM ? [FieldScreen.fetch] : []),
+    ...(chapter > ROAD_FROM ? [PielOffer.fetch] : []),
+    ...(s.saga?.coda ? [LandingPage.fetch] : []),
     ...(chapter >= ROAD_FROM ? [MusterPage.fetch, LastAccountPage.fetch] : []),
   ];
 }

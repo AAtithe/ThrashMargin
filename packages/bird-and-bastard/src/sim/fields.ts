@@ -91,7 +91,7 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
   },
   esk: {
     id: 'esk', title: 'The ford of the Esk', where: '7 June 1487',
-    brief: 'They have come for the corn, and you have said no. Yours stand on the near bank, with a rise behind them. They are over the water, to the right of the field, and will come by the ford in the middle, because it is the shortest way to a loaf.\n\nThe first of them are hired pikes. The points are eighteen feet long, and while they keep their order whoever goes at them from in front is wasted. They are slow to turn, arrows tell on them, and in the side they are only men with long sticks. The ford breaks them up. The bank as they come out of it is the place to have somebody waiting on either hand.\n\nThere are stepping stones higher up, at the top of the field. Somebody may think of those, on one side or the other.',
+    brief: 'They have come for the corn, and you have said no. Yours are coming down the lane from the hall, one company behind another, and have a minute or so before they are wanted. They are over the water, to the right of the field, and will come by the ford in the middle, because it is the shortest way to a loaf.\n\nThe first of them are hired pikes. The points are eighteen feet long, and while they keep their order whoever goes at them from in front is wasted. They are slow to turn, arrows tell on them, and in the side they are only men with long sticks. The ford breaks them up. The bank as they come out of it is the place to have somebody waiting on either hand.\n\nThere are stepping stones higher up, at the top of the field. Somebody may think of those, on one side or the other.',
     note: 'An army from Ireland landed in Furness on Monday 4 June 1487, and was at Masham in Yorkshire by the Friday. Pikes and hired Germans are recorded with it. It went east, and no record brings any of it to Eskdale: that a company came to the Esk for corn is invented, and so are this ford and the fight. Their own letter says that they paid for what they took.',
     w: 56, h: 38, wet: true, limit: 6000, rain: 20,
     ground: paint(56, 38, (x, y) => {
@@ -101,7 +101,7 @@ export const FIELDS: Record<FieldId, FieldPlan> = {
       if (oval(x, y, 38, 6, 4, 3) || oval(x, y, 45, 31, 6, 4)) return 'w';
       return x === 17 && y >= 24 && y <= 30 ? 'h' : '.';
     }),
-    height: paint(56, 38, (x, y) => Math.max(hill(x, y, 15, 17, 9, 9, 4), hill(x, y, 48, 17, 8, 10, 3))),
+    height: paint(56, 38, (x, y) => Math.max(hill(x, y, 11, 17, 9, 9, 4), hill(x, y, 48, 17, 8, 10, 3))),
     posts: { ford: [3150, 1980], bank: [2560, 1980], stones: [3250, 550], over: [2700, 700] },
   },
 };
@@ -126,10 +126,10 @@ export const START: Record<FieldId, { x: number; y: number; face: number }> = {
   millom: { x: 750, y: 1500, face: 0 },
   solway: { x: 1500, y: 1350, face: 0 },
   bosworth: { x: 5650, y: 4350, face: 12 },
-  esk: { x: 2050, y: 1850, face: 0 },
+  esk: { x: 2150, y: 1900, face: 0 },
 };
 /** How many of them there are at the two smaller fields, in hundredths, and what is added to their hearts. */
-const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 74, fair: 82, hard: 95 }, esk: { gentle: 84, fair: 96, hard: 108 } };
+const HARDER = { millom: { gentle: 98, fair: 111, hard: 123 }, solway: { gentle: 74, fair: 82, hard: 95 }, esk: { gentle: 98, fair: 107, hard: 113 } };
 /** Broughton keeps his own people out of it when he thinks so well of you as this. */
 export const FRIENDLY = 60;
 const STOUT = { gentle: -5, fair: 0, hard: 3 };

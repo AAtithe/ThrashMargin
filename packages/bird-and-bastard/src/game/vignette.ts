@@ -21,6 +21,8 @@ const SCENES: readonly (readonly Stand[])[] = [
   [['cottage', 3, 0.14, 0.66], ['pele', 2, 0.3, 0.8], ['chapel', 3, 0.54, 0.74], ['hall', 3, 0.8, 0.76]],
   [['butts', 1, 0.15, 0.7], ['smithy', 3, 0.29, 0.66], ['hall', 4, 0.56, 0.78], ['pele', 3, 0.79, 0.8], ['cottage', 3, 0.92, 0.62]],
 ];
+/** The eighth is the first again, as it always was; and the ninth, a store and a farm with nobody at the door. */
+const NINTH: readonly Stand[] = [['farm', 3, 0.16, 0.7, true], ['store', 3, 0.33, 0.76], ['hall', 4, 0.56, 0.76], ['chapel', 3, 0.78, 0.74], ['cottage', 3, 0.92, 0.62, true]];
 const TREES: readonly TreeKind[] = ['oak', 'ash', 'birch', 'thorn'];
 
 export function paintVignette({ no, W, H, dpr, lit, turf }: VignetteAsk): Pad {
@@ -43,7 +45,7 @@ export function paintVignette({ no, W, H, dpr, lit, turf }: VignetteAsk): Pad {
     g.fillRect(x - s, y - s, s * 2, s * 2);
   }
   const k = Math.max(0.62, Math.min(1.15, H / dpr / 128)) * dpr;
-  const scene = SCENES[no - 1] ?? SCENES[0];
+  const scene = (no === 9 ? NINTH : SCENES[no - 1]) ?? SCENES[0];
   // On a narrow page the outermost stand off the edge, and the middle keeps its size.
   const spread = Math.max(W, 560 * dpr);
   const at = (u: number) => W / 2 + (u - 0.5) * spread;

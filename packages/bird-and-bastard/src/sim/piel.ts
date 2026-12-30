@@ -17,12 +17,12 @@ import { money } from './money';
 import { LINES } from './lastaccount';
 import { ACT, BOUND, COMES, DOWN, HOME_EARL, HOME_REBEL, LANDED, LANDED_LAST, OPENS, PIEL, TOLD } from './pielbase';
 import {
-  AT_FORD, ASKED, BOND, BOWS_AT, CALL, CARRIES, CARTS, CORN, EARL_LOSES, FRIEND, FRIEND_AT, GO, GROWS, KING_AT, LITTLE, PAYS, PONIES, READY, REBEL_LOSES, SPOILT, STAND_LEAST, STAND_MOST, TAKEN,
+  AT_FORD, ASKED, ASKED_MOST, BOND, CALL, CARRIES, CARTS, CORN, EARL_LOSES, FRIEND, FRIEND_AT, GO, HOMES, KING_AT, LASTS, LITTLE, PAYS, PONIES, PURSE, READY, REBEL_LOSES, SPOILT, STAND_LEAST, STAND_MOST, TAKEN,
 } from './pielrules';
 import { QUESTIONS } from './pielquestions';
 import { roll } from './rng';
 import { FOOD, GOODS } from './rules';
-import { foodInStore, tell } from './tick';
+import { tell } from './tick';
 import { noted } from './warrules';
 import type { Objective } from './objectives';
 import type { CodaEnd, Field, GameState, Good } from './types';
@@ -67,23 +67,24 @@ export function openCoda(s: GameState): void {
 // ---------------------------------------------------------------------------------------------
 // Aims.
 
-/** Households asked for on the last day. */
-export const wanted = (s: GameState): number => Math.max(6, Math.ceil(((coda(s).then.Households ?? homesIn(s)) * GROWS[s.setup.difficulty]) / 100));
+/** Loads of corn and food asked for on the last day. */
+export const wanted = (s: GameState): number => Math.max(12, Math.ceil(((coda(s).then.Households ?? 0) * LASTS[s.setup.difficulty]) / 10));
 const cornOf = (s: GameState): number => s.book.oats.made + s.book.barley.made;
 export const cornWanted = (s: GameState): number => Math.max(6, Math.ceil(((coda(s).then.Households ?? 0) * CORN[s.setup.difficulty]) / 10));
 export const aims = (s: GameState): readonly Objective[] => {
   const corn = cornWanted(s);
+  const homes = Math.ceil(((coda(s).then.Households ?? 0) * HOMES) / 100);
   return [
-    { id: 'crown', text: `Stand at ${KING_AT} with the king`, at: x => [Math.min(KING_AT, lordOf(x, 'crown')?.favour ?? 0), KING_AT] },
-    { id: 'food', text: 'Hold a load of food for every household', at: x => [Math.min(homesIn(x), foodInStore(x)), Math.max(1, homesIn(x))] },
-    { id: 'bows', text: `Bring your archers to a practice of ${BOWS_AT}`, at: x => [Math.min(BOWS_AT, x.guard?.practice ?? 0), BOWS_AT] },
+    { id: 'homes', text: `Bring the dale to ${homes} households`, at: x => [Math.min(homes, homesIn(x)), homes] },
+    { id: 'crown', text: `Stand at ${KING_AT} with the king when the news of the summer of 1487 has come to him`, at: x => [x.saga?.marks.told ? Math.min(KING_AT, lordOf(x, 'crown')?.favour ?? 0) : 0, KING_AT] },
     { id: 'corn', text: `Get in ${corn} loads of corn at the harvest of 1487`, at: x => [x.saga?.marks.corn === undefined ? 0 : Math.max(0, Math.min(corn, cornOf(x) - x.saga.marks.corn)), corn] },
+    { id: 'purse', text: `Have ${money(PURSE)} in the strongbox while that harvest is got in`, at: x => [x.saga?.marks.corn === undefined ? 0 : Math.min(PURSE, x.silver), PURSE] },
   ];
 };
 export const LAST: Last = {
-  want: { gentle: 0, fair: 0, hard: 0 }, at: s => (s.saga?.coda?.end === 'named' ? 0 : homesIn(s)), held: (n, w) => n * 100 >= w * 80,
-  text: (w, y) => `Have ${w} households at Christmas, ${y}, and your name in no act of parliament`,
-  told: (n, w, s) => (s.saga?.coda?.end === 'named' ? 'Your name is in the act, between a yeoman and a man from Halifax. No number of households makes up for that.' : `There were ${n} households, against the ${w} you set out to have, and parliament did not mention you.`),
+  want: { gentle: 0, fair: 0, hard: 0 }, at: s => (s.saga?.coda?.end === 'named' ? 0 : cornIn(s)), held: (n, w) => n * 100 >= w * 65,
+  text: (w, y) => `Have ${w} loads of corn and food in store at Christmas, ${y}, and your name in no act of parliament`,
+  told: (n, w, s) => (s.saga?.coda?.end === 'named' ? 'Your name is in the act, between a yeoman and a man from Halifax. Nothing in the barn makes up for that.' : `There ${n === 1 ? 'was' : 'were'} ${loads(n)} of corn and food in store for the winter, against the ${w} you set out to have, and parliament did not mention you.`),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -93,14 +94,14 @@ export const LAST: Last = {
 export interface Landing { ready: number; food: number; goods: [Good, number][]; ponies: number; asked: number; pays: number; taken: number; friend: number; away: number; standLeast: number }
 export function landingOf(s: GameState): Landing {
   const c = coda(s);
-  const food = foodInStore(s);
+  const food = cornIn(s);
   const ready = Math.min(READY[s.setup.difficulty], reach(s).men);
   return {
-    ready, food, goods: FOOD.map((g): [Good, number] => [g, inStore(s, g)]).filter(r => r[1] > 0), ponies: s.ponies, asked: askedFor(s, food), pays: worth(s, pick(s, askedFor(s, food))), taken: takenFrom(s, food), friend: c.friend, away: c.men?.to === 'derby' ? menIn(c.men.companies) : 0, standLeast: STAND_LEAST,
+    ready, food, goods: EATS.map((g): [Good, number] => [g, inStore(s, g)]).filter(r => r[1] > 0), ponies: s.ponies, asked: askedFor(s, food), pays: worth(s, pick(s, askedFor(s, food))), taken: takenFrom(s, food), friend: c.friend, away: c.men?.to === 'derby' ? menIn(c.men.companies) : 0, standLeast: STAND_LEAST,
   };
 }
 /** Of so many loads that can be found, those they ask for, and those they would have for nothing. */
-export const askedFor = (s: GameState, food: number): number => { const n = Math.min(CARTS, Math.ceil((food * ASKED[s.setup.difficulty]) / 100)); return coda(s).friend >= FRIEND ? Math.ceil((n * 2) / 3) : n; };
+export const askedFor = (s: GameState, food: number): number => { const n = Math.min(ASKED_MOST, Math.ceil((food * ASKED[s.setup.difficulty]) / 100)); return coda(s).friend >= FRIEND ? Math.ceil((n * 2) / 3) : n; };
 export const takenFrom = (s: GameState, food: number): number => Math.min(CARTS, Math.ceil((food * (TAKEN[s.setup.difficulty] + (coda(s).friend < LITTLE ? 8 : 0))) / 100));
 export function landingRefusal(s: GameState, hide: number): string | null {
   const { ready } = landingOf(s);
@@ -108,7 +109,7 @@ export function landingRefusal(s: GameState, hide: number): string | null {
 }
 /** What keeping it out of sight comes to: what is hidden and what spoils of it, the ponies, and who is left to stand at the ford. */
 export function hiding(s: GameState, hide: number): { hidden: number; spoilt: number; ponies: number; stand: number; found: number; taken: number; asked: number } {
-  const food = foodInStore(s);
+  const food = cornIn(s);
   const hidden = Math.min(food, hide * CARRIES);
   return { hidden, spoilt: Math.floor(hidden / SPOILT), ponies: Math.min(s.ponies, hide), stand: landingOf(s).ready - hide, found: food - hidden, taken: takenFrom(s, food - hidden), asked: askedFor(s, food - hidden) };
 }
@@ -124,13 +125,16 @@ export function landed(s: GameState, hide: number): void {
   g.marks.landing = 2;
   g.marks.stand = h.stand;
   g.marks.comes = s.tick + COMES;
-  tell(s, hide ? `${men(hide)} ${hide === 1 ? 'is' : 'are'} on the fell with ${loads(h.hidden)} of food${h.ponies ? ` and ${h.ponies === 1 ? 'a pony' : `${h.ponies} ponies`}` : ''}. ${h.stand ? `${men(h.stand)} ${h.stand === 1 ? 'is' : 'are'} at the hall, waiting.` : 'Nobody is left to stand at the hall.'}` : `Nothing is hidden. ${men(h.stand)} ${h.stand === 1 ? 'is' : 'are'} at the hall, waiting.`);
+  tell(s, hide ? `${men(hide)} ${hide === 1 ? 'is' : 'are'} on the fell with ${loads(h.hidden)}${h.ponies ? ` and ${h.ponies === 1 ? 'a pony' : `${h.ponies} ponies`}` : ''}. ${h.stand ? `${men(h.stand)} ${h.stand === 1 ? 'is' : 'are'} at the hall, waiting.` : 'Nobody is left to stand at the hall.'}` : `Nothing is hidden. ${men(h.stand)} ${h.stand === 1 ? 'is' : 'are'} at the hall, waiting.`);
 }
-/** So many loads out of the stores, bread before anything and by what there is of it. Oats and barley they leave: nobody walking to York carries a millstone. */
+/** What an army eats: whatever is ready, and corn that could be. */
+const EATS: readonly Good[] = [...FOOD, 'oats', 'barley'];
+export const cornIn = (s: GameState): number => EATS.reduce((n, g) => n + inStore(s, g), 0);
+/** So many loads of it out of the stores: a load of each in turn, for as long as there is any of each. */
 export function pick(s: GameState, n: number): [Good, number][] {
-  const out: [Good, number][] = [];
-  for (const g of FOOD) { const k = Math.min(n, inStore(s, g)); if (k > 0) { out.push([g, k]); n -= k; } }
-  return out;
+  const have = EATS.map((g): [Good, number, number] => [g, inStore(s, g), 0]);
+  for (let any = true; n > 0 && any;) { any = false; for (const r of have) if (n > 0 && r[2] < r[1]) { r[2]++; n--; any = true; } }
+  return have.filter(r => r[2]).map(([g, , k]) => [g, k]);
 }
 /** Pence they give for so much. */
 export const worth = (s: GameState, l: readonly [Good, number][]): number => Math.floor((l.reduce((n, [g, k]) => n + k * priceOf(s, g).give, 0) * (coda(s).friend >= FRIEND ? 100 : PAYS[s.setup.difficulty])) / 100);
@@ -181,12 +185,12 @@ export function fordEnds(s: GameState, won: Field['won']): void {
   s.guard!.practice = clamp(s.guard!.practice + 3);
   if (won === 1) {
     c.did = 'lost';
-    goes(s, takenFrom(s, foodInStore(s)), false, PONIES);
+    goes(s, takenFrom(s, cornIn(s)), false, PONIES);
     pleased(s, 'crown', 8, 'You stood at the ford against his enemies', 1487);
     pleased(s, 'stanley', 4, 'You stood at the ford', 1487);
     friends(s, -20, 'You would not sell him corn', 1487);
     hearts(s, -4);
-    tell(s, `The ford is lost, and ${loads(c.took.loads)} of food with it. They did not stay to talk about it.`, 'bad');
+    tell(s, `The ford is lost, and ${loads(c.took.loads)} of corn and food with it. They did not stay to talk about it.`, 'bad');
   } else {
     c.did = 'held';
     pleased(s, 'crown', 15, 'You held the ford against his enemies', 1487);
@@ -200,7 +204,7 @@ export function fordEnds(s: GameState, won: Field['won']): void {
 export function sell(s: GameState): void {
   const c = coda(s);
   c.did = 'sold';
-  goes(s, askedFor(s, foodInStore(s)), true);
+  goes(s, askedFor(s, cornIn(s)), true);
   pleased(s, 'crown', -12, 'You sold corn to his enemies', 1487);
   pleased(s, 'stanley', -6, 'You sold corn to the rebels', 1487);
   friends(s, 8, 'You sold him corn', 1487);
@@ -209,7 +213,7 @@ export function sell(s: GameState): void {
 export function barred(s: GameState): void {
   const c = coda(s);
   c.did = 'shut';
-  goes(s, takenFrom(s, foodInStore(s)), false, PONIES);
+  goes(s, takenFrom(s, cornIn(s)), false, PONIES);
   friends(s, -10, 'You shut your door on his friends', 1487);
   hearts(s, -4);
   tell(s, `Nobody spoke to them, and they helped themselves: ${loads(c.took.loads)} of food${c.took.ponies ? ` and ${c.took.ponies === 1 ? 'a pony' : `${c.took.ponies} ponies`}` : ''}.`, 'bad');
@@ -219,7 +223,7 @@ export function goSouth(s: GameState): void {
   const c = coda(s);
   c.did = 'went';
   sendWith(s, 'broughton');
-  const n = Math.ceil(askedFor(s, foodInStore(s)) / 2);
+  const n = Math.ceil(askedFor(s, cornIn(s)) / 2);
   for (const [g, k] of pick(s, n)) takeOut(s, g, k);
   c.took = { loads: n, ponies: 0, pence: 0 };
   friends(s, 40, 'You went with him', 1487);
