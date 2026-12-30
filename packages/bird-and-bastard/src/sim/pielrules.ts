@@ -38,11 +38,11 @@ export const LOVELL_PONIES = 2;
 export const THANKS = 3600;
 export const FINE = 4800;
 /** Whoever has not so much in the strongbox may have it for what there is, if there is this. */
-export const FINE_LEAST = 960;
+export const FINE_LEAST = 480;
 export const SPOKEN_FINE = 1200;
 export const SPEAKS = 60;
 /** Loads of corn and food asked for at the close: so much in a hundred of what there was when it opened, and never less than so many for every ten households there were. */
-export const KEEPS: By = { gentle: 74, fair: 82, hard: 90 };
+export const KEEPS: By = { gentle: 72, fair: 82, hard: 94 };
 export const LASTS: By = { gentle: 5, fair: 6, hard: 7 };
 /** The aims: loads of arms, and how many more than there were at the opening; the king's opinion once word of Stoke has come; how much of the corn that stands is to be cut, in a hundred; and silver while it is. */
 export const ARMS = 16;

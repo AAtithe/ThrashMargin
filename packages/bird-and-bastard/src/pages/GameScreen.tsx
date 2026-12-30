@@ -652,7 +652,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
-            {!picked && saga?.done && saga.ending && !saga.coda && <PielOffer boxed state={state} act={act} />}
+            {!picked && state.status === 'active' && saga?.done && saga.ending && !saga.coda && <PielOffer boxed state={state} act={act} />}
             {(!picked || !narrow) && saga && <AimsBox state={state} open={() => setAgain(true)} />}
             {!picked && advised && <Advice aside={aiming} second={besieged} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}

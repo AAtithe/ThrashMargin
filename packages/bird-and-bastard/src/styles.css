@@ -779,7 +779,7 @@ button:hover > .bb-thumb canvas { transform: scale(1.06); }
 @media (max-width: 1320px) { .bb-tools .bb-sound input { display: none; } }
 
 /* ---------- The year's review, at the head of the Michaelmas account ---------- */
-.bb-paper { --yr-good: #2c5e2d; --yr-bad: #8f2418; --yr-pad: clamp(18px, 2.6vw, 30px); }
+.bb-paper { --good-ink: #2c5e2d; --bad-ink: #8f2418; --yr-good: #2c5e2d; --yr-bad: #8f2418; --yr-pad: clamp(18px, 2.6vw, 30px); }
 .bb-paper:has(.bb-yr) { overflow: clip; }
 .bb-yr-lede { font-family: var(--fell); font-size: 1.25rem; margin: 10px 0 4px; }
 .bb-paper .bb-yr small { display: block; font-size: 0.9rem; font-weight: 400; color: var(--paper-soft); }
