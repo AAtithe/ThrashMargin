@@ -28,7 +28,7 @@ export type Job =
   | { t: 'vignette'; ask: VignetteAsk }
   /** A page of men for a field battle. */
   | { t: 'figures'; ask: FigureAsk }
-  | (Dale & { t: 'land'; land: LandAsk; life: LifeAsk });
+  | (Dale & { t: 'land'; land: LandAsk; /** Without it, only the bare land. */ life?: LifeAsk });
 export type Done =
   | { t: 'about'; known: [string, Known][] }
   | { t: 'square'; c: Painted }
@@ -133,7 +133,8 @@ export async function doJob(job: Job, done: (d: Done) => void): Promise<void> {
   } else {
     const key = `${job.seed}/${job.size}/${job.land.season}/${job.land.w}`;
     if (bare?.key !== key) bare = { key, c: paintLand(g, job.land) };
-    const c = paintLife(g, bare.c, job.life);
+    const c = job.life ? paintLife(g, bare.c, job.life) : bare.c;
+    if (!job.life) bare = null; // whoever asked has it now
     done({ t: 'square', c: inWorker ? await createImageBitmap(c) : c });
   }
 }

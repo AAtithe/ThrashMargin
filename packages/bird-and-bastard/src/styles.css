@@ -1266,7 +1266,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-field-lesson p, .bb-field-offer p { line-height: 1.22; margin: 3px 0 5px; }
   .bb-field-hint { justify-self: end; }
   .bb-field-radar { bottom: auto; top: 8px; right: calc(66px + var(--sr)); width: 128px; }
-  .bb-field-side { top: 6px; bottom: auto; }
+  .bb-field-side { top: 6px; bottom: auto; flex-direction: column; }
   .bb-field-orders { width: 420px; justify-self: end; }
 }
 

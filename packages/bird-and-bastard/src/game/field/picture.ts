@@ -52,13 +52,15 @@ const enum Is { Man, Tree, Bush, Fallen, Horse, Gun, Crowd }
 interface Thing { d: number; is: Is; b: Body | null; i: number; /** The page he is on, and the piece of the canvas it may touch, shadow and all. */ p: Page | null; x: number; y: number; w: number; h: number }
 /** The most points to a pixel of the world a figure is painted at. Closer than that he is let grow a little soft: a page of him would weigh too much. */
 const FINEST = 2.6;
-/** Below this many pixels of the screen to one of the world, a company that is not at blows is drawn whole, from a picture of it made a few times a second. */
+/** Below this many pixels of the screen to one of the world, a company that is not at blows is drawn whole, from a picture of it made a few times a second. On a slow machine those at blows are too. */
 const FAR = 0.62;
 /** The same where the machine is slow. */
 const NEARER = 1.05;
 /** Milliseconds such a picture lasts while they move. Those who stand keep theirs until something changes. */
 const LASTS = 62;
-interface Crowd { key: string; at: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number; /** Where it was last laid, and whether it is a new picture since. */ lx: number; ly: number; fresh: boolean; /** Which pieces of the picture, and of the shadow, have anything on them: across and down, two and two. */ spots: Set<number>; dim: Set<number>; /** Its shadow is laid in the picture itself, under the men, for a slow machine: fitted to the screen when it is made, and not at every frame. */ baked: boolean }
+/** The same on a slow machine, in frames: in time it would be nearly every one of them. */
+const REST = 5;
+interface Crowd { key: string; at: number; made: number; x: number; y: number; body: HTMLCanvasElement; shade: HTMLCanvasElement; /** Where its corner is, in points of the screen from the corner of the world, and the same of the shadow in its own measure. */ bx: number; by: number; sx: number; sy: number; used: number; /** Where it was last laid, and whether it is a new picture since. */ lx: number; ly: number; fresh: boolean; /** Which pieces of the picture, and of the shadow, have anything on them: across and down, two and two. */ spots: Set<number>; dim: Set<number>; /** Its shadow is laid in the picture itself, under the men, for a slow machine: fitted to the screen when it is made, and not at every frame. */ baked: boolean }
 /** Points along a side of a square of the canvas that is either drawn afresh or let lie. */
 const PATCH = 64;
 /** Points along a side of a square of the shadow layer. A whole number of the screen's at every size, so that no join shows. */
@@ -238,7 +240,7 @@ export class FieldPicture {
     this.about.hedges.forEach((on, i) => { const r = land.hedges[i]; if (on && seen(r.x, r.y, 45)) spread(add(r.d, Is.Bush, null, i), r.x, r.y, 44, 26, 20); });
     for (const b of this.ranks.bodies.values()) {
       if (!b.men.length || b.box[2] < L - 60 || b.box[0] > R + 40 || b.box[3] < T - 30 || b.box[1] > B + 60) continue;
-      const whole = scale / dpr < (this.plain ? NEARER : FAR) && !moving && b.c.state !== 'fight' && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
+      const whole = scale / dpr < (this.plain ? NEARER : FAR) && !moving && (b.c.state !== 'fight' || (this.plain && scale / dpr < FAR)) && b.c.state !== 'rout' && b.c.state !== 'gone' && b.kit.arm !== 'gun' ? this.crowd(b, scale, q, now) : null;
       if (whole) {
         const o = add(b.men.reduce((m, q) => Math.max(m, q.y), 0) - 4, Is.Crowd, b, 0);
         const [x, y] = [Math.round(whole.bx + (b.x - whole.x) * scale - X), Math.round(whole.by + (b.y - whole.y) * scale - Y)];
@@ -489,10 +491,10 @@ export class FieldPicture {
     for (const m of b.men) { if (m.v > 0.5 || (m.act !== 'stand' && m.act !== 'brace')) stir = true; sum = (sum * 31 + m.id + Math.round(m.x) * 7 + Math.round(m.y) * 13 + m.face) % 1000003; }
     const key = `${res}/${stir ? b.men.length : `${sum}/${b.men[0].act}`}/${this.plain}`;
     if (c) c.used = this.frame;
-    if (c && c.key === key && (!stir || now - c.at < (this.plain ? LASTS * 1.8 : LASTS))) return c;
+    if (c && c.key === key && (!stir || (this.plain ? this.frame - c.made < REST : now - c.at < LASTS))) return c;
     const pages: Page[] = [];
     for (const m of b.men) { const p = this.figures.get(b.kit, m.act, m.face, res); if (!p || p.res !== res) return c && c.key.startsWith(`${res}/`) ? c : null; pages.push(p); }
-    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame, lx: 0, ly: 0, fresh: true, spots: new Set(), dim: new Set(), baked: false }));
+    if (!c) this.crowds.set(b.id, (c = { key: '', at: 0, made: -1, x: 0, y: 0, body: document.createElement('canvas'), shade: document.createElement('canvas'), bx: 0, by: 0, sx: 0, sy: 0, used: this.frame, lx: 0, ly: 0, fresh: true, spots: new Set(), dim: new Set(), baked: false }));
     const r = pages[0].room;
     const [l, t, e, k] = [b.box[0], b.box[1], b.box[2], b.box[3]];
     const { part } = this;
@@ -535,6 +537,8 @@ export class FieldPicture {
       mark(c.spots, x + x0, y + y0, x1 - x0, tall);
     }
     c.fresh = true;
+    // They take turns, so that no frame has them all to do.
+    c.made = this.frame - (c.made < 0 ? b.id % REST : 0);
     c.key = key; c.at = now + (b.id % 5) * 3; c.x = b.x; c.y = b.y;
     return c;
   }

@@ -7,6 +7,7 @@
  *   node scripts/look/perf.cjs --root /tmp/old/packages/bird-and-bastard     another working tree, to compare with
  *
  * --dale s_sum,s_big,war_fight   --as desk,sharp,pixel,iphone   --do open,rest,pan,wheel,pinch,season,roam   --roam 120 (seconds)
+ * --settle 12 (seconds the clock runs before the measuring begins: a slow phone needs about eight to find out that it is one, and to have everything painted for it)
  * --runs 1   --slow 4 (how many times a phone's processor is slowed)   --shot DIR (a picture at the end of each)   --built DIR (use a build made before)   --why (what the worst frames were spent on)
  *
  * It plays a production build made in a temporary folder, so nobody's half-saved file is measured. "Work" is the
@@ -183,7 +184,7 @@ async function play(page, cdp, touch, what, ctx) {
           if (what !== 'open') {
             // The clock runs, as it does when anybody plays.
             await page.click('[data-testid=pause]');
-            if (what !== 'season') await sleep(touch ? 3500 : 2500);
+            if (what !== 'season') await sleep(opt('settle', '') ? 1000 * Number(opt('settle', '')) : touch ? 3500 : 2500);
             from = await page.evaluate(() => performance.now());
             await trace();
             if (args.includes('--why')) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await cdp.send('Profiler.start'); }

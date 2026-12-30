@@ -7,7 +7,7 @@ import { TREE_ROOM } from '../growing';
 import { SHADE_ALPHA } from '../kit';
 import { pad, type Painted } from '../pad';
 import { SIDE } from '../patch';
-import type { Hands } from '../hands';
+import { RANK, type Hands } from '../hands';
 import { noise } from '../ground';
 import { hash } from '../people';
 import { Plates } from '../plates';
@@ -38,12 +38,16 @@ export class Still {
   readonly store: GroundStore;
   private readonly plates = new Plates(true);
   private rest = false;
+  /** The size at which what lies on the ground was last all there. */
+  private shown = 0;
   private readonly lays = new Map<string, Lay>();
   private readonly tread: CanvasRenderingContext2D;
   private readonly damp: HTMLCanvasElement;
   private readonly step: HTMLCanvasElement;
   /** How often what grows in each square has changed. */
   private readonly cells = new Map<number, number>();
+  /** All of the ground, small: it stands in for whatever of it is not yet painted. */
+  private small: Painted | null = null;
   private litter: Shaft[] = [];
   /** Prints and arrows not yet laid. They go down together, a second or two's worth at once, on top of the tiles as they are. */
   private prints: { x: number; y: number; n: number; hard: boolean }[] = [];
@@ -69,6 +73,9 @@ export class Still {
     hands.lend(this.seed, 'dale', land.ground);
     stones.length = own;
     this.store = new GroundStore(land.ground, this.seed, 'dale', hands);
+    this.store.together = true;
+    const [w, h] = [320, Math.round((320 * land.ground.h) / land.ground.w)];
+    hands.order(`small/${this.seed}`, RANK.draft, () => ({ t: 'land', seed: this.seed, size: 'dale', land: { season: land.season, w, h } }), d => { if (d.t !== 'square') return; if (this.closed) shut(d.c); else this.small = d.c; });
     const c = document.createElement('canvas');
     c.width = Math.ceil(land.ground.w / TREAD);
     c.height = Math.ceil(land.ground.h / TREAD);
@@ -90,9 +97,10 @@ export class Still {
     this.step = soft(11, 9, land.ground.ebb ? 0.5 : 0.3);
     this.wade();
   }
-  close(): void { this.store.close(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); }
+  private closed = false;
+  close(): void { this.closed = true; if (this.small) shut(this.small); this.small = null; this.store.close(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); }
   /** The browser has lost what was painted. Where feet have been is lost with it. */
-  afresh(): void { this.store.clear(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); this.rest = false; this.puffs = null; }
+  afresh(): void { this.store.clear(); this.plates.clear(); for (const l of this.lays.values()) { shut(l.body); shut(l.shade); } this.lays.clear(); this.shown = 0; this.rest = false; this.puffs = null; }
   /** Another battle, or the same one again. */
   clean(): void { this.tread.clearRect(0, 0, this.tread.canvas.width, this.tread.canvas.height); this.litter = []; this.fresh = []; this.prints = []; this.worn.fill(0); this.cells.clear(); this.plates.clear(); this.rest = false; this.wade(); }
   /** The ways down to the fords were worn long before today: wet and darker for the most part, and pocked with the prints of whoever went last. */
@@ -191,10 +199,19 @@ export class Still {
     const [L, T] = [X / scale, Y / scale];
     const [R, B] = [L + g.canvas.width / scale, T + g.canvas.height / scale];
     const lr = scale < 0.55 ? 0.5 : scale < 1.35 || moving ? 1 : 2;
-    const span = SIDE / lr;
+    // What lies on the ground comes all at once, and not square by square: until all of it is there at one size, it is shown at the last that was.
+    const wide0 = SIDE / lr;
+    const round = (out: number, each: (i: number, j: number) => void) => { for (let j = Math.max(0, Math.floor((T - out) / wide0)); j * wide0 < Math.min(B + out, this.land.ground.h); j++) for (let i = Math.max(0, Math.floor((L - out) / wide0)); i * wide0 < Math.min(R + out, this.land.ground.w); i++) each(i, j); };
+    let [all, n] = [true, 0];
+    round(0, (i, j) => { n++; if (!this.lay(i, j, lr)) all = false; });
+    if (all) { this.shown = lr; if (n < 16) { const was = this.lacking; round(wide0 / 2, (i, j) => this.lay(i, j, lr)); this.lacking = was; } }
+    const use = this.shown;
+    const span = SIDE / (use || lr);
+    const find = (i: number, j: number): Lay | null => { if (use === lr) return this.lay(i, j, lr); const l = this.lays.get(`${use}/${i}/${j}`); if (l) l.used = this.frame; return l ?? null; };
     const land = (x0: number, y0: number, x1: number, y1: number, each: (l: Lay, x: number, y: number) => void) => {
-      let s = '';
-      for (let j = Math.max(0, Math.floor(y0 / span)); j * span < y1; j++) for (let i = Math.max(0, Math.floor(x0 / span)); i * span < x1; i++) { const l = this.lay(i, j, lr); s += l ? '1' : '0'; if (l) each(l, i * span, j * span); }
+      let s = `${use}`;
+      if (!use) return s;
+      for (let j = Math.max(0, Math.floor(y0 / span)); j * span < y1; j++) for (let i = Math.max(0, Math.floor(x0 / span)); i * span < x1; i++) { const l = find(i, j); s += l ? '1' : '0'; if (l) each(l, i * span, j * span); }
       return s;
     };
     this.settle(downs, t, res, big, scale);
@@ -220,6 +237,7 @@ export class Still {
       if (scale > CLOSE) { h.fillStyle = PRINT; for (let j = Math.floor((y0 - 4) / 256); j * 256 < y1 + 4; j++) for (let i = Math.floor((x0 - 4) / 256); i * 256 < x1 + 4; i++) { const p = this.pocks.get(j * 256 + i); if (p) h.fill(p); } }
       this.arrows(h, x0, y0, x1, y1, scale, this.litter);
       this.dead(h, x0, y0, x1, y1, res, big, downs);
+      this.ends(h, x0, y0, x1, y1);
       // Early in the morning or late, over the sands: a low sun, and warm.
       if (this.land.ground.ebb) { h.globalCompositeOperation = 'multiply'; h.fillStyle = '#fbf0dc'; h.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2); h.globalCompositeOperation = 'source-over'; }
       this.growth?.draw(h, x0, y0, x1, y1);
@@ -239,6 +257,7 @@ export class Still {
       return true;
     } else {
       this.past(g, L, T, R, B);
+      this.under(g);
       this.rest = this.store.draw(g, scale, this.land.season, L, T, R, B, moving, small);
       over(g, L, T, R, B);
       this.mist(g, L, T, R, B);
@@ -268,6 +287,27 @@ export class Still {
       if (b[1] < 0) h.fillRect(x0, y0, x1 - x0, -y0); else if (b[1] > tall) h.fillRect(x0, tall, x1 - x0, y1 - tall); else if (b[0] < 0) h.fillRect(x0, y0, -x0, y1 - y0); else h.fillRect(w, y0, x1 - w, y1 - y0);
     }
   }
+  /** The ground does not stop short under the mist, where the line of it would show through, but pales into what lies past it. */
+  private ends(h: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void {
+    if (!this.misty) return;
+    const { w, h: tall } = this.land.ground;
+    const deep = tall * 0.12;
+    const near = beyond(this.land.season);
+    for (const [on, a, b] of [[x0 < deep, [0, 0], [deep, 0]], [x1 > w - deep, [w, 0], [w - deep, 0]], [y1 > tall - deep, [0, tall], [0, tall - deep]]] as const) {
+      if (!on) continue;
+      const g = h.createLinearGradient(a[0], a[1], b[0], b[1]);
+      g.addColorStop(0, near); g.addColorStop(0.35, `${near}aa`); g.addColorStop(1, `${near}00`);
+      h.fillStyle = g;
+      h.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), a[1] ? w : deep, a[1] ? deep : tall);
+    }
+  }
+  /** What the ground is like, softly, until it is there. */
+  private under(h: CanvasRenderingContext2D): void {
+    const { w, h: tall } = this.land.ground;
+    if (this.small) { h.drawImage(this.small, 0, 0, w, tall); return; }
+    h.fillStyle = this.land.season === 3 ? '#969373' : this.land.ground.ebb ? '#8d8a66' : '#5c6f3d';
+    h.fillRect(0, 0, w, tall);
+  }
   private banks: { x: number; y: number; r: number; k: number; dark: boolean }[] | null = null;
   private puffs: HTMLCanvasElement[] | null = null;
   /** Banks of it along every side, lying over the edge of the grass and thinning inward, and more of them further out, each lighter above than below. */
@@ -275,7 +315,8 @@ export class Still {
     if (!this.misty) return;
     const { w, h: tall } = this.land.ground;
     const unit = tall * 0.05;
-    if (x0 > unit * 1.6 && y0 > 0 && x1 < w - unit * 1.6 && y1 < tall - unit * 1.6) return;
+    // As far in as the furthest of it reaches: any nearer, and it would stop dead at the edge of a tile.
+    if (x0 > unit * 4.4 && y0 > unit * 3.2 && x1 < w - unit * 4.4 && y1 < tall - unit * 3.2) return;
     if (!this.banks) {
       const all = (this.banks = []) as NonNullable<Still['banks']>;
       const row = (long: number, at: (u: number, out: number) => [number, number], foot: number, seed: number) => {

@@ -46,6 +46,9 @@ export class GroundStore {
   /** How far the dale has gone from last season to this, 0 to 1. */
   turn = 1;
   private closed = false;
+  /** The first view comes up all at once, out of its drafts, and not a square here and a square there. */
+  together = false;
+  private opened = 0;
   /** Squares of the view for which there is nothing yet, and those still to be finished. */
   lacking = 0;
   rough = 0;
@@ -129,11 +132,17 @@ export class GroundStore {
       if (!some) { this.lacking++; this.ask(kind, cx, cy, season, RANK.draft + far, true); }
       if (!moving || !some) this.ask(kind, cx, cy, season, (q?.canvas ? RANK.better : RANK.ground) + far);
     }
-    // What is about to come into view is painted while there is time.
+    const cost = (q: Square) => COST[q.kind] * (q.next ? 2 : 1);
+    // Squares of a megabyte each: so many screens of them, and never so few that a turn of the season cannot be held.
+    const inView = (x1 - x0 + 1) * (y1 - y0 + 1) * COST[kind];
+    const budget = lean ? Math.max(10, Math.ceil(inView * (waiting || this.turn < 1 ? 2.1 : 1.5))) : Math.max(20, Math.ceil(inView * 2.5));
+    // What is about to come into view is painted while there is time, and as far as there is room to hold it: more, and it would be dropped and painted again for ever.
     if (!moving) {
+      let room = budget - inView * (waiting ? 2 : 1);
       const [a0, b0, a1, b1] = this.cells(kind, l - AHEAD, t - AHEAD, r + AHEAD, b + AHEAD);
       for (let cy = b0; cy <= b1; cy++) for (let cx = a0; cx <= a1; cx++) {
         if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) continue;
+        if ((room -= COST[kind]) < 0) continue;
         const q = this.squares.get(`${kind}/${cx}/${cy}`);
         if (q) q.used = this.frame - 1;
         if (!q?.canvas || (q.season !== season && q.nextSeason !== season)) this.ask(kind, cx, cy, season, RANK.ahead);
@@ -154,8 +163,13 @@ export class GroundStore {
     if (this.fading) this.turn = Math.max(this.turn, Math.min(1, (now - this.fading) / TURN));
     const k = this.fading ? Math.min(1, (now - this.fading) / (TURN * GROUND)) : 0;
     const mix = k * k * (3 - 2 * k);
+    if (this.together) {
+      this.opened ||= now;
+      if (show.length === (x1 - x0 + 1) * (y1 - y0 + 1) && show.every(q => q[0].canvas) || now - this.opened > PATIENCE) { this.together = false; if (missing) for (const [q] of show) q.at = now; }
+    }
     for (const [q, cx, cy] of show) {
       const fresh = now - q.at < APPEAR;
+      if (this.together) { if (g && (q.draft ?? q.canvas)) g.drawImage((q.draft ?? q.canvas)!, cx * s, cy * s, s + 0.5, s + 0.5); continue; }
       if (q.draft) { if (q.canvas && !fresh) { shut(q.draft); q.draft = undefined; } else g?.drawImage(q.draft, cx * s, cy * s, s + 0.5, s + 0.5); }
       if (!q.canvas) continue;
       if (q.next && k >= 1) { shut(q.canvas); q.canvas = q.next; q.season = q.nextSeason!; q.next = q.nextSeason = undefined; q.n = ++this.count; }
@@ -171,11 +185,7 @@ export class GroundStore {
     }
 
     let held = 0;
-    const cost = (q: Square) => COST[q.kind] * (q.next ? 2 : 1);
     for (const q of this.squares.values()) held += cost(q);
-    // Squares of a megabyte each: so many screens of them, and never so few that a turn of the season cannot be held.
-    const inView = (x1 - x0 + 1) * (y1 - y0 + 1) * COST[kind];
-    const budget = lean ? Math.max(10, Math.ceil(inView * (waiting || this.turn < 1 ? 2.1 : 1.5))) : Math.max(20, Math.ceil(inView * 2.5));
     if (held > budget) {
       for (const [key, q] of [...this.squares].sort((p, o) => p[1].used - o[1].used)) {
         if (held <= budget || q.used >= this.frame) break;
@@ -184,7 +194,7 @@ export class GroundStore {
         this.squares.delete(key);
       }
     }
-    return !missing && !waiting && !show.some(([q]) => q.next);
+    return !this.together && !missing && !waiting && !show.some(([q]) => q.next);
   }
   private *over(x0: number, y0: number, x1: number, y1: number): Generator<[Square, number, number]> {
     const [a, b, c, d] = this.cells(this.kind, x0, y0, x1, y1);

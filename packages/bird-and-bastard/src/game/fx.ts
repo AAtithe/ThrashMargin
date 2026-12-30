@@ -22,12 +22,14 @@ const hash = (a: number, b: number): number => {
 };
 
 const sprites = new Map<string, Pad>();
-kept.push(() => { sprites.clear(); delete layers.tone; delete layers.edge; });
+kept.push(() => { for (const c of [...sprites.values(), layers.tone?.c, layers.edge?.c]) if (c) c.width = c.height = 0; sprites.clear(); delete layers.tone; delete layers.edge; });
 function sprite(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Pad {
   let c = sprites.get(key);
   if (!c) {
     c = pad(w, h);
-    draw(c.getContext('2d') as CanvasRenderingContext2D);
+    const g = c.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!g) { c.width = c.height = 0; throw new Error('no room for a small picture'); }
+    draw(g);
     sprites.set(key, c);
   }
   return c;
@@ -385,12 +387,14 @@ const LIGHT: readonly { sun: number[]; mid: number[]; dusk: number[]; edge: numb
 ];
 const rgba = (c: number[], k = 1): string => `rgba(${c.slice(0, 3).map(Math.round).join()},${(c[3] * k).toFixed(3)})`;
 
+/** The light goes from one season to the next in so many steps. */
+export const lightStep = (through: number): number => Math.round(ease((clamp(through, 0, 1.4) - 0.6) / 0.8) * 24);
 /**
  * The light over everything, laid on last in screen pixels. `through` (0 to 1, how much of the season has gone) carries
  * it on toward the next, halfway by its end, and from 1 to 1.4 the rest of the way as the season turns.
  */
-export function drawLight(g: Ctx, w: number, h: number, season: number, t: number, through = 0.4, /** Only the darker edge, for a third of the cost. */ edgeOnly = false): void {
-  const p = Math.round(ease((clamp(through, 0, 1.4) - 0.6) / 0.8) * 24);
+export function drawLight(g: Ctx, w: number, h: number, season: number, t: number, through = 0.4, /** Only the darker edge, for a third of the cost. */ edgeOnly = false, /** Only on these pieces of the canvas, in its points: left, top, width and height. */ rects: readonly (readonly [number, number, number, number])[] | null = null): void {
+  const p = lightStep(through);
   const a = LIGHT[((season % 4) + 4) % 4];
   const b = LIGHT[(season + 1) % 4];
   const now = (k: 'sun' | 'mid' | 'dusk' | 'edge') => a[k].map((v, i) => v + ((b[k][i] - v) * p) / 24);
@@ -399,13 +403,15 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
   let [ew, eh] = [Math.round(w * m), Math.round(h * m)];
   if (ew * eh > 2.6e6) [ew, eh] = [240, 150];
   const key = `${season}/${p}/${ew}/${eh}`;
-  const layer = (kind: 'tone' | 'edge', draw: (q: CanvasRenderingContext2D) => void): HTMLCanvasElement => {
+  const layer = (kind: 'tone' | 'edge', draw: (q: CanvasRenderingContext2D) => void): HTMLCanvasElement | null => {
     const old = layers[kind];
     if (old?.key === key) return old.c;
     const c = old?.c ?? document.createElement('canvas');
     c.width = ew;
     c.height = eh;
-    const q = c.getContext('2d')!;
+    const q = c.getContext('2d');
+    // No room for one more: the day goes without its light, and what was asked for is given back.
+    if (!q) { c.width = c.height = 0; return null; }
     q.scale(ew / 240, eh / 150);
     draw(q);
     layers[kind] = { key, c };
@@ -432,14 +438,14 @@ export function drawLight(g: Ctx, w: number, h: number, season: number, t: numbe
   const at = g.getTransform();
   g.setTransform(1, 0, 0, 1, 0, 0);
   const [W, H] = [w * m, h * m];
-  const put = (c: HTMLCanvasElement) => { if (Math.abs(c.width - W) < 1.5 && Math.abs(c.height - H) < 1.5) g.drawImage(c, 0, 0); else g.drawImage(c, 0, 0, W, H); };
+  const put = (c: HTMLCanvasElement) => { if (rects && c.width === g.canvas.width) for (const [x, y, w, h] of rects) g.drawImage(c, x, y, w, h, x, y, w, h); else if (Math.abs(c.width - W) < 1.5 && Math.abs(c.height - H) < 1.5) g.drawImage(c, 0, 0); else g.drawImage(c, 0, 0, W, H); };
   // The day is never quite even: thin cloud passes over the sun.
   g.globalAlpha = was * (0.93 + 0.07 * Math.sin(t * 0.09));
   g.globalCompositeOperation = 'soft-light';
   if (tone) put(tone);
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = was;
-  put(edge);
+  if (edge) put(edge);
   g.setTransform(at);
 }
 const layers: Partial<Record<'tone' | 'edge', { key: string; c: HTMLCanvasElement }>> = {};
