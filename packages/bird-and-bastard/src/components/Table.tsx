@@ -60,14 +60,14 @@ export function LeaveSheet({ pauses, over, back, rise, leave }: { /** Pauses you
         <p><b>If the others play on</b>, your seat is kept for five minutes while they wait. After that the computer has your house, and you cannot win.</p></>}
         {sure ? (
           <div className="bb-callout" data-bad="">
-            <p>Leave for good? The computer has your house from this moment, and it cannot win.</p>
+            <p>{over === 'match' ? 'Leave for good? Your word on how it ended goes with you, unless everybody’s last page says the same, and you cannot win.' : over === 'house' ? 'Leave for good? You cannot come back to look on, and how it ended is told here all the same.' : 'Leave for good? The computer has your house from this moment, and it cannot win.'}</p>
             <div className="bb-row"><Button tone="danger" onClick={leave} data-testid="table-leave-sure">Leave for good</Button><Button onClick={() => setSure(false)}>Stay</Button></div>
           </div>
         ) : null}
         <div className="bb-card-foot">
           <Button tone="primary" onClick={back} data-testid="table-back">{over ? 'Stay and look' : 'Back to the match'}</Button>
           <Button onClick={rise} data-testid="table-rise">{over === 'match' ? 'Back to your dales' : 'Go to your dales, and come back'}</Button>
-          {!over && !sure && <Button tone="quiet" onClick={() => setSure(true)} data-testid="table-leave">Leave for good</Button>}
+          {!sure && <Button tone="quiet" onClick={() => setSure(true)} data-testid="table-leave">Leave for good</Button>}
         </div>
       </section>
     </div>

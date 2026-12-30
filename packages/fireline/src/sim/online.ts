@@ -112,8 +112,12 @@ function settle(o: FireOnline): FireOnline {
   if (o.status !== 'playing') return o;
   const stayed = o.gone.flatMap((g, i) => (g ? [] : [i]));
   if (stayed.length === 0) return { ...o, status: 'over', winner: null };
-  // One left of two has won, unless that seat has already said how it ended.
-  if (o.names.length === 2 && stayed.length === 1) return { ...o, status: 'over', winner: o.reports[stayed[0]] ?? stayed[0] };
+  // One left of two has won: beaten, his game would have been over before the other left. Where the leaver had a word on
+  // how it ended, true or false, it is this seat's own that settles it.
+  if (o.names.length === 2 && stayed.length === 1) {
+    const word = o.reports[stayed[0]];
+    return word === null && o.reports.some(r => r !== null) ? o : { ...o, status: 'over', winner: word ?? stayed[0] };
+  }
   const reports = stayed.map(i => o.reports[i]);
   if (reports.some(r => r === null)) return o;
   return reports.every(r => r === reports[0]) ? { ...o, status: 'over', winner: reports[0] } : { ...o, status: 'disputed', winner: null };
@@ -126,8 +130,7 @@ export function applyOnline(state: unknown, seat: number, action: unknown): unkn
   if (!Number.isInteger(seat) || seat < 0 || seat >= o.names.length || o.gone[seat]) return state;
   const a = action as FireOnlineAction;
   if (!a || typeof a !== 'object') return state;
-  // A seat that has said how it ended has seen it through: leaving afterwards, or being put out, does not undo it.
-  if (a.type === 'concede') return o.reports[seat] !== null ? state : settle({ ...o, gone: o.gone.map((g, i) => g || i === seat) });
+  if (a.type === 'concede') return settle({ ...o, gone: o.gone.map((g, i) => g || i === seat) });
   if (a.type === 'report') {
     if (!Number.isInteger(a.winner) || a.winner < 0 || a.winner >= o.names.length) return state;
     // A seat that has left reports nothing (it lost); only those still in decide.
@@ -139,8 +142,12 @@ export function applyOnline(state: unknown, seat: number, action: unknown): unkn
 
 export const finishedOnline = (state: unknown): boolean => (state as FireOnline).status !== 'playing';
 
-/** Leaving a running battle is conceding it. */
-export const retireOnline = (state: unknown, seat: number): unknown => applyOnline(state, seat, { type: 'concede' });
+/**
+ * A seat goes: by its own leaving, which is conceding, or closed out for being away. Whoever has said how it ended may well be away, and is
+ * not put out of it for that; but to leave is to lose, whatever was said first, or a forfeit could be made a dispute.
+ */
+export const retireOnline = (state: unknown, seat: number, x?: { why: string }): unknown =>
+  x?.why === 'closed' && (state as FireOnline).reports[seat] !== null ? state : applyOnline(state, seat, { type: 'concede' });
 
 /** Seats that have said how it ended: nobody waits for them. */
 export const idleOnline = (state: unknown): number[] => (state as FireOnline).reports.flatMap((r, i) => (r !== null && !(state as FireOnline).gone[i] ? [i] : []));

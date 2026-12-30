@@ -273,7 +273,10 @@ function onlineRecord(ok: Ok): void {
   ok(applyOnline(both, 0, { type: 'concede' }) === both, 'online record: nothing after the end');
   const split = applyOnline(applyOnline(o, 0, { type: 'report', winner: 0 }), 1, { type: 'report', winner: 1 }) as FireOnline;
   ok(split.status === 'disputed' && split.winner === null && finishedOnline(split), 'online record: two that differ end it disputed, with no winner');
-  ok(retireOnline(one, 0) === one && idleOnline(one).join() === '0', 'online record: a seat that has said how it ended cannot be put out of it, and nobody waits for it');
+  ok(retireOnline(one, 0, { why: 'closed' }) === one && idleOnline(one).join() === '0', 'online record: a seat that has said how it ended is not put out of it for being away, and nobody waits for it');
+  const claimed = applyOnline(o, 0, { type: 'report', winner: 0 });
+  const fled = retireOnline(claimed, 0, { why: 'left' }) as FireOnline;
+  ok(fled.gone[0] && fled.status === 'playing' && (applyOnline(fled, 1, { type: 'report', winner: 1 }) as FireOnline).winner === 1, 'online record: but whoever says that it won and then leaves has left, and it is the other\'s own word that settles it');
   const left = retireOnline(one, 1) as FireOnline;
   ok(left.status === 'over' && left.winner === 1 && left.gone[1], 'online record: and its word stands though the other then leaves');
   const conceded = applyOnline(o, 1, { type: 'concede' }) as FireOnline;

@@ -60,6 +60,9 @@ export class LockstepLink {
   readonly seat: number;
   private orders: LockOrder[] = [];
   private seen = new Set<string>();
+  /** Which room of the relay this is, and the tick up to which an earlier one had the last word. */
+  private begun = '';
+  private final = 0;
   private ws: WebSocket | null = null;
   private closedByUs = false;
   private ended = false;
@@ -108,7 +111,8 @@ export class LockstepLink {
 
   private keep(o: LockOrder): void {
     const key = `${o.side}.${o.seq}`;
-    if (this.seen.has(key)) return;
+    // An order of the new room for a time the old one had already told: late for whoever played it, and so for all.
+    if (o.tick < this.final || this.seen.has(key)) return;
     this.seen.add(key);
     this.orders.push(o);
   }
@@ -117,9 +121,12 @@ export class LockstepLink {
     switch (m.t) {
       case 'welcome':
         this.retry = 0;
-        // The welcome carries every order there is. A relay begun afresh numbers them from the beginning again, so
-        // nothing kept from before is to be believed.
-        this.orders = [];
+        // The welcome carries every order its room has. A relay begun afresh knows none of those before it and numbers
+        // its own from the beginning again. What was stamped before the old relay's last frame is final, for whoever
+        // has not played it yet as for the others, and stays; what was stamped after it is lost to everybody.
+        if (this.begun !== '' && this.begun !== m.begun) this.final = this.upTo;
+        this.begun = m.begun ?? '';
+        this.orders = this.orders.filter(o => o.tick < this.final);
         this.seen.clear();
         for (const o of m.orders as LockOrder[]) this.keep(o);
         this.upTo = Math.max(this.upTo, m.upTo);

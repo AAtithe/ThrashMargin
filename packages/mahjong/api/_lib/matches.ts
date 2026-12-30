@@ -62,17 +62,24 @@ export interface MatchRules {
    * seat that has a player. Returns the same object when it cannot be done. Omitted: seats cannot be
    * handed over, so a running match cannot be left.
    */
-  retire?(state: unknown, seat: number): unknown;
+  retire?(state: unknown, seat: number, x: Kept & { why: 'left' | 'timeout' | 'closed' }): unknown;
   /** The match's name for lists, from its opening state. */
   title?(state: unknown): string;
-  /** Seats the others need not wait for though they are still in: a real-time game's relay is told of them. */
-  idle?(state: unknown): number[];
+  /**
+   * Seats the others need not wait for though they are still in. A real-time game's relay is told of them, and
+   * then `kept` is the save point it would begin from (null: from the opening).
+   */
+  idle?(state: unknown, kept?: unknown): number[];
+  /** Seats whose word on the result is waited for, once another has given his: their list of matches says so. */
+  awaited?(state: unknown): number[];
   /**
    * A match nobody has touched for a long time (`idleMs`: since the last action or save point): the state it
-   * is settled in, or the same object to let it be. Asked when somebody opens it.
+   * is settled in, or the same object to let it be. Asked when somebody (`seat`) opens it.
    */
-  lapse?(state: unknown, idleMs: number): unknown;
+  lapse?(state: unknown, idleMs: number, x: Kept & { seat: number }): unknown;
 }
+/** The last save point of the match, which every seat still played had agreed to; null where there is none. */
+export interface Kept { kept: unknown }
 
 /** Turn limits a host may choose, in hours. Null (no limit) is also allowed. */
 export const TURN_LIMITS = [24, 72, 168] as const;
@@ -466,7 +473,8 @@ export async function retireSeat(
     }
     const seatRow = await c.query('SELECT retired_at FROM match_seats WHERE match_id = $1 AND seat = $2', [p.matchId, target]);
     if (!seatRow.rows[0] || seatRow.rows[0].retired_at) return { ok: false, reason: 'illegal' };
-    const next = p.rules.retire!(row.state, target);
+    const { rows: cp } = await c.query('SELECT state FROM match_checkpoints WHERE match_id = $1', [p.matchId]);
+    const next = p.rules.retire!(row.state, target, { why: p.why, kept: cp[0]?.state ?? null });
     if (next === row.state) return { ok: false, reason: 'illegal' };
     const json = JSON.stringify(next ?? null);
     if (Buffer.byteLength(json, 'utf8') > MAX_SAVE_BYTES) return { ok: false, reason: 'too_large' };
@@ -504,12 +512,12 @@ async function seatsOf(c: PoolClient | Pool, matchId: string): Promise<SeatInfo[
 }
 
 /** Settles a match left lying, by the game's own rule (`rules.lapse`), for somebody who sits in it. */
-async function settleLapsed(db: Pool, p: { game: string; matchId: string; userId: string; lapse: (state: unknown, idleMs: number) => unknown }): Promise<void> {
-  const look = `SELECT m.state, (EXTRACT(EPOCH FROM NOW() - GREATEST(m.created_at,
+async function settleLapsed(db: Pool, p: { game: string; matchId: string; userId: string; lapse: NonNullable<MatchRules['lapse']> }): Promise<void> {
+  const look = `SELECT m.state, s.seat, (SELECT c.state FROM match_checkpoints c WHERE c.match_id = m.id) AS kept, (EXTRACT(EPOCH FROM NOW() - GREATEST(m.created_at,
       (SELECT MAX(a.at) FROM match_actions a WHERE a.match_id = m.id), (SELECT c.updated_at FROM match_checkpoints c WHERE c.match_id = m.id))) * 1000)::float8 AS idle
     FROM matches m JOIN match_seats s ON s.match_id = m.id WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3 AND m.status = 'active'`;
   const args = [p.matchId, p.game, p.userId];
-  const due = (rows: { state: unknown; idle: number }[]) => { const next = rows[0] && p.lapse(rows[0].state, rows[0].idle); return rows[0] && next !== rows[0].state ? next : null; };
+  const due = (rows: { state: unknown; idle: number; seat: number; kept: unknown }[]) => { const next = rows[0] && p.lapse(rows[0].state, rows[0].idle, { seat: rows[0].seat, kept: rows[0].kept }); return rows[0] && next !== rows[0].state ? next : null; };
   if (!due((await db.query(look, args)).rows)) return;
   await tx(db, async c => {
     const next = due((await c.query(`${look} FOR UPDATE OF m`, args)).rows);
@@ -578,12 +586,14 @@ export interface MatchSummary {
   yourTurn: boolean;
   /** Set once this account's own seat was handed to the computer. */
   retired: 'left' | 'timeout' | 'closed' | null;
+  /** Another seat has said how it ended, and this account's word is waited for. */
+  awaited?: boolean;
 }
 
 /** The matches an account sits in for one game, most recently changed first. No state. */
-export async function listMatches(db: Pool, p: { game: string; userId: string }): Promise<MatchSummary[]> {
+export async function listMatches(db: Pool, p: { game: string; userId: string; awaited?: MatchRules['awaited'] }): Promise<MatchSummary[]> {
   const { rows } = await db.query(
-    `SELECT m.id, m.status, m.host_id, m.version, m.updated_at, m.name, s.seat, s.retired_why,
+    `SELECT m.id, m.status, m.host_id, m.version, m.updated_at, m.name, s.seat, s.retired_why,${p.awaited ? " CASE WHEN m.status = 'active' THEN m.state END AS state," : ''}
             (m.status = 'active' AND s.seat = ANY(m.turn_seats) AND s.retired_at IS NULL) AS your_turn,
             (SELECT json_agg(u.username ORDER BY o.seat) FROM match_seats o LEFT JOIN users u ON u.id = o.user_id
              WHERE o.match_id = m.id) AS players
@@ -603,6 +613,7 @@ export async function listMatches(db: Pool, p: { game: string; userId: string })
     name: r.name,
     yourTurn: r.your_turn === true,
     retired: r.retired_why ?? null,
+    ...(p.awaited && r.state && p.awaited(r.state).includes(r.seat) ? { awaited: true } : {}),
   }));
 }
 
@@ -629,22 +640,6 @@ export async function matchLog(
 // ---------------------------------------------------------------------------------------------
 // Save points of a game played in lockstep through the relay (op=checkpoint)
 // ---------------------------------------------------------------------------------------------
-
-/** How deep a request's values may lie within one another: no game comes near it, and past some thousands every reader falls over. */
-const MAX_DEPTH = 100;
-/** Whether the database can keep a value from a browser: no NUL in any text, which Postgres refuses, and nothing nested past reading. */
-export function isStorable(v: unknown): boolean {
-  const left: [unknown, number][] = [[v, 0]];
-  for (let x = left.pop(); x; x = left.pop()) {
-    const [y, depth] = x;
-    if (typeof y === 'string') { if (y.includes('\u0000')) return false; continue; }
-    if (!y || typeof y !== 'object') continue;
-    if (depth >= MAX_DEPTH) return false;
-    if (Array.isArray(y)) for (const z of y) left.push([z, depth + 1]);
-    else for (const [k, z] of Object.entries(y)) { if (k.includes('\u0000')) return false; left.push([z, depth + 1]); }
-  }
-  return true;
-}
 
 /** The whole of a value in one text, whatever order its keys came in: what two seats' games are compared by. */
 function digest(v: unknown): string {

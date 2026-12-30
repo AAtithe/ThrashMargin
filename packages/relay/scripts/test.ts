@@ -27,6 +27,9 @@ import { createInitialState as newHouseGame } from '../../house-of-niccolo/src/s
 import { houseView, processActionFor } from '../../house-of-niccolo/src/sim/online';
 import { HouseLink, SAVE_EVERY } from '../../house-of-niccolo/src/online/houseLink';
 import { houseWinner, newHouseOnline, openingHouseGame, seatHouses } from '../../house-of-niccolo/src/sim/onlineMatch';
+import '../../bird-and-bastard/src/sim/allwings';
+import { TableLink } from '../../bird-and-bastard/src/online/tableLink';
+import { newBirdOnline, openingMatch } from '../../bird-and-bastard/src/sim/onlineMatch';
 import { birdLinks } from './bird';
 import { botTurn } from '../../house-of-niccolo/scripts/bot';
 import type { GameState as HouseState, GameAction as HouseAction, HouseId } from '../../house-of-niccolo/src/sim/types';
@@ -224,7 +227,25 @@ function over(): void {
   r.over(0, 'Side 1 won');
   ok(r.ended === null, 'over: two of three is not all');
   r.over(2, 'Side 1 won');
+  r.advance();
   ok(r.ended === 'Side 1 won' && got[0].some(m => m.t === 'ended'), 'over: when every seat still in has said it, the room has ended');
+  // The last who played leaves, and only an onlooker is there: the clock runs until his leaving has been played, and no longer.
+  const n = new Room('ov', 2, T0, 1000, 0, 3, { ms: MS, action: 'LEAVE_TABLE', prove });
+  const seen: any[] = [];
+  n.join(0, m => seen.push(m));
+  n.join(1, send[1]);
+  n.over(0, 'Looking on');
+  n.advance();
+  n.order(1, { type: 'LEAVE_TABLE' }, T0);
+  n.depart(1, send[1], T0);
+  for (let k = 0; k < 20; k++) n.advance();
+  ok(n.log[0].tick === 4 && n.tick === 5 && n.ended !== null && seen.filter(m => m.t === 'frame').at(-1).upTo === 5, `over: the last player leaves an onlooker, whose match is played to where that takes effect (stamped ${n.log[0].tick}, clock at ${n.tick})`);
+  ok(n.order(0, { type: 'stop' }, T0) !== null, 'over: and an onlooker gives no orders');
+  const o2 = new Room('ov', 2, T0, 1000, 0, 3, { ms: MS, action: 'LEAVE_TABLE', prove });
+  o2.join(0, m => seen.push(m));
+  o2.told([1], [0]);
+  for (let k = 0; k < 20; k++) o2.advance();
+  ok(o2.tick === 4 && o2.ended !== null, 'over: the same when the relay has been begun afresh since');
   // Fewer to ask: one gone for good.
   const q = new Room('ov', 3, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
   for (const k of [0, 1, 2]) q.join(k, send[k]);
@@ -669,6 +690,58 @@ async function house(): Promise<void> {
   }
 }
 
+/** A line whose other end is the test: what is told to it is what is sent. */
+class Line {
+  static all: Line[] = [];
+  readyState = 1;
+  onopen?: () => void;
+  onmessage?: (e: { data: string }) => void;
+  onclose?: () => void;
+  constructor(_url: string) { Line.all.push(this); }
+  send(): void {}
+  close(): void { this.readyState = 3; this.onclose?.(); }
+  tell(m: object): void { this.onmessage?.({ data: JSON.stringify(m) }); }
+}
+/**
+ * Three browsers at different places when the relay is begun afresh: one has played all that was final, one is behind, one
+ * has heard an order for after the last frame. What was final stays for all of them, what came after it goes for all.
+ */
+async function lagging(): Promise<void> {
+  const record = newHouseOnline('Lag', 'house-lag', ['ann', 'ben']);
+  const start = openingHouseGame(record, 'lag');
+  const bird = newBirdOnline('Lag', 'bird-lag', ['ann', 'ben'], { years: 8, difficulty: 'fair' });
+  let back = 0;
+  const base = { seat: 0, WebSocketImpl: Line as never, getTicket: async () => ({ ticket: 'x', url: 'ws://x' }) };
+  const make = {
+    fireline: () => new LockstepLink({ ...base, start: createInitialState('lag', 'Online', { createdAt: 0, seed: 'lag', setup: { sides: 2 }, humans: [1] }) }),
+    house: () => new HouseLink({ ...base, start, openingDay: start.day, houses: seatHouses(2), winnerOf: st => houseWinner(st, record) }),
+    bird: () => new TableLink({ ...base, start: openingMatch(bird, 'lag'), onBehind: () => back++ }),
+  };
+  const next = async () => { const n = Line.all.length; while (Line.all.length === n) await new Promise(r => setTimeout(r, 5)); return Line.all.at(-1)!; };
+  const order = (tick: number, seq: number, type = 'NONE') => ({ tick, side: 1, seq, action: { type } });
+  const hello = (begun: string, upTo: number, orders: object[]) => ({ t: 'welcome', begun, from: 0, seat: 0, seats: 2, upTo, orders, nextSeq: 0, desyncAt: null, ended: null });
+  const held = (l: unknown) => (l as { orders: { tick?: number; day?: number; seq: number }[] }).orders.map(o => `${o.tick ?? o.day! - start.day}.${o.seq}`).sort().join();
+  for (const game of ['fireline', 'house', 'bird'] as const) for (const played of [false, true]) {
+    const coming = next();
+    const l = make[game]();
+    const a = await coming;
+    a.tell(hello('one', 0, []));
+    for (const m of [{ t: 'go', upTo: 0 }, { t: 'order', order: order(5, 0) }, { t: 'order', order: order(12, 1) }, { t: 'frame', upTo: 10 }]) a.tell(m);
+    if (played) for (let k = 0; k < 40; k++) l.pump(() => k * 1000);
+    const again = next();
+    a.close();
+    const b = await again;
+    b.tell(hello('two', 0, [order(6, 0)]));
+    if (game === 'bird') { ok(back === (played ? 1 : 0) && (played || (held(l) === '6.0' && l.upTo === 0)), `lag: bird, ${played ? 'played: goes back to the save point with the others' : 'not played: is where the new relay begins, and has its orders and no others'} (${back}, ${held(l)}, ${l.upTo})`); l.close(); continue; }
+    ok(held(l) === (played ? '' : '5.0'), `lag: ${game}, ${played ? 'played' : 'not played'}: what was final is kept, what came after it and what the new room has for before it are not (${held(l)})`);
+    const third = next();
+    b.close();
+    (await third).tell(hello('two', 0, [order(6, 0), order(11, 1)]));
+    ok(held(l) === (played ? '11.1' : '11.1,5.0'), `lag: ${game}: the same room again, and its log is taken whole beside that (${held(l)})`);
+    l.close();
+  }
+}
+
 /** The relay begun afresh while one waits for the other: what it had been sent is lost, to the one who sent it as to everybody, and the next order is not taken for the lost one. */
 async function linksAfresh(): Promise<void> {
   let relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
@@ -923,6 +996,7 @@ async function houseCloseOut(): Promise<void> {
   await four();
   await house();
   await linksAfresh();
+  await lagging();
   await houseLinks();
   await houseCloseOut();
   await birdLinks(ok, SECRET);

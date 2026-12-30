@@ -21,6 +21,7 @@ import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
 import { queryParam } from '../../packages/thrash-margin/api/_lib/query';
 import { gameKeyForSlug, gamesFor } from '../../packages/thrash-margin/api/_lib/access';
+import { isStorable } from '../../packages/thrash-margin/api/_lib/saves';
 import { handleTableCall, TABLE_GAMES } from '../../packages/thrash-margin/api/_lib/tableCall';
 
 // Every game's saves, as one Vercel function: /api/play/<game>?id=...
@@ -85,6 +86,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       code: 'no_game_access',
     });
   }
+  // Nothing the database would choke on, whichever game it is for: every request's body is stored in part, sooner or later.
+  if (!isStorable(req.body)) return res.status(400).json({ message: 'That could not be read.', code: 'unstorable' });
   // A real-time game's table calling the people it waits for (api/_lib/tableCall.ts): handled here, where
   // the email service is, rather than in each game's match handler.
   if (queryParam(req, 'op') === 'summon' && (TABLE_GAMES as readonly string[]).includes(kind!)) {

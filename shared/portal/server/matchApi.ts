@@ -13,7 +13,6 @@ import {
   joinMatch,
   leaveLobby,
   listMatches,
-  isStorable,
   matchLog,
   readCheckpoint,
   retireSeat,
@@ -100,7 +99,6 @@ const REFUSALS: Record<string, [number, string]> = {
   retired: [409, 'Your seat has been handed to the computer, so you can watch but not move.'],
   mismatch: [422, 'That state is not the game its fingerprint says.'],
   no_relay: [503, 'Online battles are not open yet: the relay that carries them is not set up.'],
-  unstorable: [400, 'That could not be read.'],
   no_limit: [409, 'This match has no turn limit, so nobody can be timed out.'],
   not_late: [409, 'Their time is not up yet.'],
 };
@@ -126,7 +124,7 @@ export function matchHandler(spec: MatchSpec) {
 
     try {
       if (req.method === 'GET') {
-        if (op === 'list') return res.json({ matches: await listMatches(db, { game, userId }) });
+        if (op === 'list') return res.json({ matches: await listMatches(db, { game, userId, awaited: spec.rules.awaited }) });
         if (op === 'get') {
           const m = await getMatch(db, { game, matchId, userId, rules: spec.rules, sinceVersion: toInt(queryParam(req, 'since')) });
           if (m === null) return refuse(res, 'not_found');
@@ -145,8 +143,6 @@ export function matchHandler(spec: MatchSpec) {
       }
 
       if (req.method !== 'POST') return res.status(405).end();
-      // Nothing the database would choke on: every request's body is stored in part, sooner or later.
-      if (!isStorable(body)) return refuse(res, 'unstorable');
 
       if (op === 'create' || op === 'join') {
         // Creating and joining share one limit: both put a row in the database at a stranger's
@@ -206,9 +202,10 @@ export function matchHandler(spec: MatchSpec) {
         if (m.seats[m.seat]?.retired) return refuse(res, 'retired');
         const expires = Date.now() + RELAY_TICKET_LIFE_MS;
         // A game with save points starts a fresh relay room at the agreed save point.
-        const t0 = spec.checkpoints ? ((await readCheckpoint(db, { game, matchId, userId }))?.tick ?? 0) : 0;
+        const cp = spec.checkpoints ? await readCheckpoint(db, { game, matchId, userId }) : null;
+        const t0 = cp?.tick ?? 0;
         const gone = m.seats.filter(s => s.retired).map(s => s.seat);
-        const idle = (spec.rules.idle?.(m.state) ?? []).filter(s => !gone.includes(s));
+        const idle = (spec.rules.idle?.(m.state, cp?.state ?? null) ?? []).filter(s => !gone.includes(s));
         const ticket = signRelayTicket(secret, {
           m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}), ...(spec.relayDelay ? { d: spec.relayDelay } : {}), ...(spec.relayCloseOut ? { co: spec.relayCloseOut.afterMs, ca: spec.relayCloseOut.action } : {}), ...(t0 ? { t0 } : {}),
           // Whom a relay that knows nothing of it is not to wait for: a relay begun afresh, or one that never heard somebody leave.

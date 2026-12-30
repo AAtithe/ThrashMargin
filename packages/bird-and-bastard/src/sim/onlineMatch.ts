@@ -11,6 +11,7 @@
  */
 import { MATCH_YEARS, endsAt } from './online';
 import { PRESETS } from './rules';
+import { openSavePoint } from './lockstep';
 import { createInitialState } from './state';
 import type { MatchYears } from './rivalstypes';
 import type { Difficulty, GameState } from './types';
@@ -35,8 +36,8 @@ export interface BirdOnline {
   gone: boolean[];
   /** Seats whose house is gone: absent until there is one. */
   out?: boolean[];
-  status: 'playing' | 'over' | 'disputed';
-  /** The winning house, which may be one of the computer's, or SHARED; null while it is played, and when it is disputed. */
+  status: 'playing' | 'over' | 'disputed' | 'unfinished';
+  /** The winning house, which may be one of the computer's, or SHARED; null while it is played, and when it is disputed or was never finished. */
   winner: number | null;
 }
 /** The settings somebody asked for, or null when they are not settings: for the portal, before a match is made. */
@@ -56,7 +57,7 @@ export const reportOf = (s: GameState): number | null => s.rivals?.over ? s.riva
 /** The tick a match can last to: for whoever asks how long the relay must keep it. */
 export const lastTick = (o: Pick<BirdOnline, 'years'>): number => endsAt(o.years);
 
-/** A match with somebody's word on it that nobody has touched for so long is settled on the words there are. */
+/** After so long with nothing heard from whoever's word is wanting, a match somebody has given his word on is closed. */
 export const LAPSE_MS = 7 * 24 * 3600_000;
 const isOut = (o: BirdOnline, i: number): boolean => !!o.out?.[i];
 const agreed = (o: BirdOnline, said: (number | null)[]): BirdOnline =>
@@ -76,21 +77,57 @@ export function applyBirdOnline(state: unknown, seat: number, action: unknown): 
   if (!o || o.kind !== 'bird-online' || o.status !== 'playing' || !Number.isInteger(seat) || seat < 0 || seat >= o.names.length || o.gone[seat]) return state;
   const a = action as { type?: unknown; winner?: unknown } | null;
   if (!a || typeof a !== 'object') return state;
-  // Whoever has said how it ended has seen it through: he cannot leave it afterwards, nor be put out of it, and his word stands.
-  if (a.type === 'concede') return o.reports[seat] === null ? settle({ ...o, gone: mark(o.gone, o, seat) }) : state;
+  // To leave is to lose, whatever was said first: or a forfeit could be made a dispute.
+  if (a.type === 'concede') return settle({ ...o, gone: mark(o.gone, o, seat) });
+  // The match went back to a save point from before his house was gone, and there it stands.
+  if (a.type === 'in') return isOut(o, seat) ? { ...o, out: o.out!.map((x, i) => x && i !== seat) } : state;
   if (a.type === 'out') return isOut(o, seat) || o.reports[seat] !== null ? state : settle({ ...o, out: mark(o.out, o, seat) });
+  // Whoever has said that his house is gone cannot have won.
+  if (a.type === 'report' && a.winner === seat && isOut(o, seat)) return state;
   if (a.type !== 'report' || !Number.isInteger(a.winner) || (a.winner as number) < SHARED || (a.winner as number) > 3 || o.reports[seat] !== null) return state;
   return settle({ ...o, reports: o.reports.map((r, i) => (i === seat ? (a.winner as number) : r)) });
 }
-/** The seats nobody waits for: those that have said how it ended, and those whose house is gone. */
-export const idleBirdOnline = (state: unknown): number[] => { const o = state as BirdOnline; return o.names.flatMap((_, i) => (!o.gone[i] && (o.reports[i] !== null || isOut(o, i)) ? [i] : [])); };
-/** Where somebody has said how it ended and the others never did: settled on what was said, after LAPSE_MS untouched. With nobody's word there is nothing to settle, and it waits. */
-export function lapseBirdOnline(state: unknown, idleMs: number): unknown {
+/** What the portal holds itself: the last match every seat still played had agreed to, or null where there is none. Nothing in it is any one browser's word. */
+const agreedTo = (kept: unknown): GameState | null => { try { return openSavePoint(kept); } catch { return null; } };
+/**
+ * The seats nobody waits for: those that have said how it ended, and those whose house is gone. `kept`, where it is given, is the save point a relay would begin
+ * from: a house that still stands in it is waited for, whatever became of it in what was lost.
+ */
+export function idleBirdOnline(state: unknown, kept?: unknown): number[] {
+  const o = state as BirdOnline;
+  const from = kept !== undefined && o.out?.some(Boolean) ? agreedTo(kept) : undefined;
+  return o.names.flatMap((_, i) => (!o.gone[i] && (o.reports[i] !== null || (isOut(o, i) && (from === undefined || !!from?.rivals!.seats[i].failed))) ? [i] : []));
+}
+/**
+ * Where somebody has said how it ended and the others never did, after LAPSE_MS untouched. Silence gives nobody a win: only the last page itself does, where every
+ * seat had agreed to it, and it says the same as whoever spoke. Without it the match is closed unfinished, when one of those who have spoken looks, and never by
+ * its being opened by somebody whose word is waited for: he is there to give it. With nobody's word there is nothing to settle, and it waits.
+ */
+export function lapseBirdOnline(state: unknown, idleMs: number, x: { seat: number; kept: unknown }): unknown {
   const o = state as BirdOnline;
   if (o.kind !== 'bird-online' || o.status !== 'playing' || idleMs < LAPSE_MS) return state;
-  const words = o.reports.filter((r, i) => r !== null && !o.gone[i] && !isOut(o, i));
-  return words.length ? agreed(o, words) : state;
+  const playing = o.names.flatMap((_, i) => (o.gone[i] || isOut(o, i) ? [] : [i]));
+  const words = playing.map(i => o.reports[i]).filter(r => r !== null);
+  if (!words.length) return state;
+  const last = agreedTo(x.kept);
+  const page = last && reportOf(last);
+  if (page !== null && words.every(w => w === page)) return { ...o, status: 'over', winner: page };
+  return playing.includes(x.seat) && o.reports[x.seat] === null ? state : { ...o, status: 'unfinished', winner: null };
 }
+/** The seats whose word is waited for, once somebody has given his. */
+export const awaitedBirdOnline = (state: unknown): number[] => { const o = state as BirdOnline; return o.status === 'playing' && o.reports.some((r, i) => r !== null && !o.gone[i]) ? o.names.flatMap((_, i) => (o.gone[i] || isOut(o, i) || o.reports[i] !== null ? [] : [i])) : []; };
 export const finishedBirdOnline = (state: unknown): boolean => (state as BirdOnline).status !== 'playing';
-export const retireBirdOnline = (state: unknown, seat: number): unknown => applyBirdOnline(state, seat, { type: 'concede' });
+/**
+ * A seat goes: by its own leaving, or closed out for being away. Whoever has given his word may well be away, and is not put out of it for that. Leaving takes the
+ * word back, unless the last page itself, which every seat agreed to, bears it out.
+ */
+export function retireBirdOnline(state: unknown, seat: number, x?: { why: string; kept: unknown }): unknown {
+  const word = (state as BirdOnline).reports[seat];
+  if (word !== null && x) {
+    if (x.why === 'closed') return state;
+    const last = agreedTo(x.kept);
+    if (last && reportOf(last) === word) return state;
+  }
+  return applyBirdOnline(state, seat, { type: 'concede' });
+}
 export const titleBirdOnline = (state: unknown): string => (state as BirdOnline).name;

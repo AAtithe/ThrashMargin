@@ -311,6 +311,20 @@ const PLAY = '/api/play/bird-and-bastard';
       await until('ben opens it again, alone, and it is settled as they both saw it', async () => { const m = (await get(`${PLAY}?op=get&match=${id2}`, ben.token)).match; return m.status === 'finished' && m.state.status === 'over' && m.state.winner === m.state.reports[0] && !m.seats[0].retired; }, 60000);
       await until('and he has its last page', async () => await ben.page.locator(T('match-end')).count());
 
+      // Only an onlooker is left when the last player gets up: the match is played to its end in his browser, and the table is no longer among his open ones.
+      const id4 = await seated([ann, ben]);
+      const o4 = (await get(`${PLAY}?op=get&match=${id4}`, ann.token)).match.state;
+      let s4: Any = structuredClone(advanceTo(openingMatch(o4, id4), [], 1000).state);
+      Object.assign(s4.realm.houses[0].dale, { status: 'ended', result: 'lost' });
+      for (const b of s4.realm.houses[0].dale.buildings) b.adults = 0;
+      s4 = advanceTo(s4, [], 1200).state;
+      for (const p of [ann, ben]) await post(`${PLAY}?op=checkpoint&match=${id4}`, { tick: 1200, hash: stateHash(s4), state: savePoint(s4) }, p.token);
+      await goBird(ann, `online/${id4}`); await goBird(ben, `online/${id4}`);
+      await playing(ann);
+      await until('ben is an onlooker', async () => ((await get(`${PLAY}?op=get&match=${id4}`, ann.token)).match.state.out ?? [])[1] === true);
+      await ann.page.locator('.bb-back').click(); await press(ann, 'table-leave'); await press(ann, 'table-leave-sure');
+      await until('ann leaves him alone at the table, and it is settled by the match he saw', async () => { const m = (await get(`${PLAY}?op=get&match=${id4}`, ben.token)).match; return m.status === 'finished' && m.state.winner === m.state.reports[1] && m.state.winner !== 1; });
+
       // Somebody says that it is over when it is not.
       const id3 = await seated([ann, cat]);
       await goBird(ann, `online/${id3}`); await goBird(cat, `online/${id3}`);

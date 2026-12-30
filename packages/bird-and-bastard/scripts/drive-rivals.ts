@@ -16,7 +16,7 @@ import {
   BREAK_COSTS, KIN_YEARS, LEAVE_TABLE, MATCH_START, OFFER_STANDS, bargainSays, endsAt, feudOf, houseView, howItEnded, kinOf, landOfEach, leaveTable, leader, noTerms, nobodyRides, priceOf, processActionFor, ranking, refusalFor,
   standingWith, truceOf, valleyWorth, whatDecides,
 } from '../src/sim/online';
-import { LAPSE_MS, SHARED, applyBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
+import { LAPSE_MS, SHARED, applyBirdOnline, awaitedBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
 import { placed } from '../src/components/matchwords';
 import { processAction, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
@@ -559,9 +559,13 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     const last = retireBirdOnline(retireBirdOnline(o, 0), 2) as BirdOnline;
     check(last.status === 'playing' && last.winner === null && (say(last, 1, 3) as BirdOnline).winner === 3 && (say(last, 1, 1) as BirdOnline).winner === 1, 'the last at the table is not taken to have won: his own match says who did');
     check((retireBirdOnline(last, 1) as BirdOnline).status === 'over' && (retireBirdOnline(last, 1) as BirdOnline).winner === null, 'and with nobody left at it nobody has');
-    // Whoever has given his word cannot be put out of it, and nobody waits for him.
+    // Whoever has given his word is not put out for being away, and nobody waits for him. But to leave is to lose.
     const first = say(o, 0, 0) as BirdOnline;
-    check(retireBirdOnline(first, 0) === first && applyBirdOnline(first, 0, { type: 'out' }) === first && idleBirdOnline(first).join() === '0', 'whoever has said how it ended can neither leave it nor be put out of it, and nobody waits for him');
+    const page = (winner: number, failed = -1) => { const m = openingMatch(o, 'm'); return packState({ ...m, status: 'ended', rivals: { ...m.rivals!, seats: m.rivals!.seats.map((x, i) => (i === failed ? { ...x, failed: true } : x)), over: { ...({} as NonNullable<NonNullable<GameState['rivals']>['over']>), tick: 0, winner, shared: [winner], why: 'time' } } }); };
+    check(retireBirdOnline(first, 0, { why: 'closed', kept: null }) === first && applyBirdOnline(first, 0, { type: 'out' }) === first && idleBirdOnline(first).join() === '0', 'whoever has said how it ended is not put out of it for being away, and nobody waits for him');
+    const fled = retireBirdOnline(first, 0, { why: 'left', kept: null }) as BirdOnline;
+    check(fled.gone[0] && (say(say(fled, 1, 1), 2, 1) as BirdOnline).winner === 1, 'but to say that he has won and then to leave is a forfeit, and no dispute');
+    check(retireBirdOnline(first, 0, { why: 'left', kept: page(1) }) !== first && retireBirdOnline(first, 0, { why: 'left', kept: page(0) }) === first, 'unless the last page that all agreed to says the same as he did');
     check((say(retireBirdOnline(first, 1), 2, 0) as BirdOnline).winner === 0, 'and his word counts with that of whoever is left');
     // A house that is gone: its player looks on, or not.
     const out = applyBirdOnline(o, 1, { type: 'out' }) as BirdOnline;
@@ -569,9 +573,18 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     check((say(say(out, 0, 0), 2, 0) as BirdOnline).winner === 0 && (say(say(say(out, 1, 3), 0, 0), 2, 0) as BirdOnline).winner === 0, 'it is settled by those still playing, whatever an onlooker says');
     const alone1 = retireBirdOnline(retireBirdOnline(out, 0), 2) as BirdOnline;
     check(alone1.status === 'playing' && (say(alone1, 1, 3) as BirdOnline).winner === 3, 'and where the others got up, by the match the onlooker saw to its end');
+    check(say(alone1, 1, 1) === alone1, 'but not for himself, whose house was gone');
+    // The match went back to before his house was gone.
+    check(idleBirdOnline(out, null).length === 0 && idleBirdOnline(out, page(0, 1)).join() === '1' && idleBirdOnline(first, null).join() === '0', 'a relay begun from a save point in which his house still stands waits for him');
+    const risen = applyBirdOnline(out, 1, { type: 'in' }) as BirdOnline;
+    check(!risen.out![1] && idleBirdOnline(risen).length === 0 && applyBirdOnline(o, 1, { type: 'in' }) === o && (say(say(risen, 0, 0), 2, 0) as BirdOnline).status === 'playing', 'and his word on the end is wanted again');
     // Somebody never says.
-    check(lapseBirdOnline(first, LAPSE_MS - 1) === first && lapseBirdOnline(o, LAPSE_MS * 9) === o && lapseBirdOnline(out, LAPSE_MS * 9) === out, 'a match nobody has given a word on is left as it is, however long');
-    check((lapseBirdOnline(first, LAPSE_MS) as BirdOnline).winner === 0 && (lapseBirdOnline(say(first, 1, 2), LAPSE_MS) as BirdOnline).status === 'disputed', 'a week after the last word, what was said settles it');
+    const lapse = (r: unknown, ms: number, seat: number, kept: unknown = null) => lapseBirdOnline(r, ms, { seat, kept }) as BirdOnline;
+    check(lapse(first, LAPSE_MS - 1, 0) === first && lapse(o, LAPSE_MS * 9, 0) === o && lapse(out, LAPSE_MS * 9, 0) === out, 'a match nobody has given a word on is left as it is, however long');
+    check(lapse(first, LAPSE_MS, 1) === first && lapse(first, LAPSE_MS, 1, packState(openingMatch(o, 'm'))) === first, 'a false word does not win by a week of silence: whoever opens the table late plays on');
+    check(lapse(first, LAPSE_MS, 0).status === 'unfinished' && lapse(first, LAPSE_MS, 0).winner === null && lapse(first, LAPSE_MS, 0, page(3)).status === 'unfinished', 'and whoever gave it finds the table closed, with no winner');
+    check(lapse(first, LAPSE_MS, 0, page(0)).winner === 0 && lapse(first, LAPSE_MS, 1, page(0)).status === 'over', 'it is settled only by the last page itself, where all had agreed to it');
+    check(awaitedBirdOnline(first).join() === '1,2' && awaitedBirdOnline(o).length === 0 && awaitedBirdOnline(out).length === 0, 'and those whose word is wanting are told so');
     // One wording for a place, wherever it is said: shared, it is the first of those that share it.
     const row = (land: number, level: boolean) => ({ land, households: 9, level }) as Rank;
     const [tie, two] = [[row(9, false), row(8, false), row(7, true), row(7, true)], [row(9, true), row(9, true), row(7, true), row(7, true)]];

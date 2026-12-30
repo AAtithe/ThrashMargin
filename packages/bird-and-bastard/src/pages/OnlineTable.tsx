@@ -133,11 +133,13 @@ function outcome(m: View): { title: string; text: string } {
   if (mine === 'closed') return { title: 'You were closed out', text: `You were away more than five minutes while the others waited, so the match went on without you, and the computer has your house.${on ? ' How it ends is told here once it is over.' : ` ${won(o)}`}` };
   if (on) return { title: 'You left the table', text: 'The match goes on without you, and the computer has your house. How it ends is told here once it is over.' };
   if (o.gone[m.seat]) return { title: 'You left the table', text: won(o) };
+  if (o.status === 'unfinished') return { title: 'It was never finished', text: won(o) };
   if (o.status === 'disputed') return { title: 'Nobody is credited', text: 'The browsers at the table did not agree on who had won, so the result stands as nobody’s.' };
   return { title: o.winner === m.seat ? 'You won' : o.winner !== null && o.winner >= 0 ? `${winnerOf(o)} won` : 'It was shared', text: won(o) };
 }
 const winnerOf = (o: BirdOnline): string => o.names[o.winner!] ?? MATCH_HOUSES[o.winner!].name;
 function won(o: BirdOnline): string {
+  if (o.status === 'unfinished') return 'Somebody said that it was over, and nothing more was heard from the others for a week. The table is closed, and nobody is credited with a win.';
   if (o.status === 'disputed') return 'The browsers at the table did not agree on who had won.';
   if (o.winner === null) return 'Nobody won it.';
   if (o.winner < 0) return 'Two houses or more ended level in everything, and it is shared.';
@@ -247,6 +249,9 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
     link.aside();
     void insist(() => tables.act(match.id, { type: 'out' }));
   }, [link, fallen, match.id]);
+  // The match went back to a save point in which his house still stands: he is waited for again. Not said until this browser has come to where the others are.
+  const risen = !!record.out?.[seat] && !!link && link.status === 'playing' && link.winner === null && !link.state.rivals!.seats[seat].failed && link.behind < 20;
+  useEffect(() => { if (risen) void insist(() => tables.act(match.id, { type: 'in' })).then(() => readNow.current()); }, [risen, match.id]);
   // The relay has him as gone, and the portal may never have heard it.
   const left = !!link?.left;
   useEffect(() => { if (left) void insist(() => tables.leave(match.id)).then(() => readNow.current()); }, [left, match.id]);
@@ -323,7 +328,7 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
           agree={() => { setHeld(null); setHeeded(true); link.aside(); void report(word.w); }} stay={() => { const w = held; setHeld(null); setHeeded(true); if (w !== null) void report(w); }} />
       : stop && !looking ? <StopSheet why={stop} leave={rise} look={() => setLooking(true)} again={/somewhere else/.test(stop) ? () => setSitting(n => n + 1) : undefined} /> : null,
     menu: () => { if (out) setOut(false); else if (stop) setLooking(l => !l); else setOut(true); },
-    foot: <p className="bb-soft" data-testid="table-word" role="status">{fallen ? 'The others play on. You may stay and look on, or go to your dales and come back: nobody waits for you, and how it ends is told here.' : match.state!.status === 'playing' ? `Every browser at the table says for itself how it ended. Waiting for the word of ${said(names.filter((_, k) => k !== seat && !match.state!.gone[k] && !match.state!.out?.[k] && match.state!.reports[k] === null)) || 'the others'}.` : match.state!.status === 'disputed' ? 'The browsers at the table did not agree on who had won, so nobody is credited.' : 'Everybody at the table agrees on it, and it is so recorded.'}</p>,
+    foot: <p className="bb-soft" data-testid="table-word" role="status">{fallen ? 'The others play on. You may stay and look on, or go to your dales and come back: nobody waits for you, and how it ends is told here.' : match.state!.status === 'playing' ? `Every browser at the table says for itself how it ended. Waiting for the word of ${said(names.filter((_, k) => k !== seat && !match.state!.gone[k] && !match.state!.out?.[k] && match.state!.reports[k] === null)) || 'the others'}.` : match.state!.status === 'unfinished' ? 'Nothing was heard from the others for a week, so the table is closed, and nobody is credited.' : match.state!.status === 'disputed' ? 'The browsers at the table did not agree on who had won, so nobody is credited.' : 'Everybody at the table agrees on it, and it is so recorded.'}</p>,
   };
   return <Game state={view} dispatch={none} saveError={null} save={none} leave={rise} table={table} />;
 }

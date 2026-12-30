@@ -57,7 +57,11 @@ portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/
 - **Over.** `{ t: 'over' }` is a seat's word that its game has ended, or that it only watches from now on. The
   others are told (`{ t: 'over', seat }`) and play on: that seat is waited for no longer, is not closed out, sets no
   pace, and its fingerprints are not compared, though it may stay or come back. The room ends (`{ t: 'ended' }`)
-  only when every seat still in has said it, so one seat's word stops nobody's game.
+  only when every seat still in has said it, and the last order stamped has been played, so one seat's word stops
+  nobody's game and an onlooker sees the last player's leaving. Such a seat gives no orders but its leaving.
+- A welcome carries `begun`, which tells this room from another of the same match, and `from`, the tick it began at. A
+  link that meets another room keeps what was stamped before the old one's last frame, which is final for everybody,
+  and drops what came after it (Rivals goes back to the save point instead).
 - What the portal knows and a fresh room does not comes on the ticket: `g`, the seats gone for good (their leaving
   order is given if it has not been) and `i`, the seats nobody waits for.
 - Two seats' fingerprints differing at a tick is a desync: everyone is told and the clock stops.

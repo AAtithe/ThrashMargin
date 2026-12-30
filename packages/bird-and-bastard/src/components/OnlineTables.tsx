@@ -94,7 +94,7 @@ export function OnlineTables() {
             <ul className="bb-saves" data-testid="online-list">
               {mine.map(m => {
                 const others = m.players.filter((p, i) => p && i !== m.seat);
-                const where = m.status === 'lobby' ? (m.players.some(p => !p) ? 'Waiting for people to sit down' : 'Ready to begin') : m.status === 'active' ? (m.retired ? 'Going on without you' : 'Being played') : 'Over';
+                const where = m.status === 'lobby' ? (m.players.some(p => !p) ? 'Waiting for people to sit down' : 'Ready to begin') : m.status === 'active' ? (m.retired ? 'Going on without you' : m.awaited ? 'Somebody says that it is over, and your word is waited for' : 'Being played') : 'Over';
                 // With no relay nobody can sit down, at this table or any other: what has ended can still be read.
                 const kept = open === false && (m.status === 'lobby' || (m.status === 'active' && !m.retired));
                 return (

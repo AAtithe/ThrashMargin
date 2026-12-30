@@ -2314,9 +2314,29 @@ async function suite(mode: 'fresh' | 'legacy') {
         ['one in a fingerprint', await put(P, LAST * 2, `a${NUL}`)],
         ['one in a save point', await put(P, LAST * 2, h, { ...raw, junk: NUL })],
         ['one in an action', await go('POST', P, { op: 'act', match: id }, { action: { type: `x${NUL}` } })],
+        ['half a character in a name', await go('POST', P, { op: 'create' }, { config: { players: 2, years: 8, name: 'a\ud800' } })],
         ['a save point nested thousands deep', await put(P, LAST * 2, h, nested)],
         ['an action nested thousands deep', await go('POST', P, { op: 'act', match: id }, { action: nested })],
       ] as [string, { status: number }][]) ok(r.status === 400, `rivals: ${what} is refused with 400 (${r.status})`);
+
+      {
+        const face = 'x'.repeat(39) + '\u{1F600}';
+        const named = await go('POST', P, { op: 'create' }, { config: { players: 2, years: 8, name: `${face} and more` } });
+        ok(named.status === 201 && (await read(P, named.body.matchId)).config.name === face, 'rivals: a name is cut after a whole character, and never through one');
+        await go('POST', P, { op: 'leave', match: named.body.matchId });
+        const dale = await call(handlers.play, 'POST', { kind: bird }, { name: `${face} and more`, setup: {} }, P);
+        ok(dale.status === 201 && dale.body.state.name === face, 'saves: and so is that of a dale');
+        // Every game's saves refuse what the database cannot hold.
+        for (const kind of ['thrash-margin', 'tea-race', 'steady-eddie', 'niccolo', 'fireline', 'house-of-niccolo', 'mahjong', 'bird-and-bastard']) {
+          const said: number[] = [];
+          for (const bad of [NUL, '\ud800', nested]) {
+            said.push((await call(handlers.play, 'POST', { kind }, { name: 'x', setup: { x: bad }, seed: bad }, P)).status);
+            said.push((await call(handlers.play, 'PUT', { kind, id: dale.body.gameId }, { state: { junk: bad }, version: 0 }, P)).status);
+          }
+          ok(said.every(x => x === 400), `saves: ${kind}: a NUL, half a character and thousands of brackets are refused with 400 (${said.join()})`);
+        }
+        await call(handlers.play, 'DELETE', { kind: bird, id: dale.body.gameId }, undefined, P);
+      }
 
       // The result.
       ok((await report(P, id, 4)).status === 422 && (await report(P, id, 1.5)).status === 422 && (await report(P, id, 'me')).status === 422, 'rivals result: there is no such house');
@@ -2354,19 +2374,49 @@ async function suite(mode: 'fresh' | 'legacy') {
       const done2 = await table([P, Q]);
       const word2 = (seat: number, why?: string) => RT.closeOutProof(process.env.RELAY_SECRET, done2, seat, why);
       ok((await report(P, done2, 0)).status === 200, 'rivals: pia says that she has won, and puts the page away');
-      ok((await go('POST', Q, { op: 'closeout', match: done2 }, { seat: 0, proof: word2(0) })).status >= 400 && (await go('POST', P, { op: 'leave', match: done2 })).status >= 400, "rivals: the relay's word that she was away too long is no use then, nor can she leave it");
+      ok((await go('POST', Q, { op: 'closeout', match: done2 }, { seat: 0, proof: word2(0) })).status >= 400, "rivals: the relay's word that she was away too long is no use then");
+      ok((await go('GET', Q, { op: 'list' })).body.matches.find((x: any) => x.id === done2).awaited === true && !(await go('GET', P, { op: 'list' })).body.matches.find((x: any) => x.id === done2).awaited, 'rivals: quin is told in his list that his word is waited for, and pia is not');
       ok((await tkt(Q, done2)).i.join() === '0', 'rivals: and nobody need wait for her');
       await report(Q, done2, 0);
       now = await read(Q, done2);
       ok(now.status === 'finished' && now.state.status === 'over' && now.state.winner === 0, 'rivals: quin opens it again, sees how it ended, and pia has won');
-      // The other never opens it again.
+      await admin.query('DELETE FROM rate_events');
+      // Saying that one has won, and then leaving, is leaving: by oneself, or by the relay's word.
+      for (const how of ['himself', 'by the relay']) {
+        const flee = await table([P, Q]);
+        await report(Q, flee, 1);
+        if (how === 'himself') await go('POST', Q, { op: 'leave', match: flee });
+        else await go('POST', P, { op: 'closeout', match: flee }, { seat: 1, proof: RT.closeOutProof(process.env.RELAY_SECRET, flee, 1, 'left') });
+        await report(P, flee, 0);
+        now = await read(P, flee);
+        ok(now.status === 'finished' && now.state.status === 'over' && now.state.winner === 0, `rivals: quin says that he has won and leaves (${how}): a forfeit, and no dispute`);
+      }
+      // The other is not heard of again. A false word half a year in wins nothing by it.
+      const late = (id: string, hours: number) => Promise.all([
+        admin.query(`UPDATE match_actions SET at = at - make_interval(hours => $2) WHERE match_id = $1`, [id, hours]),
+        admin.query(`UPDATE matches SET created_at = created_at - make_interval(hours => $2) WHERE id = $1`, [id, hours]),
+        admin.query(`UPDATE match_checkpoints SET updated_at = updated_at - make_interval(hours => $2) WHERE match_id = $1`, [id, hours]),
+      ]);
       const never = await table([P, Q]);
-      await report(P, never, 0);
-      ok((await read(P, never)).status === 'active', 'rivals: one has said, and the other is waited for');
-      await admin.query(`UPDATE match_actions SET at = NOW() - INTERVAL '8 days' WHERE match_id = $1`, [never]);
-      await admin.query(`UPDATE matches SET created_at = NOW() - INTERVAL '9 days' WHERE id = $1`, [never]);
+      const half = LK.advanceTo(BO.openingMatch((await read(P, never)).state, never), [], LAST).state;
+      const keepN = (t: string, m: string, x: any) => go('POST', t, { op: 'checkpoint', match: m }, { tick: x.tick, hash: LK.stateHash(x), state: LK.savePoint(x) });
+      for (const t of [P, Q]) await keepN(t, never, half);
+      await report(Q, never, 1);
+      await late(never, 169);
       now = await read(P, never);
-      ok(now.status === 'finished' && now.state.winner === 0, 'rivals: but not for more than a week');
+      ok(now.status === 'active' && now.state.winner === null && (await tkt(P, never)).s === 0, 'rivals: a week after a false word, whoever it was said against opens the table, and it is hers to play on');
+      now = await read(Q, never);
+      ok(now.status === 'finished' && now.state.status === 'unfinished' && now.state.winner === null, 'rivals: whoever said it finds the table closed, and has not won');
+      // But where both had agreed to the last page itself, it says who has won.
+      const paged = await table([P, Q]);
+      const endOf = { ...LK.advanceTo(BO.openingMatch((await read(P, paged)).state, paged), [], LAST).state } as any;
+      endOf.status = 'ended';
+      endOf.rivals = { ...endOf.rivals, over: { tick: LAST, winner: 0, shared: [0], why: 'time' } };
+      for (const t of [P, Q]) await keepN(t, paged, endOf);
+      await report(P, paged, 0);
+      await late(paged, 169);
+      now = await read(P, paged);
+      ok(now.status === 'finished' && now.state.status === 'over' && now.state.winner === 0, 'rivals: with the last page agreed by both, a week of silence does not take the win from her');
       // Leaving that the portal never heard of: the relay heard it, and the other passes its word on.
       const unheard = await table([P, Q]);
       ok((await go('POST', P, { op: 'closeout', match: unheard }, { seat: 1, proof: RT.closeOutProof(process.env.RELAY_SECRET, unheard, 1, 'left') })).status === 200, "rivals: quin has left, and only the relay heard him: pia passes on its word");
@@ -2376,7 +2426,7 @@ async function suite(mode: 'fresh' | 'legacy') {
       const fallen = await table([P, Q, T]);
       ok((await go('POST', T, { op: 'act', match: fallen }, { action: { type: 'out' } })).status === 200, "rivals: tom's house is gone, and his browser says so");
       now = await read(T, fallen);
-      ok(now.status === 'active' && now.seats[2].retired === null && (await tkt(P, fallen)).i.join() === '2' && (await tkt(T, fallen)).s === 2, 'rivals: he may still come and look on');
+      ok(now.status === 'active' && now.seats[2].retired === null && (await tkt(P, fallen)).i === undefined && (await tkt(T, fallen)).s === 2, 'rivals: he may still come and look on; and a relay begun afresh, from before it was gone, is to wait for him');
       {
         const sF = LK.advanceTo(BO.openingMatch(now.state, fallen), [], LAST).state;
         const keep = (t: string) => go('POST', t, { op: 'checkpoint', match: fallen }, { tick: LAST, hash: LK.stateHash(sF), state: LK.savePoint(sF) });

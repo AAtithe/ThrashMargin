@@ -17,6 +17,8 @@
  * refuses an illegal order identically everywhere. It only checks an order's shape and size.
  */
 
+import { randomUUID } from 'node:crypto';
+
 /** Must equal ORDER_DELAY in packages/fireline/src/sim/lockstep.ts (scripts/test.ts checks it). */
 export const ORDER_DELAY = 3;
 /** One tick of a Fireline battle: ten a second. */
@@ -55,6 +57,10 @@ export class Room {
   departed: boolean[];
   /** Seats that have said the game is over, or that only watch: nobody waits for them, and they may come and go. */
   said: boolean[];
+  /** What tells this room from another of the same match: a relay begun afresh numbers its orders from the beginning again. */
+  readonly begun = randomUUID();
+  readonly from: number;
+  private last = 'The battle is over';
   private seq: number[];
   private hashes = new Map<number, Map<number, string>>();
   private sent: { second: number; count: number }[];
@@ -93,6 +99,7 @@ export class Room {
     this.delay = delay;
     // A game resumed from a save point: the clock (and so every order's stamp) starts there.
     this.tick = startTick;
+    this.from = startTick;
     this.seats = seats;
     this.baseMs = baseMs;
     this.prefs = Array(seats).fill(baseMs);
@@ -107,8 +114,13 @@ export class Room {
 
   get running(): boolean {
     return (
-      this.ended === null && this.desyncAt === null && this.departed.some((d, i) => !d && !this.said[i]) && this.conns.every((c, i) => c !== null || this.departed[i] || this.said[i])
+      this.ended === null && this.desyncAt === null && (this.departed.some((d, i) => !d && !this.said[i]) || this.pending) && this.conns.every((c, i) => c !== null || this.departed[i] || this.said[i])
     );
+  }
+
+  /** An order is stamped for a tick that has not been played: the clock runs on until it has, though nobody but onlookers is left to see it. */
+  private get pending(): boolean {
+    return this.log.length > 0 && this.log[this.log.length - 1].tick >= this.tick;
   }
 
   /** Seats with nobody connected that the others wait for. */
@@ -129,7 +141,7 @@ export class Room {
     if (old) old({ t: 'gone', reason: 'This seat was opened somewhere else' });
     this.conns[seat] = send;
     this.emptySince = null;
-    send({ t: 'welcome', seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, over: this.said.flatMap((x, i) => (x ? [i] : [])), ...this.clock() });
+    send({ t: 'welcome', begun: this.begun, from: this.from, seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, over: this.said.flatMap((x, i) => (x ? [i] : [])), ...this.clock() });
     this.tellWaiting();
     return true;
   }
@@ -195,6 +207,7 @@ export class Room {
     if (this.ended !== null) return 'The battle is over';
     if (!action || typeof action !== 'object' || Array.isArray(action) || typeof (action as { type?: unknown }).type !== 'string') return 'Not an order';
     if ((action as { type: string }).type === 'tick') return 'Nobody orders the clock';
+    if (this.said[seat] && (action as { type: string }).type !== this.closeOut?.action) return 'Your game is over';
     if (JSON.stringify(action).length > MAX_ORDER_BYTES) return 'The order is too large';
     const second = Math.floor(now / 1000);
     const r = this.sent[seat];
@@ -240,7 +253,8 @@ export class Room {
     this.endIfAllSaid(reason);
   }
   private endIfAllSaid(reason: string): void {
-    if (this.said.some(Boolean) && this.said.every((x, i) => x || this.departed[i])) this.end(reason);
+    this.last = reason;
+    if (!this.pending && this.said.some(Boolean) && this.said.every((x, i) => x || this.departed[i])) this.end(reason);
   }
   /** The room is done with: the clock stops for everyone. */
   end(reason: string): void {
@@ -350,5 +364,6 @@ export class Room {
     }
     this.tick++;
     this.broadcast({ t: 'frame', upTo: this.tick });
+    this.endIfAllSaid(this.last);
   }
 }

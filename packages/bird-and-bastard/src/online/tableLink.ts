@@ -79,6 +79,8 @@ export class TableLink {
   readonly seat: number;
   private orders: SeatOrder[] = [];
   private seen = new Set<string>();
+  /** Which room of the relay this is: another has other orders, under the same numbers. */
+  private begun = '';
   private unsent = 0;
   private ws: WebSocket | null = null;
   private closedByUs = false;
@@ -147,9 +149,13 @@ export class TableLink {
   }
   private take(m: Record<string, any>): void {
     switch (m.t) {
-      case 'welcome':
-        // A relay begun afresh goes on from the last save point, and this match has gone past it: what was played since is lost to everybody, and all go back to it together.
-        if (m.upTo < this.state.tick && !this.ended) { this.close(); this.opts.onBehind?.(); return; }
+      case 'welcome': {
+        // A relay begun afresh goes on from the last save point: what was played since is lost to everybody, and all go back to it together, whether they have
+        // played it yet or not. Only whoever stands just where it begins has nothing to go back for.
+        const afresh = this.begun !== '' && this.begun !== m.begun;
+        this.begun = m.begun ?? '';
+        if (!this.ended && (m.upTo < this.state.tick || (afresh && m.from !== this.state.tick))) { this.close(); this.opts.onBehind?.(); return; }
+        if (afresh && !this.ended) { this.upTo = m.upTo; this.at = this.state.tick; }
         this.retry = 0;
         this.unsent = 0;
         this.sat = true;
@@ -162,6 +168,7 @@ export class TableLink {
         if (this.ended || this.onlooker) this.sayOver();
         if (Number.isInteger(m.desyncAt) && !this.ended) { this.status = 'desync'; this.desyncAt = m.desyncAt; }
         break;
+      }
       case 'order': this.keep(m.order); break;
       case 'frame':
         this.upTo = Math.max(this.upTo, m.upTo);
@@ -282,7 +289,7 @@ export class TableLink {
   }
   /** Leave the table for good. The leaving goes as an order first, so that every browser does it on the same tick; then the relay is told that the seat has gone, and does not wait for it. */
   leave(): void {
-    if (this.status === 'playing' || this.status === 'waiting') this.send({ t: 'order', action: { type: LEAVE_TABLE } });
+    if (this.status === 'playing' || this.status === 'waiting' || this.status === 'ended') this.send({ t: 'order', action: { type: LEAVE_TABLE } });
     this.send({ t: 'leave' });
     this.close();
   }

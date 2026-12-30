@@ -4,7 +4,7 @@ import '../../src/sim/allwings';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
 import {
-  applyBirdOnline, CLOSE_OUT_MS, finishedBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, retireBirdOnline, SEATS_LEAST, SEATS_MOST, titleBirdOnline, type BirdOnline,
+  applyBirdOnline, awaitedBirdOnline, CLOSE_OUT_MS, finishedBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, retireBirdOnline, SEATS_LEAST, SEATS_MOST, titleBirdOnline, type BirdOnline,
 } from '../../src/sim/onlineMatch';
 import { openSavePoint, savePointHash } from '../../src/sim/lockstep';
 
@@ -37,7 +37,7 @@ export const birdMatch: MatchSpec = {
     return newBirdOnline(c.name, c.seed, seats.map(s => s.username ?? `Player ${s.seat + 1}`), { years: c.years, difficulty: c.difficulty });
   },
 
-  rules: { apply: applyBirdOnline, finished: finishedBirdOnline, retire: retireBirdOnline, title: titleBirdOnline, idle: idleBirdOnline, lapse: lapseBirdOnline },
+  rules: { apply: applyBirdOnline, finished: finishedBirdOnline, retire: retireBirdOnline, title: titleBirdOnline, idle: idleBirdOnline, lapse: lapseBirdOnline, awaited: awaitedBirdOnline },
 };
 
 export default matchHandler(birdMatch);
