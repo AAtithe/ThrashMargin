@@ -255,7 +255,8 @@ export class Room {
       this.resume();
     }
     if (now < this.nextAt) return;
-    this.nextAt = now + this.ms;
+    // Reckoned from when it was due, not from when it was looked at: the server looks every twenty milliseconds, and a pace of twenty-five would be one of forty.
+    this.nextAt = Math.max(this.nextAt, now - 20) + this.ms;
     this.advance();
   }
 

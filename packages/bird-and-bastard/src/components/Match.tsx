@@ -94,7 +94,7 @@ function verdict(s: GameState): string {
   return e.shared.includes(0) ? 'The match is shared, and you have a share in it' : e.shared.length ? 'The match is shared' : 'Nobody has won';
 }
 /** Who won, by what, and the four houses side by side. */
-export function MatchEnd({ state: s, close, leave, foot }: { state: GameState; /** Look at the valley as it was left. */ close: () => void; leave: () => void; /** What else is to be said, at a table of people. */ foot?: ReactNode }) {
+export function MatchEnd({ state: s, close, leave, foot, look = 'Look at the valley' }: { look?: string; state: GameState; /** Look at the valley as it was left. */ close: () => void; leave: () => void; /** What else is to be said, at a table of people. */ foot?: ReactNode }) {
   const box = useDialog<HTMLElement>();
   const rows = standingOf(s);
   const v = s.rivals!;
@@ -125,7 +125,7 @@ export function MatchEnd({ state: s, close, leave, foot }: { state: GameState; /
         {foot}
         <div className="bb-leaf-foot"><div className="bb-row">
           <Button tone="primary" onClick={leave} data-testid="match-leave">Back to your dales</Button>
-          <Button onClick={close} data-testid="match-look">Look at the valley</Button>
+          <Button onClick={close} data-testid="match-look">{look}</Button>
         </div></div>
       </article>
     </div>

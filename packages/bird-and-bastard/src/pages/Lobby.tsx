@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate, wanted } from '../hooks/route';
 import { useDales } from '../hooks/useDales';
-import { getStoredUser, hasGameAccess } from '../lib/portalAuth';
+import { getStoredUser, getToken, hasGameAccess } from '../lib/portalAuth';
 import NoGameAccess from '../lib/NoGameAccess';
 import { Button, Field, SelectField, Toggle } from '../lib/Kit';
 import { BusyLabel, LoadingRows } from '../lib/Loading';
 import PortalNav from '../components/PortalNav';
+import { later } from '../components/later';
 import { DIFFICULTY, MAP_DIMS, PRESETS, type PresetId } from '../sim/rules';
 import { chapterIn, chapterNotes, plainName } from '../hooks/chapterNote';
 import { NOT_READY, notReady } from '../hooks/eveHouse';
@@ -44,6 +45,9 @@ function hardly(p: Card, d: Difficulty): string {
   return `${store}. ${{ gentle: 'The pestilence takes fewest.', fair: 'The first winter needs planning, and the pestilence takes more.', hard: 'The pestilence takes half as many again as at Gentle.' }[d]}`;
 }
 
+/** Tables of people, fetched once the page itself is there: most who come here come for a dale of their own. */
+const OnlineTables = later(() => import('../components/OnlineTables').then(m => m.OnlineTables), 'nowhere', '');
+
 export const TITLE = 'Rise of The Bird and The Bastard';
 
 export default function Lobby() {
@@ -75,7 +79,7 @@ export default function Lobby() {
         <main style={{ maxWidth: 520, textAlign: 'center' }}>
           <h1>{TITLE}</h1>
           <p className="bb-lede" style={{ marginInline: 'auto' }}>Sign in to keep your dales on your account.</p>
-          <Button tone="primary" onClick={() => { const dale = wanted(); window.location.href = `/thrash-margin/login?next=/bird-and-bastard/${dale ? `game/${encodeURIComponent(dale)}` : ''}`; }}>
+          <Button tone="primary" onClick={() => { const dale = wanted(); window.location.href = `/thrash-margin/login?next=/bird-and-bastard/${dale ?? ''}`; }}>
             Sign in / Register
           </Button>
         </main>
@@ -217,6 +221,7 @@ export default function Lobby() {
                 ))}
               </ul>
             )}
+            {getToken() && <OnlineTables />}
           </section>
         </div>
         <section className="bb-tale" aria-labelledby="tale">

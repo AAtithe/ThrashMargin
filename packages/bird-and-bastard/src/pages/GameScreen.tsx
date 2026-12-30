@@ -67,7 +67,7 @@ export default function GameScreen() {
   useEffect(() => { keepBefore(keep); return () => keepBefore(null); }, [keep]);
   useEffect(() => {
     // The same gate as the lobby, which explains itself: nobody signed out sees a dale.
-    if (!allowed) { if (!user) wanted(id); navigate('/', { replace: true }); return; }
+    if (!allowed) { if (!user && id) wanted(`game/${encodeURIComponent(id)}`); navigate('/', { replace: true }); return; }
     wanted(null);
     if (id && state?.id !== id) loadGame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -554,7 +554,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
   if (front === 'field') return <FieldScreen key={state.field!.id} state={state} dispatch={dispatch} leave={leave} saveError={saveError} tools={<SoundToggle small />} />;
 
   return (
-    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-tick={state.tick} data-stands={state.buildings.length} data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
         <Button size="small" className="bb-back" onClick={table ? table.menu : leave} aria-label={table ? 'Leave the table, or go back to it' : 'Your dales'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>{table ? 'The table' : 'Your dales'}</span></Button>
         <h1 title={state.name}>{state.name}</h1>

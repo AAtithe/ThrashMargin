@@ -23,7 +23,7 @@ export function placeOf(s: GameState): { at: number; words: string } {
   const rows = standingOf(s);
   const at = rows.findIndex(r => r.house === 0);
   const me = rows[at];
-  return { at, words: s.rivals!.seats[0].failed ? 'Out of it' : `${me.level ? 'Level ' : ''}${PLACE[at]} of 4` };
+  return { at, words: s.rivals!.seats[0].failed ? 'Out of it' : `${me.level ? 'Equal ' : ''}${PLACE[at]} of 4` };
 }
 /** How the land stands between you and whoever is next to you, in a few words. */
 export const gapOf = (s: GameState): string => gapIn(s, standingOf(s));
