@@ -8,7 +8,7 @@ import { allLeases, allSuits } from './rivalsbargain';
 import { die } from './warfare';
 import { draftRivals, gainedBy, kinOf, proclaim, raiseStanding, standingWith } from './rivalswar';
 
-import { YEAR, yearOf } from './rules';
+import { MAP_DIMS, YEAR, yearOf } from './rules';
 import type { GameAction, GameState, Lease, Suit } from './types';
 
 type LandOrder = Extract<GameAction, { type: 'WALL' | 'BUY' | 'LEASE' | 'QUIT' | 'SUE' | 'COUNSEL' | 'DROP' | 'MARRY' | 'GIFT' }>;
@@ -23,9 +23,12 @@ export function matchLandRefusal(s: GameState, a: LandOrder): string | null {
   const o = Number.isInteger(a.manor) ? r.owner[a.manor] : undefined;
   if (o === undefined) return null;
   if (a.type === 'BUY' && o > 0 && !r.houses[o - 1].failed) return `${The(s, o)} holds it. It can be had by a bargain.`;
+  if (a.type === 'BUY' && o === FREEHOLD && demesne(s, a.manor)) return 'Percy keeps it in his own hand, and does not sell.';
   if (a.type !== 'SUE' || o < 1) return null;
   if (kinOf(s, 0, o)) return `They are your kin until ${yearOf(kinOf(s, 0, o))}, and kin do not go to law.`;
   if (allSuits(s).some(x => x.manor === a.manor)) return 'It is before the courts already.';
+  // Whoever has a neighbour on either hand would otherwise be at law with both at once, and the houses at the ends of the valley never.
+  if (allSuits(s).some(x => x.against === o)) return `${The(s, o)} is answering another suit, and Percy’s court hears one at a time against any house.`;
   return allLeases(s).some(x => x.manor === a.manor) ? 'It is held on lease, and there is nobody to sue for it until that is out.' : null;
 }
 /** Land orders that go otherwise here. True when one of them was this. */
@@ -108,10 +111,19 @@ export function matchMichaelmas(s: GameState): void {
     pay(open(s, x.of), 'received', x.rent);
   }
   r.sale = r.sale.filter(x => x.until > s.tick);
-  for (const x of l.manors) if (r.owner[x.id] === FREEHOLD && !r.sale.some(q => q.manor === x.id) && die(s.war!, SELLS_ONE_IN) === 0) {
+  for (const x of l.manors) if (r.owner[x.id] === FREEHOLD && !demesne(s, x.id) && !r.sale.some(q => q.manor === x.id) && die(s.war!, SELLS_ONE_IN) === 0) {
     r.sale.push({ manor: x.id, until: s.tick + 2 * YEAR });
     for (const p of people(s)) if (played(s, p) && borders(l, dales(s)[p].holds!, x.id)) sayTo(s, p, `${x.name} is for sale. It borders your land.`);
   }
 }
+/**
+ * The broad manors at the two ends of the valley are Percy's own, and he does not sell. Each lies beside one house and no other: with them for sale the two houses at the ends
+ * won twice as often as the two between, who have a neighbour on either hand.
+ */
+export const demesne = (s: Pick<GameState, 'seed' | 'setup'>, id: number): boolean => {
+  const w = MAP_DIMS[s.setup.size].w;
+  const x = manorsOf(s).manors[id];
+  return x.first === FREEHOLD && x.worth >= 700 && (x.at % w < 16 || x.at % w >= w - 16);
+};
 /** A freeholder sells in one year of so many. */
 export const SELLS_ONE_IN = 4;

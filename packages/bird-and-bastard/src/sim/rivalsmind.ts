@@ -146,8 +146,8 @@ export function takeTurn(from: GameState, i: number): GameState {
   const memo = s.rivals!.seats[i].memo;
   // Whatever has been put to it is answered at the next look but one.
   const mine = s.rivals!.bargains.filter(b => b.to === i && s.tick - b.at >= 60);
-  // Whoever looks first after the packmen have been has first choice of what is for sale, so the turn goes round with the seasons.
-  const thinks = s.tick % k.looks === ((i + Math.floor(s.tick / SEASON)) * 50) % k.looks;
+  // Whoever looks first after the packmen have been has first choice of what is for sale, so the turn goes round with the seasons and the years.
+  const thinks = s.tick % k.looks === ((i + Math.floor(s.tick / SEASON) + Math.floor(s.tick / YEAR)) * 50) % k.looks;
   if (!mine.length && !thinks) return s;
   if (thinks) {
     const w = s.war!;

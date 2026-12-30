@@ -21,7 +21,7 @@ import { MATCH_START, people, sayTo } from './rivalsseat';
 import { bare } from './rivalsswap';
 import { draftRivals, gainedBy, proclaim } from './rivalswar';
 import { allLeases } from './rivalsbargain';
-import { matchHears, matchMichaelmas } from './rivalsland';
+import { demesne, matchHears, matchMichaelmas } from './rivalsland';
 import { takeTurn } from './rivalsmind';
 import type { MatchEnd, MatchYears, RivalSeat } from './rivalstypes';
 import type { GameState, Kind, Setup } from './types';
@@ -101,7 +101,7 @@ export function foundMatch(id: string, name: string, o: NewGameOptions & { setup
     seed = `${asked}~${i}`;
   }
   const l = manorsOf({ seed, setup });
-  const holders = owner ?? l.manors.map(x => x.first);
+  const holders = (owner ?? l.manors.map(x => x.first)).map((x, m) => (x < 0 && demesne({ seed, setup }, m) ? FREEHOLD : x));
   const alone = { ...setup, neighbours: 0 as const };
   const folk = o.people ?? [''];
   const played = (i: number) => i < folk.length;
@@ -303,7 +303,7 @@ function court(from: GameState): GameState {
   s.rivals = draftRivals(s.rivals!);
   s.war = copyWar(s.war!);
   for (const i of [0, 1, 2, 3]) if (dales(s)[i].status !== 'active' && !s.rivals.seats[i].failed) gone(s, i);
-  const first = (Math.floor(s.tick / COURT) + Math.floor(s.tick / SEASON)) % 4;
+  const first = (Math.floor(s.tick / COURT) + Math.floor(s.tick / SEASON) + Math.floor(s.tick / YEAR)) % 4;
   for (let k = 0; k < 4; k++) { const i = (first + k) % 4; if (!s.rivals!.seats[i].person && !s.rivals!.seats[i].failed) s = takeTurn(s, i); }
   s.realm = draftRealm(s.realm!);
   s.rivals = draftRivals(s.rivals!);

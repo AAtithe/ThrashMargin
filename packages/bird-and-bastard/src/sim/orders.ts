@@ -45,7 +45,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   if (s.rivals && !matchOrder(a)) return 'There is no such thing to be said in a match.';
   if (a.type === 'CONTINUE' && s.saga && !s.saga.done) return 'The next chapter comes first.';
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
-  if (s.status !== 'active') return 'This chapter is over.';
+  if (s.status !== 'active') return !s.rivals ? 'This chapter is over.' : s.rivals.over ? 'The match is over.' : 'There is nobody left of your house to order.';
   const waiting = s.chapter.stage === 'warned' && s.chapter.choice === null;
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';

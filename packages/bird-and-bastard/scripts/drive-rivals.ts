@@ -2,7 +2,10 @@
  * Rivals: that the four houses are alike, that any seat is as good as another, that people playing it in browsers of their own play one match, that bargains are kept to
  * the penny, and that it ends in every way it can. Run inside drive.ts; `--only rivals` runs it by itself.
  */
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { advise } from '../src/sim/advice';
 import { homesIn } from '../src/sim/growth';
 import { manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
@@ -58,6 +61,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       check((d.year !== undefined) === v.seats[i].person, `${at}: a year's book is kept for people and for nobody else`);
       check(v.seats[i].person || !d.news.length, `${at}: nobody tells the computer's house ${i} anything`);
       check(d.news.every(n => /[.?]$/.test(n.text) && !/undefined|NaN|null|\[object/.test(n.text)), `${at}: the news of house ${i} reads as sense`);
+      check(d.accounts.every(a => !/undefined|NaN|\[object/.test(JSON.stringify(a))), `${at}: the accounts of house ${i} read as sense`);
       const mine = s.war!.bands.filter(b => b.side === i);
       for (const a of ['bill', 'bow', 'horse'] as const) check(mine.reduce((n, b) => n + b.men[a], 0) === d.guard!.away[a], `${at}: house ${i} knows how many ${a} it has away`);
     });
@@ -117,6 +121,8 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       if (!x.rivals!.seats[k].person || x.rivals!.seats[k].failed) continue;
       const v = freeze(houseView(x, k));
       if (n % 6 === 0) check(isDeepStrictEqual(sitAt(v, k), x), `state ${n}: seat ${k} and back`);
+      const tip = n % 5 === 0 ? advise(v) : null;
+      if (tip && tip.action.do === 'order') check(refusalFor(x, k, tip.action.order) === null, `seat ${k}: what the advice offers can be ordered (${tip.title})`);
       for (const kind of KINDS) for (let q = 0; q < 2; q++) {
         const a = tried(v, kind, d);
         if (!a) continue;
@@ -373,6 +379,10 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       const end = all.map(b => stateHash(b.s));
       check(new Set(end).size === 1 && all.every(b => isDeepStrictEqual(b.s, all[0].s)), `${seed}: ${people} browsers, one match`);
       check(advanceTo(open(), log.slice().reverse(), until).report.applied === applied && stateHash(advanceTo(open(), log, until).state) === end[0], `${seed}: and the same from the orders alone`);
+      if (people === 2 || deep) {
+        const other = execFileSync(process.execPath, [...process.execArgv, fileURLToPath(new URL('./rivalsreplay.ts', import.meta.url))], { encoding: 'utf8', input: JSON.stringify({ o, log, until }) }).trim();
+        check(other === end[0], `${seed}: and in a program that shares nothing with these (${other}, ${end[0]})`);
+      }
       whole(all[0].s, seed);
       if (people === 4) check(all[0].s.rivals!.seats[1].left && !all[0].s.rivals!.seats[1].person, `${seed}: whoever got up is gone from every browser`);
       const bytes = JSON.stringify(savePoint(all[0].s)).length;
