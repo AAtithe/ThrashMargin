@@ -1,7 +1,8 @@
 /**
  * Scripted people for Rivals, for the harness and the ladder: they give a person's orders and no others, through a view of the house they sit in.
  *   sound     runs the dale by the planner, buys what is for sale beside it and walls in waste, sues where the title is weak, buys truces, answers offers by their worth.
- *   dumper    the sound one, who also sells every house whatever he can spare, as often as they will have it.
+ *   seller    the sound one, who also sells every house whatever he can spare for silver, as often as they will have it.
+ *   dumper    the same, but for land first where a house will part with any.
  *   trader    the sound one, who buys what a house will part with to sell it to another, sells land on, and takes any silver for nothing that is to be had.
  *   card      does what the Next card says and nothing else at all: no better than it, and no worse.
  *   careless  runs the dale and thinks no more of it: takes no land, answers nobody, and has told his people to do nothing about raiders.
@@ -22,7 +23,7 @@ import { playAdvice } from './drive-advice';
 import { careful, feesDue, playForLand, type Skill } from '../src/sim/rivalsmind';
 import type { GameAction, GameState, Good, Memo } from '../src/sim/types';
 
-export type Folk = 'sound' | 'careless' | 'dumper' | 'trader' | 'card';
+export type Folk = 'sound' | 'careless' | 'seller' | 'dumper' | 'trader' | 'card';
 export const SOUND: Skill = { looks: 100, keep: 240, slow: 0, sues: 45, counsel: true, raids: 0, rests: 0, crowd: 1, rents: 0 };
 
 /** The dale run by the planner, with what a suit in hand will cost put by. */
@@ -32,12 +33,12 @@ const KEPT: Partial<Record<Good, number>> = { timber: 12, boards: 14, stone: 26 
 /** Loads there is no use for at home. */
 const over = (s: GameState, g: Good): number => { const h = homesIn(s); return Math.max(0, inStore(s, g) - (KEPT[g] ?? (g === 'bread' ? Math.ceil(h * 1.5) : g === 'oats' ? h * 2 : g === 'peat' ? Math.ceil(h * 1.2) : FOOD.includes(g) ? Math.ceil(h / 2) : 3))); };
 /** Goods to every house for silver, and for land where it can be had so: all it will pay for, and many kinds at a time. */
-function dump(s: GameState): GameState {
+function dump(s: GameState, forLand = true): GameState {
   for (const h of [1, 2, 3]) {
     const goods = GOODS.map((g): [Good, number] => [g, Math.min(99, over(s, g))]).filter(x => x[1] > 0).sort((p, q) => q[1] * PRICE[q[0]] - p[1] * PRICE[p[0]]).slice(0, 6);
     if (!goods.length) return s;
     const l = manorsOf(s);
-    const land = l.manors.filter(m => s.realm!.owner[m.id] === h && m.seat < 0 && borders(l, s.holds!, m.id)).sort((p, q) => q.worth - p.worth);
+    const land = !forLand ? [] : l.manors.filter(m => s.realm!.owner[m.id] === h && m.seat < 0 && borders(l, s.holds!, m.id)).sort((p, q) => q.worth - p.worth);
     for (const manor of [...land.map(m => m.id), -1]) {
       const t = noTerms();
       t.gives.goods = goods;
@@ -101,7 +102,7 @@ export function folkTurn(s: GameState, how: Folk, memo: Memo): GameState {
     const good = reckon(s, 0, b.from, { ...b, gives: b.asks, asks: b.gives }, false).takes;
     order({ type: good ? 'TAKE' : 'REFUSE', bargain: b.id });
   }
-  if (how === 'dumper') s = dump(s);
+  if (how === 'dumper' || how === 'seller') s = dump(s, how === 'dumper');
   if (how === 'trader') s = trade(dump(s));
   // Peace with whoever could be trouble, once there is trouble to be had, when it is cheap beside what is in the box.
   if (s.tick > 1.5 * YEAR && s.tick - (memo.peace ?? -99999) >= SEASON) for (const h of [1, 2, 3]) {
