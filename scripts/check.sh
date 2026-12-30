@@ -98,11 +98,13 @@ if [ "$FIRELINE" -eq 1 ]; then
       "npm run drive --workspace=packages/fireline --silent -- $FIRE_TIER --shard $k/$FIRE_PARTS"
   done
 fi
+# Eight minutes on GitHub's machine: started last, it ran on alone and took the whole past the job's half hour (2026-12-30).
+job "Test suite: bird-and-bastard" 3 "npm run drive --workspace=packages/bird-and-bastard --silent"
 job "Test suite: house-of-niccolo" 3 "npm run drive --workspace=packages/house-of-niccolo --silent -- $HOUSE_TIER"
 job "Test suite: fireline War for the Planet" 3 "npm run drive:planet --workspace=packages/fireline --silent"
 job "Test suite: fireline campaign (progression, the eight missions built and run)" 2 \
   "npm run campaign-check --workspace=packages/fireline --silent"
-for game in thrash-margin tea-race niccolo steady-eddie wedding founders-ledger mahjong bird-and-bastard; do
+for game in thrash-margin tea-race niccolo steady-eddie wedding founders-ledger mahjong; do
   job "Test suite: $game" 3 "npm run drive --workspace=packages/$game --silent"
 done
 # The relay over real sockets on this machine, two Fireline battles played through it included.
