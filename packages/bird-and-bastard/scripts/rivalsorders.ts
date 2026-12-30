@@ -59,7 +59,7 @@ export function tried(v: GameState, kind: GameAction['type'], d: Dice): GameActi
   switch (kind) {
     case 'PLACE': { const k = d.one([...BUILDABLE, ...WAR_BUILDINGS] as Kind[]); return { type: kind, kind: k, node: d.of(4) ? spotFor(v, k, 40) : node() }; }
     case 'ROAD': { const net = network(v).to(v.buildings[0].flag); const f = v.flags.find(x => !net.has(x.id)) ?? d.one(v.flags); const path = wayToHall(v, f.id); return { type: kind, path: path ?? [f.node, f.node + 1, f.node + 2] }; }
-    case 'FLAG': { const m = landOf(v); const o = occupied(v); const free = v.roads.flatMap(r => r.path).filter(n => flagProblem(m, o, n) === null); return { type: kind, node: !lost && free.length ? d.one(free) : node() }; }
+    case 'FLAG': { const m = landOf(v); const o = occupied(v); const free = v.roads.flatMap(r => r.path).filter(n => flagProblem(m, o, n) === null); return { type: kind, node: lost || !free.length ? -1 : d.one(free) }; }
     case 'SPACE': case 'TRACK': case 'REMOVE_ROAD': return { type: kind, road: lost ? 999999 : v.roads.length ? d.one(kind === 'SPACE' ? v.roads.filter(r => r.path.length > 4).concat(v.roads.slice(0, 1)) : v.roads).id : 1 };
     case 'REMOVE_FLAG': { const l = v.flags.filter(f => v.roads.filter(r => r.a === f.id || r.b === f.id).length === 2 && !v.buildings.some(x => x.flag === f.id)); return { type: kind, flag: d.one(lost || !l.length ? v.flags : l).id }; }
     case 'DEMOLISH': return { type: kind, id: b(x => x.kind !== 'cottage' && x.kind !== 'hall') };

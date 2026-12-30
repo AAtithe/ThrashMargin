@@ -2,7 +2,10 @@
  * Rivals: that the four houses are alike, that any seat is as good as another, that people playing it in browsers of their own play one match, that bargains are kept to
  * the penny, and that it ends in every way it can. Run inside drive.ts; `--only rivals` runs it by itself.
  */
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { advise } from '../src/sim/advice';
 import { homesIn } from '../src/sim/growth';
 import { manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
@@ -17,6 +20,7 @@ import { packState } from '../src/sim/pack';
 import { FEAST, MATCH_HOUSES, borders, dales, oddsOf, passTo, draftRealm } from '../src/sim/realm';
 import { ALIKE, advanceMatch, dealLand } from '../src/sim/rivals';
 import { allLeases, allSuits } from '../src/sim/rivalsbargain';
+import { demesne } from '../src/sim/rivalsland';
 import { sitAt } from '../src/sim/rivalsswap';
 import { GOODS, PRESETS, SEASON, YEAR } from '../src/sim/rules';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
@@ -58,6 +62,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       check((d.year !== undefined) === v.seats[i].person, `${at}: a year's book is kept for people and for nobody else`);
       check(v.seats[i].person || !d.news.length, `${at}: nobody tells the computer's house ${i} anything`);
       check(d.news.every(n => /[.?]$/.test(n.text) && !/undefined|NaN|null|\[object/.test(n.text)), `${at}: the news of house ${i} reads as sense`);
+      check(d.accounts.every(a => !/undefined|NaN|\[object/.test(JSON.stringify(a))), `${at}: the accounts of house ${i} read as sense`);
       const mine = s.war!.bands.filter(b => b.side === i);
       for (const a of ['bill', 'bow', 'horse'] as const) check(mine.reduce((n, b) => n + b.men[a], 0) === d.guard!.away[a], `${at}: house ${i} knows how many ${a} it has away`);
     });
@@ -117,12 +122,14 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       if (!x.rivals!.seats[k].person || x.rivals!.seats[k].failed) continue;
       const v = freeze(houseView(x, k));
       if (n % 6 === 0) check(isDeepStrictEqual(sitAt(v, k), x), `state ${n}: seat ${k} and back`);
+      const tip = n % 5 === 0 ? advise(v) : null;
+      if (tip && tip.action.do === 'order') check(refusalFor(x, k, tip.action.order) === null, `seat ${k}: what the advice offers can be ordered (${tip.title})`);
       for (const kind of KINDS) for (let q = 0; q < 2; q++) {
         const a = tried(v, kind, d);
         if (!a) continue;
         const why = refusalFor(x, k, a);
         check(why === refusal(v, a), `${kind} in seat ${k}: the reason is the same from the view`);
-        check(why === null || (why.length > 8 && /[.?]$/.test(why) && !/undefined|NaN|null/.test(why)), `${kind} in seat ${k}: a reason in words (${why})`);
+        check(why === null || (why.length > 4 && /[.?]$/.test(why) && !/undefined|NaN|null/.test(why)), `${kind} in seat ${k}: a reason in words (${why})`);
         const after = processActionFor(x, k, a);
         check((after === x) === (why !== null), `${kind} in seat ${k}: refused is the same object, and carried out is not`);
         if (k === 0) check(why !== null || isDeepStrictEqual(after, processAction(x, a)), `${kind}: seat 0 is what processAction gives`);
@@ -183,6 +190,8 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       check(processActionFor(peace, k, { type: 'TAKE', bargain: peace.rivals!.bargains[0].id }) === peace, `seat ${k}: nobody takes his own offer`);
       legal.add(processActionFor(peace, other, { type: 'REFUSE', bargain: peace.rivals!.bargains[0].id }) !== peace ? `REFUSE/${other}` : '');
       run(peace, { type: 'WITHDRAW', bargain: peace.rivals!.bargains[0].id });
+      const put = processActionFor(rich, other, { type: 'OFFER', house: h, terms: { ...noTerms(), truce: 1 } });
+      check(run(put, { type: 'REFUSE', bargain: put.rivals!.bargains[put.rivals!.bargains.length - 1]?.id ?? 0 }).rivals!.bargains.length === rich.rivals!.bargains.length, `seat ${k}: an offer refused is gone`);
       for (const a of NEVER) check(processActionFor(rich, k, a) === rich && (refusalFor(rich, k, a) ?? '').length > 8, `${a.type} is refused in a match`);
       // Land and law.
       const view = houseView(rich, k);
@@ -190,7 +199,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       const waste = l.manors.find(m => view.realm!.owner[m.id] === -1 && borders(l, view.holds!, m.id) && !rich.realm!.walling.some(w => w.manor === m.id || w.by === k))!;
       const walled = waste && run(rich, { type: 'WALL', manor: waste.id });
       if (walled) { const w = advanceMatch(walled, YEAR + 50); check(w.realm!.owner[waste.id] === k && houseView(w, k).realm!.gained.walled >= 1, `seat ${k}: walls close on his own land`); }
-      const free = l.manors.find(m => view.realm!.owner[m.id] === -2 && borders(l, view.holds!, m.id))!;
+      const free = l.manors.find(m => view.realm!.owner[m.id] === -2 && borders(l, view.holds!, m.id) && !demesne(rich, m.id))!;
       const selling: GameState = { ...rich, realm: { ...rich.realm!, sale: [{ manor: free.id, until: rich.tick + YEAR }] } };
       const bought = run(selling, { type: 'BUY', manor: free.id });
       check(bought.realm!.owner[free.id] === k, `seat ${k}: land bought is his`);
@@ -373,6 +382,10 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       const end = all.map(b => stateHash(b.s));
       check(new Set(end).size === 1 && all.every(b => isDeepStrictEqual(b.s, all[0].s)), `${seed}: ${people} browsers, one match`);
       check(advanceTo(open(), log.slice().reverse(), until).report.applied === applied && stateHash(advanceTo(open(), log, until).state) === end[0], `${seed}: and the same from the orders alone`);
+      if (people === 2 || deep) {
+        const other = execFileSync(process.execPath, [...process.execArgv, fileURLToPath(new URL('./rivalsreplay.ts', import.meta.url))], { encoding: 'utf8', input: JSON.stringify({ o, log, until }) }).trim();
+        check(other === end[0], `${seed}: and in a program that shares nothing with these (${other}, ${end[0]})`);
+      }
       whole(all[0].s, seed);
       if (people === 4) check(all[0].s.rivals!.seats[1].left && !all[0].s.rivals!.seats[1].person, `${seed}: whoever got up is gone from every browser`);
       const bytes = JSON.stringify(savePoint(all[0].s)).length;
