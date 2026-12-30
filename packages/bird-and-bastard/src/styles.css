@@ -1486,6 +1486,10 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-deal-line input[type="range"] { grid-column: 1 / -1; width: 100%; min-height: 40px; margin: 0; accent-color: var(--brass); cursor: pointer; }
 .bb-deal-line input[type="range"]:disabled { display: none; }
 .bb-deal-line small { display: block; font-size: 0.92rem; }
+.bb-build .bb-means p { margin: 3px 0; line-height: 1.35; }
+.bb-means [data-tone] { font-weight: 700; }
+.bb-means [data-tone="bad"] { color: var(--bad-ink); }
+.bb-means [data-tone="good"] { color: var(--good-ink); }
 .bb-deal-price { margin-top: 12px; }
 .bb-deal-price .bb-tally th { white-space: normal; line-height: 1.25; }
 .bb-deal-price .bb-tally td { white-space: nowrap; vertical-align: top; }

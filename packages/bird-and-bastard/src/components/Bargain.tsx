@@ -8,15 +8,15 @@ import { GoodIcon } from './icons';
 import { Counter } from './menpicker';
 import { SideMark, upper } from './warwords';
 import { when } from './Panels';
-import { between, known } from './matchwords';
+import { between, known, wouldStand } from './matchwords';
 import { cannotPass } from '../sim/rivalsbargain';
-import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, houseName, landWorth, leader, noTerms, offersFrom, offersTo, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
+import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, houseName, landWorth, leader, noTerms, offersFrom, offersTo, orderAs, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
 import { inStore } from '../sim/logistics';
 import { manorsOf } from '../sim/land';
 import { money } from '../sim/money';
-import { refusal } from '../sim/orders';
+import { processAction, refusal } from '../sim/orders';
 import { FEAST, LEASE_YEARS } from '../sim/realm';
-import { GOODS, GOOD_NAME, yearOf } from '../sim/rules';
+import { GOODS, GOOD_NAME, YEAR, yearOf } from '../sim/rules';
 import type { BargainSide, Terms } from '../sim/rivalstypes';
 import type { GameAction, GameState, Good } from '../sim/types';
 
@@ -117,6 +117,38 @@ function Reckoned({ s, house, p }: { s: GameState; house: number; p: Price }) {
   );
 }
 
+/** The match as it would be with an offer to you taken, or one of yours: carried out by the rules themselves, or, where the other has not what he would give, with the land alone moved. */
+function taken(s: GameState, b: { id: number; from: number; to: number } & Terms): GameState {
+  if (b.id < 0) {
+    // One that has not been put yet is put first.
+    const put = processAction(s, { type: 'OFFER', house: b.to, terms: { gives: b.gives, asks: b.asks, truce: b.truce, wed: b.wed } });
+    if (put !== s) return taken(put, put.rivals!.bargains[put.rivals!.bargains.length - 1]);
+  }
+  const done = b.from === 0 ? orderAs(s, b.to, { type: 'TAKE', bargain: b.id }) : processAction(s, { type: 'TAKE', bargain: b.id });
+  if (done !== s) return done;
+  const owner = s.realm!.owner.slice();
+  if (b.gives.manor >= 0) owner[b.gives.manor] = b.to;
+  if (b.asks.manor >= 0) owner[b.asks.manor] = b.from;
+  return { ...s, realm: { ...s.realm!, owner } };
+}
+/** What it would do: to the standing, where land changes hands for good, and to what either may do to the other, where a word is sworn. Said before anybody presses. */
+function Means({ s, b, house, part }: { s: GameState; b: { id: number; from: number; to: number } & Terms; house: number; /** Only what it does to the standing, or only the rest. */ part?: 'standing' | 'words' }) {
+  const land = part !== 'words' && (b.gives.manor >= 0 || b.asks.manor >= 0);
+  const words = part !== 'standing';
+  const key = JSON.stringify([b.gives, b.asks, b.truce, b.wed]);
+  // Looked at again at every order, and a few times a year besides: others gain land meanwhile.
+  const stand = useMemo(() => (land ? wouldStand(s, taken(s, b)) : null), [key, s.orders, s.realm!.owner.join(), Math.floor(s.tick / 100)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const other = houseName(s, house);
+  return (
+    <div className="bb-means" data-testid="deal-means">
+      {stand && <p data-tone={stand.tone} data-testid="deal-stand">{stand.text}</p>}
+      {words && (b.gives.lease >= 0 || b.asks.lease >= 0) && <p className="bb-soft">Land on a lease still counts, in the match, for whoever lets it.</p>}
+      {words && b.truce > 0 && <p className="bb-soft">Until {yearOf(s.tick + b.truce * YEAR)} you may not ride against {other}, nor they against you. Either may still go to law, and whoever breaks it is known to everybody for it.</p>}
+      {words && b.wed && <p className="bb-soft">Until {yearOf(s.tick + KIN_YEARS * YEAR)} you may neither ride against {other} nor sue them, nor they you, and it cannot be broken.</p>}
+    </div>
+  );
+}
+
 function Composer({ state: s, act, deal, back }: Order & { deal: Deal; back: () => void }) {
   const [t, set] = useState<Terms>(() => begun(deal));
   const house = deal.house;
@@ -137,14 +169,16 @@ function Composer({ state: s, act, deal, back }: Order & { deal: Deal; back: () 
           {Array.from({ length: TRUCE_MOST }, (_, i) => <option key={i} value={i + 1}>{i ? `For ${i + 1} years` : 'For a year'}</option>)}
         </SelectField>
         <Toggle pressed={t.wed} onPressedChange={wed => set({ ...t, wed })} data-testid="deal-wed">A marriage</Toggle>
-        <p className="kit-hint">A truce or a marriage ends whatever feud there is. Kin do not raid one another or go to law for {KIN_YEARS} years. The feast is yours to give, since you ask: {money(FEAST.silver)} and {FEAST.ale} loads of ale.</p>
+        <p className="kit-hint">Either ends whatever feud there is. For a marriage the feast is yours to give, since you ask: {money(FEAST.silver)} and {FEAST.ale} loads of ale.</p>
       </section>
       <Side s={s} x={t.gives} set={gives => set({ ...t, gives })} giver={0} house={house} />
       <Side s={s} x={t.asks} set={asks => set({ ...t, asks })} giver={house} house={house} />
+      {!blank && <Means s={s} b={{ ...t, id: -1, from: 0, to: house }} house={house} part="words" />}
       {price && <Reckoned s={s} house={house} p={price} />}
       <div className="bb-orderbar bb-deal-bar">
         <div aria-live="polite">
           <p>{blank ? 'Nothing is offered yet.' : `${upper(bargainSays(s, t))}.`}</p>
+          {!blank && <Means s={s} b={{ ...t, id: -1, from: 0, to: house }} house={house} part="standing" />}
           {price && <p className="bb-why" data-tone={price.takes ? 'good' : 'stuck'} data-testid="price-says">{price.says}</p>}
           {!blank && person && <p className="bb-soft" data-testid="price-says">{s.rivals!.seats[house].name} answers for {houseName(s, house)}.</p>}
         </div>
@@ -188,6 +222,7 @@ export function Bargains({ state: s, act, deal, look }: Order & { deal: Deal | n
         return (
           <section key={b.id} className="bb-offer" data-testid="offer-in" aria-label={`An offer from ${houseName(s, b.from)}`}>
             <p><SideMark side={b.from} size={15} /> <b>{upper(known(s, b.from))}</b> offers you {bargainSays(s, b)}.</p>
+            <Means s={s} b={b} house={b.from} />
             <p className="bb-soft">It stands until {when(b.until).toLowerCase()}.</p>
             <div className="bb-row">
               <Button tone="primary" disabled={no !== null} disabledReason={no ?? ''} onClick={() => act({ type: 'TAKE', bargain: b.id })} data-testid="offer-take">Shake hands on it</Button>
@@ -201,6 +236,7 @@ export function Bargains({ state: s, act, deal, look }: Order & { deal: Deal | n
       {from.map(b => (
         <section key={b.id} className="bb-offer" data-testid="offer-out" aria-label={`Your offer to ${houseName(s, b.to)}`}>
           <p><SideMark side={b.to} size={15} /> To <b>{known(s, b.to)}</b>: {bargainSays(s, b)}.</p>
+          <Means s={s} b={b} house={b.to} />
           <p className="bb-soft">It stands until {when(b.until).toLowerCase()}.</p>
           <div className="bb-row"><Button onClick={() => act({ type: 'WITHDRAW', bargain: b.id })} data-testid="offer-withdraw">Take it back</Button></div>
         </section>

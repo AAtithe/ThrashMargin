@@ -26,14 +26,25 @@ export function placeOf(s: GameState): { at: number; words: string } {
   return { at, words: s.rivals!.seats[0].failed ? 'Out of it' : `${me.level ? 'Level ' : ''}${PLACE[at]} of 4` };
 }
 /** How the land stands between you and whoever is next to you, in a few words. */
-export function gapOf(s: GameState): string {
-  const rows = standingOf(s);
-  const { at } = placeOf(s);
+export const gapOf = (s: GameState): string => gapIn(s, standingOf(s));
+function gapIn(s: GameState, rows: Rank[]): string {
+  const at = rows.findIndex(r => r.house === 0);
   const other = at ? rows[at - 1] : rows[1];
   const by = Math.abs(rows[at].land - other.land);
   if (s.rivals!.seats[0].failed) return 'The last of your people have gone';
   if (!at && !other.in) return 'Nobody else can win it';
   return by ? `${money(by)} of land ${at ? 'behind' : 'ahead of'} ${other.name}` : `Level with ${other.name} for land`;
+}
+/**
+ * What a bargain that moves land would do to your place in the match, reckoned by carrying it out: `after` is the match as it would be. Asked only of one that moves land for
+ * good.
+ */
+export function wouldStand(s: GameState, after: GameState): { text: string; tone?: 'good' | 'bad' } {
+  const [was, now] = [ranking(s), ranking(after)];
+  const at = (rows: Rank[]) => rows.findIndex(r => r.house === 0);
+  const [a, b] = [at(was), at(now)];
+  const by = now[b].land - was[a].land;
+  return { text: `You would ${a === b ? `still be ${PLACE[b]}` : `${b > a ? 'fall' : 'rise'} from ${PLACE[a]} to ${PLACE[b]}`}, ${gapIn(after, now).replace(/^L/, 'l')}.`, tone: by < 0 || b > a ? 'bad' : by > 0 || b < a ? 'good' : undefined };
 }
 /** The time there is left, in years and seasons; or in years alone while there are many, where there is little room. */
 export function leftOf(s: GameState, brief = false): string {
