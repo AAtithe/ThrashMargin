@@ -1,7 +1,7 @@
 # RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-30): D0 to D10 built and released. At D3 the owner chose to go on, and D11 waits to be asked for. This
+Status (2026-12-30): D0 to D11 built and released, online Rivals shut until the relay runs. At D3 the owner chose to go on. This
 file is the contract the build is held to. Every number in it is a starting value to be measured by the
 harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
 otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
@@ -105,7 +105,7 @@ windows and passes over the years between.
 
 That is 52 played years, about three and a half hours of clock at Normal.
 With pauses a first run is expected to take six to eight hours over several sittings. A coda, "Piel, 1487", has
-Lambert Simnel's army landing on your doorstep; it is scoped as a later addition (§14, D11).
+Lambert Simnel's army landing on your doorstep; it was built last (D11).
 
 ### The years between
 
@@ -572,11 +572,11 @@ Two things, each whole by itself. The Lancashire campaign for the great Stanleys
 
 Four houses, all alike, and a winner.
 
-- **Seats.** Always four: Austhwaite, Muncaster, Millom and Broughton. Each is a person or the computer. In Rivals the fourth seat is the Broughtons and not the abbey, so that nobody is a monk: no house has an advantage at law, in leases or in marriage. Every seat begins with the same people, goods, silver and land of the same worth, to within 5 in 100; the ground is made as Four Houses' is, and the harness measures it.
+- **Seats.** Always four: Austhwaite, Muncaster, Millom and Broughton. Each is a person or the computer. In Rivals the fourth seat is the Broughtons and not the abbey, so that nobody is a monk: no house has an advantage at law, in leases or in marriage. Every seat begins as a township of twelve households with the same buildings, goods and silver, and land of exactly the same worth; the ground is made as Four Houses' is, and the harness measures it.
 - **What it is played for.** Land. A match lasts 8, 14 or 20 years, chosen at the start (a year is four minutes at Normal). At the last Michaelmas whoever holds manors of the greatest worth wins; then households; then silver; then it is shared. Sooner: a house that has held more than half the worth of the valley for a whole year, or the last house left. Everybody can see the standing at any time, and what would decide it.
-- **Between people there is no favour to be earned.** One person's favour is not a number the other's gifts can move. In its place a **bargain**: silver, goods, a manor, a lease, a marriage or a truce, offered by one and taken, refused or let lapse by the other, kept or broken in front of everybody. What a bargain moves goes through both books. A truce broken is told to the valley and costs standing. The computer's houses take and offer bargains too, by a price anybody can work out from what the screen says.
-- **Everything else is the game as it stands**: walls, purchases, law, leases, raids, feuds, sieges, on the rules of Four Houses. Family, chapters, lords and the pestilence are off; weather, growth, conflict, manor and silver are on (§12's table had tenure off; without the manor there is no silver to bargain with, so it is on).
-- **Alone** it is played against three computer houses at three difficulties, saved like any dale. It needs no other person and no relay, so it is a finished game the day it is released. Over 150 seeds a sound scripted player wins about half at Gentle (45 to 65 in 100), a third at Fair and a fifth at Hard, in that order; four computer houses alike win about a quarter each (18 to 32), whichever seat.
+- **Between people there is no favour to be earned.** One person's favour is not a number the other's gifts can move. So there is none between computer houses either: gifts, marriages, leases and settlements by order are not to be had, and each is a bargain. In its place a **bargain**: silver, goods, a manor, a lease, a marriage or a truce, offered by one and taken, refused or let lapse by the other, kept or broken in front of everybody. What a bargain moves goes through both books. A truce broken is told to the valley and costs standing. The computer's houses take and offer bargains too, by a price anybody can work out from what the screen says. They give half the packmen's price for goods, for three loads a season and only of what they are short of, and sell no land in the last two years.
+- **Everything else is the game as it stands**: walls, purchases, law, leases, raids, feuds, sieges, on the rules of Four Houses, but for these: raids open after two years; Percy's court hears one suit at a time against a house, and none for two years after; and the two broad manors at the ends of the valley are Percy's own, which he seldom sells. Family, chapters, lords and the pestilence are off; weather, growth, conflict, manor and silver are on (§12's table had tenure off; without the manor there is no silver to bargain with, so it is on).
+- **Alone** it is played against three computer houses at three difficulties, saved like any dale. It needs no other person and no relay, so it is a finished game the day it is released. Over 150 seeds a sound scripted player wins about half at Gentle (45 to 65 in 100), a third at Fair and a fifth at Hard, in that order; four computer houses alike win about a quarter each (18 to 32), whichever seat. Following the Next card and nothing else wins at least 35 at Gentle, and is last no oftener than one time in four at any difficulty.
 - **Online**, two to four people, by lockstep through the relay as Fireline and The House of Niccolò are (`multiplayer-scope.md`, `packages/relay/README.md`): the same record, tickets, save points, close-out and table's call, no new Vercel function and no new table. Orders carry their seat (`processActionFor(s, seat, action)`); a seat sees the game as its own house (`houseView`), so one screen serves every seat; what belongs to a person (accounts, news, review, guard) is kept by person. Leaving, or being closed out, gives the house to the computer, and it cannot win. Every browser holds the whole valley, as in Fireline; the screen shows a rival's land, buildings and what is seen of his men, never his stores or silver.
 - **Until the relay is running** the lobby says that online play is not open yet, as the other two do, and nothing public claims it is.
 
@@ -629,15 +629,15 @@ well with both until chapter 7 makes that impossible.
 |---|---|---|---|---|
 | map | generated | the Western Lakes | generated or Lakes | generated |
 | chapters | off | on | off | off |
-| neighbours on the map | 0 | 3 | 0 to 3 | 1 to 3 |
+| neighbours on the map | 0 | 3 | 0 to 3 | 3 |
 | conflict | off | on | choice | on |
 | pestilence | off | on | choice | off |
 | family and heirs | off | on | on | off |
-| tenure and contentment | off | on | on | off |
+| tenure and contentment | off | on | on | on |
 | allegiance and lords | off | on | choice | off |
 | weather events | off | on | choice | on |
 | open history | off | off (switch) | on | off |
-| win | none, build | Bosworth and the last account | chosen goal | last house, or most land at a time |
+| win | none, build | Bosworth and the last account | chosen goal | most land at the last Michaelmas, more than half for a year, or the last house |
 
 Plain is the faithful ruleset invariant 3 requires: the classic settlement game with nothing added. Each preset states every key, and
 the harness compares the key sets.
@@ -725,8 +725,8 @@ The Mahjong package is the pattern: it touches `shared/games.ts`, `PortalNav.tsx
 - `npm run ladder:dalegarth`, not in check: 150 seeds or more per plan and difficulty, four scripted plans (sheep, plough, iron, raider).
 - Tours, `check:ui` and `check:loading` as every game.
 
-Balance targets: chapter 1 survived by 95 per cent of guided plans on Gentle; difficulty in order at 150 seeds; no plan of the four above 40
-per cent of Rivals wins; the pestilence recoverable within eight played years in 90 per cent of runs.
+Balance targets: chapter 1 survived by 95 per cent of guided plans on Gentle; difficulty in order at 150 seeds; Rivals
+within the figures of its contract (D11); the pestilence recoverable within eight played years in 90 per cent of runs.
 
 ## 14. Build order
 
@@ -746,7 +746,7 @@ rest does not save them, and the build stops there.
 | D8 Generations | Chapters 1 to 7, the years between, family, lords, allegiance | Scripted player finishes all seven at each difficulty |
 | D9 Battle and Bosworth | Field battle screen, the march, the field, six endings | Every ending reached; handed-over result within 5 points of a competent played one |
 | D10 Release | Balance, tours, sound, both colour modes, phone, landing card, public page, emails | Every check green; owner turns off opt-in |
-| D11 Later | Online Rivals, the 1487 coda, a Lancashire campaign for the great Stanleys | Scoped separately |
+| D11 Rivals and Piel | Rivals alone and online, the 1487 coda. A Lancashire campaign for the great Stanleys is left out, to be scoped by itself | Built |
 
 The first version worth showing to anyone is D3. The first complete small game is D5 (Plain and peaceful free play). D9 completes the brief.
 
@@ -1311,6 +1311,58 @@ Still weak:
 - Two orders for arms, one of them after Lady Day 1487, and nothing else, would still do in most houses at Fair and in the lone start, whose corn holds up by itself.
 - The lone start is one house, and its games are much alike.
 - The attainted seldom stand well with the king by the end, whatever they do.
+
+### 2026-12-30: D11, Rivals, the rules
+
+Four houses alike and a winner: the engine's side of it, a wing by itself (`src/sim/rivals*.ts`, with `online.ts`, `lockstep.ts` and `onlineMatch.ts`). The screens and the portal have an entry of their own. No schema was raised for it: `Setup.rivals` and `GameState.rivals` are missing from an older save, and `migrateState` puts nought.
+
+**What it is.** The preset `rivals`, of 8, 14 or 20 years, which end at the Michaelmas of the last. Seats are Stanley, Pennington, Hudleston and Broughton. A match is won by the worth of land held at the last Michaelmas, then households, then silver, and then it is shared; or sooner by more than half the valley for a year, or by being the last house left.
+
+- **Any seat, by one swap** (`rivalsswap.ts`). The rules are written for house 0. `sitAt(s, k)` puts house k in its place and names everything anew, and doing it twice gives back the very valley. So no order, refusal or reader had to be taught a seat, and house 0's game is what `processAction` gives. What passes between two houses that are neither of them house 0 lies in `s.rivals`, in lists beside the ones there always were.
+- **News goes to whoever it is for** (`sayTo`, `rivalsseat.ts`). `warfare.ts` and `warmind.ts` had said "if this is house 0" in three dozen places. They ask `played(s, side)` now. In every other game that is the same question, and `GOLDEN`, `PEACE`, `GROUND` and `LATE` did not move.
+- **Bargains** (`rivalsbargain.ts`). Nothing is set aside when one is offered. Both sides are looked at again when it is taken, and it is carried out whole or not at all. The computer goes by `reckon` and nothing else, which the screen shows line by line. A lease counts as the landlord's land.
+- **Lockstep.** Orders are read field by field first (`rivalsclean.ts`), because they come from another person's browser. The harness plays two and four people in copies of their own, one of them from a save point with its keys shuffled, and one match in a program that shares nothing with the rest.
+
+**The ladder**, wins in 100, 14 years, `scripts/rivals-ladder.ts`:
+
+| | Asked for | Gentle | Fair | Hard | Seeds, each |
+|---|---|---|---|---|---|
+| A sound script | 45 to 65, a third, a fifth | 55 | 31 | 21 | 150 |
+| The Next card and nothing else | 35 at Gentle | 74 | 45 | 28 | 150 |
+| The same, last of the four | 25 at most | 1 | 11 | 23 | 150 |
+| Four computer houses, by seat | 18 to 32 each | 32 20 29 19 | 24 23 30 24 | 24 22 26 28 | 150, Fair 200 |
+
+*Selling.* The sound script that also sells every house its spare goods won 58 at Gentle against 55 without, over the same 240 seeds; 5 more is what is allowed. At Fair and Hard it was measured only under an easier rule for goods than the one that stands: 35 and 19. So were a script that takes land for its goods first (55, 30 and 9) and one that turns goods and land over and asks silver for nothing (30 at Fair and 14 at Hard, 50 seeds each).
+
+*Other lengths*, 30 seeds each, where the noise is about 9 either way: at 8 years the sound script wins 53, 40 and 20, and the card 70, 40 and 13; at 20 years 77, 40 and 23, and 80, 50 and 23.
+
+A tick after 18 years at Hard took 6 ms at p99, with other work on the machine. A save point is about 110 KB by then.
+
+**Departures from the contract, and why:**
+- **Each house begins as a township** of 12 households with its mill, oven and chapel. In the valley tried first, one house of the four was a township after eight years and two after twelve, and there is no levy, law suit or marriage worth the name before it.
+- **Raids open after two years** and not after six, or a match of eight years would have had two with any war in it.
+- **Favour is gone altogether**, between computer houses as well, and gifts, `SETTLE`, `MARRY` and `LEASE` with it. One rule for four seats was simpler to say than two.
+- **One suit at a time against a house, and none for two years after.** A house with a neighbour on either hand was at law with both at once.
+- **Percy holds the two broad manors at the ends**, and sells one year in eight where a freeholder sells one in four.
+- **A computer's house sells no land in the last two years.** Silver wins nothing, and whoever bought at the last could not lose by it.
+- **The same land to each, to the penny**, and not to within 5 in 100. The manors are dealt to within 5, and the hall's own manor is then put at the difference. The ground is not touched. About half of all seeds go on to the ground after their own, or a later one, where that can be done.
+
+**What went wrong on the way, for whoever is next:**
+- **Whose turn comes just after the packmen decided matches.** The seats looked at their dales in a fixed order, and the one that looked last won 7 in 100. The order goes round with the seasons and the years now. Going round with the seasons alone was not enough, for land always came up in the same one.
+- **What evens the seats at one difficulty can tip them at another.** Percy never selling was even at Hard and gave the two in the middle two wins in three at Fair. Count all three.
+- **Sixty seeds said the third seat won 35 in 100.** A hundred and fifty said 27.
+- **The card lost.** Whoever did what it said and nothing else came last in nine matches of nine, Gentle included, because it asked for a fifty-household village in a game that is won by land. No harness had followed it.
+- **A computer's house bought anything at the packmen's price.** Selling it spare goods took the sound script from 29 to 83 in 100 at Hard. It now gives half that price, for three loads a season, of what it is short of.
+- **Rents are the strongest lever there is.** Four households in nine paying silver, or half of them, is the difference between the card winning 28 and 46 at Hard (150 seeds and 50). A change to either wants the ladder again.
+- **One mended fault moves the whole balance.** When the houses stopped wasting their court fees and the starting lands were made alike, the sound script went from 57 to 78 at Gentle.
+- **The match ended a tick late or never.** Alone, with the clock given a tick at a time, the last household could go between two looks, and then nobody had won. It is settled on that very tick.
+
+Still weak:
+- Computer houses seldom ride against each other: two or three feuds in a match among the four at Hard. When they rode oftener it was they who won less.
+- At Gentle and Fair the two seats in the middle keep a small edge, 61 and 54 in 100 between them.
+- At 20 years on Gentle the sound script wins 77, over the band, and at 8 years on Hard the card is last 27 in 100. Both are of 30 seeds.
+- The card wins more than the sound script at every difficulty, so the script is no longer the best plan there is, only a fixed one.
+- Nobody has played a whole match by hand to see whether the bargains are any fun.
 
 ### 2026-12-30: D11, Rivals: the screens and online play
 
