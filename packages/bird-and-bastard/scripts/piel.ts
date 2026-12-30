@@ -1,7 +1,7 @@
 /**
  * Piel, 1487 (src/sim/piel.ts), played by script from the house of 1484 (eve.ts), by way of Bosworth.
  *
- *   npx tsx scripts/piel.ts <seeds> [from] [gentle,fair,hard] [bosworth endings: turn,early,late,stand,stay,king,word] [plans]
+ *   npx tsx scripts/piel.ts <seeds> [from] [gentle,fair,hard] [bosworth endings: turn,early,late,stand,stay,king,word] [plans, or `each`: one a seed, in turn]
  *
  * A line for each way out of Bosworth, difficulty and plan: how it ended, how it was judged, and what the house had at the end of it. The road south is taken once a seed
  * for each of the ways, and every plan is played on from there.
@@ -34,12 +34,12 @@ if (process.argv[1]?.endsWith('scripts/piel.ts')) {
   for (const d of hard.split(',') as Difficulty[]) for (let i = Number(from); i < Number(from) + Number(n); i++) {
     const day = toMuster(d, `piel-${i}`);
     const seen = new Set<string>();
-    for (const road of roads.split(',') as RoadPlan[]) {
+    for (const [k, road] of (roads.split(',') as RoadPlan[]).entries()) {
       const end = toAccount(day, road);
       const was = end.saga!.ending!.key;
       if (seen.has(was)) continue;
       seen.add(was);
-      for (const plan of plans.split(',') as PielPlan[]) {
+      for (const plan of plans === 'each' ? [PIEL_PLANS[(i + k * 3) % 8]] : (plans.split(',') as PielPlan[])) {
         const t0 = performance.now();
         const s = playPiel(end, plan);
         const c = s.saga!.coda!;

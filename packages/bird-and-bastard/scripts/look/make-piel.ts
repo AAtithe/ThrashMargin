@@ -1,6 +1,6 @@
 /**
- * Makes the day that scripts/tours/bird-piel.cjs and check:ui open, from Piel by itself (sim/eve.ts) played by the rules, in piel_days.json.gz: the landing, as it is heard of.
- * Everything after it the tour comes to by the rules, in the page.
+ * Makes the day that scripts/tours/bird-piel.cjs and check:ui open, from Piel by itself (sim/eve.ts) played by the rules, in piel_days.json.gz: the landing, as it is heard of, and the last page
+ * of a house that sold them corn. Everything between the two the tour comes to by the rules, in the page.
  *   npx tsx scripts/look/make-piel.ts
  */
 import '../../src/sim/allwings';
@@ -22,7 +22,9 @@ import { LANDED, landing } from '../../src/sim/pielbase';
     while (!landing(s)) s = processAction(s, { type: 'ADVANCE', ticks: 1 });
     if (!s.war!.bands.length && !s.war!.sieges.length) break;
   }
+  const end = playChapter(s, {}, { ...SOUND, piel: 'paid' });
+  if (end.saga!.coda!.end !== 'paid') throw new Error(`it ended ${end.saga!.coda!.end}`);
   const out = path.join(path.dirname(process.argv[1]), 'piel_days.json.gz');
-  writeFileSync(out, gzipSync(JSON.stringify({ landing: packState({ ...s, id: 'days-landing' }) })));
+  writeFileSync(out, gzipSync(JSON.stringify({ landing: packState({ ...s, id: 'days-landing' }), close: packState({ ...end, id: 'days-close' }) })));
   console.log('landing', s.tick, s.guard?.men, s.war?.bands.length);
 })();
