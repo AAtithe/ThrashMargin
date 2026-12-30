@@ -1261,3 +1261,40 @@ Still weak:
 - With 1,900 ticks gone and the whole field in view, the slowed phone gives 14 frames a second.
 - A real phone, a real Safari and a real screen reader have still never been tried, and nobody has judged the sound by ear.
 - **Older engines are slower.** On the JavaScript engine of 2023 (Node 20) the same late tick takes 11 to 12 ms at p99 against 6, half of it in copying the buildings and roads. Every other way of copying tried was slower on the engines people have now. The harness therefore holds a tick to 8 ms, or, on a slow or busy machine, to 2.7 times that machine's own yardstick (`pace.ts`), where the code before D10 took over five everywhere. Every other timed check in the suite is stretched the same way (`yard.ts`): two had failed on GitHub's machine with nothing wrong in the game.
+
+### 2026-12-30: D11, Piel 1487
+
+The ninth chapter, a wing of the engine by itself (`src/sim/piel*.ts`). Saves are schema 8. A save of schema 7 opens as it was, and a finished story stays finished until the offer on its last account is taken.
+
+**What it is.** Michaelmas 1485 to Christmas 1487, half an hour at Normal (26 minutes by `howlong.ts`, 10 of them with the clock stopped). Broughton in the woods, Lord Lovell with no luggage, two knights with a box of pardons, a call from Lathom. On 5 June 1487 the landing is heard of: so many men, so many hours, and it is said who drives the ponies and corn to the fell and who stands. Two days after, a company is at the ford and asks to buy. Sell, hold, shut the door, or go with them. Then Stoke, told; Broughton in the barn; the king at Durham; the harvest; and parliament in November. Eight endings.
+
+**Balance.** Every way out of Bosworth, 40 codas a difficulty from each of the six, a plan a seed in turn: 717 codas. One plan in eight is to do nothing about being a traitor, which can only fade.
+
+| | Thriving | Held | Faded | Thriving, by the way out of Bosworth |
+|---|---|---|---|---|
+| Gentle | 74 in 100 | 10 | 16 | 27 to 32 of 40 |
+| Fair | 68 | 18 | 14 | 24 to 30 of 40 |
+| Hard | 34 | 39 | 27 | 11 to 16 of 40 |
+
+All eight endings were reached at each difficulty, the rarest 16 times. What is asked for at the last (`KEEPS`) was set from these same games: how they were played does not hang on it. The first setting was made on 20 seeds and gave Hard 33 in 100 on those and 18 on the next 20, so set nothing by 20. Eighteen whole stories played on, by four plans each: a house that came out of Bosworth with an empty barn (three of the 18) fades by every road.
+
+**The ford**, 150 seeds: a sound player wins 89, 81 and 59 in 100, and handing it over 93, 81 and 60. Six minutes at Normal. The other three fields play as they did, seed for seed.
+
+By the one decision alone the lone house is through the chapter in all of nine tries, and no order was taken back for nothing.
+
+Departures from the contract, and why:
+- **It closes at Christmas and not at Michaelmas.** The corn of 1487 is cut after Michaelmas in this game, and parliament met on 9 November. A chapter about whether there is corn, and who is named, cannot end before either.
+- **It is not offered where Richard is king.** Nobody would have landed against him. The page says why, and that Piel can be played by itself.
+- **It can still be begun from a dale carried on**, until Lady Day 1487, from a box beside it.
+- **The company asks before it takes, and pays**: see the corrections in §10.
+
+What went wrong on the way, for whoever is next:
+- The scripted player who went with the rebels had nothing in the box in August, two times in three, and was named for being poor. So the king takes corn for a pardon as well.
+- `CHAPTERS.length` had meant the end of the story in a dozen places. It is `STORY` now.
+- The box with the offer in it stood under the last account as well as beside a dale that goes on, and the keyboard found it there first. Only the tour saw it.
+- "Faded" was written in the ink of dark mode on a page that is always light.
+
+Still weak:
+- The harvest aim was met in every one of the 360. It is only missed by whoever has stopped his farms or sent away too many.
+- The aim for arms is met one time in five by script, and by the advice alone in six of nine.
+- The attainted seldom stand well with the king by the end, whatever they do.

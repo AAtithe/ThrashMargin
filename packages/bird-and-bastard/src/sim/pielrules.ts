@@ -44,7 +44,7 @@ export const FINE_CORN = 40;
 export const SPOKEN_FINE = 1200;
 export const SPEAKS = 60;
 /** Loads of corn and food asked for at the close: so much in a hundred of what there was when it opened, and never less than so many for every ten households there were. */
-export const KEEPS: By = { gentle: 68, fair: 84, hard: 88 };
+export const KEEPS: By = { gentle: 66, fair: 78, hard: 82 };
 export const LASTS: By = { gentle: 5, fair: 6, hard: 7 };
 /** The aims: loads of arms, and how many more than there were at the opening; the king's opinion once word of Stoke has come; how much of the corn that stands is to be cut, in a hundred; and silver while it is. */
 export const ARMS = 16;
