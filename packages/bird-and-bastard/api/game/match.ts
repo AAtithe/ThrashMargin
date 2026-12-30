@@ -4,9 +4,9 @@ import '../../src/sim/allwings';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
 import {
-  applyBirdOnline, CLOSE_OUT_MS, finishedBirdOnline, matchSettings, newBirdOnline, retireBirdOnline, SEATS_LEAST, SEATS_MOST, titleBirdOnline, type BirdOnline,
+  applyBirdOnline, CLOSE_OUT_MS, finishedBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, retireBirdOnline, SEATS_LEAST, SEATS_MOST, titleBirdOnline, type BirdOnline,
 } from '../../src/sim/onlineMatch';
-import { savePointHash } from '../../src/sim/lockstep';
+import { openSavePoint, savePointHash } from '../../src/sim/lockstep';
 
 /**
  * Rivals online (dalegarth-design.md, D11): two to four people at one table, a house to each, and the computer in the houses nobody took. It is played in
@@ -21,7 +21,7 @@ export const birdMatch: MatchSpec = {
   relay: true,
   // The owner's rule for every real-time table: away five minutes while the others wait, and the relay gives the leaving order for him.
   relayCloseOut: { afterMs: CLOSE_OUT_MS, action: 'LEAVE_TABLE' },
-  checkpoints: { hashOf: savePointHash },
+  checkpoints: { hashOf: savePointHash, plain: openSavePoint },
 
   prepare(body) {
     const c = (body.config && typeof body.config === 'object' ? body.config : {}) as Record<string, unknown>;
@@ -37,7 +37,7 @@ export const birdMatch: MatchSpec = {
     return newBirdOnline(c.name, c.seed, seats.map(s => s.username ?? `Player ${s.seat + 1}`), { years: c.years, difficulty: c.difficulty });
   },
 
-  rules: { apply: applyBirdOnline, finished: finishedBirdOnline, retire: retireBirdOnline, title: titleBirdOnline },
+  rules: { apply: applyBirdOnline, finished: finishedBirdOnline, retire: retireBirdOnline, title: titleBirdOnline, idle: idleBirdOnline, lapse: lapseBirdOnline },
 };
 
 export default matchHandler(birdMatch);

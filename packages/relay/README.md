@@ -36,7 +36,7 @@ portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/
   connection that has not said hello in ten seconds is closed.
 - A ticket names one seat of one match and expires in five minutes. It is the portal's word that the
   account holds that seat: the relay never sees a session.
-- The clock runs only while every seat is connected, at the game's pace from the ticket (`r`; Fireline's
+- The clock runs only while every seat still played is connected (not one that has left, or said `over`), at the game's pace from the ticket (`r`; Fireline's
   ten ticks a second, the House's a day a tick). Each seat may ask for a pace (`{ t: 'speed', ms }`, a
   quarter to four times the game's); the clock runs at the slowest asked for. Any seat may pause
   (`{ t: 'pause' }`) three times a game, for at most a minute; any seat may resume (`{ t: 'resume' }`).
@@ -49,15 +49,22 @@ portal's CSP allows `connect-src wss://three-stag-relay.onrender.com`; `scripts/
   Fireline's `surrender`); both games use five minutes. While at least one seat is connected and waiting,
   a seat away that long (counted from when the waiting began, or from when it went, whichever is later) is
   closed out: the relay gives `ca` for it as an order stamped like any other, so every browser applies it on
-  the same tick, departs the seat, and sends everyone `{ t: 'closed', seat, proof }`. The proof is an HMAC
+  the same tick, departs the seat, and sends everyone `{ t: 'closed', seat, why: 'closed', proof }`. The proof is an HMAC
   under `RELAY_SECRET` (`closeOutProof`), which a browser passes to the portal (`op=closeout`) so the seat is
   retired there too: only the relay can make one, so nobody can close a rival out. Nobody is closed out
   while nobody is connected, so a table that all stopped together waits for the first back. A seat closed
   out is refused if it returns, and told why.
+- **Over.** `{ t: 'over' }` is a seat's word that its game has ended, or that it only watches from now on. The
+  others are told (`{ t: 'over', seat }`) and play on: that seat is waited for no longer, is not closed out, sets no
+  pace, and its fingerprints are not compared, though it may stay or come back. The room ends (`{ t: 'ended' }`)
+  only when every seat still in has said it, so one seat's word stops nobody's game.
+- What the portal knows and a fresh room does not comes on the ticket: `g`, the seats gone for good (their leaving
+  order is given if it has not been) and `i`, the seats nobody waits for.
 - Two seats' fingerprints differing at a tick is a desync: everyone is told and the clock stops.
 - A ticket may carry `t0`, the match's save point on the portal: a fresh room's clock starts there.
 - A player who surrenders sends the surrender as an order, then `{ t: 'leave' }`: the relay stops waiting
-  for that seat and refuses it ever after. A seat that merely drops still stops the clock until it is back.
+  for that seat, refuses it ever after (`why: 'left'`), and sends the others its signed word for the portal
+  (`{ t: 'closed', seat, why: 'left', proof }`), so that a leaver whose own request to the portal failed is out there too. A seat that merely drops still stops the clock until it is back.
 - Rooms nobody has been in for 30 minutes are cleared; a battle stops at two hours.
 
 ## Tests

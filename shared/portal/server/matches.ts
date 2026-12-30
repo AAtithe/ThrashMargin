@@ -1,4 +1,4 @@
-import { randomInt } from 'crypto';
+import { createHash, randomInt } from 'crypto';
 import type { Pool, PoolClient } from 'pg';
 import { MAX_SAVE_BYTES } from './saves';
 
@@ -63,6 +63,13 @@ export interface MatchRules {
   retire?(state: unknown, seat: number): unknown;
   /** The match's name for lists, from its opening state. */
   title?(state: unknown): string;
+  /** Seats the others need not wait for though they are still in: a real-time game's relay is told of them. */
+  idle?(state: unknown): number[];
+  /**
+   * A match nobody has touched for a long time (`idleMs`: since the last action or save point): the state it
+   * is settled in, or the same object to let it be. Asked when somebody opens it.
+   */
+  lapse?(state: unknown, idleMs: number): unknown;
 }
 
 /** Turn limits a host may choose, in hours. Null (no limit) is also allowed. */
@@ -426,7 +433,7 @@ export type RetireResult =
  */
 export async function retireSeat(
   db: Pool,
-  p: { game: string; matchId: string; userId: string; why: 'left' | 'timeout' | 'closed'; seat?: unknown; rules: MatchRules },
+  p: { game: string; matchId: string; userId: string; why: 'left' | 'timeout' | 'closed'; seat?: unknown; /** The relay's signed word for it: another seat may be named. */ proven?: boolean; rules: MatchRules },
 ): Promise<RetireResult> {
   if (!isMatchId(p.matchId) || !p.rules.retire) return { ok: false, reason: 'not_found' };
   return tx(db, async c => {
@@ -450,8 +457,8 @@ export async function retireSeat(
       if (!row.late) return { ok: false, reason: 'not_late' };
       target = p.seat as number;
     }
-    // Closed out by the relay (its signed word checked by the caller, matchApi.ts): any seat still in.
-    if (p.why === 'closed') {
+    // Out by the relay's signed word (checked by the caller, matchApi.ts): any seat still in.
+    if (p.why === 'closed' || p.proven) {
       if (!Number.isInteger(p.seat)) return { ok: false, reason: 'illegal' };
       target = p.seat as number;
     }
@@ -494,6 +501,26 @@ async function seatsOf(c: PoolClient | Pool, matchId: string): Promise<SeatInfo[
   return rows.map(r => ({ seat: r.seat, userId: r.user_id, username: r.username, retired: r.retired_why ?? null }));
 }
 
+/** Settles a match left lying, by the game's own rule (`rules.lapse`), for somebody who sits in it. */
+async function settleLapsed(db: Pool, p: { game: string; matchId: string; userId: string; lapse: (state: unknown, idleMs: number) => unknown }): Promise<void> {
+  const look = `SELECT m.state, (EXTRACT(EPOCH FROM NOW() - GREATEST(m.created_at,
+      (SELECT MAX(a.at) FROM match_actions a WHERE a.match_id = m.id), (SELECT c.updated_at FROM match_checkpoints c WHERE c.match_id = m.id))) * 1000)::float8 AS idle
+    FROM matches m JOIN match_seats s ON s.match_id = m.id WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3 AND m.status = 'active'`;
+  const args = [p.matchId, p.game, p.userId];
+  const due = (rows: { state: unknown; idle: number }[]) => { const next = rows[0] && p.lapse(rows[0].state, rows[0].idle); return rows[0] && next !== rows[0].state ? next : null; };
+  if (!due((await db.query(look, args)).rows)) return;
+  await tx(db, async c => {
+    const next = due((await c.query(`${look} FOR UPDATE OF m`, args)).rows);
+    if (!next) return;
+    await c.query(
+      `INSERT INTO match_actions (match_id, seq, seat, action)
+       SELECT $1, COALESCE(MAX(a.seq), 0) + 1, (SELECT seat FROM match_seats WHERE match_id = $1 AND user_id = $2), $3::jsonb FROM match_actions a WHERE a.match_id = $1`,
+      [p.matchId, p.userId, JSON.stringify({ type: '@lapse' })],
+    );
+    await c.query(`UPDATE matches SET state = $2::jsonb, status = 'finished', version = version + 1 WHERE id = $1`, [p.matchId, JSON.stringify(next)]);
+  });
+}
+
 /**
  * One match, for an account that sits in it; null for anyone else, exactly as for a match that does
  * not exist, so a guessed id reveals nothing. The game's rules are required, not just its view, so a
@@ -505,6 +532,7 @@ export async function getMatch(
   p: { game: string; matchId: string; userId: string; rules: MatchRules; sinceVersion?: unknown },
 ): Promise<MatchInfo | 'unchanged' | null> {
   if (!isMatchId(p.matchId)) return null;
+  if (p.rules.lapse) await settleLapsed(db, { ...p, lapse: p.rules.lapse });
   const { rows } = await db.query(
     `SELECT m.*, s.seat, NOW() AS server_time FROM matches m JOIN match_seats s ON s.match_id = m.id
      WHERE m.id = $1 AND m.game = $2 AND s.user_id = $3`,
@@ -600,6 +628,28 @@ export async function matchLog(
 // Save points of a game played in lockstep through the relay (op=checkpoint)
 // ---------------------------------------------------------------------------------------------
 
+/** How deep a request's values may lie within one another: no game comes near it, and past some thousands every reader falls over. */
+const MAX_DEPTH = 100;
+/** Whether the database can keep a value from a browser: no NUL in any text, which Postgres refuses, and nothing nested past reading. */
+export function isStorable(v: unknown): boolean {
+  const left: [unknown, number][] = [[v, 0]];
+  for (let x = left.pop(); x; x = left.pop()) {
+    const [y, depth] = x;
+    if (typeof y === 'string') { if (y.includes('\u0000')) return false; continue; }
+    if (!y || typeof y !== 'object') continue;
+    if (depth >= MAX_DEPTH) return false;
+    if (Array.isArray(y)) for (const z of y) left.push([z, depth + 1]);
+    else for (const [k, z] of Object.entries(y)) { if (k.includes('\u0000')) return false; left.push([z, depth + 1]); }
+  }
+  return true;
+}
+
+/** The whole of a value in one text, whatever order its keys came in: what two seats' games are compared by. */
+function digest(v: unknown): string {
+  const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sorted((x as Record<string, unknown>)[k])])) : x);
+  return createHash('sha256').update(JSON.stringify(sorted(v)) ?? 'null').digest('base64url');
+}
+
 /** The largest saved state the portal keeps for one match. */
 export const MAX_CHECKPOINT_BYTES = 512 * 1024;
 
@@ -608,25 +658,30 @@ export type CheckpointResult =
   | { ok: false; reason: 'not_found' | 'not_active' | 'retired' | 'too_large' | 'mismatch' | 'illegal' };
 
 /**
- * A seat's word on the game at a tick: its fingerprint, and (from any seat) the state itself. The state is
- * kept only when the portal's own fingerprint of it (`hashOf`, the game's stateHash) is the one claimed,
- * and it becomes the save point only when every seat still in has claimed that same tick and fingerprint.
- * So no one browser can plant a game the others did not play.
+ * A seat's word on the game at a tick: its fingerprint, and the game itself. The save point is moved on only
+ * when every seat still in has sent the very same game for that same tick: the portal checks each against the
+ * fingerprint claimed for it (`hashOf`, the game's stateHash), and compares them with one another by its own
+ * SHA-256 of the whole (`plain`, keys in one order), never by the fingerprint, which is short enough for
+ * somebody to search for another game with the same one. So nobody can plant a game the others did not play,
+ * whoever sends first: the worst a seat can do is to agree to nothing, and then no save point is kept. A claim
+ * without the game counts for nothing until the game comes with it.
  */
 export async function saveCheckpoint(
   db: Pool,
-  p: { game: string; matchId: string; userId: string; tick: unknown; hash: unknown; state?: unknown; hashOf: (state: unknown) => string | null },
+  p: { game: string; matchId: string; userId: string; tick: unknown; hash: unknown; state?: unknown; hashOf: (state: unknown) => string | null; plain?: (state: unknown) => unknown; idle?: MatchRules['idle'] },
 ): Promise<CheckpointResult> {
   if (!isMatchId(p.matchId)) return { ok: false, reason: 'not_found' };
-  if (!Number.isInteger(p.tick) || (p.tick as number) < 0 || typeof p.hash !== 'string' || p.hash.length > 64) return { ok: false, reason: 'illegal' };
+  if (!Number.isInteger(p.tick) || (p.tick as number) < 0 || (p.tick as number) > 2147483647 || typeof p.hash !== 'string' || p.hash.length > 64) return { ok: false, reason: 'illegal' };
   const tick = p.tick as number;
   const hash = p.hash;
+  let whole: string | null = null;
   if (p.state !== undefined) {
     if (JSON.stringify(p.state).length > MAX_CHECKPOINT_BYTES) return { ok: false, reason: 'too_large' };
     if (p.hashOf(p.state) !== hash) return { ok: false, reason: 'mismatch' };
+    whole = digest(p.plain ? p.plain(p.state) : p.state);
   }
   return tx(db, async c => {
-    const { rows: m } = await c.query(`SELECT status FROM matches WHERE id = $1 AND game = $2 FOR UPDATE`, [p.matchId, p.game]);
+    const { rows: m } = await c.query(`SELECT status, state FROM matches WHERE id = $1 AND game = $2 FOR UPDATE`, [p.matchId, p.game]);
     if (!m[0]) return { ok: false, reason: 'not_found' } as const;
     const { rows: seats } = await c.query(`SELECT seat, user_id, retired_at FROM match_seats WHERE match_id = $1 ORDER BY seat`, [p.matchId]);
     const mine = seats.find(x => x.user_id === p.userId);
@@ -634,28 +689,22 @@ export async function saveCheckpoint(
     if (m[0].status !== 'active') return { ok: false, reason: 'not_active' } as const;
     if (mine.retired_at) return { ok: false, reason: 'retired' } as const;
     await c.query(`INSERT INTO match_checkpoints (match_id) VALUES ($1) ON CONFLICT (match_id) DO NOTHING`, [p.matchId]);
-    const { rows: cp } = await c.query(`SELECT tick, claims, pending FROM match_checkpoints WHERE match_id = $1 FOR UPDATE`, [p.matchId]);
-    const claims: Record<string, [number, string]> = cp[0].claims ?? {};
-    let pending: { tick: number; hash: string; state: unknown } | null = cp[0].pending;
-    let committed: number = cp[0].tick;
-    if (tick > committed) {
-      claims[String(mine.seat)] = [tick, hash];
-      if (p.state !== undefined && (!pending || tick >= pending.tick)) pending = { tick, hash, state: p.state };
-    }
-    const active = seats.filter(x => !x.retired_at).map(x => String(x.seat));
-    const agreed = pending && pending.tick > committed && active.every(s => claims[s]?.[0] === pending!.tick && claims[s]?.[1] === pending!.hash);
-    if (agreed && pending) {
-      committed = pending.tick;
+    const { rows: cp } = await c.query(`SELECT tick, claims FROM match_checkpoints WHERE match_id = $1 FOR UPDATE`, [p.matchId]);
+    const claims: Record<string, [number, string, string?]> = cp[0].claims ?? {};
+    const committed: number = cp[0].tick;
+    if (tick <= committed) return { ok: true, tick: committed } as const;
+    claims[String(mine.seat)] = whole ? [tick, hash, whole] : [tick, hash];
+    // The seat that completes the agreement has the game in its hand, and it is the one they all sent.
+    // Whoever nobody waits for (rules.idle) need not have sent it, but a different game from him for the same tick still stops it.
+    const idle = p.idle?.(m[0].state) ?? [];
+    const agreed = whole !== null && seats.filter(x => !x.retired_at).every(x => { const k = claims[String(x.seat)]; return k?.[0] === tick ? k[2] === whole : idle.includes(x.seat); });
+    if (agreed) {
       await c.query(
         `UPDATE match_checkpoints SET tick = $2, hash = $3, state = $4, claims = $5, pending = NULL, updated_at = NOW() WHERE match_id = $1`,
-        [p.matchId, pending.tick, pending.hash, JSON.stringify(pending.state), JSON.stringify(claims)],
+        [p.matchId, tick, hash, JSON.stringify(p.state), JSON.stringify(claims)],
       );
-    } else {
-      await c.query(`UPDATE match_checkpoints SET claims = $2, pending = $3, updated_at = NOW() WHERE match_id = $1`, [
-        p.matchId, JSON.stringify(claims), pending ? JSON.stringify(pending) : null,
-      ]);
-    }
-    return { ok: true, tick: committed } as const;
+    } else await c.query(`UPDATE match_checkpoints SET claims = $2, updated_at = NOW() WHERE match_id = $1`, [p.matchId, JSON.stringify(claims)]);
+    return { ok: true, tick: agreed ? tick : committed } as const;
   });
 }
 

@@ -36,6 +36,10 @@ export interface Ticket {
   co?: number;
   /** The order the relay gives for a seat it closes out: the game's own leaving ('LEAVE_TABLE', 'surrender'). */
   ca?: string;
+  /** Seats the portal has as gone for good, whatever this relay knows: with `ca`, their leaving order is given if it has not been, and nobody waits for them. */
+  g?: number[];
+  /** Seats nobody waits for, though they may come: they have said how the game ended, or only watch. */
+  i?: number[];
 }
 
 /** How long a ticket is good for: long enough to connect, short enough that a leaked one is soon useless. */
@@ -77,14 +81,17 @@ export function readTicket(secret: string, raw: unknown, now: number): Ticket | 
   if ((t.co === undefined) !== (t.ca === undefined)) return { refused: 'The ticket names half a close-out' };
   if (t.co !== undefined && (!Number.isInteger(t.co) || t.co < 60_000 || t.co > 3_600_000)) return { refused: 'The ticket names no close-out time' };
   if (t.ca !== undefined && (typeof t.ca !== 'string' || !/^[A-Za-z_]{1,32}$/.test(t.ca))) return { refused: 'The ticket names no close-out order' };
+  for (const [what, l] of [['g', t.g], ['i', t.i]] as const)
+    if (l !== undefined && (!Array.isArray(l) || l.length > 4 || !l.every(k => Number.isInteger(k) && k >= 0 && k < t.n!))) return { refused: `The ticket names no seats (${what})` };
   return t as Ticket;
 }
 
 /**
- * The relay's word that it closed a seat out of a match: an HMAC under the shared secret, so the portal can
- * believe a browser that passes it on (a person cannot make one to knock a rival out). The portal's own
- * check is shared/portal/server/relayTicket.ts (closeOutProof); scripts/test.ts holds the two to the same.
+ * The relay's word that a seat is out of a match, closed out or gone of its own will: an HMAC under the shared
+ * secret, so the portal can believe a browser that passes it on (a person cannot make one to knock a rival out).
+ * The portal's own check is shared/portal/server/relayTicket.ts (closeOutProof); scripts/test.ts holds the two
+ * to the same.
  */
-export function closeOutProof(secret: string, match: string, seat: number): string {
-  return b64(sign(secret, `closed-out:${match}:${seat}`));
+export function closeOutProof(secret: string, match: string, seat: number, why: 'closed' | 'left' = 'closed'): string {
+  return b64(sign(secret, `${why === 'left' ? 'left' : 'closed-out'}:${match}:${seat}`));
 }

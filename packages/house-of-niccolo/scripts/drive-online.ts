@@ -16,7 +16,7 @@ import { alerts } from '../src/sim/alerts';
 import { advanceTo, canonical, CHECK_EVERY, ORDER_DELAY, stateHash, type HouseOrder } from '../src/sim/lockstep';
 import { migrateState } from '../src/sim/state';
 import { botTurn } from './bot';
-import { applyHouseOnline, houseWinner, newHouseOnline, openingHouseGame, seatHouses, type HouseOnline } from '../src/sim/onlineMatch';
+import { applyHouseOnline, houseWinner, idleHouseOnline, newHouseOnline, openingHouseGame, seatHouses, type HouseOnline } from '../src/sim/onlineMatch';
 
 type Check = (ok: unknown, what: string) => void;
 
@@ -330,6 +330,9 @@ function record(check: Check): void {
   check(r.status === 'over' && r.winner === 2, 'record: the two still in agree, and it is settled');
   const two = newHouseOnline('Two', 's', ['ann', 'ben']);
   check((applyHouseOnline(two, 0, { type: 'concede' }) as HouseOnline).winner === 1, 'record: with two, one leaving hands the other the win');
+  const said0 = applyHouseOnline(two, 0, { type: 'report', winner: 0 });
+  check(applyHouseOnline(said0, 0, { type: 'concede' }) === said0 && idleHouseOnline(said0).join() === '0', 'record: a seat that has said how it ended cannot be put out of it, and nobody waits for it');
+  check((applyHouseOnline(applyHouseOnline(two, 0, { type: 'report', winner: 1 }), 1, { type: 'concede' }) as HouseOnline).winner === 1, 'record: and its word stands though the other then leaves');
   const split = applyHouseOnline(applyHouseOnline(two, 0, { type: 'report', winner: 0 }), 1, { type: 'report', winner: 1 }) as HouseOnline;
   check(split.status === 'disputed', 'record: reports that differ are disputed');
 }

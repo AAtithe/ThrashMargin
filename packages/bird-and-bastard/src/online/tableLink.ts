@@ -8,6 +8,8 @@
  *  - Between frames the picture runs on smoothly: `at` is the tick the picture is at, a little behind the relay, and never ahead of the match.
  *  - Every CHECK_EVERY ticks it sends the match's fingerprint, for the relay to compare; every SAVE_EVERY it offers the portal a save point, and once more
  *    at the end, so that the last page can be opened again by whoever sat there.
+ *  - A match that is over here is not over for the relay until every seat still in has said so: the line is kept, and the word given again whenever it comes
+ *    back, until the page is left. `aside` says the same for a house that is gone: nobody waits for it, and it may look on.
  *  - `order` sends one of this seat's orders. Nothing is done here until the relay sends it back stamped, so that every browser does it on the same tick.
  *
  * No React, and no clock of its own but for the wait it shows: it runs under Node in a test as it does in a browser.
@@ -43,8 +45,10 @@ export interface TableLinkOptions {
   onSavePoint?: (tick: number, hash: string, state: GameState) => void;
   /** The relay would not take something, and why. */
   onDropped?: (reason: string) => void;
-  /** The relay has closed a seat out: its signed word, for the portal. */
+  /** The relay has a seat as out, closed out or gone: its signed word, for the portal. */
   onClosedOut?: (seat: number, proof: string) => void;
+  /** Another seat has told the relay that the match is over, or that it only looks on: the portal may have its word by now. */
+  onOver?: (seat: number) => void;
   /** The relay has begun afresh from a save point this match has gone past: open that, and sit down again. */
   onBehind?: () => void;
   /** For tests: the WebSocket class. */
@@ -56,6 +60,8 @@ export class TableLink {
   status: LinkStatus = 'connecting';
   /** Why the line is refused, for the screen. */
   reason = '';
+  /** The relay refused the seat because he has left the table, whatever the portal has heard of it. */
+  left = false;
   /** The relay's latest frame: the match may go on to this tick. */
   upTo: number;
   /** The tick the picture is at, with the part of a tick that has gone since. */
@@ -77,6 +83,7 @@ export class TableLink {
   private ws: WebSocket | null = null;
   private closedByUs = false;
   private ended = false;
+  private onlooker = false;
   private retry = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private last = 0;
@@ -88,16 +95,19 @@ export class TableLink {
     this.seat = opts.seat;
     this.upTo = opts.start.tick;
     this.at = opts.start.tick;
+    // A save point may be the last page itself: the match is over already, and there is only the word on it to give.
+    this.winner = reportOf(opts.start);
     void this.open();
   }
   private changed(): void { this.opts.onChange?.(); }
 
   private async open(): Promise<void> {
-    if (this.closedByUs || this.ended) return;
+    if (this.closedByUs) return;
     const t = await this.opts.getTicket().catch(() => ({ why: 'The portal could not be reached.', again: true }));
-    if (this.closedByUs || this.ended) return;
+    if (this.closedByUs) return;
     if ('why' in t) {
       if (t.again) { this.reason = t.why; this.later(); return; }
+      if (this.ended) return;
       this.status = 'refused';
       this.reason = t.why;
       this.changed();
@@ -112,13 +122,13 @@ export class TableLink {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      if (this.closedByUs || this.ended || this.status === 'refused' || this.status === 'desync') return;
+      if (this.closedByUs || this.status === 'refused' || this.status === 'desync') return;
       this.later();
     };
   }
   /** Again in a little while, and a little longer each time: ten seconds at the most. */
   private later(): void {
-    this.status = 'connecting';
+    if (!this.ended) this.status = 'connecting';
     // What was sent and had not come back may not have been heard. It is not sent again by itself: the player sees that it did not happen.
     this.unsent = 0;
     this.changed();
@@ -139,14 +149,18 @@ export class TableLink {
     switch (m.t) {
       case 'welcome':
         // A relay begun afresh goes on from the last save point, and this match has gone past it: what was played since is lost to everybody, and all go back to it together.
-        if (m.upTo < this.state.tick) { this.close(); this.opts.onBehind?.(); return; }
+        if (m.upTo < this.state.tick && !this.ended) { this.close(); this.opts.onBehind?.(); return; }
         this.retry = 0;
         this.unsent = 0;
         this.sat = true;
+        // The welcome carries every order there is. A relay begun afresh counts them from the beginning again, so nothing kept from before is to be believed.
+        this.orders = [];
+        this.seen.clear();
         for (const o of m.orders) this.keep(o);
         this.upTo = Math.max(this.upTo, m.upTo);
         this.takeClock(m);
-        if (Number.isInteger(m.desyncAt)) { this.status = 'desync'; this.desyncAt = m.desyncAt; }
+        if (this.ended || this.onlooker) this.sayOver();
+        if (Number.isInteger(m.desyncAt) && !this.ended) { this.status = 'desync'; this.desyncAt = m.desyncAt; }
         break;
       case 'order': this.keep(m.order); break;
       case 'frame':
@@ -174,11 +188,13 @@ export class TableLink {
       case 'closed':
         if (typeof m.proof === 'string') this.opts.onClosedOut?.(m.seat, m.proof);
         break;
-      case 'desync': this.status = 'desync'; this.desyncAt = m.tick; break;
+      case 'over': if (m.seat !== this.seat) this.opts.onOver?.(m.seat); break;
+      case 'desync': if (this.ended) break; this.status = 'desync'; this.desyncAt = m.tick; break;
       case 'ended': this.upTo = Math.max(this.upTo, m.upTo ?? this.upTo); break;
       case 'refused':
       case 'gone':
-        this.status = 'refused';
+        this.left = m.why === 'left';
+        if (!this.ended) this.status = 'refused';
         this.reason = m.reason;
         this.closedByUs = true;
         this.ws?.close();
@@ -223,11 +239,21 @@ export class TableLink {
       this.ended = true;
       this.status = 'ended';
       this.at = this.state.tick;
-      this.send({ t: 'over', reason: this.winner < 0 ? 'Shared' : `House ${this.winner} won` });
+      this.sayOver();
       this.opts.onEnd?.(this.winner, this.state.tick, stateHash(this.state), this.state);
       this.changed();
     }
     return this.state !== before;
+  }
+  private sayOver(): void {
+    const w = this.winner;
+    this.send({ t: 'over', reason: w === null ? 'Looking on' : w < 0 ? 'Shared' : `House ${w} won` });
+  }
+  /** This seat's house is gone: the others are not to wait for it, whether he looks on or goes. */
+  aside(): void {
+    if (this.onlooker) return;
+    this.onlooker = true;
+    this.sayOver();
   }
   /** The tick the picture is to be drawn at: never more than a tick past the match. */
   get drawn(): number { return Math.max(this.state.tick, Math.min(this.state.tick + 0.999, this.at)); }

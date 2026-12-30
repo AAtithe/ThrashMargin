@@ -20,6 +20,7 @@ export async function birdLinks(ok: (c: unknown, what: string) => void, secret: 
   let relay = await startRelay({ secret, port: 0, tickMs: 2, now: () => Date.now() + skew });
   const record = newBirdOnline('Three houses', 'relay-test', ['ann', 'ben', 'cat'], { years: 8, difficulty: 'fair' });
   const opening = openingMatch(record, 'bird');
+  await lone(ok, secret);
   /** The portal, as far as this wants one: what each seat says of each save point, and the last that all have said the same of. */
   const said = [0, 1, 2].map(() => new Map<number, string>());
   let kept: { tick: number; raw: string } | null = null;
@@ -86,17 +87,83 @@ export async function birdLinks(ok: (c: unknown, what: string) => void, secret: 
     // One gets up, and one is closed out.
     made[2].leave();
     ok(await until(() => made.slice(0, 2).every(l => l.state.rivals!.seats[2].left && l.status === 'playing'), 10_000), 'bird link: one gets up, and the computer has his house in both the others');
+    ok(await until(() => words.filter(w => w.seat === 2 && w.proof === closeOutProof(secret, 'bird', 2, 'left')).length === 2, 5000), 'bird link: and both have the relay’s word for it');
     made[1].close();
     ok(await until(() => made[0].status === 'waiting' && made[0].missing.join() === '1', 5000), 'bird link: one goes away, and the last waits for him');
     skew += 4 * 60_000;
     await new Promise(r => setTimeout(r, 100));
     ok(made[0].status === 'waiting', 'bird link: four minutes on, he still waits');
     skew += 61_000;
-    ok(await until(() => words.length > 0 && words[0].seat === 1 && words[0].proof === closeOutProof(secret, 'bird', 1), 5000), 'bird link: past five he has the relay’s word for it');
+    ok(await until(() => words.some(w => w.seat === 1 && w.proof === closeOutProof(secret, 'bird', 1)), 5000), 'bird link: past five he has the relay’s word for it');
     ok(await until(() => made[0].status === 'ended' && made[0].winner === 0 && made[0].state.rivals!.over?.why === 'table', 10_000), 'bird link: and with nobody left at the table he has won');
   } finally {
     clearInterval(timer);
     for (const l of made) l.close();
+    await relay.close();
+  }
+}
+
+/** What a hostile review of the line found, by the same end of it: a relay begun afresh before anybody has played, a word that it is over which is not so, a match that was over before it was opened, and an onlooker. */
+async function lone(ok: (c: unknown, what: string) => void, secret: string): Promise<void> {
+  let relay = await startRelay({ secret, port: 0, tickMs: 4 });
+  const record = newBirdOnline('Two houses', 'relay-lone', ['ann', 'ben'], { years: 8, difficulty: 'fair' });
+  const all: TableLink[] = [];
+  const ends: string[] = [];
+  const heard: string[] = [];
+  const sit = (m: string, seat: number, start: GameState = openingMatch(record, m)): TableLink => {
+    const l = new TableLink({
+      start, seat, WebSocketImpl: WebSocket as unknown as typeof globalThis.WebSocket,
+      getTicket: async () => ({ ticket: signTicket(secret, { m, s: seat, n: 2, u: `p${seat}`, e: Date.now() + 60_000, co: 300_000, ca: 'LEAVE_TABLE', ...(start.tick ? { t0: start.tick } : {}) }), url: `ws://127.0.0.1:${relay.port()}` }),
+      onEnd: w => ends.push(`${m}/${seat}/${w}`), onOver: s => heard.push(`${m}/${seat}/${s}`),
+    });
+    all.push(l);
+    return l;
+  };
+  const timer = setInterval(() => { for (const l of all) if (l.status !== 'closed') l.pump(() => performance.now(), 6); }, 3);
+  const until = async (cond: () => boolean, ms = 10_000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 5)); return cond(); };
+  try {
+    // An order given while waiting, and the relay begun afresh before the other has come: the order is gone for everybody, or nobody.
+    const a = sit('afresh', 0);
+    await until(() => a.status === 'waiting');
+    a.order({ type: 'POSTURE', posture: 'none' });
+    await until(() => a.inFlight === 1 && relay.rooms.get('afresh')!.log.length === 1);
+    await relay.close();
+    await until(() => a.status === 'connecting');
+    relay = await startRelay({ secret, port: 0, tickMs: 4 });
+    await until(() => a.status === 'waiting');
+    a.order({ type: 'TRADE', good: 'peat', sell: 21, buy: 0 });
+    const b = sit('afresh', 1);
+    ok(await until(() => a.state.tick > 230 && b.state.tick > 230) && relay.rooms.get('afresh')!.desyncAt === null && a.status === 'playing', `bird line: the relay begun afresh before the match, and the two are still in step (${a.status}, ${b.status})`);
+    ok(stateHash({ ...a.state, tick: 0 }).length === 8 && a.state.orders === b.state.orders && a.state.orders > 0, 'bird line: with the order given after it, and not the one lost with it');
+    a.close(); b.close();
+    // Somebody says that it is over when it is not.
+    const c = sit('false', 0);
+    const d = sit('false', 1);
+    await until(() => c.state.tick > 20 && d.state.tick > 20);
+    (d as unknown as { send(m: object): void }).send({ t: 'over', reason: 'I say so' });
+    const t = c.state.tick;
+    ok(await until(() => c.state.tick > t + 100) && c.status === 'playing' && c.winner === null && heard.includes('false/0/1'), 'bird line: one browser’s word that it is over stops nobody, and is passed on to the page');
+    // An onlooker goes, and comes back.
+    d.aside();
+    d.close();
+    const t1 = c.state.tick;
+    ok(await until(() => c.state.tick > t1 + 100), 'bird line: a house that is gone goes home, and the others play on at once');
+    const d2 = sit('false', 1);
+    ok(await until(() => d2.behind < 20 && d2.state.tick > t1 + 100), 'bird line: and he comes back to look on, where they are');
+    c.close(); d2.close();
+    // The save point was the last page itself.
+    const s = openingMatch(record, 'done');
+    const late: GameState = { ...s, rivals: { ...s.rivals!, over: { tick: 0, winner: 1, shared: [1], why: 'time', rows: [] } as never } };
+    const e = sit('done', 0, late);
+    ok(await until(() => ends.includes('done/0/1')) && e.winner === 1 && e.status === 'ended', 'bird line: a match that was over when it was opened says so at once');
+    ok(await until(() => relay.rooms.get('done')?.said[0] === true), 'bird line: to the relay as well, so that nobody waits for it or closes it out');
+    const cut = relay.rooms.get('done')!;
+    cut.said[0] = false;
+    (e as unknown as { ws: WebSocket }).ws.close();
+    ok(await until(() => cut.said[0]), 'bird line: and again when a line that was cut is mended');
+  } finally {
+    clearInterval(timer);
+    for (const l of all) l.close();
     await relay.close();
   }
 }

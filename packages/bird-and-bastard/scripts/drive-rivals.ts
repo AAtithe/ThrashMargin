@@ -14,7 +14,7 @@ import {
   BREAK_COSTS, KIN_YEARS, LEAVE_TABLE, MATCH_START, OFFER_STANDS, bargainSays, endsAt, feudOf, houseView, howItEnded, kinOf, landOfEach, leaveTable, leader, noTerms, priceOf, processActionFor, ranking, refusalFor,
   standingWith, truceOf, valleyWorth, whatDecides,
 } from '../src/sim/online';
-import { SHARED, applyBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
+import { LAPSE_MS, SHARED, applyBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
 import { processAction, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
 import { FEAST, MATCH_HOUSES, borders, dales, oddsOf, passTo, draftRealm } from '../src/sim/realm';
@@ -499,7 +499,27 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     check((say(a, 2, 1) as BirdOnline).status === 'disputed' && (retireBirdOnline(a, 2) as BirdOnline).status === 'over', 'one who says otherwise disputes it, and one who leaves is not waited for');
     check((say(say(say(o, 0, SHARED), 1, SHARED), 2, SHARED) as BirdOnline).winner === SHARED, 'it can be shared');
     for (const j of [null, 7, {}, { type: 'report' }, { type: 'report', winner: 4 }, { type: 'report', winner: '1' }, { type: 'x' }]) check(applyBirdOnline(o, 0, j) === o, 'junk is refused by the same object');
-    check(say(a, 0, 2) === a && applyBirdOnline(o, 5, { type: 'concede' }) === o && (retireBirdOnline(retireBirdOnline(o, 0), 2) as BirdOnline).winner === 1, 'nobody says twice, and the last at the table has won');
+    check(say(a, 0, 2) === a && applyBirdOnline(o, 5, { type: 'concede' }) === o, 'nobody says twice');
+    // The last one at the table says himself how his match ended: his house may have been gone before the others got up.
+    const last = retireBirdOnline(retireBirdOnline(o, 0), 2) as BirdOnline;
+    check(last.status === 'playing' && last.winner === null && (say(last, 1, 3) as BirdOnline).winner === 3 && (say(last, 1, 1) as BirdOnline).winner === 1, 'the last at the table is not taken to have won: his own match says who did');
+    check((retireBirdOnline(last, 1) as BirdOnline).status === 'over' && (retireBirdOnline(last, 1) as BirdOnline).winner === null, 'and with nobody left at it nobody has');
+    // Whoever has given his word cannot be put out of it, and nobody waits for him.
+    const first = say(o, 0, 0) as BirdOnline;
+    check(retireBirdOnline(first, 0) === first && applyBirdOnline(first, 0, { type: 'out' }) === first && idleBirdOnline(first).join() === '0', 'whoever has said how it ended can neither leave it nor be put out of it, and nobody waits for him');
+    check((say(retireBirdOnline(first, 1), 2, 0) as BirdOnline).winner === 0, 'and his word counts with that of whoever is left');
+    // A house that is gone: its player looks on, or not.
+    const out = applyBirdOnline(o, 1, { type: 'out' }) as BirdOnline;
+    check(out.status === 'playing' && !out.gone[1] && idleBirdOnline(out).join() === '1' && applyBirdOnline(out, 1, { type: 'out' }) === out, 'a house that is gone is waited for by nobody, and has not left');
+    check((say(say(out, 0, 0), 2, 0) as BirdOnline).winner === 0 && (say(say(say(out, 1, 3), 0, 0), 2, 0) as BirdOnline).winner === 0, 'it is settled by those still playing, whatever an onlooker says');
+    const alone1 = retireBirdOnline(retireBirdOnline(out, 0), 2) as BirdOnline;
+    check(alone1.status === 'playing' && (say(alone1, 1, 3) as BirdOnline).winner === 3, 'and where the others got up, by the match the onlooker saw to its end');
+    // Somebody never says.
+    check(lapseBirdOnline(first, LAPSE_MS - 1) === first && lapseBirdOnline(o, LAPSE_MS * 9) === o && lapseBirdOnline(out, LAPSE_MS * 9) === out, 'a match nobody has given a word on is left as it is, however long');
+    check((lapseBirdOnline(first, LAPSE_MS) as BirdOnline).winner === 0 && (lapseBirdOnline(say(first, 1, 2), LAPSE_MS) as BirdOnline).status === 'disputed', 'a week after the last word, what was said settles it');
+    // The fingerprint is of the whole number.
+    const s0 = openingMatch(o, 'm');
+    for (const more of [2 ** 32, -(2 ** 32), 2 ** 40]) check(stateHash({ ...s0, silver: s0.silver + more }) !== stateHash(s0), 'a purse with so much more in it has another fingerprint');
     check(reportOf(openingMatch(o, 'm')) === null && savePointHash({ nonsense: 1 }) === null && savePointHash(null) === null && savePointHash(PRESETS) === null, 'nothing is reported of a match that is still played, and what is not a match has no fingerprint');
   });
 

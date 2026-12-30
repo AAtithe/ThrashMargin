@@ -70,7 +70,7 @@ export interface HouseLinkOptions {
   /** Most days one pump may run. */
   maxDaysPerPump?: number;
   /**
-   * Called when the relay closes a seat out (away too long while the others waited): its signed word, which
+   * Called when a seat is out, closed out by the relay (away too long while the others waited) or gone: its signed word, which
    * the screen passes to the portal so the seat is retired there too (op=closeout).
    */
   onClosedOut?: (seat: number, proof: string) => void;
@@ -176,6 +176,10 @@ export class HouseLink {
       case 'welcome':
         this.retry = 0;
         this.unsent = 0;
+        // The welcome carries every order there is. A relay begun afresh numbers them from the beginning again, so
+        // nothing kept from before is to be believed.
+        this.orders = [];
+        this.seen.clear();
         for (const o of m.orders as RelayOrder[]) this.keep(o);
         this.upTo = Math.max(this.upTo, m.upTo);
         this.takeClock(m);
@@ -208,7 +212,7 @@ export class HouseLink {
         if (typeof m.reason === 'string') this.opts.onDropped?.(m.reason);
         break;
       case 'closed':
-        if (Number.isInteger(m.seat) && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
+        if (Number.isInteger(m.seat) && m.why !== 'left' && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
         if (typeof m.proof === 'string') this.opts.onClosedOut?.(m.seat, m.proof);
         break;
       case 'desync':

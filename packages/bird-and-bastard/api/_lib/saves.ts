@@ -106,7 +106,7 @@ export function sendGameLimit(res: VercelResponse) {
 
 /** A display name from the request: a string, trimmed, at most 40 characters, else the fallback. */
 export function cleanName(raw: unknown, fallback: string): string {
-  return (typeof raw === 'string' ? raw.trim().slice(0, 40) : '') || fallback;
+  return (typeof raw === 'string' ? raw.replace(/\u0000/g, '').trim().slice(0, 40) : '') || fallback;
 }
 
 /** Player names for a multi-seat game: strings only, each cleaned, at most `max` of them. */
@@ -114,7 +114,7 @@ export function cleanNames(raw: unknown, max: number, fallback: string[]): strin
   if (!Array.isArray(raw)) return fallback;
   return raw
     .filter((n): n is string => typeof n === 'string')
-    .map(n => n.trim().slice(0, 40))
+    .map(n => n.replace(/\u0000/g, '').trim().slice(0, 40))
     .slice(0, max);
 }
 

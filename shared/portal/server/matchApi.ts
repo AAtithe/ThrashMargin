@@ -3,7 +3,7 @@ import { requireUser } from './auth';
 import { handleCors } from './cors';
 import { getDb } from './db';
 import { queryParam } from './query';
-import { isCloseOutProof, RELAY_TICKET_LIFE_MS, relaySecret, signRelayTicket } from './relayTicket';
+import { outProof, RELAY_TICKET_LIFE_MS, relaySecret, signRelayTicket } from './relayTicket';
 import { LIMITS, isOverLimit, recordEvent } from './rateLimit';
 import {
   applyMatchAction,
@@ -13,6 +13,7 @@ import {
   joinMatch,
   leaveLobby,
   listMatches,
+  isStorable,
   matchLog,
   readCheckpoint,
   retireSeat,
@@ -35,8 +36,8 @@ import {
  *   POST ?op=start&match=<id>               the host starts a full lobby
  *   POST ?op=leave&match=<id>               leave a lobby (the host leaving closes it), or a running
  *                                          match (your seat is handed to the computer)
- *   POST ?op=closeout&match=<id>  { seat, proof }  the relay closed a seat out (spec.relayCloseOut): its
- *                                          signed word, passed on by a browser at the table
+ *   POST ?op=closeout&match=<id>  { seat, proof }  the relay says a seat is out (spec.relayCloseOut), closed
+ *                                          out or left for good: its signed word, passed on by a browser at the table
  *   POST ?op=handover&match=<id>  { seat }  hand the seat on turn to the computer, once its turn
  *                                          has run past the match's turn limit
  *   POST ?op=act&match=<id>  { action, version }   one move
@@ -77,9 +78,11 @@ export interface MatchSpec {
   /**
    * With `relay`: save points for a game longer than one sitting (op=checkpoint). `hashOf` is the game's
    * own fingerprint (its lockstep stateHash), so the portal checks an uploaded state itself; null for
-   * anything that is not the game. Tickets then start the relay's clock at the save point's tick.
+   * anything that is not the game. Tickets then start the relay's clock at the save point's tick. `plain`: the
+   * game as it is compared between seats, where it is uploaded in a form that need not be the same for all
+   * (packed); absent, as it was sent.
    */
-  checkpoints?: { hashOf: (state: unknown) => string | null };
+  checkpoints?: { hashOf: (state: unknown) => string | null; plain?: (state: unknown) => unknown };
 }
 
 const REFUSALS: Record<string, [number, string]> = {
@@ -97,6 +100,7 @@ const REFUSALS: Record<string, [number, string]> = {
   retired: [409, 'Your seat has been handed to the computer, so you can watch but not move.'],
   mismatch: [422, 'That state is not the game its fingerprint says.'],
   no_relay: [503, 'Online battles are not open yet: the relay that carries them is not set up.'],
+  unstorable: [400, 'That could not be read.'],
   no_limit: [409, 'This match has no turn limit, so nobody can be timed out.'],
   not_late: [409, 'Their time is not up yet.'],
 };
@@ -141,6 +145,8 @@ export function matchHandler(spec: MatchSpec) {
       }
 
       if (req.method !== 'POST') return res.status(405).end();
+      // Nothing the database would choke on: every request's body is stored in part, sooner or later.
+      if (!isStorable(body)) return refuse(res, 'unstorable');
 
       if (op === 'create' || op === 'join') {
         // Creating and joining share one limit: both put a row in the database at a stranger's
@@ -183,8 +189,9 @@ export function matchHandler(spec: MatchSpec) {
         if (!spec.relay || !spec.relayCloseOut) return res.status(404).json({ message: 'Unknown request' });
         const secret = relaySecret();
         if (!secret) return refuse(res, 'no_relay');
-        if (!isCloseOutProof(secret, matchId, body.seat, body.proof)) return refuse(res, 'illegal');
-        const r = await retireSeat(db, { game, matchId, userId, why: 'closed', seat: body.seat, rules: spec.rules });
+        const why = outProof(secret, matchId, body.seat, body.proof);
+        if (!why) return refuse(res, 'illegal');
+        const r = await retireSeat(db, { game, matchId, userId, why, proven: true, seat: body.seat, rules: spec.rules });
         return r.ok ? res.json({ version: r.version, status: r.status }) : refuse(res, r.reason);
       }
       if (op === 'ticket') {
@@ -200,14 +207,18 @@ export function matchHandler(spec: MatchSpec) {
         const expires = Date.now() + RELAY_TICKET_LIFE_MS;
         // A game with save points starts a fresh relay room at the agreed save point.
         const t0 = spec.checkpoints ? ((await readCheckpoint(db, { game, matchId, userId }))?.tick ?? 0) : 0;
+        const gone = m.seats.filter(s => s.retired).map(s => s.seat);
+        const idle = (spec.rules.idle?.(m.state) ?? []).filter(s => !gone.includes(s));
         const ticket = signRelayTicket(secret, {
           m: m.id, s: m.seat, n: m.seats.length, u: userId, e: expires, ...(spec.relayPace ? { r: spec.relayPace } : {}), ...(spec.relayDelay ? { d: spec.relayDelay } : {}), ...(spec.relayCloseOut ? { co: spec.relayCloseOut.afterMs, ca: spec.relayCloseOut.action } : {}), ...(t0 ? { t0 } : {}),
+          // Whom a relay that knows nothing of it is not to wait for: a relay begun afresh, or one that never heard somebody leave.
+          ...(spec.relayCloseOut && gone.length ? { g: gone } : {}), ...(idle.length ? { i: idle } : {}),
         });
         return res.json({ ticket, url, seat: m.seat, expires });
       }
       if (op === 'checkpoint') {
         if (!spec.checkpoints) return res.status(404).json({ message: 'Unknown request' });
-        const r = await saveCheckpoint(db, { game, matchId, userId, tick: body.tick, hash: body.hash, state: body.state, hashOf: spec.checkpoints.hashOf });
+        const r = await saveCheckpoint(db, { game, matchId, userId, tick: body.tick, hash: body.hash, state: body.state, hashOf: spec.checkpoints.hashOf, plain: spec.checkpoints.plain, idle: spec.rules.idle });
         return r.ok ? res.json({ tick: r.tick }) : refuse(res, r.reason);
       }
       if (op === 'act') {

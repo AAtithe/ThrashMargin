@@ -21,7 +21,7 @@ import { processAction } from '../../fireline/src/sim/actions';
 import { MAX_ORDERS_PER_SECOND, MAX_PAUSE_MS, MAX_PAUSES, ORDER_DELAY, Room } from '../src/room';
 import { startRelay } from '../src/server';
 import { closeOutProof, readTicket, signTicket, type Ticket } from '../src/ticket';
-import { closeOutProof as portalProof, isCloseOutProof, signRelayTicket } from '../../../shared/portal/server/relayTicket';
+import { closeOutProof as portalProof, outProof, signRelayTicket } from '../../../shared/portal/server/relayTicket';
 import { advanceTo as houseAdvance, stateHash as houseHash, type HouseOrder } from '../../house-of-niccolo/src/sim/lockstep';
 import { createInitialState as newHouseGame } from '../../house-of-niccolo/src/sim/state';
 import { houseView, processActionFor } from '../../house-of-niccolo/src/sim/online';
@@ -196,6 +196,54 @@ function room(): void {
   e.join(1, () => {});
   e.end('Victory for side 0');
   ok(!e.running && e.ended === 'Victory for side 0' && e.order(0, { type: 'stop' }, T0) !== null, 'room: once over, the clock stops and orders are refused');
+}
+
+/** A seat's word that it is over: heard by the others, believed by none of them for its own game, and waited for no longer. */
+function over(): void {
+  const prove = (seat: number, why?: 'closed' | 'left') => closeOutProof(SECRET, 'ov', seat, why);
+  const MS = 60_000;
+  const r = new Room('ov', 3, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
+  const got: any[][] = [[], [], []];
+  const send = [0, 1, 2].map(k => (m: object) => got[k].push(m));
+  for (const k of [0, 1, 2]) r.join(k, send[k]);
+  r.over(1, 'I have won');
+  r.advance();
+  ok(r.running && r.ended === null && r.tick === 1 && got[0].some(m => m.t === 'over' && m.seat === 1), 'over: one seat saying so stops nobody, and the others are told that it did');
+  ok(r.order(0, { type: 'stop' }, T0) === null, 'over: who can go on ordering');
+  r.hash(0, 1, 'aaaa');
+  r.hash(1, 1, 'bbbb');
+  ok(r.desyncAt === null, 'over: its fingerprints are compared with nobody\'s any more');
+  ok(r.pause(1, T0) !== null && (r.speed(1, 4000), r.ms === 1000), 'over: nor can it stop the clock for those still playing, or slow it');
+  r.leave(1, send[1], T0);
+  r.advance();
+  ok(r.running && r.tick === 2 && !r.missing().length, 'over: it goes, and nobody waits for it');
+  r.closeOutAway(T0 + 10 * MS);
+  ok(!r.departed[1], 'over: nor closes it out');
+  const back: any[] = [];
+  ok(r.join(1, m => back.push(m)) && back[0].t === 'welcome' && back[0].over.join() === '1', 'over: and it may come back and look on');
+  r.over(0, 'Side 1 won');
+  ok(r.ended === null, 'over: two of three is not all');
+  r.over(2, 'Side 1 won');
+  ok(r.ended === 'Side 1 won' && got[0].some(m => m.t === 'ended'), 'over: when every seat still in has said it, the room has ended');
+  // Fewer to ask: one gone for good.
+  const q = new Room('ov', 3, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
+  for (const k of [0, 1, 2]) q.join(k, send[k]);
+  q.over(0, 'over');
+  q.depart(1, send[1], T0);
+  ok(q.ended === null, 'over: one said, one left: the third plays on');
+  q.over(2, 'over');
+  ok(q.ended !== null, 'over: until he has said it too');
+  // What the portal knows, told to a room begun afresh.
+  const f = new Room('ov', 3, T0, 1000, 40, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
+  const g: any[] = [];
+  f.join(0, m => g.push(m));
+  f.told([1], [2]);
+  f.told([1], [2]);
+  f.advance();
+  ok(f.running && f.tick === 41 && f.log.length === 1 && f.log[0].side === 1 && f.log[0].tick === 41 && (f.log[0].action as any).type === 'LEAVE_TABLE', 'afresh: a seat the portal has as gone is given its leaving order, once, and a seat nobody waits for is not waited for');
+  ok(g.some(m => m.t === 'order' && m.order.side === 1), 'afresh: and whoever is there hears it');
+  ok('refused' in readTicket(SECRET, signTicket(SECRET, { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000, g: [2] } as Ticket), T0) && 'refused' in readTicket(SECRET, signTicket(SECRET, { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000, i: 'x' } as never), T0)
+    && !('refused' in readTicket(SECRET, signTicket(SECRET, { m: 'x', s: 0, n: 2, u: 'u', e: T0 + 60_000, g: [1], i: [] } as Ticket), T0)), 'afresh: a ticket names only seats there are');
 }
 
 /** A browser, in the test: a WebSocket and the messages it has received. */
@@ -621,6 +669,34 @@ async function house(): Promise<void> {
   }
 }
 
+/** The relay begun afresh while one waits for the other: what it had been sent is lost, to the one who sent it as to everybody, and the next order is not taken for the lost one. */
+async function linksAfresh(): Promise<void> {
+  let relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
+  const record = newHouseOnline('Afresh', 'house-afresh', ['ann', 'ben']);
+  const start = openingHouseGame(record, 'ha');
+  const tk = (m: string) => async () => ({ ticket: signTicket(SECRET, { m, s: 0, n: 2, u: 'ann', e: Date.now() + 60_000 }), url: `ws://127.0.0.1:${relay.port()}` });
+  const both = {
+    fireline: new LockstepLink({ start: createInitialState('fa', 'Online', { createdAt: 0, seed: 'fa', setup: { sides: 2 }, humans: [1] }), seat: 0, WebSocketImpl: WebSocket, getTicket: tk('fa') }),
+    house: new HouseLink({ start, openingDay: start.day, houses: seatHouses(2), seat: 0, WebSocketImpl: WebSocket, winnerOf: st => houseWinner(st, record), getTicket: tk('ha') }),
+  };
+  const until = async (cond: () => boolean) => { const end = Date.now() + 10_000; while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 5)); return cond(); };
+  const kept = (l: unknown) => (l as { orders: { action: { type: string } }[] }).orders.map(o => o.action.type).join();
+  try {
+    await until(() => both.fireline.status === 'waiting' && both.house.status === 'waiting');
+    for (const l of [both.fireline, both.house]) l.order({ type: 'FIRST' } as never);
+    ok(await until(() => kept(both.fireline) === 'FIRST' && kept(both.house) === 'FIRST'), 'afresh: an order given while waiting is on its way');
+    await relay.close();
+    relay = await startRelay({ secret: SECRET, port: 0, tickMs: 3 });
+    ok(await until(() => relay.rooms.size === 2 && !kept(both.fireline) && !kept(both.house)), 'afresh: the relay begun again has not got it, and neither has the link of either game');
+    for (const l of [both.fireline, both.house]) l.order({ type: 'SECOND' } as never);
+    ok(await until(() => kept(both.fireline) === 'SECOND' && kept(both.house) === 'SECOND'), 'afresh: and the next is not taken for it, though it has its number');
+  } finally {
+    both.fireline.close();
+    both.house.close();
+    await relay.close();
+  }
+}
+
 /**
  * The House's own browser link (packages/house-of-niccolo/src/online/houseLink.ts) against the real relay:
  * three people, each giving the scripted player's orders from their own house's view; a pace asked for, a
@@ -724,7 +800,7 @@ async function houseLinks(): Promise<void> {
  * The ticket's fields, and the proof matching the portal's own check.
  */
 function closeOut(): void {
-  const prove = (seat: number) => closeOutProof(SECRET, 'co', seat);
+  const prove = (seat: number, why?: 'closed' | 'left') => closeOutProof(SECRET, 'co', seat, why);
   const MS = 60_000;
   const r = new Room('co', 3, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
   const got: any[][] = [[], [], []];
@@ -765,9 +841,24 @@ function closeOut(): void {
   for (const [what, bad] of [['half of it', { co: 300_000 }], ['too short', { co: 1000, ca: 'surrender' }], ['a strange order', { co: 300_000, ca: 'drop table;' }]] as const) {
     ok('refused' in readTicket(SECRET, signTicket(SECRET, { ...base, ...bad } as Ticket), T0), `close-out: a ticket naming ${what} is refused`);
   }
+  // Leaving for good: the others are given the relay's word for it, for the portal.
+  const l = new Room('co', 2, T0, 1000, 0, 1, { ms: MS, action: 'LEAVE_TABLE', prove });
+  const lg: any[] = [];
+  const goes = (): void => {};
+  l.join(0, m => lg.push(m));
+  l.join(1, goes);
+  l.order(1, { type: 'LEAVE_TABLE' }, T0);
+  l.depart(1, goes, T0);
+  ok(lg.some(m => m.t === 'closed' && m.seat === 1 && m.why === 'left' && m.proof === prove(1, 'left')), 'leaving: the others have the relay\'s signed word that seat 1 has left');
+  const lb: any[] = [];
+  l.join(1, m => lb.push(m));
+  ok(lb[0].t === 'refused' && lb[0].why === 'left', 'leaving: and seat 1 is told that it has, if it comes back');
+  over();
   // The proof: the portal believes the relay's word, and nothing else.
-  ok(portalProof(SECRET, 'co', 2) === prove(2) && isCloseOutProof(SECRET, 'co', 2, prove(2)), 'close-out: the portal checks the relay\'s word exactly as the relay makes it');
-  ok(!isCloseOutProof(SECRET, 'co', 1, prove(2)) && !isCloseOutProof(SECRET, 'other', 2, prove(2)) && !isCloseOutProof('another-secret-entirely-of-some-length', 'co', 2, prove(2)) && !isCloseOutProof(SECRET, 'co', 2, 'made-up'),
+  ok(portalProof(SECRET, 'co', 2) === prove(2) && outProof(SECRET, 'co', 2, prove(2)) === 'closed', 'close-out: the portal checks the relay\'s word exactly as the relay makes it');
+  const gone = closeOutProof(SECRET, 'co', 2, 'left');
+  ok(portalProof(SECRET, 'co', 2, 'left') === gone && outProof(SECRET, 'co', 2, gone) === 'left' && gone !== prove(2) && outProof(SECRET, 'co', 1, gone) === null, 'close-out: and its word that a seat has left is another');
+  ok(!outProof(SECRET, 'co', 1, prove(2)) && !outProof(SECRET, 'other', 2, prove(2)) && !outProof('another-secret-entirely-of-some-length', 'co', 2, prove(2)) && !outProof(SECRET, 'co', 2, 'made-up'),
     'close-out: another seat, another match, another secret or a made-up word are not believed');
 }
 
@@ -831,6 +922,7 @@ async function houseCloseOut(): Promise<void> {
   await links();
   await four();
   await house();
+  await linksAfresh();
   await houseLinks();
   await houseCloseOut();
   await birdLinks(ok, SECRET);
