@@ -1276,7 +1276,7 @@ The ninth chapter, a wing of the engine by itself (`src/sim/piel*.ts`). Saves ar
 | Fair | 68 | 18 | 14 | 24 to 30 of 40 |
 | Hard | 34 | 39 | 27 | 11 to 16 of 40 |
 
-All eight endings were reached at each difficulty, the rarest 16 times. What is asked for at the last (`KEEPS`) was set from these same games: how they were played does not hang on it. The first setting was made on 20 seeds and gave Hard 33 in 100 on those and 18 on the next 20, so set nothing by 20. Eighteen whole stories played on, by four plans each: a house that came out of Bosworth with an empty barn (three of the 18) fades by every road.
+All eight endings were reached at each difficulty, the rarest 16 times. What is asked for at the last (`KEEPS`) was set from these same games: how they were played does not hang on it. The first setting was made on 20 seeds and gave Hard 33 in 100 on those and 18 on the next 20, so set nothing by 20. Eighteen whole stories played on, by four plans each: five of the 18 fade by every road, because the scripted player has let the barn run down before June, whoever comes to it.
 
 **The ford**, 150 seeds: a sound player wins 89, 81 and 59 in 100, and handing it over 93, 81 and 60. Six minutes at Normal. The other three fields play as they did, seed for seed.
 
