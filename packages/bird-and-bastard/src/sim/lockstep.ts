@@ -14,7 +14,7 @@ import { packState } from './pack';
 import { isCurrentShape, migrateState } from './state';
 import type { GameAction, GameState } from './types';
 
-/** Milliseconds a tick at Normal, and the ticks between an order and its stamp: the relay's own for both (its tests hold them to it). */
+/** Milliseconds a tick at Normal, and the ticks between an order and its stamp: what the relay does when a ticket says nothing of either (packages/relay/src/room.ts). */
 export const TICK_MS = 100;
 export const ORDER_DELAY = 3;
 /** Twenty seconds of play. */
