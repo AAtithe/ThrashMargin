@@ -284,3 +284,125 @@ Archive.org items are at archive.org/details/ID. BEES, BOOTH, JEFF, N&B, SEN: as
 - AMIN: https://nathenamin.substack.com/p/the-first-tudor-parliament. VCHL: https://www.british-history.ac.uk/vch/lancs/vol8/pp400-406. DSTAN: https://archiveweb.cumbria.gov.uk/CalmView/Record.aspx?id=DSTAN
 - WIKI: Battle of Bosworth Field; William Stanley (died 1495). HOW: https://www.historyofwar.org/articles/battles_bosworth.html
 - BP: https://dokumen.pub/the-black-prince-and-the-grande-chevauchee-of-1355-9781783273560-9781787443129-1783273569.html. SANDS: https://www.lakesguides.co.uk/html/lgaz/lk09632.htm
+
+---
+
+# Michaelmas 1485 to the end of 1487: notes for the ninth chapter
+
+**Marks.** [sourced: KEY] page or full text read, scans as OCR. [summary: KEY] a search summary only. [legend] and [disputed] as they say. [invented is needed here] where nothing was found. Keys are links at the end. Section 9 lists what this changed in the contract.
+
+**Best evidence.** Two papers written within months outrank every later telling: the act of attainder of November 1487 (ATT) and York's own register of the week (YCR2). Vergil wrote twenty-five years on, from what he was told.
+
+## 1. 1485-86: the rebels of Furness Fells
+
+- 24 September 1485: Sir Thomas Broughton is one of eight excepted from the king's pardon. [sourced: YCR] Most of the others were already in Furness Fells with him. [sourced: OCON]
+- **Spring 1486.** The king's first progress north. In April a rising about Ripon and Middleham under Francis, Viscount Lovell. The Duke of Bedford went against it with men armoured mostly in leather; heralds offered pardon; the host melted, and Lovell fled by night to Broughton in Furness. [sourced: LASTW, LOVC, both from Vergil] By 19 May he was said to be in the Isle of Ely. [sourced: LOVC] That Furness rose with him: [not found; OCON finds no record of it].
+- **20 July 1486.** Proclaimed in Northumberland, York and Cumberland: Sir Thomas Broughton, Sir John Hudleston, William Thornburgh, William Ambrose and others "kepe theyme in hedylle and secret places" and have disobeyed "dyvers and many" of the king's letters. Forty days to come in, or be taken as traitors. [sourced: MAT1, pp. 512-13]
+- **17 and 18 August 1486.** General pardon to Hudleston, Broughton, Thornburgh and others; two knights to take their oaths; Lord Clifford and three more to receive the rebels "infra le Fourneys Fellys et Cartemeir". No fee was to be taken for the pardons. [sourced: MAT1, pp. 540-2] One article says Broughton refused the oath. [disputed: LOYAL; the pardon stands against it]
+- **24 March 1487.** Broughton, Hudleston and Thornburgh are made justices of the peace for Cumberland. [sourced: OCON, from the Patent Rolls; MAT2, p. 145, gives the commission's date and no names] So eleven weeks before the landing your neighbour was the king's own magistrate.
+- Hudleston was pardoned again on about 12 March 1487, as late sheriff of Cumberland; he is not in the attainder, and was a justice again in 1489. [sourced: MAT2, pp. 128-9; OCON] **Millom stayed out.**
+
+## 2. The boy, and what he was called
+
+- Said by the crown to be Lambert Simnel, "a child of X yere of age", son of Thomas Simnel, joiner, of Oxford. [sourced: ATT] A priest told convocation on 17 February 1487 that the father was an organ-maker, and that he himself had been in Furness Fells with Lord Lovell. The herald's book, as edited from the manuscript, says the lad's name "was indede John"; the old print has Lambert. [sourced: PHIL, LEL. disputed]
+- He was put forward as Edward, Earl of Warwick. A minority argue for Edward V. [disputed: PHIL sets out both and finds for Warwick]
+- **Crowned in Christ Church, Dublin**: 24 May 1487 by the attainder (Ascension Day, a Thursday); 27 May, the Sunday, by a lost Irish exchequer note. [disputed: PHIL] Say "in the last week of May".
+- **"Edward the Sixth"**: York's register heads its copy of his letter "ther King calling hymself King Edward the vjt". The printed edition misreads it as the Fifth. [sourced: PHIL on YCR2, p. 20] The number is the clerk's; the letter says only "By the King". Two notes of a lost Irish roll have a writ of the first year of Edward VI; the coins given to him say Edward, with no number. [sourced: PHIL] Safe wording: "a boy they called King Edward, the sixth of the name by the clerk at York".
+- He was shown at St Paul's beside the true Warwick on 8 July. [sourced: PHIL]
+
+## 3. The landing
+
+- **Monday 4 June 1487**, "with a greate navie in Furnes, in Lancashire". [sourced: ATT] Piel is Hall's word, "the Pyle of Fowdrey". [sourced: BROOKE] Bennett prefers Foulney, the next island; others doubt both. [summary: GLEA. disputed] A few modern pages say 5 or 6 June.
+- **Numbers**: 8,000 in all [sourced: ATT, hostile, written to alarm]; 20,000 [YCR2]; 5,000 [the act of 1495, in BROOKE]. Germans, about 2,000 under Martin Schwartz. [sourced: BROOKE, WEST, late; 1,500 in others] The rest mostly Irish under Thomas FitzGerald. [sourced: PHIL] Safe wording: "some thousands; the act says eight".
+- Arms: "swerdys, speris, marespikes, bowes, gonnes". [sourced: ATT] Pikes, so, are recorded.
+- Captains: John, Earl of Lincoln; Lovell; Schwartz; FitzGerald.
+- Nobody is recorded as holding Piel against them. [sourced: EHP] What the abbey did: not found. Bennett thinks it gave food and no more. [summary: GLEA]
+
+## 4. The road out
+
+- The act has them gone "the same day". [sourced: ATT] On **Friday 8 June** a letter is dated at Masham. [sourced: YCR2]
+- **The way is not recorded.** Bennett and Baldwin: Newby Bridge, Kendal, Sedbergh, Wensleydale. [summary: GLEA] About **88 miles** from the shore to Masham by foot routing [sourced: OSM], 22 a day. Miles from the shore: Ulverston 9, Newby Bridge 18, Kendal 31, Sedbergh 43, Hawes 60, Middleham 79.
+- **It did not come near Eskdale.** Dalegarth is 34 miles from the shore the other way, by Ulverston, Broughton and Ulpha, and 25 from Ulverston, where the ways part. [sourced: OSM] Anybody of that army on the Esk is [invented].
+- Swarthmoor by Ulverston, camp of the first night: [legend: WEST, 1774]. The name is older than the story allows: "Swartemore" 1537, probably Old English for black moor. [sourced: EKW]
+
+## 5. What they ate, and whether they paid
+
+- The letter from Masham: they are "gretely weryed and laboured", and ask lodging and victuals, "and soo to depart and truly pay for that as we shall take". [sourced: YCR2]
+- Vergil: the earl went slowly and did the inhabitants no harm, hoping they would join him. [sourced: BROOKE, the Latin] Slowly is not what the dates say.
+- On the night of 10 June they beat Lord Clifford's men near Tadcaster, and the townspeople "wer spoled and robbed". [sourced: YCR2]
+- So: an army that said it paid, and in Furness and the dales perhaps did. A robbery there: none recorded.
+- The king's host, on pain of death, was to take no victuals "withoute paying therfor the reasonable pryce". [sourced: LEL]
+
+## 6. Who joined, and who did not
+
+- Named with Lincoln in the act: Sir Thomas Broughton and **John his brother**; Thomas and James Harrington; Robert Percy; Edward Frank; Richard Middleton; and from Cumberland **Clement Skelton of Bowness** and **Alexander Appleby of Carlisle**, both pardoned 20 February 1488, and Thomas "Blandrehasset", a Cumberland name [inference]. [sourced: ATT; MAT2, p. 249]
+- No Hudleston, Pennington or Stanlawe. [sourced: ATT]
+- York shut its gates; the two Lords Scrope attacked Bootham Bar for King Edward on 12 June, "constreyned as it was said by there folkes". [sourced: YCR2]
+- **Derby's men.** Lord Strange came to the king outside Nottingham on 14 June with "a great hoste, inow to have beten al the Kings enemies, only of my Lorde his faders th' Erle of Derbye folks, and his". [sourced: LEL] "6,000" is a modern figure. [summary: LASTW] He is in the van in YCR2. A summons from Lathom to Eskdale: [invented is needed here].
+- Rumours that the king had fled turned back men on their way to him. [sourced: POLL, London chronicle; LEL has spies hanged for it]
+
+## 7. Stoke, Saturday 16 June 1487
+
+- "Before 9 of the clok", by the village of Stoke, a long mile from Newark. [sourced: LEL] Only the king's van certainly fought. [disputed]
+- Length, "three hours": no source of the time found for it. [sourced late: BROOKE] Leave it out or say "by tradition".
+- **Dead**: 4,000 English, Dutch and Irish [sourced: LEL]; 5,000 [sourced: YCR2]. The king wrote that he lost no noble or gentleman. [sourced: YCR2, p. 24] Lincoln, Schwartz and FitzGerald fell. The boy was taken by Robert Bellingham, a Westmorland name [inference]. [sourced: LEL]
+- **From Dalegarth**: nobody. [invented is needed here]
+
+## 8. Afterwards
+
+**Broughton's end.**
+
+| What is said | By whom |
+|---|---|
+| Fell at Stoke | Vergil, and most since. [sourced: WEST, OCON] |
+| Fled with Lovell | York's register, that year. [sourced: YCR2, p. 23] |
+| Safe conduct in Scotland for a year, 19 June 1488: Lord Lovell, Thomas Broughton and two more | the Great Seal of Scotland. [sourced: RMS, no. 1738] |
+| Seen in Scotland, before July 1491 | a poor man at York, who then denied it. [sourced: YCR2, p. 75] |
+| **"Bot late landed at Ravenglasse", spring 1492** | Thomas Sturgeon of Lancaster, had up at York for saying so on 5 May; another said it was false, for he had been there on St George's day. [sourced: YCR2, p. 87] |
+| Hid among his tenants at Witherslack, and is buried there | [legend: WEST; Nicolson and Burn give Sir Daniel Fleming as having seen the grave] |
+
+- He therefore very probably lived. Ravenglass is six miles from Dalegarth.
+- **Forfeiture.** Parliament met on 9 November 1487. The act took all he had. [sourced: POLL, ATT] **25 February 1489**: to Thomas, Earl of Derby, "Broughton in Fournes", Witherslack, land at Ulverston, Urswick and Cartmel, and in Cumberland at Bootle, Corney and Gosforth. [sourced: MAT2, pp. 414-15] John Broughton was pardoned in October 1488. [sourced: MAT2] The county history says both brothers lost everything; of John that is not so. The land did not come back.
+- Lands at Lorton and "Selcroft" were Henry Hudleston's for life, then Derby's. [sourced: MAT2]
+- **The king in the north**: York 30 July; letters dated at Durham and Newcastle in mid August; at Warwick in September. [sourced: YCR2, p. 27; MAT2]
+- **The boy.** Life spared, set to the kitchens, then a falconer, alive when Vergil wrote in 1512-13; at a funeral in 1524. [sourced: PHIL] A story has him serving wine to the Irish lords who had crowned him. [sourced: PHIL, a later book] Death not found. Lovell: never certainly seen again.
+- **The abbey.** 4 December 1487: the abbot of Furness has leave to stay away from his Irish lands for twenty years and to bring 100 quarters of corn a year from them. [sourced: MAT2, p. 208] That this was for hunger after the landing: a guess, and not said in it.
+
+**In your own valleys.**
+- **18 September 1487: general pardon to Alan Copeland of Santon, gentleman, with his lands (ten marks a year) and goods.** [sourced: MAT2, p. 193] Santon is four miles from Dalegarth. What he had done is not said; the date makes Stoke likely. [inference]
+- Eskdale, Millom, Muncaster and Dalegarth in those weeks: nothing found. Weather and harvest of 1487: nothing found.
+- No fine, forfeiture or pardon of a Stanlawe found, 1485-89.
+
+## 9. What in the contract must change
+
+1. **The army does not come through your land.** It went east over the Leven. What reaches the Esk is one company from it, brought by Broughton's men to buy, and it is invented.
+2. **It says it will pay, and the record is on its side.** So first it asks, with a price. The fight at the ford comes of a refusal or a quarrel, and the note says no robbery in Furness or Cumberland is recorded.
+3. **Two or three days, not weeks.** Landed Monday; at Masham on Friday. News, choice and foragers all fall between 4 and 7 June.
+4. **"King Edward the Sixth"** is the York clerk's number (section 2).
+5. **Broughton "lost everything"**: his land, yes, in November 1487 and to Derby in 1489. His life, very probably not. At Michaelmas 1487 nobody could know any of it: the last page says what came after separately, with its dates.
+6. **The king's side has a summons too**: Lord Strange was at Nottingham on the 14th. From Eskdale to Lathom is about 85 miles by the sands, so men sent on a word from Derby must have gone before the landing was known, or missed Stoke. The game calls them in May, on the rumour from Ireland. [invented; the king was at Kenilworth from about 8 May, expecting a landing: LASTW]
+7. Broughton was pardoned and made a magistrate in between. He is not an outlaw when he asks for your help in the spring of 1487.
+8. Germans as foragers are a liberty. Pikes and hired soldiers are recorded; that any left the road is not.
+
+## 10. Sentences for the notes
+
+- **The landing.** "An army from Ireland landed in Furness on Monday 4 June 1487, with a boy it called King Edward, and was at Masham in Yorkshire by the Friday. The act that condemned it says eight thousand. It went east, and no record brings it to Eskdale."
+- **The ford.** "Pikes and hired Germans are recorded. That a company of them came to the Esk for corn is invented, and so is the fight. Their letter from Masham says they paid for what they took."
+- **Broughton.** "Vergil has him killed at Stoke. York's register has him fled, Scotland gave him a safe conduct a year later, and in 1492 a man was had up at York for saying he had landed at Ravenglass."
+- **Dalegarth.** "Nobody from Dalegarth is recorded on either side."
+
+## Not seen at first hand
+
+Bennett's and Baldwin's books on Stoke (route, abbey: at second hand); Molinet and Vergil in full (the site with Vergil's text would not answer; quoted from BROOKE, PHIL, SMITH); the attainder in the printed rolls (read in two transcripts that agree); Cavell's edition of the herald; the Patent Rolls 1485-94; Historic England's report on the battlefield (refused).
+
+## Sources
+
+- ATT: Rotuli Parliamentorum vi, 397, printed in POLL, pp. 51-4, and in BROOKE, app. V
+- POLL: archive.org, reignofhenryviif01polluoft. BROOKE: https://www.gutenberg.org/files/58147/58147-h/58147-h.htm
+- YCR2: archive.org, YASRS103, pp. 20-7, 75, 87. YCR: as above. LEL: archive.org, b30528100_0004 (Leland's *Collectanea* iv, pp. 185-6, 210-15)
+- MAT1, MAT2: as above, at the pages given. RMS: archive.org, registrummagnisi02scot, no. 1738
+- PHIL: http://medievalgenealogy.org.uk/families/LambertSimnel.pdf. SMITH: https://r3.org/wp-content/uploads/2021/12/2012_09.pdf
+- OCON: https://richardiii.net/wp-content/uploads/2021/08/07-96-Francis-Lovel-and-the-Rebels-of-Furness-Fells.pdf. LOVC: https://richardiii.net/wp-content/uploads/2021/08/08-109-The-Political-Career-of-Francis-Viscount-Lovell-1456-.pdf. LOYAL: https://richardiii.net/wp-content/uploads/2021/08/07-97-A-Question-of-Loyalty.pdf
+- WEST: archive.org, bim_eighteenth-century_the-antiquities-of-furne_west-thomas_1774, pp. 210-12. EKW: archive.org, placenamesoflanc00ekwauoft
+- EHP: https://www.english-heritage.org.uk/visit/places/piel-castle/history/lambert-simnel/. GLEA: https://sparkypus.com/2023/04/02/gleaston-castle-rendezvous-for-the-yorkist-rebels-in-1487/ (a blog, used for what it quotes)
+- LASTW: https://erenow.org/postclassical/the-last-white-rose-the-secret-wars-of-the-tudors/6.php and /4.php. VCHL: https://www.british-history.ac.uk/vch/lancs/vol8/pp400-406 and /pp285-304

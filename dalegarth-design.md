@@ -591,6 +591,16 @@ A ninth chapter, and the last: from Michaelmas 1485 to Michaelmas 1487. On 4 Jun
 - **Endings** for every road, none of them empty, each reached by script at each difficulty: and a last page that sets 1485 beside 1487, and says what became of the Broughtons, of Dalegarth and of the boy.
 - It is short: 25 to 40 minutes at Normal. It has the same promises as every chapter: aims with a way told, advice that never sends you wrong, no field over twelve minutes, handing over within five points.
 
+**Corrected by the history check** (30 December 2026, `bird-and-bastard-history.md`), and in force over what is said above:
+
+- The army did not come through Eskdale. It landed on Monday 4 June, by its own act of attainder left the same day, went east by an unrecorded way, and was at Masham, 88 miles off, on Friday the 8th. What reaches the Esk is one company of it, with Broughton's men, sent to buy corn. It is invented, and says so.
+- It said it paid, and no robbery in Furness or Cumberland is recorded. So it asks first, and names a price. The fight at the ford comes of a refusal, and its hunger is a matter of three days and not weeks.
+- "Edward the Sixth" is the number York's clerk wrote over his copy of the boy's letter. The letter says "By the King", and the coins say Edward. The crown said he was the Earl of Warwick's counterfeit, ten years old.
+- Broughton was excepted from the pardon of 1485, lay in Furness Fells, was pardoned on 17 August 1486 and was a magistrate for Cumberland from March 1487. He is not an outlaw when he comes to ask. He lost his land; his life, very probably not: Scotland gave him a safe conduct in June 1488, and in May 1492 a man was had up at York for saying he had landed at Ravenglass.
+- Nothing of that is known at Michaelmas 1487. Parliament met on 9 November and Derby had the land on 25 February 1489. The last page keeps what came after apart, with its dates.
+- Derby's men met the king outside Nottingham on 14 June under Lord Strange. Men sent from Eskdale after the landing would have been late, so the call from Lathom comes in May, on the rumour out of Ireland. It is invented.
+- Close to home: Alan Copeland of Santon, four miles from Dalegarth, had a general pardon on 18 September 1487. What for is not said.
+
 **Held to**: the first load; the late tick; saves of every schema open, and an older game never overwrites a newer; `test:api` for every new server rule; both tours' conventions; every screen in both modes and at 375 wide; text for every refusal; nothing public that is not so.
 
 ## 11. Neighbours
@@ -805,7 +815,7 @@ Supported by the sources found:
 - The Eskdale Stanleys, Austhwaite, the Ponsonby purchase of 1388, the stags' heads on their arms.
 - Furness Abbey's vaccary at Brotherilkeld by 1292; medieval bloomeries in Eskdale, one dated to about 1275; corn and fulling mills at Muncaster by 1455; Ravenglass market charter of 1208.
 - Plague in the two counties from 1348 with later outbreaks in 1361-2 and 1369; Scottish damage in 1388.
-- Simnel's landing at Piel in June 1487, Broughton's forfeiture and the grant to Stanley.
+- The landing in Furness of 4 June 1487, Broughton's forfeiture that November and the grant to Lord Stanley, by then Earl of Derby, in February 1489.
 
 Disputed or uncertain:
 - Whether 1345 is the marriage or a deed; the exact descent. The marriage to Anne Hudleston was in 1459 or 1460: the pedigrees' 1437 misreads the 38th year of Henry VI. Chapter 5 was moved to 1452-60 to end on it.
