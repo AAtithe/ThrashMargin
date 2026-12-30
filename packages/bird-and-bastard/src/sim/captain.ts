@@ -171,7 +171,8 @@ export function captainsLook(f: Field): void {
     const key = f.parties[p].key;
     if (p === 0 && !f.handed) continue;
     const enemy = f.id !== 'bosworth' && f.parties[p].side === 1;
-    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : p || f.id === 'bosworth' || f.id === 'esk' ? FRIEND : YOURS)) continue;
+    // At the ford your captain has them moving from the first moment, as anybody would: the lane is long and the bank is wanted soon.
+    if ((f.tick + p * 7 - (!p && f.id === 'esk' ? 1 : 0)) % (enemy ? LOOK[hard] : p || f.id === 'bosworth' || f.id === 'esk' ? FRIEND : YOURS)) continue;
     const mine = ours(f, p);
     if (!mine.length) continue;
     if (p === 0) yours(f, mine); else (SCRIPT[key] ?? (() => {}))(f, mine, hard);

@@ -95,7 +95,8 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
   let run = false;
   let back = false;
   if (o.do === 'go') {
-    if (farFrom(c.x, c.y, o.x, o.y) > 14) { to = [o.x, o.y]; if (o.fast) { if (c.wind >= BLOWN) run = true; else out.why = 'They are blown, and go at a walk.'; } }
+    // At the Esk, where a dozen companies want the same yards of bank, whoever has got there and is jostled out of it by a pace does not set off again for that.
+    if (farFrom(c.x, c.y, o.x, o.y) > (f.id === 'esk' && c.state === 'stand' ? 30 : 14)) { to = [o.x, o.y]; if (o.fast) { if (c.wind >= BLOWN) run = true; else out.why = 'They are blown, and go at a walk.'; } }
   } else if (o.do === 'back') {
     const h = homeOf(f, c);
     const off = mark(f, `off${c.id}`);
