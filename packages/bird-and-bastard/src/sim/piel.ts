@@ -8,7 +8,7 @@
 import { newField } from './battle';
 import { forfeits, goHome, heartOut, hold, spread, thrownIn } from './bosworth';
 import { openChapter, quiet, type Last } from './chapters';
-import { homesIn } from './growth';
+import { cropOf } from './farm';
 import { LEAST, companiesOf, lose, lostGear, menIn, reach, sentRefusal, setOut, takeOut, beasts, type Sent } from './host';
 import { inStore } from './logistics';
 import { lordOf, pleased } from './lords';
@@ -17,7 +17,7 @@ import { money } from './money';
 import { LINES } from './lastaccount';
 import { ACT, BOUND, COMES, DOWN, HOME_EARL, HOME_REBEL, LANDED, LANDED_LAST, OPENS, PIEL, TOLD } from './pielbase';
 import {
-  AT_FORD, ASKED, ASKED_MOST, BOND, CALL, CARRIES, CARTS, CORN, EARL_LOSES, FRIEND, FRIEND_AT, GO, HOMES, KING_AT, LASTS, LITTLE, PAYS, PONIES, PURSE, READY, REBEL_LOSES, SPOILT, STAND_LEAST, STAND_MOST, TAKEN,
+  AT_FORD, ASKED, ASKED_MOST, BOND, CALL, CARRIES, ARMS, CARTS, CUT, EARL_LOSES, FRIEND, FRIEND_AT, GO, KEEPS, KING_AT, LASTS, LITTLE, MORE_ARMS, PAYS, PONIES, PURSE, READY, REBEL_LOSES, SPOILT, STAND_LEAST, STAND_MOST, TAKEN,
 } from './pielrules';
 import { QUESTIONS } from './pielquestions';
 import { roll } from './rng';
@@ -56,7 +56,7 @@ export function openCoda(s: GameState): void {
   g.done = false;
   g.tale = null;
   g.coda = {
-    from: s.tick, was: e.key, friend: FRIEND_AT[e.key], then: { ...Object.fromEntries(LINES.map(l => [l.name, l.at(s)])), king: lordOf(s, 'crown')!.favour, earl: lordOf(s, 'stanley')!.favour, broughton: FRIEND_AT[e.key] }, hid: { men: 0, goods: [], ponies: 0 }, did: null, took: { loads: 0, ponies: 0, pence: 0 }, men: null, end: null,
+    from: s.tick, was: e.key, friend: FRIEND_AT[e.key], then: { ...Object.fromEntries(LINES.map(l => [l.name, l.at(s)])), corn: cornIn(s), king: lordOf(s, 'crown')!.favour, earl: lordOf(s, 'stanley')!.favour, broughton: FRIEND_AT[e.key] }, hid: { men: 0, goods: [], ponies: 0 }, did: null, took: { loads: 0, ponies: 0, pence: 0 }, men: null, end: null,
     deeds: [{ year: 1485, text: e.side === 1 ? 'You were for King Richard at Bosworth' : e.side === 0 ? 'You were for Henry Tudor at Bosworth' : 'You struck for nobody at Bosworth', by: 0 }],
   };
   // A story that had been carried on comes in on the day it has got to, and is not asked today what was asked of others last year.
@@ -68,17 +68,16 @@ export function openCoda(s: GameState): void {
 // Aims.
 
 /** Loads of corn and food asked for on the last day. */
-export const wanted = (s: GameState): number => Math.max(12, Math.ceil(((coda(s).then.Households ?? 0) * LASTS[s.setup.difficulty]) / 10));
-const cornOf = (s: GameState): number => s.book.oats.made + s.book.barley.made;
-export const cornWanted = (s: GameState): number => Math.max(6, Math.ceil(((coda(s).then.Households ?? 0) * CORN[s.setup.difficulty]) / 10));
+export const wanted = (s: GameState): number => { const [t, d] = [coda(s).then, s.setup.difficulty]; return Math.max(12, Math.ceil(((t.Households ?? 0) * LASTS[d]) / 10), Math.ceil(((t.corn ?? 0) * KEEPS[d]) / 100)); };
+/** The harvest of 1487 as it stands today: loads cut, and loads there are to cut on every farm that is at work. None before Michaelmas. */
+const reaping = (s: GameState): [number, number] => (s.saga?.marks.bound ? s.buildings.reduce(([cut, all], b) => (b.kind === 'farm' && b.up && b.on ? [cut + b.reaped, all + cropOf(b, s.harvest)] : [cut, all]), [0, 0]) : [0, 0]);
 export const aims = (s: GameState): readonly Objective[] => {
-  const corn = cornWanted(s);
-  const homes = Math.ceil(((coda(s).then.Households ?? 0) * HOMES) / 100);
+  const arms = Math.max(ARMS, (coda(s).then['Arms in store, in loads'] ?? 0) + MORE_ARMS);
   return [
-    { id: 'homes', text: `Bring the dale to ${homes} households`, at: x => [Math.min(homes, homesIn(x)), homes] },
-    { id: 'crown', text: `Stand at ${KING_AT} with the king when the news of the summer of 1487 has come to him`, at: x => [x.saga?.marks.told ? Math.min(KING_AT, lordOf(x, 'crown')?.favour ?? 0) : 0, KING_AT] },
-    { id: 'corn', text: `Get in ${corn} loads of corn at the harvest of 1487`, at: x => [x.saga?.marks.corn === undefined ? 0 : Math.max(0, Math.min(corn, cornOf(x) - x.saga.marks.corn)), corn] },
-    { id: 'purse', text: `Have ${money(PURSE)} in the strongbox while that harvest is got in`, at: x => [x.saga?.marks.corn === undefined ? 0 : Math.min(PURSE, x.silver), PURSE] },
+    { id: 'arms', text: `Hold ${arms} loads of arms in store`, at: x => [Math.min(arms, inStore(x, 'arms')), arms] },
+    { id: 'crown', text: `Stand at ${KING_AT} with the king once he has heard of the summer`, at: x => [x.saga?.marks.told ? Math.min(KING_AT, lordOf(x, 'crown')?.favour ?? 0) : 0, KING_AT] },
+    { id: 'harvest', text: 'Get in the corn of 1487, all but a tenth of it', at: x => { const [cut, all] = reaping(x); const want = Math.ceil((all * CUT) / 100); return [Math.min(cut, want), Math.max(1, want)]; } },
+    { id: 'purse', text: `Have ${money(PURSE)} in the strongbox while it is got in`, at: x => [x.saga?.marks.bound ? Math.min(PURSE, x.silver) : 0, PURSE] },
   ];
 };
 export const LAST: Last = {
@@ -127,8 +126,8 @@ export function landed(s: GameState, hide: number): void {
   g.marks.comes = s.tick + COMES;
   tell(s, hide ? `${men(hide)} ${hide === 1 ? 'is' : 'are'} on the fell with ${loads(h.hidden)}${h.ponies ? ` and ${h.ponies === 1 ? 'a pony' : `${h.ponies} ponies`}` : ''}. ${h.stand ? `${men(h.stand)} ${h.stand === 1 ? 'is' : 'are'} at the hall, waiting.` : 'Nobody is left to stand at the hall.'}` : `Nothing is hidden. ${men(h.stand)} ${h.stand === 1 ? 'is' : 'are'} at the hall, waiting.`);
 }
-/** What an army eats: whatever is ready, and corn that could be. */
-const EATS: readonly Good[] = [...FOOD, 'oats', 'barley'];
+/** What an army eats: whatever is ready, and oats. Barley they leave to whoever has time to brew. */
+const EATS: readonly Good[] = [...FOOD, 'oats'];
 export const cornIn = (s: GameState): number => EATS.reduce((n, g) => n + inStore(s, g), 0);
 /** So many loads of it out of the stores: a load of each in turn, for as long as there is any of each. */
 export function pick(s: GameState, n: number): [Good, number][] {
@@ -254,7 +253,6 @@ export function pielTick(s: GameState): void {
   if (!m.told && s.tick >= TOLD && c.did && !g.ask) { m.told = 1; if (c.men) fromStoke(s); g.ask = { id: 'stoke', at: s.tick }; }
   if (!m.bound && s.tick >= BOUND) {
     m.bound = 1;
-    m.corn = cornOf(s);
     if (m.surety) { const n = Math.min(s.silver, BOND); pay(s, 'law', n); tell(s, `You were bound for Sir Thomas Broughton in ${money(BOND)}, and he has not been good. The king’s receiver has ${n === BOND ? 'had it' : n ? `had the ${money(n)} there was` : 'looked in the strongbox, and found nothing'}.`, 'bad'); }
   }
 }

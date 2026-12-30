@@ -1340,6 +1340,8 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 }
 .bb-muster-list h3 { margin-top: 12px; }
 .bb-landing { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 14px; padding: 9px 0; border-block: 1px solid var(--paper-rule); margin-bottom: 10px; }
+.bb-stood.bb-landing-sum { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.bb-landing-sum .bb-warbar { width: 110px; margin: 4px 0; background: var(--paper-rule); }
 .bb-landing label { font-size: 1.12rem; font-weight: 700; }
 .bb-landing input { grid-column: 1 / -1; width: 100%; min-height: 40px; margin: 0; accent-color: var(--paper-ink); }
 .bb-paper.bb-closing h4 { margin: 14px 0 2px; font-size: 1.15rem; }

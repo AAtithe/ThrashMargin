@@ -46,7 +46,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'fells', chapter: 9, at: on(1485, 2, 200), title: plain('Men in the woods'),
     text: s => `${excepted(s) ? 'The king has pardoned the north, all but a few men by name. You are one of them, and Sir Thomas Broughton is another.' : 'The king has pardoned the north, all but a few men by name, and Sir Thomas Broughton is one of them.'} He is in the woods above Furness with a number of others, and it has begun to rain.\n\nOne of his people has come to your kitchen door after dark. He has not said who sent him. He is looking at the oatmeal.`,
     choices: s => [
-      { id: 'feed', label: 'Send him back with a load on his back', does: `${loads(FELLS_FOOD)} of corn and food. Broughton thinks 15 better of you. The king hears of most things in the end, and thinks 5 the worse.`, no: cornIn(s) < FELLS_FOOD ? `There ${cornIn(s) === 1 ? 'is 1 load' : `are ${cornIn(s)} loads`} in the store.` : null,
+      { id: 'feed', label: 'Send him back with something to eat', does: `${loads(FELLS_FOOD)} of corn and food. Broughton thinks 15 better of you. The king hears of most things in the end, and thinks 5 the worse.`, no: cornIn(s) < FELLS_FOOD ? `There ${cornIn(s) === 1 ? 'is 1 load' : `are ${cornIn(s)} loads`} in the store.` : null,
         act: d => { for (const [g, n] of pick(d, FELLS_FOOD)) takeOut(d, g, n); friends(d, 15, 'You fed him in the woods', 1485); king(d, -5, 'Somebody in Eskdale fed his enemies'); tell(d, `${loads(FELLS_FOOD)} have gone over the Duddon by night, and nobody has asked where.`); } },
       { id: 'none', label: 'Say that you saw nobody', does: 'Broughton thinks 5 the worse of you.', act: d => { friends(d, -5, 'You sent his man away', 1485); tell(d, 'Broughton’s man has gone away as he came.'); } },
       { id: 'tell', label: 'Write to Lathom where they lie', does: 'The Earl of Derby thinks 8 better of you, and the king 5. Broughton thinks 25 the worse.', act: d => { earl(d, 8, 'You told him who was in the woods'); king(d, 5, 'You told the Earl who was in the woods'); friends(d, -25, 'You told the Earl where he lay', 1485); tell(d, 'The Earl of Derby thanks you for your letter. He had heard about the woods.'); } },
@@ -74,7 +74,7 @@ export const QUESTIONS: readonly Put[] = [
   },
   {
     id: 'call', chapter: 9, at: on(1487, 0, 320), title: plain('The boy in Dublin'),
-    text: s => `The Irish have a boy who says that he is the Earl of Warwick, and ought to be king. King Henry has an Earl of Warwick already, in the Tower, and has walked him through London to show people. There are two thousand Germans in Dublin, and ships.\n\nThe Earl of Derby’s son is to raise Lancashire for the king, and the Earl asks for ${CALL} men from his cousin in Eskdale. They would be home in July.`,
+    text: s => `The Irish have a boy who says that he is the Earl of Warwick, and ought to be king. King Henry has an Earl of Warwick already, in the Tower, and has walked him through London to show people. There are two thousand Germans in Dublin, and ships.\n\nThe Earl of Derby’s son is to raise Lancashire for the king, and the Earl asks his cousin in Eskdale for ${CALL} men. They would be home in July.`,
     choices: s => {
       const l = goingWith(s, 'derby');
       return [
@@ -90,7 +90,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'asked', chapter: 9, at: 0, road: true, title: plain('A company at the ford'),
     text: s => {
       const c = coda(s);
-      return `They are on the far bank: two blocks of Germans with very long spears, some Irish with none, and one of Broughton’s people to say what they want. It is corn. The army is gone east, for York, and they are to catch it up with whatever they can buy.\n\nThey will pay, he says. King Edward does not rob his own people.${c.friend >= FRIEND ? ' He has been told to ask you kindly, and to take what you say.' : c.friend < LITTLE ? ' He says it looking at your barn, and not at you.' : ''} He would sooner that you came yourself, with men. There ${cornIn(s) === 1 ? 'is' : 'are'} ${loads(cornIn(s))} of corn and food that anybody could find.`;
+      return `They are on the far bank: Germans with very long spears, some Irish with none, and one of Broughton’s people to say what they want. It is corn. The army has gone east, and they are to catch it up.\n\nThey will pay, he says. King Edward does not rob his own people.${c.friend >= FRIEND ? ' He has been told to ask you kindly, and to take what you say.' : c.friend < LITTLE ? ' He says it looking at your barn, and not at you.' : ''} He would sooner that you came yourself, with men. There ${cornIn(s) === 1 ? 'is' : 'are'} ${loads(cornIn(s))} of corn and food that anybody could find.`;
     },
     choices: s => {
       const food = cornIn(s);
@@ -104,11 +104,11 @@ export const QUESTIONS: readonly Put[] = [
       const ponies = Math.min(PONIES, s.ponies);
       const lifted = `${loads(take)} of corn and food${ponies ? ` and ${ponies === 1 ? 'a pony' : `${ponies} ponies`}` : ''}`;
       return [
-        { id: 'sell', label: 'Sell them corn', does: want ? `${loads(want)} ${want === 1 ? 'goes' : 'go'} with them, for ${money(worth(s, pick(s, want)))}: ${kind ? 'what the packmen would give' : `${PAYS[s.setup.difficulty]} in 100 of what the packmen would give`}. The king thinks 12 the worse of you when he hears, and the Earl of Derby 6. Broughton thinks 8 better.` : 'There is nothing to sell them, and they go away with that. The king still hears that you offered: he thinks 12 the worse of you, and the Earl 6.', act: sell },
-        { id: 'hold', label: 'Hold the ford against them', does: `${n ? `${n} men stand, and at most ${lostMost(n)} are lost.` : ''} Hold it, and they get nothing, and the king thinks 15 better of you and the Earl 8. Lose it, and they take ${lifted}, and the king thinks 8 better all the same.`.trim(),
+        { id: 'sell', label: 'Sell them corn', does: want ? `${loads(want)} ${want === 1 ? 'goes' : 'go'} with them, for ${money(worth(s, pick(s, want)))}: ${kind ? 'what the packmen would give' : `${PAYS[s.setup.difficulty]} in 100 of what the packmen would give`}. The king thinks 12 the worse of you, and the Earl of Derby 6. Broughton thinks 8 better.` : 'There is nothing to sell them, and they go away with that. The king still hears that you offered: he thinks 12 the worse of you, and the Earl 6.', act: sell },
+        { id: 'hold', label: 'Hold the ford against them', does: `${n ? `${n} men stand, and at most ${lostMost(n)} are lost.` : ''} Hold it, and they get nothing: the king thinks 15 better of you, and the Earl 8. Lose it, and they take ${lifted}; the king thinks 8 better, and the Earl 4.`.trim(),
           no: stand ? null : 'There are not the men at the hall, with something in their hands, to stand in a line.', act: holdFord },
-        { id: 'shut', label: 'Shut the door, and say nothing', does: `Nobody is hurt. They help themselves to ${lifted}, and every heart falls 4. Broughton thinks 10 the worse of you. The king thinks nothing of you either way.`, act: barred },
-        { id: 'go', label: 'Go with them', does: `You take ${GO} men${go ? ` from ${cottagesOf(companiesOf(s, go, AT_FORD))} cottages` : ''} and ${loads(Math.ceil(want / 2))} of corn, for King Edward. He is ten years old. The king will call it treason, and think 40 the worse of you, and the Earl 30. Broughton thinks 40 better. If it is lost, two in five of them may not come home, and never fewer than half do.`,
+        { id: 'shut', label: 'Shut the door, and say nothing', does: `Nobody is hurt. They help themselves to ${lifted}, and every heart falls 4. Broughton thinks 10 the worse of you, and the king nothing either way.`, act: barred },
+        { id: 'go', label: 'Go with them', does: `${GO} men${go ? ` from ${cottagesOf(companiesOf(s, go, AT_FORD))} cottages` : ''} go with ${loads(Math.ceil(want / 2))} of corn, for King Edward, who is ten. It is treason: the king thinks 40 the worse of you, and the Earl 30. Broughton thinks 40 better. Two in five may not come home, but never more than half are lost.`,
           no: coda(s).men ? 'You have men with the Earl of Derby’s son already. They would be killing each other.' : go ? null : NOBODY(GO), act: goSouth },
       ];
     },
@@ -162,7 +162,7 @@ export const QUESTIONS: readonly Put[] = [
       if (c.did === 'went') return [
         sue('sue', 'Sue for a pardon', FINE, null, 'You have a pardon under the great seal. It is a handsome thing, and cost more than the roof.'),
         sue('earl', 'Ask the Earl to say a word', SPOKEN_FINE, word, 'The Earl has said a word, and you have a pardon under the great seal. He has not let you forget it.'),
-        { id: 'wait', label: 'Say nothing, and see', does: 'Nothing is paid. In November parliament names those who were at Stoke, and you will be among them: the strongbox is forfeit, with whatever manors nobody lives on, and the king thinks nothing of you at all.', act: d => tell(d, 'You have not written to the king. He has other people’s letters to be going on with.') },
+        { id: 'wait', label: 'Say nothing, and see', does: 'Nothing is paid. In November parliament names those who were at Stoke, and you with them. The strongbox is forfeit, with whatever manors nobody lives on, and the king thinks nothing of you.', act: d => tell(d, 'You have not written to the king. He has other people’s letters to be going on with.') },
       ];
       if (c.did === 'sold') return [
         sue('own', 'Own to it, and pay', FINE / 2, null, 'You have told the king that you sold his enemies corn, and that they paid. He has kept the difference.'),

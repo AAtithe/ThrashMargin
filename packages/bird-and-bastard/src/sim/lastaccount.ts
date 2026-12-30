@@ -67,7 +67,7 @@ const AFTER = {
 /** The last page, on the day the eighth chapter closes. Null on any other day: once the dale goes on, it is a page about something else. */
 export function lastAccount(s: GameState): LastAccount | null {
   const g = s.saga;
-  if (!g?.done || !g.ending || s.status !== 'ended') return null;
+  if (!g?.done || !g.ending || g.coda || s.status !== 'ended') return null;
   const was = first(s);
   const f = s.family;
   const e = g.ending;

@@ -431,7 +431,7 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   if (s.tick % 100) return s;
   if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return s.saga!.chapter > 1 ? tidy(aimTurn(adviceTurn(s, memo))) : adviceTurn(s, memo);
   // From Lady Day 1485 what comes in is kept for the road: nothing is begun that is not paid for with something over.
-  const road = s.saga!.chapter === 8 && s.tick >= tickOf(1485) && s.silver < 2400;
+  const road = (s.saga!.chapter === 8 && s.tick >= tickOf(1485) && s.silver < 2400) || (s.saga!.chapter === 9 && s.tick >= tickOf(1487) + SEASON && s.silver < 2400);
   s = road ? mend(tidy(tenures(s))) : tracks(mend(tidy(tenures(growTurn(s, memo, 100, true, true)))));
   // Land after Ponsonby and not before it.
   const saving = s.saga!.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));

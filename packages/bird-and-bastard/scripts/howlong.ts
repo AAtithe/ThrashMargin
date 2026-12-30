@@ -13,6 +13,7 @@ import { processAction } from '../src/sim/orders';
 import { PRESETS, TICKS_PER_SECOND } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
 import { waits } from '../src/sim/tick';
+import { STORY } from '../src/sim/pielbase';
 import type { Difficulty, GameState } from '../src/sim/types';
 import { SOUND, sagaTurn, turnFor } from './saga';
 import eve from '../src/data/eve.json';
@@ -52,7 +53,7 @@ function play(s: GameState): Row[] {
       if (a > last) { last = a; r.accounts++; }
     }
     r.read += 120; // the close
-    if (s.result === 'lost' || s.saga!.done || c.no === CHAPTERS.length) return out;
+    if (s.result === 'lost' || s.saga!.done || c.no === STORY) return out;
     s = processAction(s, { type: 'TURN', policy: turnFor(s) });
   }
 }

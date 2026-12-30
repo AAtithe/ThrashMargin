@@ -201,7 +201,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
         familyYear(s);
         for (const q of s.news) { says.push(`${1345 + y} ${q.text}`); check(/[.]$/.test(q.text) && !/undefined|NaN|null/.test(q.text), `the story makes sense: ${q.text}`); }
         check(!s.news.some(q => /house passes to a cousin/.test(q.text)), 'the line does not fail in the story');
-        for (const c of CHAPTERS) if (1345 + y === c.from + 1) check(headOf(s)!.name === (c.no === 4 || c.no > 5 ? 'Thomas' : 'Nicholas'), `chapter ${c.no}: ${headOf(s)!.name} is head`);
+        for (const c of CHAPTERS.slice(0, 8)) if (1345 + y === c.from + 1) check(headOf(s)!.name === (c.no === 4 || c.no > 5 ? 'Thomas' : 'Nicholas'), `chapter ${c.no}: ${headOf(s)!.name} is head`);
       }
       check(says.some(t => /You made no match/.test(t)) !== made && s.family!.people.find(p => p.id === 6)!.wed!.to === 'Anne Hudleston' && s.realm!.houses[1].wed > 0, 'Thomas marries Anne Hudleston, by your order or by his kin');
       check(s.family!.heads.map(h => h.id).join() === '1,2,3,6' && heirOf(s)!.name === 'William', `the heads are who they were (${s.family!.heads.map(h => h.id)})`);

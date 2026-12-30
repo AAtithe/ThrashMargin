@@ -20,7 +20,7 @@ const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((
 /** Who hides, and who stands. It waits as a question does, and what each choice comes to is said before it is made. */
 export function LandingPage({ state: s, act, fold }: { state: GameState; act: (a: GameAction) => boolean | void; fold: () => void }) {
   const l = landingOf(s);
-  const [hide, setHide] = useState(Math.floor(l.ready / 2));
+  const [hide, setHide] = useState(Math.min(Math.floor(l.ready / 2), Math.ceil(l.food / CARRIES)));
   const box = useDialog<HTMLElement>();
   const h = hiding(s, hide);
   const line = h.stand >= STAND_LEAST;
@@ -42,8 +42,8 @@ export function LandingPage({ state: s, act, fold }: { state: GameState; act: (a
           </div>
           <div className="bb-row"><Button size="small" onClick={() => setHide(l.ready)}>All of them hide</Button><Button size="small" onClick={() => setHide(Math.floor(l.ready / 2))}>Half and half</Button><Button size="small" onClick={() => setHide(0)}>All of them stand</Button></div>
         </>}
-        <dl className="bb-stood bb-march-stood" role="status" data-testid="landing-sum">
-          <div><dt>Up to the fell</dt><dd><b>{many(h.hidden, 'load')}</b><small>{hide ? `${CARRIES} to a man, and ${many(h.ponies, 'pony', 'ponies')}. ${h.spoilt ? `About ${h.spoilt} will be spoilt.` : 'Little of it will be spoilt.'}` : 'Nobody is carrying.'}</small></dd></div>
+        <dl className="bb-stood bb-landing-sum" role="status" data-testid="landing-sum">
+          <div><dt>Up to the fell</dt><dd><b>{many(h.hidden, 'load')}</b><small>{hide ? `${CARRIES === 1 ? 'A load' : `${CARRIES} loads`} to a man, and ${many(h.ponies, 'pony', 'ponies')}. ${h.spoilt ? `About ${h.spoilt} will be spoilt.` : 'Little of it will be spoilt.'}` : 'Nobody is carrying.'}</small></dd></div>
           <div><dt>Left to be found</dt><dd><b>{many(h.found, 'load')}</b><Bar share={l.food ? h.found / l.food : 0} label={`${h.found} loads of ${l.food} are left where they can be found`} tone={h.found * 2 > l.food ? 'bad' : 'good'} /><small>They would ask to buy {h.asked}, or take {h.taken}.</small></dd></div>
           <div><dt>At the ford</dt><dd><b>{many(h.stand, 'man', 'men')}</b><small>{line ? 'As many as there are arms for could hold it.' : `It wants ${STAND_LEAST} at the least to hold it.`}</small></dd></div>
         </dl>
