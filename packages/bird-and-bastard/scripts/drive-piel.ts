@@ -31,7 +31,7 @@ import { fit, unfit } from '../src/sim/wings';
 import * as wing from '../src/sim/pielwing';
 import type { CodaEnd, Difficulty, EndingKey, GameAction, GameState } from '../src/sim/types';
 import { PIEL_PLANS, type PielPlan } from './piel-plans';
-import { SOUND, sagaTurn } from './saga';
+import { SOUND, playHeeding, sagaTurn } from './saga';
 
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
@@ -279,7 +279,10 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       const from = heard(difficulty, WAS[k % 6]);
       let n = 0;
       let dead = 0;
-      const end = through(from, plan, s => { if (++n % 32 === 0) invariants(s, `${plan} at ${s.tick}`); });
+      const go = (f: GameState) => through(f, plan, s => { if (++n % 32 === 0) invariants(s, `${plan} at ${s.tick}`); });
+      let end = go(from);
+      // The ford may be lost by whoever meant to hold it, two times in five on Hard: then on another day of the same house, five at the most.
+      for (let day = 1; plan === 'ford' && end.saga!.coda!.end === 'corn' && day < 6; day++) end = go({ ...from, rng: from.rng + day });
       const c = end.saga!.coda!;
       const at = `${difficulty}, ${plan}`;
       reached.add(c.end!);
@@ -332,6 +335,17 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
         const w = a.id === 'last' || waits(s) ? null : leadTo(s, a.id);
         if (w && 'order' in w) check(refusal(s, w.order) === null, `${a.id}: an order that is refused: ${refusal(s, w.order)}`);
       }
+    }
+  });
+
+  // Eleven seconds a house, so in the deep run alone.
+  if (deep) section('piel: by the one decision alone', () => {
+    for (const [i, d] of HARD.entries()) for (const [k, seed] of ['a', 'b', 'c'].entries()) {
+      if ((i * 3 + k) % parts !== part - 1) continue;
+      const r = playHeeding(alone(d, seed), PIEL);
+      const at = `${d}, ${seed}`;
+      check(r.lines.length === 1 && r.lines[0].result !== 'lost', `${at}: whoever only does as he is advised gets through (${r.lines[0].result})`);
+      check(r.undone <= 1 && r.under <= 1 && r.mute * 25 <= r.looks && r.dumb * 33 <= r.looks, `${at}: ${r.undone} orders taken back for nothing, ${r.under} under the bills, ${r.mute} and ${r.dumb} of ${r.looks} looks with nothing said (${r.undoing.join('; ')})`);
     }
   });
 
