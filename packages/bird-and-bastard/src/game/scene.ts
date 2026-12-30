@@ -13,6 +13,7 @@ import { HOLDER } from '../theme';
 import { around, step } from '../sim/lattice';
 import { manorsOf, WASTE, type Land } from '../sim/land';
 import { dales, houseOf } from '../sim/realm';
+import { wing } from '../sim/wings';
 import { slopeAt, type DaleMap } from '../sim/maps';
 import { CHAPTERS, landOpen } from '../sim/chapters';
 import { alarms, inView, warRefusal } from '../sim/war';
@@ -1988,7 +1989,7 @@ export class Scene {
       if (!seen(x, y, 60 * u)) continue;
       const o = owner[m.id];
       const sale = s.realm!.sale.some(q => q.manor === m.id);
-      const who = o === 0 ? 'Yours' : o > 0 ? houseOf(s.realm!.houses[o - 1].key).name : (o === WASTE ? 'Waste' : sale ? 'For sale' : 'Freehold') + (s.saga && m.opens && !landOpen(s, m.id) ? `, open from ${CHAPTERS[m.opens - 1].from}` : '');
+      const who = o === 0 ? 'Yours' : o > 0 ? houseOf(s.realm!.houses[o - 1].key).name : (o === WASTE ? 'Waste' : sale ? 'For sale' : s.rivals && wing('rivals').demesne(s, m.id) ? 'Percy’s' : 'Freehold') + (s.saga && m.opens && !landOpen(s, m.id) ? `, open from ${CHAPTERS[m.opens - 1].from}` : '');
       const [big, small] = [`700 ${15 * u}px "Alegreya Sans", sans-serif`, `500 ${13 * u}px "Alegreya Sans", sans-serif`];
       g.font = big;
       let w = g.measureText(m.name).width;

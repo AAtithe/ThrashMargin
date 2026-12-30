@@ -4,16 +4,18 @@
  */
 import '../../bird-and-bastard/src/sim/allwings';
 import { WebSocket } from 'ws';
-import { SAVE_EVERY, openSavePoint, savePoint, stateHash } from '../../bird-and-bastard/src/sim/lockstep';
+import { ORDER_DELAY as BIRD_DELAY, SAVE_EVERY, TICK_MS as BIRD_TICK, openSavePoint, savePoint, stateHash } from '../../bird-and-bastard/src/sim/lockstep';
 import { houseView, noTerms, offersTo } from '../../bird-and-bastard/src/sim/online';
 import { newBirdOnline, openingMatch } from '../../bird-and-bastard/src/sim/onlineMatch';
 import { refusal } from '../../bird-and-bastard/src/sim/orders';
 import { TableLink } from '../../bird-and-bastard/src/online/tableLink';
 import type { GameAction, GameState } from '../../bird-and-bastard/src/sim/types';
+import { ORDER_DELAY, TICK_MS } from '../src/room';
 import { startRelay } from '../src/server';
 import { closeOutProof, signTicket } from '../src/ticket';
 
 export async function birdLinks(ok: (c: unknown, what: string) => void, secret: string): Promise<void> {
+  ok(BIRD_DELAY === ORDER_DELAY && BIRD_TICK === TICK_MS, 'bird: its orders are stamped, and its clock goes, exactly as the relay has it (sim/lockstep.ts)');
   let skew = 0;
   let relay = await startRelay({ secret, port: 0, tickMs: 2, now: () => Date.now() + skew });
   const record = newBirdOnline('Three houses', 'relay-test', ['ann', 'ben', 'cat'], { years: 8, difficulty: 'fair' });

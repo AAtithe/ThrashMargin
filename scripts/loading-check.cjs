@@ -140,6 +140,13 @@ async function firstLook(page, sel) {
   return () => page.waitForFunction(() => window.__looked, null, { timeout: 6000 }).then(() => page.evaluate(() => window.__early), () => null);
 }
 
+/** Playing with others, for a check that is not about it: no tables, and no relay. True when the request was one of those. */
+function noTables(route) {
+  const op = new URL(route.request().url()).searchParams.get('op');
+  if (op === null) return false;
+  void route.fulfill(op === 'list' ? { status: 200, json: { matches: [] } } : { status: 503, json: { code: 'no_relay', message: 'x' } });
+  return true;
+}
 /** A table of people (The Bird and The Bastard's Rivals): waited for, not to be had, out of session, and while there is no relay. */
 async function checkTable(browser, g, base, track) {
   const T0 = '2027-01-02T19:00:00.000Z';
@@ -207,6 +214,7 @@ async function checkEve(browser, g, base, track) {
     const serveRow = async page => {
       await page.route('**/api/play/**', async route => {
         const req = route.request();
+        if (noTables(route)) return;
         const at = new URL(req.url()).searchParams.get('id');
         const m = req.method();
         if (m === 'POST') {
@@ -280,6 +288,7 @@ async function checkKeeping(browser, g, base, track) {
   const account = state => ({ row: { state, version: 4 }, mode: 'well', puts: 0 });
   const serveIt = (page, first, second) => page.route('**/api/play/**', async route => {
     const req = route.request();
+    if (noTables(route)) return;
     const asked = new URL(req.url()).searchParams.get('id');
     const a = second && asked === second.row.state.id ? second : first;
     if (a.mode === 'denied') return route.fulfill({ status: 403, json: { message: 'no', code: 'no_game_access' } });

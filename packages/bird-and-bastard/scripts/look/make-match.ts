@@ -41,7 +41,7 @@ const keep = (name: string, s: GameState) => {
 const first = begin('match', 'fair', 8);
 keep('match_new', first);
 // Late enough for a feud, and with silver to bargain with.
-let s = play(first, 6 * YEAR, x => x.tick > 3 * YEAR && x.silver > 700 && [1, 2, 3].some(h => feudOf(x, 0, h)));
+let s = play(first, 6 * YEAR, x => x.tick > 2.5 * YEAR && x.silver > 500 && (x.tick > 3.5 * YEAR || [1, 2, 3].some(h => feudOf(x, 0, h))));
 // A truce sworn with one of them, an offer of theirs to be answered, and one of yours to be thought about.
 const l = manorsOf(s);
 for (const h of [1, 2, 3]) {

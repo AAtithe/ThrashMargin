@@ -14,6 +14,7 @@ import { when } from './Panels';
 import { PLACE, between, known, standingOf } from './matchwords';
 import type { Deal } from './Bargain';
 import { cannotPass } from '../sim/rivalsbargain';
+import { demesne } from '../sim/rivalsland';
 import { MATCH_WAR_FROM, feudOf, landWorth, houseName, matchAward, standingWith, the, truceOf, kinOf, The, speaksFor } from '../sim/online';
 import { homesIn, tierName } from '../sim/growth';
 import { FREEHOLD, WASTE, manorsOf } from '../sim/land';
@@ -46,7 +47,8 @@ export function MatchHolding({ state: s, id, act, offer }: Order & { id: number;
   const gone = o > 0 && s.rivals!.seats[o].failed;
   const near = borders(l, s.holds!, id);
   const over = !!s.rivals!.over;
-  const holder = lease ? `Leased of ${houseName(s, lease.of)} by ${houseName(s, lease.to ?? 0)} until ${yearOf(lease.until)}, at ${money(lease.rent)} a year` : o === 0 ? (m.id === l.of[s.buildings[0]?.node ?? 0] ? 'Yours: your own hall stands here' : 'Yours') : o > 0 ? `Held by ${known(s, o)}` : o === WASTE ? 'Waste, held by nobody' : 'Held by a freeholder';
+  const percy = o === FREEHOLD && demesne(s, id);
+  const holder = lease ? `Leased of ${houseName(s, lease.of)} by ${houseName(s, lease.to ?? 0)} until ${yearOf(lease.until)}, at ${money(lease.rent)} a year` : o === 0 ? (m.id === l.of[s.buildings[0]?.node ?? 0] ? 'Yours: your own hall stands here' : 'Yours') : o > 0 ? `Held by ${known(s, o)}` : o === WASTE ? 'Waste, held by nobody' : percy ? 'Percy’s own, and he does not sell' : 'Held by a freeholder';
   const mine = !!suit && (suit.by === 0 || suit.against === 0);
   /** Whom you could sell or let it to. */
   const takers = o === 0 && !lease ? [1, 2, 3].filter(i => !s.rivals!.seats[i].failed && cannotPass(s, id, 0, i) === null) : [];
@@ -77,8 +79,8 @@ export function MatchHolding({ state: s, id, act, offer }: Order & { id: number;
           <div className="bb-acts">{takers.map(i => <Button key={i} onClick={() => offer({ house: i, give: id })} data-testid={`sell-${i}`}>Offer it to {houseName(s, i)}</Button>)}</div>
         </>
       )}
-      {o !== 0 && !near && !over && <p className="bb-soft">It does not border your land. You can only gain what lies beside what you have.</p>}
-      {o !== 0 && near && !wall && !over && (
+      {o !== 0 && !percy && !near && !over && <p className="bb-soft">It does not border your land. You can only gain what lies beside what you have.</p>}
+      {o !== 0 && !percy && near && !wall && !over && (
         <>
           <h3>To gain it</h3>
           <div className="bb-acts">
