@@ -4,8 +4,8 @@ import { mend, renew } from '../hooks/fetched';
 import { Button } from '../lib/Kit';
 import { LoadingScreen } from '../lib/Loading';
 
-/** Where the loader stands: the whole window, over the dale as a page does, within a panel, or nowhere, for what draws nothing. */
-type Where = 'window' | 'over' | 'panel' | 'nowhere';
+/** Where the loader stands: the whole window, over the dale as a page does, as a page where the dale is covered already, within a panel, or nowhere, for what draws nothing. */
+type Where = 'window' | 'over' | 'page' | 'panel' | 'nowhere';
 export type Later<P> = FunctionComponent<P> & { fetch: () => Promise<unknown>; /** Whether it is here already. */ here: () => boolean };
 
 export function later<P extends object>(from: () => Promise<ComponentType<P>>, where: Where, caption: string): Later<P> {
@@ -38,7 +38,9 @@ export function later<P extends object>(from: () => Promise<ComponentType<P>>, w
         actions={<><Button tone="primary" onClick={again} data-testid="fetch-again">Try again</Button>{where !== 'panel' && <Button onClick={() => window.location.assign(import.meta.env.BASE_URL)}>Your dales</Button>}</>}
       />
     );
-    if (where === 'over') return <div className="bb-over"><section className="bb-card bb-panel bb-fetching" role="dialog" aria-modal="true" aria-label={caption}>{loader}</section></div>;
+    const page = <section className="bb-card bb-panel bb-fetching" role="dialog" aria-modal="true" aria-label={caption}>{loader}</section>;
+    if (where === 'page') return page;
+    if (where === 'over') return <div className="bb-over">{page}</div>;
     return where === 'panel' ? <div className="bb-fetching">{loader}</div> : loader;
   };
   return Object.assign(Part, { fetch, here: () => have !== null });
