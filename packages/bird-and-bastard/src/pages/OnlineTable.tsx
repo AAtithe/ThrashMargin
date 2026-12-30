@@ -132,10 +132,15 @@ function outcome(m: View): { title: string; text: string } {
   if (on) return { title: 'You left the table', text: 'The match goes on without you, and the computer has your house. How it ends is told here once it is over.' };
   if (o.gone[m.seat]) return { title: 'You left the table', text: won(o) };
   if (o.status === 'disputed') return { title: 'Nobody is credited', text: 'The browsers at the table did not agree on who had won. It is a fault in the game, and nobody’s doing.' };
-  return { title: o.winner === m.seat ? 'You won' : o.winner !== null && o.winner >= 0 ? `${named(o, o.winner)} won` : 'It was shared', text: won(o) };
+  return { title: o.winner === m.seat ? 'You won' : o.winner !== null && o.winner >= 0 ? `${winnerOf(o)} won` : 'It was shared', text: won(o) };
 }
-const named = (o: BirdOnline, i: number): string => (o.names[i] ? `${o.names[i]}, of ${MATCH_HOUSES[i].name},` : `${MATCH_HOUSES[i].name}, which the computer played,`);
-const won = (o: BirdOnline): string => (o.status === 'disputed' ? 'The browsers at the table did not agree on who had won.' : o.winner === null ? 'Nobody won it.' : o.winner < 0 ? 'Two houses or more ended level in everything, and it is shared.' : `${named(o, o.winner)} won the match.`);
+const winnerOf = (o: BirdOnline): string => o.names[o.winner!] ?? MATCH_HOUSES[o.winner!].name;
+function won(o: BirdOnline): string {
+  if (o.status === 'disputed') return 'The browsers at the table did not agree on who had won.';
+  if (o.winner === null) return 'Nobody won it.';
+  if (o.winner < 0) return 'Two houses or more ended level in everything, and it is shared.';
+  return o.names[o.winner] ? `${o.names[o.winner]} won the match, with the house of ${MATCH_HOUSES[o.winner].name}.` : `${MATCH_HOUSES[o.winner].name} won the match. The computer played it.`;
+}
 
 function Ended({ match, leave }: { match: View; leave: () => void }) {
   const said1 = outcome(match);
@@ -154,7 +159,7 @@ function Ended({ match, leave }: { match: View; leave: () => void }) {
   return (
     <Page>
       <section className="bb-tablecard" data-testid="table-result" aria-labelledby="table-title">
-        <h1 id="table-title">{said1.title.replace(/,$/, '')}</h1>
+        <h1 id="table-title">{said1.title}</h1>
         <p>{said1.text}</p>
         <div className="bb-row"><Button tone="primary" onClick={leave}>Back to your dales</Button>{last && !shown && <Button onClick={() => setShown(true)}>The four houses, as they ended</Button>}</div>
       </section>
@@ -272,8 +277,10 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
   /** Houses as this seat sees them: his own first, and whoever has the first house in his place. */
   const eye = (k: number) => (k === seat ? 0 : k === 0 ? seat : k);
   const sitters: Sitter[] = names.map((name, k) => ({ seat: k, name, house: eye(k), how: state.rivals!.seats[k].left ? 'left' : link.missing.includes(k) ? 'away' : 'here' }));
-  const rise = () => { link.close(); leave(); };
-  const forGood = async () => { link.leave(); await tables.leave(match.id); await read(); leave(); };
+  const forGood = async () => { link.leave(); await tables.leave(match.id); leave(); };
+  /** Whoever's house is gone has nothing to come back to, and the others are not to wait for him. */
+  const gone = state.rivals!.seats[seat].failed && link.winner === null;
+  const rise = () => { if (gone) { void forGood(); return; } link.close(); leave(); };
   const stop = link.status === 'desync' ? 'desync' : link.status === 'refused' ? link.reason : null;
   const table: Table = {
     clock, speed, paused,
@@ -286,7 +293,7 @@ function Playing({ match, read, reading, leave }: { match: View; read: () => Pro
     sheet: out ? <LeaveSheet pauses={c?.pausesLeft[seat] ?? 0} over={link.winner !== null || state.rivals!.seats[seat].failed} back={() => setOut(false)} rise={rise} leave={() => void forGood()} />
       : stop && !looking ? <StopSheet why={stop} leave={rise} look={() => setLooking(true)} again={/somewhere else/.test(stop) ? () => setSitting(n => n + 1) : undefined} /> : null,
     menu: () => { if (out) setOut(false); else if (stop) setLooking(l => !l); else setOut(true); },
-    foot: <p className="bb-soft" data-testid="table-word" role="status">{match.state!.status === 'playing' ? `Every browser at the table says for itself how it ended. Waiting for the word of ${said(names.filter((_, k) => k !== seat && !match.state!.gone[k] && match.state!.reports[k] === null)) || 'the others'}.` : match.state!.status === 'disputed' ? 'The browsers at the table did not agree on who had won, so nobody is credited. It is a fault in the game, and nobody’s doing.' : 'Everybody at the table agrees on it, and it is so recorded.'}</p>,
+    foot: <p className="bb-soft" data-testid="table-word" role="status">{gone ? 'The others play on. You may stay and look on. If you go, the computer has what is left of your seat, and how it ended is told on this page.' : match.state!.status === 'playing' ? `Every browser at the table says for itself how it ended. Waiting for the word of ${said(names.filter((_, k) => k !== seat && !match.state!.gone[k] && match.state!.reports[k] === null)) || 'the others'}.` : match.state!.status === 'disputed' ? 'The browsers at the table did not agree on who had won, so nobody is credited. It is a fault in the game, and nobody’s doing.' : 'Everybody at the table agrees on it, and it is so recorded.'}</p>,
   };
   return <Game state={view} dispatch={none} saveError={null} save={none} leave={rise} table={table} />;
 }

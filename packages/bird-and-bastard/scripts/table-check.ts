@@ -227,9 +227,10 @@ const PLAY = '/api/play/bird-and-bastard';
       const [ann, ben] = [await person('ann'), await person('ben', true)];
       const id = await seated([ann, ben], { difficulty: 'fair' });
       const o = (await get(`${PLAY}?op=get&match=${id}`, ann.token)).match.state;
-      // The match with nobody ordering anything, to within a minute of its end, agreed by both seats as any save point is.
+      // The match played by the computer in all four houses to within a few minutes of its end, and then given to the two of them: agreed by both seats as any save point is.
       const at = Math.floor((endsAt(8) - 300) / 1200) * 1200;
-      const late = advanceTo(openingMatch(o, id), [], at).state;
+      const hand = (s: Any, person: boolean) => ({ ...s, rivals: { ...s.rivals, seats: s.rivals.seats.map((x: Any, i: number) => (i < 2 ? { ...x, person } : x)) } });
+      const late = hand(advanceTo(hand(openingMatch(o, id), false), [], at).state, true);
       for (const p of [ann, ben]) await post(`${PLAY}?op=checkpoint&match=${id}`, { tick: at, hash: stateHash(late), state: savePoint(late) }, p.token);
       ok((await get(`${PLAY}?op=checkpoint&match=${id}`, ann.token)).tick === at, `a match at tick ${at} of ${endsAt(8)}, agreed by both`);
       await goBird(ann, `online/${id}`); await goBird(ben, `online/${id}`);
@@ -257,14 +258,16 @@ const PLAY = '/api/play/bird-and-bastard';
       // Everybody orders something, all the time, for a year and more.
       const began = Date.now();
       let given = 0;
+      let taken = 0;
       const agreed = async () => (await get(`${PLAY}?op=checkpoint&match=${id}`, all[0].token)).tick as number;
-      while ((await agreed()) < 3600 && Date.now() - began < 400000) {
+      while (((await agreed()) < 3600 || taken < 3) && Date.now() - began < 400000) {
         for (const p of all) {
           await p.page.keyboard.press('Escape').catch(() => {});
           const deal = p === all[given % 4];
           await p.page.locator(T(p.name === 'ben' ? 'when' : 'match-open')).click({ timeout: 3000 }).catch(() => {});
+          await wait(350);
           const take = p.page.locator(`${T('offer-take')}:not([disabled])`).first();
-          if (await take.count().catch(() => 0)) { await take.click({ timeout: 1500 }).catch(() => {}); given++; continue; }
+          if (await take.count().catch(() => 0)) { await take.click({ timeout: 1500 }).catch(() => {}); taken++; continue; }
           if (!deal) continue;
           await p.page.locator(T('tab-bargains')).click({ timeout: 1500 }).catch(() => {});
           const k = 1 + (given % 3);
@@ -277,11 +280,12 @@ const PLAY = '/api/play/bird-and-bastard';
         if ((await Promise.all(all.map(status))).includes('desync')) break;
       }
       const at = await agreed();
-      ok(at >= 3600, `four browsers have agreed on save points to tick ${at} in ${Math.round((Date.now() - began) / 1000)} s, with ${given} turns at bargaining`);
+      ok(at >= 3600, `four browsers have agreed on save points to tick ${at} in ${Math.round((Date.now() - began) / 1000)} s, with ${given} offers put and ${taken} taken`);
+      ok(taken > 2, 'and bargains were struck between them');
       for (const p of all) ok((await status(p)) === 'playing', `${p.name} is in step`);
       for (const p of all) await shot(p, 'four');
       console.log('     told:', (await get(`${PLAY}?op=checkpoint&match=${id}`, all[0].token)).state.rivals.told.map((x: Any) => x.text).slice(-6));
-      for (const p of all) await p.page.goto('about:blank');
+      for (const p of all) await p.page.goto(`${BASE}/bird-and-bastard/theme-init.js`);
     }
     if (doing('close')) {
       const all = [await person('ann'), await person('cat'), await person('dan')];
@@ -289,7 +293,7 @@ const PLAY = '/api/play/bird-and-bastard';
       for (const p of all) await goBird(p, `online/${id}`);
       for (const p of all) await playing(p, 60000);
       await wait(2000);
-      await all[2].page.goto('about:blank');
+      await all[2].page.goto(`${BASE}/bird-and-bastard/theme-init.js`);
       await until('dan goes away, and the table waits', async () => /Waiting for dan/.test(await all[0].page.locator(T('table-bar')).innerText()));
       await wait(3000);
       await shot(all[0], 'close-1');

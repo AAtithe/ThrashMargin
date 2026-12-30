@@ -27,6 +27,7 @@ import { createInitialState as newHouseGame } from '../../house-of-niccolo/src/s
 import { houseView, processActionFor } from '../../house-of-niccolo/src/sim/online';
 import { HouseLink, SAVE_EVERY } from '../../house-of-niccolo/src/online/houseLink';
 import { houseWinner, newHouseOnline, openingHouseGame, seatHouses } from '../../house-of-niccolo/src/sim/onlineMatch';
+import { birdLinks } from './bird';
 import { botTurn } from '../../house-of-niccolo/scripts/bot';
 import type { GameState as HouseState, GameAction as HouseAction, HouseId } from '../../house-of-niccolo/src/sim/types';
 
@@ -832,6 +833,7 @@ async function houseCloseOut(): Promise<void> {
   await house();
   await houseLinks();
   await houseCloseOut();
+  await birdLinks(ok, SECRET);
   console.log(`relay: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => {

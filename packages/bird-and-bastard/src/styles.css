@@ -1511,9 +1511,9 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-deal-bar .bb-why { margin: 3px 0 0 !important; }
 @media (max-height: 480px) and (orientation: landscape) { .bb-game:has(.bb-levy) .bb-build[data-testid="match"], .bb-game:has(.bb-levy) .bb-build[data-testid="valley"] { max-height: none; width: 50%; } }
 @media (max-width: 520px) {
-  .bb-paper.bb-matchend table { font-size: 0.87rem; table-layout: fixed; }
-  .bb-paper.bb-matchend tr > :first-child { width: 25%; }
-  .bb-paper.bb-matchend td, .bb-paper.bb-matchend th { padding-left: 5px; }
+  .bb-paper.bb-matchend table { font-size: 0.82rem; table-layout: fixed; }
+  .bb-paper.bb-matchend tr > :first-child { width: 21%; }
+  .bb-paper.bb-matchend td, .bb-paper.bb-matchend th { padding-left: 3px; }
   .bb-paper.bb-matchend tr > :first-child { padding-left: 0; white-space: normal; }
   .bb-paper.bb-matchend thead .bb-sidemark { display: block; margin: 0 0 2px auto; }
 }

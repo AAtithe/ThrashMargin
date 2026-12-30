@@ -535,6 +535,34 @@ async function checkGame(browser, g) {
       throw new Error(`nothing chosen like ${what}`);
     };
     const openMatch = (p, name) => openState(p, kept(name));
+    /** A match between people, with the portal answered from here, and the relay too: `mood` is what the relay has to say. */
+    const T0 = '2027-01-02T19:00:00.000Z';
+    const seats = [{ seat: 0, userId: 'u0', username: 'partner', retired: null }, { seat: 1, userId: 'local-dev', username: 'local-dev', retired: null }];
+    const tableRow = more => ({ id: 'ui-table', game: 'bird_bastard', status: 'active', hostId: 'local-dev', seat: 1, seats, config: { name: 'Rivals', years: 8, difficulty: 'fair', seed: 'ui' }, state: { kind: 'bird-online', name: 'Rivals', seed: 'ui', years: 8, difficulty: 'fair', names: ['partner', 'local-dev'], reports: [null, null], gone: [false, false], status: 'playing', winner: null }, version: 1, inviteCode: null, createdAt: T0, updatedAt: T0, name: 'Rivals', turnHours: null, turnSeat: null, turnSeats: [], turnSince: null, serverTime: T0, ...more });
+    const openTable = async (p, { match = tableRow({}), mood = 'play', open = true, at = 'online/ui-table', last = null } = {}) => {
+      await serveApi(p, { saves, state });
+      await p.route('**/api/play/**op=*', r => {
+        const op = new URL(r.request().url()).searchParams.get('op');
+        const no = (status, code) => r.fulfill({ status, json: { code, message: code } });
+        if (op === 'list') return r.fulfill({ json: { matches: open ? [{ id: 'ui-table', status: 'active', seat: 1, isHost: true, players: ['partner', 'local-dev'], version: 1, updatedAt: T0, name: 'Rivals', yourTurn: false, retired: null }, { id: 'b', status: 'lobby', seat: 0, isHost: true, players: ['local-dev', null, null], version: 0, updatedAt: T0, name: null, yourTurn: false, retired: null }] : [] } });
+        if (op === 'ticket') return open ? (r.request().url().includes('match=none') ? no(404, 'not_found') : r.fulfill({ json: { ticket: 'x', url: 'ws://relay.test/', seat: 1, expires: 4102444800000 } })) : no(503, 'no_relay');
+        if (op === 'get') return r.fulfill({ json: { match } });
+        if (op === 'checkpoint') return r.fulfill({ json: last && r.request().method() === 'GET' ? { tick: last.tick, hash: 'x', state: last } : { tick: 0, hash: null, state: null } });
+        return r.fulfill({ json: { version: 2, emailed: ['partner'] } });
+      });
+      await p.routeWebSocket('ws://relay.test/', ws => ws.onMessage(raw => {
+        if (JSON.parse(raw).t !== 'hello') return;
+        const say = m => ws.send(JSON.stringify(m));
+        say({ t: 'welcome', seat: 1, seats: 2, upTo: 0, orders: [], nextSeq: 0, desyncAt: mood === 'step' ? 0 : null, ended: null, ms: mood === 'slow' ? 100 : 50, prefs: mood === 'slow' ? [100, 25] : [50, 50], pausedBy: mood === 'pause' ? 0 : null, pausesLeft: [2, 3] });
+        if (mood === 'wait') return say({ t: 'wait', missing: [0] });
+        say({ t: 'go', upTo: 0 });
+        if (mood !== 'play' && mood !== 'slow') return;
+        let n = 0;
+        const t = setInterval(() => { try { say({ t: 'frame', upTo: ++n }); } catch { clearInterval(t); } if (n > 400) clearInterval(t); }, 50);
+      }));
+      await p.goto(`${base}/${at}`);
+    };
+    const seated = async (p, o) => { await openTable(p, o); await p.locator('.bb-game').waitFor({ timeout: 30000 }); await wait(1200); };
     const beginNew = async p => { await openGame(p); await pastFirst(p); await dismissTours(p); await wait(500); };
     const screens = {
       'lobby settings': async p => { await serveApi(p, { saves, state }); await p.goto(`${base}/`); await press(p, 'settings'); await press(p, 'open-switch'); },
@@ -559,6 +587,16 @@ async function checkGame(browser, g) {
       'a manor in a match': async p => { await openMatch(p, 'match_mid'); await press(p, 'valley-open'); await p.locator(`${T('land-near')} button`).first().click({ timeout: 5000 }); await wait(500); return T('side'); },
       'a match over': async p => { await openMatch(p, 'match_end'); await p.locator(T('match-end')).waitFor({ timeout: 10000 }); return '[role="dialog"]'; },
       'the first match explained': async p => { await openMatch(p, 'match_new'); await press(p, 'match-offer-yes'); await press(p, 'tour-next'); await wait(600); return '[data-tour-step]'; },
+      'playing with friends, not open yet': async p => { await openTable(p, { open: false, at: '' }); await p.locator(T('online-shut')).waitFor({ timeout: 15000 }); return T('online'); },
+      'playing with friends': async p => { await openTable(p, { at: '' }); await p.locator(T('online-new')).click({ timeout: 15000 }); return T('online'); },
+      'a table filling': async p => { await openTable(p, { match: tableRow({ status: 'lobby', state: null, seat: 0, seats: [seats[1], { seat: 1, userId: null, username: null, retired: null }], inviteCode: 'ABCD2345' }) }); await p.locator(T('table-lobby')).waitFor({ timeout: 15000 }); },
+      'at the table': async p => { await seated(p, { mood: 'slow' }); return T('table-bar'); },
+      'a table waiting': async p => { await seated(p, { mood: 'wait' }); return T('table-bar'); },
+      'a table stopped': async p => { await seated(p, { mood: 'pause' }); await p.locator(T('paused')).waitFor({ timeout: 5000 }); return T('paused'); },
+      'the way out of a table': async p => { await seated(p); await p.locator('.bb-back').click(); await press(p, 'table-leave'); return '[role="dialog"]'; },
+      'a table out of step': async p => { await seated(p, { mood: 'step' }); await p.locator(T('table-stop')).waitFor({ timeout: 5000 }); return '[role="dialog"]'; },
+      'closed out of a table': async p => { const m = tableRow({ status: 'finished', seats: [seats[0], { ...seats[1], retired: 'closed' }] }); m.state = { ...m.state, status: 'over', winner: 0, gone: [false, true] }; await openTable(p, { match: m }); await p.locator(T('table-result')).waitFor({ timeout: 15000 }); },
+      'how a table ended': async p => { const m = tableRow({ status: 'finished' }); m.state = { ...m.state, status: 'over', winner: 3, reports: [3, 3] }; await openTable(p, { match: m, last: kept('match_end') }); await p.locator(T('match-end')).waitFor({ timeout: 15000 }); return '[role="dialog"]'; },
       guard: async p => { await openState(p, story['6-mid']); await press(p, 'guard-open'); await wait(700); return '.bb-build'; },
       'the aims again': async p => { await openState(p, story['6-mid']); await p.locator(small(p) ? T('when') : T('aims-open')).click({ timeout: 8000 }); return '[role="dialog"]'; },
       account: async p => { await openState(p, story['6-mid']); if (small(p)) await press(p, 'sheet-open'); await press(p, 'account-open'); return '[role="dialog"]'; },
