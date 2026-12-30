@@ -9,7 +9,7 @@ import { money } from '../sim/money';
 import { objectives } from '../sim/objectives';
 import { yearOf } from '../sim/rules';
 import type { GameState, Policy, Result } from '../sim/types';
-import { Picks } from './Saga';
+import { Picks } from './Asking';
 
 export const JUDGED: Record<Result, string> = { thriving: 'Thriving', held: 'Held', faded: 'Faded', lost: 'Lost' };
 

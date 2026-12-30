@@ -30,6 +30,10 @@ export const MusterPage = later(() => road().then(m => m.MusterPage), 'over', 'C
 export const MarchPage = later(() => road().then(m => m.MarchPage), 'over', 'Taking the road');
 export const EndingPage = later(() => road().then(m => m.EndingPage), 'over', 'Waiting for word');
 export const FieldScreen = later(() => import('./FieldScreen').then(m => m.default), 'window', 'Coming to the field');
+const asking = () => import('./Asking');
+export const QuestionCard = later(() => asking().then(m => m.QuestionCard), 'over', 'Somebody is at the door');
+export const ChapterQuestion = later(() => asking().then(m => m.ChapterQuestion), 'over', 'Somebody is at the door');
+export const YearsBetween = later(() => import('./YearsBetween').then(m => m.YearsBetween), 'panel', 'Reading what was written down');
 export const OldWords = later(() => import('./OldWords').then(m => m.OldWords), 'nowhere', '');
 export const Sound = later(() => import('./Sound').then(m => m.Sound), 'nowhere', '');
 
@@ -40,13 +44,14 @@ const ROAD_FROM = 7;
 export function ahead(s: GameState): (() => Promise<unknown>)[] {
   const chapter = s.saga?.chapter ?? 0;
   return [
+    QuestionCard.fetch, ChapterQuestion.fetch,
     ...(soundChoice().on ? [Sound.fetch] : []),
     ...(s.setup.manor ? [ManorPanel.fetch] : []),
     ...(s.realm ? [ValleyPanel.fetch] : []),
     ...(s.setup.conflict ? [WarStrip.fetch, Reckoning.fetch, fetchHosts, GuardPanel.fetch, WarTour.fetch] : []),
     OldWords.fetch,
     Sound.fetch,
-    ...(s.saga ? [ChapterClose.fetch] : []),
+    ...(s.saga ? [ChapterClose.fetch, YearsBetween.fetch] : []),
     ...(s.family && chapter > 1 ? [Succession.fetch] : []),
     ...(chapter >= FIELDS_FROM ? [FieldScreen.fetch] : []),
     ...(chapter >= ROAD_FROM ? [MusterPage.fetch, LastAccountPage.fetch] : []),

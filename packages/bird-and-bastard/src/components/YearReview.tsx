@@ -5,7 +5,7 @@
  */
 import { Button } from '../lib/Kit';
 import { money } from '../sim/money';
-import { figuresOf, verdict, type Figure } from '../sim/review';
+import { figuresOf, verdict, type Figure } from '../sim/yearfigures';
 import type { Account, GameState } from '../sim/types';
 
 const SAYS = { good: 'better', bad: 'worse', same: 'no change' } as const;

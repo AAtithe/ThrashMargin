@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../lib/Kit';
 import { BuildingIcon, GoodIcon } from './icons';
-import { ArmIcon, Bar, MenPicker, SideMark, bandNode, days, goodsWords, lootWords, many, menWords, said, upper, warKey, within } from './warwords';
+import { SideMark, bandNode, days, goodsWords, lootWords, many, menWords, said, upper, warKey } from './warwords';
+import { ArmIcon, Bar, MenPicker, within } from './menpicker';
 import { landOf } from '../sim/growth';
 import { manorsOf } from '../sim/land';
 import { distance } from '../sim/lattice';

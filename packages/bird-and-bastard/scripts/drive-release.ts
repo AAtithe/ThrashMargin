@@ -13,7 +13,7 @@ import { keepTo } from '../src/sim/advice';
 import { questionOf, tickOf, wayTo } from '../src/sim/chapters';
 import { billsAhead, pay } from '../src/sim/manor';
 import { money } from '../src/sim/money';
-import { figuresOf } from '../src/sim/review';
+import { figuresOf } from '../src/sim/yearfigures';
 import { FOOD, GOODS, PRESETS, QUERN, SEASON, YEAR } from '../src/sim/rules';
 import { roll } from '../src/sim/rng';
 import { busyHands, inStore, totalHands } from '../src/sim/logistics';

@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, LiveRegion } from '../lib/Kit';
 import { fires } from '../game/hosted';
-import { Bar, SideMark, anyMen, bandNode, days, lootWords, many, soon, upper } from './warwords';
+import { SideMark, bandNode, days, lootWords, many, soon, upper } from './warwords';
+import { Bar, anyMen } from './menpicker';
 import { landOf } from '../sim/growth';
 import { distance } from '../sim/lattice';
 import { within as inside } from '../sim/logistics';
