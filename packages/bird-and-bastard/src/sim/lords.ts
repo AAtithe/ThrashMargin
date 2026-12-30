@@ -13,7 +13,7 @@ import type { GameState, Lord, LordKey } from './types';
 export const LORDS: readonly LordKey[] = ['gloucester', 'stanley', 'crown'];
 export const LORD_NAME: Record<LordKey, string> = { gloucester: 'Gloucester', stanley: 'Lord Stanley', crown: 'The king' };
 /** Who holds Penrith changes: Warwick until he was killed in 1471, and then the king's brother. After Bosworth, if he is dead, it is only a castle. */
-export const lordName = (s: GameState, key: LordKey): string => (key !== 'gloucester' || !s.saga ? LORD_NAME[key] : s.saga.chapter < 7 ? 'Warwick' : s.saga.ending?.king === 'henry' ? 'Penrith' : LORD_NAME[key]);
+export const lordName = (s: GameState, key: LordKey): string => (key === 'stanley' && s.saga?.coda ? 'The Earl of Derby' : key !== 'gloucester' || !s.saga ? LORD_NAME[key] : s.saga.chapter < 7 ? 'Warwick' : s.saga.ending?.king === 'henry' ? 'Penrith' : LORD_NAME[key]);
 export const lordOf = (s: GameState, key: LordKey): Lord | null => s.saga?.lords?.find(l => l.key === key) ?? null;
 /** On a draft: a change of favour with its cause. */
 export function pleased(s: GameState, key: LordKey, by: number, text: string, year: number): void {

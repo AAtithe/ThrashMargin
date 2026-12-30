@@ -11,11 +11,12 @@ import { lastAccount } from '../sim/lastaccount';
 import { money } from '../sim/money';
 import { yearOf } from '../sim/rules';
 import { JUDGED } from './Close';
-import type { GameState } from '../sim/types';
+import { PielOffer } from './PielOffer';
+import type { GameAction, GameState } from '../sim/types';
 
 const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
 
-export function LastAccountPage({ state: s, on, leave }: { state: GameState; on: () => void; leave: () => void }) {
+export function LastAccountPage({ state: s, act, on, leave }: { state: GameState; act: (a: GameAction) => boolean | void; on: () => void; leave: () => void }) {
   const box = useDialog<HTMLElement>();
   const a = lastAccount(s);
   const e = endingOf(s);
@@ -58,6 +59,7 @@ export function LastAccountPage({ state: s, on, leave }: { state: GameState; on:
           <h3 id="closing-men">Who went, and who came home</h3>
           <ul className="bb-closing-men">{a.companies.map((c, i) => <li key={i}><b>{c.name}</b><span className="tally" aria-label={`${c.home} of ${c.went} came home`}><i>{c.home}</i> of {c.went} home</span><p>{c.text}</p></li>)}</ul>
         </section>}
+        <PielOffer state={s} act={act} />
         <section aria-labelledby="closing-fact" className="bb-closing-fact">
           <h3 id="closing-fact">What became of them in fact</h3>
           {paragraphs(a.fact)}

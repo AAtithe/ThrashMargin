@@ -249,7 +249,7 @@ export function bringBack(l: readonly { arm: OwnArm; men: number }[], took: { ar
   const now = drawn(l);
   return { arms: Math.min(took.arms, now.arms), timber: Math.min(took.timber, now.timber) };
 }
-const FROM: Record<Homeward['of'], string> = { millom: 'the fight near Millom', solway: 'over the Solway', bosworth: 'Bosworth', road: 'the road' };
+const FROM: Record<Homeward['of'], string> = { millom: 'the fight near Millom', solway: 'over the Solway', bosworth: 'Bosworth', esk: 'the ford', stoke: 'Stoke', road: 'the road' };
 /** Whoever is due home today. In the order they set out, and each to his own cottage, or another when it is gone or full. */
 export function comeIn(s: GameState): void {
   const g = s.saga!;

@@ -17,7 +17,7 @@ const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
 
-const BASE = process.env.TOUR_BASE || 'http://localhost:5315';
+const BASE = process.env.TOUR_BASE || 'http://localhost:5316';
 const OUT = process.env.TOUR_OUT || path.join(require('os').tmpdir(), 'tours', 'bird-rivals');
 const QUICK = process.env.TOUR_QUICK === '1';
 const ONLY = process.env.TOUR_ONLY;

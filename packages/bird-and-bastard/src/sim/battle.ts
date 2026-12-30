@@ -35,7 +35,7 @@ export interface Host {
 /** Once it is decided it goes on so long, for whoever is running and whoever is after them. */
 export const AFTER = 200;
 const HARD = { gentle: 0, fair: 1, hard: 2 };
-const WITH = { arms: 4, bill: 3, horse: 2, bow: 1, gun: 0 };
+const WITH = { arms: 4, bill: 3, horse: 2, bow: 1, gun: 0, pike: 5 };
 const fresh = (id: number, party: number, name: string, arm: Company['arm'], men: number, heart: number, wind: number, x: number, y: number, face: number): Company =>
   ({ id, party, name, arm, men, began: men, heart, wind, x: Math.round(x), y: Math.round(y), face, files: filesFor(arm, men), order: { do: 'hold' }, state: 'stand', foe: -1, shafts: SHAFTS[arm], since: 0, turned: false });
 
@@ -50,9 +50,10 @@ export function newField(id: FieldId, h: Host): Field {
     companies: [],
   };
   const at = START[id];
-  // Yours stand in a line, in the order they came, and in a second behind it when there are many.
+  // Yours stand in a line, in the order they came, and in a second behind it when there are many. To the ford they come down the lane, one after another, and have it to do.
   const half = Math.ceil(h.own.length / 2);
-  const rows = h.own.length > 6 ? [h.own.slice(0, half), h.own.slice(half)] : [h.own];
+  const lane = id === 'esk';
+  const rows = lane ? h.own.map(o => [o]) : h.own.length > 6 ? [h.own.slice(0, half), h.own.slice(half)] : [h.own];
   const [fx, fy] = at.face === 0 ? [1, 0] : [0, -1];
   const late = h.late ? (id === 'bosworth' ? 500 : 350) : 0;
   rows.forEach((row, r) => {
@@ -61,7 +62,7 @@ export function newField(id: FieldId, h: Host): Field {
     row.forEach((o, k) => {
       const side = along + Math.floor(wide[k] / 2);
       along += wide[k];
-      const back = r * 260 + late;
+      const back = r * (lane ? 220 : 260) + late;
       const heart = 42 + Math.round((h.heart * 38) / 100) + (o.arm === 'arms' ? 6 : 0);
       f.companies.push(fresh(o.id, 0, o.name, o.arm, o.men, heart, Math.max(25, Math.min(100, h.wind)), at.x - fx * back - fy * side, at.y - fy * back + fx * side, at.face));
     });

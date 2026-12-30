@@ -10,16 +10,16 @@ const lower = (t: string): string => t.replace(/^The /, 'the ');
 const HARSH = ['gentle', 'fair', 'hard'] as const;
 /** What the difficulty comes to on this field, in words and in men: who has been sent against you, and what sort they are. Every figure is of those who stand there. */
 const SORT = {
-  gentle: { king: 'They are not the best he has.', risen: 'Few of them are sure that they ought to be here.', scots: 'They came in haste, and fewer of them than they would like.', william: 'Whichever king you choose, what he does is the likelier to suit you.' },
-  fair: { king: 'They know their business.', risen: 'They know their business.', scots: 'They know the ford better than you do.', william: 'Whichever king you choose, he may suit you or he may not.' },
-  hard: { king: 'They are picked men, and in good heart.', risen: 'They have done this before, and are in good heart.', scots: 'They have come to be paid for Dumfries, and are in good heart.', william: 'Whichever king you choose, he is the likelier to disappoint you.' },
+  gentle: { king: 'They are not the best he has.', risen: 'Few of them are sure that they ought to be here.', scots: 'They came in haste, and fewer of them than they would like.', piel: 'They have walked from the sea on empty stomachs.', william: 'Whichever king you choose, what he does is the likelier to suit you.' },
+  fair: { king: 'They know their business.', risen: 'They know their business.', scots: 'They know the ford better than you do.', piel: 'They are paid to do this, and have been doing it for years.', william: 'Whichever king you choose, he may suit you or he may not.' },
+  hard: { king: 'They are picked men, and in good heart.', risen: 'They have done this before, and are in good heart.', scots: 'They have come to be paid for Dumfries, and are in good heart.', piel: 'They are the best of what came over, and are hungry besides.', william: 'Whichever king you choose, he is the likelier to disappoint you.' },
 };
 /** The page before a field: how it lies and what it asks, and what you will find on it today. */
 export function briefOf(f: Field): string {
   const men = (key: string) => { const p = f.parties.findIndex(x => x.key === key); return f.companies.reduce((n, c) => n + (c.party === p ? c.began : 0), 0); };
   const sort = SORT[HARSH[mark(f, 'hard')] ?? 'fair'];
   const own = men('you');
-  const them = f.id === 'millom' ? `There are about ${men('risen')} of them, and you are ${own}. ${sort.risen}` : f.id === 'solway' ? `There are about ${men('scots')} of them. You are ${own}, and Hudleston has ${men('hudleston')}. ${sort.scots}`
+  const them = f.id === 'millom' ? `There are about ${men('risen')} of them, and you are ${own}. ${sort.risen}` : f.id === 'esk' ? `There are about ${men('piel') + men('furness')} of them, and you are ${own}. ${sort.piel}${f.parties.some(p => p.key === 'furness') ? '' : ' None of Broughton’s own people are with them. He has asked to be excused.'}` : f.id === 'solway' ? `There are about ${men('scots')} of them. You are ${own}, and Hudleston has ${men('hudleston')}. ${sort.scots}`
     : `${men('watch') ? `The king has ${men('watch')} men to spare for watching the Stanleys, and you have ${own}. ${sort.king}` : ''}${mark(f, 'open') ? `${men('watch') ? ' ' : ''}What Sir William will do when the king rides is not settled. ${sort.william}` : ''}`;
   return them ? `${FIELDS[f.id].brief}\n\n${them}` : FIELDS[f.id].brief;
 }
@@ -121,6 +121,7 @@ export const holding = (c: Company): boolean | null => (!shoots(c) || !up(c) || 
 export function captainWill(f: Field): string {
   if (f.id === 'millom') return 'He will take the hill with bowmen in front, keep somebody back if there are enough of you, and come down when theirs are broken.';
   if (f.id === 'solway') return 'He will cross by the upper ford in a body and come down on the flank of whoever holds the lower.';
+  if (f.id === 'esk') return 'He will stand a little back from the ford, with bowmen in front until they are on the bank, and send whoever is free in at their sides.';
   const side = f.parties[0].side;
   if (side === 1) return 'He will go against Henry’s men, wherever they are nearest.';
   if (mark(f, 'cause') && side === -1) return 'You have declared for nobody, and he will not strike.';

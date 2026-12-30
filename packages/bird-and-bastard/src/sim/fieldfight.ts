@@ -19,17 +19,20 @@ export const LOOSE: Record<'bow' | 'gun', number> = { bow: 40, gun: 150 };
 export const RELEASE = 10;
 export const FLIGHT = 15;
 export const RANGE: Record<'bow' | 'gun', number> = { bow: 1300, gun: 3200 };
-export const SHAFTS: Record<FieldArm, number> = { bow: 34, gun: 16, bill: 0, arms: 0, horse: 0 };
+export const SHAFTS: Record<FieldArm, number> = { bow: 34, gun: 16, bill: 0, arms: 0, horse: 0, pike: 0 };
 /** Below this heart a company may break at any round, and nobody stands at nought. */
 export const SHAKEN = 22;
 /** How near a neighbour must be to be heartened or dismayed by what becomes of you. */
 export const NEAR = 800;
 export const CAPTAIN_NEAR = 700;
-const BLOW: Record<FieldArm, number> = { bill: 100, arms: 140, horse: 105, bow: 48, gun: 25 };
-const GUARD: Record<FieldArm, number> = { bill: 120, arms: 165, horse: 115, bow: 80, gun: 65 };
+const BLOW: Record<FieldArm, number> = { bill: 100, arms: 140, horse: 105, bow: 48, gun: 25, pike: 128 };
+const GUARD: Record<FieldArm, number> = { bill: 120, arms: 165, horse: 115, bow: 80, gun: 65, pike: 118 };
 /** The king rides with picked men, who are men at arms on horses, and bills do not stop them as they stop other horse. */
 const picked = (f: Field, c: Company): boolean => c.arm === 'horse' && f.parties[c.party].key === 'king';
-const SHOCK: Record<FieldArm, number> = { bill: 145, arms: 160, horse: 250, bow: 100, gun: 100 };
+const SHOCK: Record<FieldArm, number> = { bill: 145, arms: 160, horse: 250, bow: 100, gun: 100, pike: 170 };
+/** Hired pikes. Nobody gets the better of them from in front while they keep their order: whoever comes at the points strikes at so much in a hundred, and a charge at them loses what a charge brings. In the side they are only men with long sticks. */
+const POINTS = { blows: 48, side: 135, shot: 125 };
+const ordered = (c: Company): boolean => c.arm === 'pike' && c.heart > 30;
 export const SHOCK_FOR = 40;
 
 export const dice = (f: Field, n: number): number => { const r = roll(f.rng, n); f.rng = r.seed; return r.value; };
@@ -111,6 +114,9 @@ export function strike(f: Field, a: Company, A: Body, b: Company, B: Body, lap: 
   if (charging) n = (n * (met ? 70 : a.arm === 'horse' && on === 'sand' ? 150 : SHOCK[a.arm])) / 100;
   else if (met) n = (n * 65) / 100;
   if (a.arm === 'bill' && b.arm === 'horse' && side === 'front') n = (n * 135) / 100;
+  if (b.arm === 'pike') { if (side !== 'front') n = (n * POINTS.side) / 100; else if (ordered(b)) n = (n * POINTS.blows * (charging ? 100 / SHOCK[a.arm] : 1)) / 100; }
+  // Points in a ford are points at all angles.
+  if (a.arm === 'pike' && (on === 'ford' || on === 'marsh')) n = (n * 60) / 100;
   if (!ahead || lap) n = (n * 40) / 100;
   if (his === 'hedge' && side === 'front') n = (n * 72) / 100;
   if (b.state === 'rout') n = (n * (a.arm === 'horse' ? 170 : 75)) / 100;
@@ -128,7 +134,7 @@ export function volley(f: Field, a: Company, b: Company, far: number): void {
   if (mark(f, 'rain')) n = (n * 60) / 100;
   n = (n * (his === 'wood' ? 35 : his === 'hedge' ? 65 : 100)) / 100;
   n = (n * (100 + Math.max(-3, Math.min(3, heightAt(plan, a.x, a.y) - heightAt(plan, b.x, b.y))) * 9)) / 100;
-  n = (n * (b.arm === 'arms' ? 45 : b.arm === 'horse' ? 135 : 100)) / 100;
+  n = (n * (b.arm === 'arms' ? 45 : b.arm === 'horse' ? 135 : b.arm === 'pike' ? POINTS.shot : 100)) / 100;
   const down = some(f, n);
   if (a.party === 0 && down) f.marks.shotdown = mark(f, 'shotdown') + Math.min(down, b.men);
   fell(f, b, down);
@@ -179,7 +185,8 @@ export function round(f: Field, c: Company, touching: Company[]): void {
   const heavy = under === 'marsh';
   const sand = under === 'sand';
   if (c.state === 'fight') {
-    if (n % 2) c.wind -= 1;
+    // Hired men have been doing it for years.
+    if (c.arm === 'pike' ? n % 3 === 0 : n % 2) c.wind -= 1;
     if (heavy && n % 2) c.wind -= 1;
     const B = bodyAt(c);
     const turned = touching.some(o => sideOn(B, bodyAt(o)) !== 'front');

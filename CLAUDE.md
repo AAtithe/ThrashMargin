@@ -556,7 +556,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   comes first in `aims.ts`: a new aim needs both, and `drive-advice.ts` fails without. The year's review is `review.ts`. Both are held by `drive-advice.ts` and `drive-review.ts` (inside
   `drive:bird`). The planner's `inWant` stops a hungry dale buying or building what does not feed it; valleys at peace keep the old planner on purpose (`PEACE` in `drive.ts`). The picture is painted by workers (`hands.ts`, `work.ts`,
   `picture.ts`): paint through them, never on the main thread, and measure with `scripts/look/perf.cjs`. Sound (`sound.ts`) is made by the browser, off by default, and must never throw into the game.
-  **The engine has wings** (`src/sim/wings.ts`): rules a young dale cannot need, `field` (battles, the march, the endings) and `story` (the questions and the years between), are fetched apart from
+  **The engine has wings** (`src/sim/wings.ts`): rules a young dale cannot need, `field` (battles, the march, the endings), `story` (the questions and the years between) and `piel` (the ninth chapter), are fetched apart from
   the rest. The engine asks a wing by `wing('field').something(s)`, which throws if it is not there; `needs(s)` says which a dale may want at its next order or tick, `mayNeed(s)` a chapter ahead, and
   `hooks/wings.ts` fetches them, the game standing still under the loader if one is late. Never import `battle.ts`, `bosworth.ts`, `host.ts`, `questions.ts` or `between.ts` from the rest of `src/sim` but as a type
   (`abroad.ts` and `asked.ts` have what a save, a copy and the clock must know of them): `size.mjs` fails. Making, reading and listing a dale want no wing. Anything else that runs the engine imports
@@ -581,6 +581,11 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   FIGHT, HAND_OVER, LEAVE and the like move it. Screens and picture ask `battle.ts`'s readers, never the companies' own fields. After a change to the engine, a captain or a field run `npx tsx scripts/field-ladder.ts` over 150 seeds (handing over must stay within 5 points of
   `competent`, fields-won in order of difficulty) and `scripts/drive.ts --deep --only bosworth` (every ending, every difficulty). The lone start's house is `src/data/eve.json`, made by `scripts/eve.ts`: make it again after a schema change or a change to its aims. Look at a field with
   `scripts/look/field.html` and time it with `scripts/look/field-perf.cjs`. `npm run tours -- bird-bosworth` plays all three fields' screens, the muster, the march and the end.
+  **Piel, 1487** (chapter nine, a wing of its own, `piel`: `piel.ts` the rules, `pielrules.ts` the figures, `pielquestions.ts`, `pielwords.ts`, `pielaccount.ts`; only `pielbase.ts` is in the first load): two years after Bosworth, to Christmas 1487.
+  It is only ever begun by the order `CODA`, from the offer on the last account (`components/PielOffer.tsx`), never by a save being opened: a finished story stays finished. `STORY` (8) is where the story ends and `CHAPTERS.length` (9) is not: whatever means "the
+  end of the story" says `STORY`. The landing (`landing(s)`) stops the clock like a question. Its field, `esk`, is in `fields.ts` with the rest. `npx tsx scripts/piel.ts 20 0 gentle,fair,hard turn,early,late,stay,stand,king,word each` plays 20 codas a difficulty from each way
+  out of Bosworth (over an hour; run it after a change to a figure), `scripts/drive.ts --only piel` its checks, `npm run tours -- bird-piel` its screens. The lone start's house is `src/data/piel.json`, made with `eve.json` by `scripts/eve.ts`; the days the tour opens are made by
+  `scripts/look/make-piel.ts`, again after a change to a rule. What is recorded and what is invented is in `bird-and-bastard-history.md`: a new sentence with a date or a name in it goes there first.
 - **Thrash Margin has its own harness: `npm run drive:tm`** (about 11,000 assertions, every map and
   difficulty). Its engine (`packages/thrash-margin/shared/sim/`) follows the same purity rule as the
   Tea Race's `sim/`: no `Math.random`, no clock, illegal actions return the same state object.

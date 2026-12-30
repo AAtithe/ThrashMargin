@@ -46,6 +46,7 @@ import { driveReview } from './drive-review';
 import { driveWords } from './drive-words';
 import { driveChapters } from './drive-chapters';
 import { driveBosworth } from './drive-bosworth';
+import { drivePiel } from './drive-piel';
 import { driveFamily } from './drive-family';
 import { driveBattle } from './drive-battle';
 import { lakesSections } from './drive-lakes';
@@ -1610,6 +1611,7 @@ driveWords(section, check);
 adviceSections(section, check, deep);
 driveChapters(section, check, invariants, deep, part, parts);
 driveBosworth(section, check, invariants, deep, part, parts, shuffle);
+drivePiel(section, check, invariants, deep, part, parts, shuffle);
 lakesSections(section, check, deep, part, parts);
 driveBattle(section, check, shuffle, deep, part, parts);
 

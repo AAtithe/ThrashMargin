@@ -36,12 +36,26 @@ function Card({ state: s, act, door, id, name, of, favour, deeds, gives, asks }:
   );
 }
 
+/** Broughton, who is nobody's lord: what he makes of you counts once, in June 1487, and he takes no gifts. */
+function Neighbour({ s }: { s: GameState }) {
+  const c = s.saga!.coda!;
+  return (
+    <section className="bb-house" aria-labelledby="lord-broughton" data-testid="lord-broughton">
+      <h3 id="lord-broughton">Sir Thomas Broughton <span className="bb-soft">your neighbour</span></h3>
+      <div className="bb-meter" role="img" aria-label={`Favour ${c.friend} of 100`}><i style={{ width: `${c.friend}%` }} /></div>
+      <p>He puts you at {c.friend} of 100. He is no lord of yours, and wants no gifts. It is what you do that he goes by.</p>
+      <details className="bb-rest"><summary>Why he thinks so</summary><ul className="bb-lines">{c.deeds.slice().reverse().map((d, i) => <li key={i} className="bb-aim"><span>{d.text}, {d.year}</span>{d.by !== 0 && <b data-tone={d.by < 0 ? 'bad' : 'good'}>{d.by > 0 ? `+${d.by}` : `−${-d.by}`}</b>}</li>)}</ul></details>
+    </section>
+  );
+}
+
 export function LordsPanel({ state: s, act }: { state: GameState; act: (a: GameAction) => boolean | void }) {
   return (
     <div data-testid="lords">
       <h2>The lords</h2>
       <p>Four men can help this house or hurt it. Each keeps his own account, and what pleases one may be held against you by another.</p>
       {s.saga!.lords!.map(l => <Card state={s} act={act} door={DOOR[l.key]} key={l.key} id={l.key} name={lordName(s, l.key)} of={SEAT[l.key]} favour={l.favour} deeds={l.deeds} gives={lordGives(s, l.key)} asks={lordAsks(s, l.key)} />)}
+      {s.saga!.coda && <Neighbour s={s} />}
       {s.realm && <Card state={s} act={act} door={-1} id="percy" name="Percy" of="of Cockermouth, whose court hears your suits" favour={s.realm.standing} deeds={null} gives="The higher it stands, the better the courts hear you." asks="The king’s tax paid in full." />}
     </div>
   );

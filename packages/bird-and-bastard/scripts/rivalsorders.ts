@@ -24,7 +24,7 @@ export const KINDS: readonly GameAction['type'][] = [
 ];
 /** Always refused in a match, with the reason. */
 export const NEVER: readonly GameAction[] = [
-  { type: 'MARRY', house: 1 }, { type: 'LEASE', manor: 3 }, { type: 'SETTLE', house: 2 }, { type: 'RETAIN', men: 2 }, { type: 'CONTINUE' }, { type: 'TURN', policy: 'plant' }, { type: 'CHOOSE', choice: 'open' },
+  { type: 'MARRY', house: 1 }, { type: 'LEASE', manor: 3 }, { type: 'SETTLE', house: 2 }, { type: 'RETAIN', men: 2 }, { type: 'CONTINUE' }, { type: 'TURN', policy: 'plant' }, { type: 'CHOOSE', choice: 'open' }, { type: 'CODA' },
 ];
 
 export function terms(v: GameState, d: Dice, house: number): Terms {

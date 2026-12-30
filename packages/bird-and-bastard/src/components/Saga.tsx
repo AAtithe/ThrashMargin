@@ -1,5 +1,5 @@
 /**
- * The eight chapters on the screen: the page a chapter opens with and the years between before it, a question and its
+ * The chapters on the screen: the page a chapter opens with and the years between before it, a question and its
  * answers, a chapter's close with the policy for the years to come, the end of what there is, and the aims. What each says
  * is in sim/chapters.ts and sim/between.ts. Which of them has the screen is settled in front.ts.
  */
@@ -17,7 +17,7 @@ import { comesFirst } from '../sim/aims';
 import { yearOf } from '../sim/rules';
 import type { GameState } from '../sim/types';
 
-const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
 /** How a chapter went, after its name and by itself. */
 export const paragraphs = (text: string) => text.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>);
 
@@ -67,7 +67,7 @@ function Opening({ state: s, on }: { state: GameState; on: ReactNode }) {
     <section ref={box} className="bb-paper bb-leaf" role="dialog" aria-modal="true" aria-labelledby="opening-title" data-testid="opening">
       <Vignette no={c.no} />
       <h2 id="opening-title">{c.title}</h2>
-      <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, from Lady Day, {c.from}, to {closesAt(c)}</p>
+      <p className="bb-leaf-when">The {ORDINAL[c.no - 1]} chapter, from {c.begins}, {c.from}, to {closesAt(c)}</p>
       <div className="bb-prose">{paragraphs(openingOf(s))}</div>
       {head && <p className="bb-leaf-house">Head of the house: {nameIn(s.family!, head)}, aged {year - head.born}. {heir ? `Heir: ${heir.name}, aged ${year - heir.born}.` : 'There is no heir yet.'}</p>}
       <div className="bb-leaf-two">

@@ -591,6 +591,16 @@ A ninth chapter, and the last: from Michaelmas 1485 to Michaelmas 1487. On 4 Jun
 - **Endings** for every road, none of them empty, each reached by script at each difficulty: and a last page that sets 1485 beside 1487, and says what became of the Broughtons, of Dalegarth and of the boy.
 - It is short: 25 to 40 minutes at Normal. It has the same promises as every chapter: aims with a way told, advice that never sends you wrong, no field over twelve minutes, handing over within five points.
 
+**Corrected by the history check** (30 December 2026, `bird-and-bastard-history.md`), and in force over what is said above:
+
+- The army did not come through Eskdale. It landed on Monday 4 June, by its own act of attainder left the same day, went east by an unrecorded way, and was at Masham, 88 miles off, on Friday the 8th. What reaches the Esk is one company of it, with Broughton's men, sent to buy corn. It is invented, and says so.
+- It said it paid, and no robbery in Furness or Cumberland is recorded. So it asks first, and names a price. The fight at the ford comes of a refusal, and its hunger is a matter of three days and not weeks.
+- "Edward the Sixth" is the number York's clerk wrote over his copy of the boy's letter. The letter says "By the King", and the coins say Edward. The crown said he was the Earl of Warwick's counterfeit, ten years old.
+- Broughton was excepted from the pardon of 1485, lay in Furness Fells, was pardoned on 17 August 1486 and was a magistrate for Cumberland from March 1487. He is not an outlaw when he comes to ask. He lost his land; his life, very probably not: Scotland gave him a safe conduct in June 1488, and in May 1492 a man was had up at York for saying he had landed at Ravenglass.
+- Nothing of that is known at Michaelmas 1487. Parliament met on 9 November and Derby had the land on 25 February 1489. The last page keeps what came after apart, with its dates.
+- Derby's men met the king outside Nottingham on 14 June under Lord Strange. Men sent from Eskdale after the landing would have been late, so the call from Lathom comes in May, on the rumour out of Ireland. It is invented.
+- Close to home: Alan Copeland of Santon, four miles from Dalegarth, had a general pardon on 18 September 1487. What for is not said.
+
 **Held to**: the first load; the late tick; saves of every schema open, and an older game never overwrites a newer; `test:api` for every new server rule; both tours' conventions; every screen in both modes and at 375 wide; text for every refusal; nothing public that is not so.
 
 ## 11. Neighbours
@@ -805,7 +815,7 @@ Supported by the sources found:
 - The Eskdale Stanleys, Austhwaite, the Ponsonby purchase of 1388, the stags' heads on their arms.
 - Furness Abbey's vaccary at Brotherilkeld by 1292; medieval bloomeries in Eskdale, one dated to about 1275; corn and fulling mills at Muncaster by 1455; Ravenglass market charter of 1208.
 - Plague in the two counties from 1348 with later outbreaks in 1361-2 and 1369; Scottish damage in 1388.
-- Simnel's landing at Piel in June 1487, Broughton's forfeiture and the grant to Stanley.
+- The landing in Furness of 4 June 1487, Broughton's forfeiture that November and the grant to Lord Stanley, by then Earl of Derby, in February 1489.
 
 Disputed or uncertain:
 - Whether 1345 is the marriage or a deed; the exact descent. The marriage to Anne Hudleston was in 1459 or 1460: the pedigrees' 1437 misreads the 38th year of Henry VI. Chapter 5 was moved to 1452-60 to end on it.
@@ -1251,3 +1261,40 @@ Still weak:
 - With 1,900 ticks gone and the whole field in view, the slowed phone gives 14 frames a second.
 - A real phone, a real Safari and a real screen reader have still never been tried, and nobody has judged the sound by ear.
 - **Older engines are slower.** On the JavaScript engine of 2023 (Node 20) the same late tick takes 11 to 12 ms at p99 against 6, half of it in copying the buildings and roads. Every other way of copying tried was slower on the engines people have now. The harness therefore holds a tick to 8 ms, or, on a slow or busy machine, to 2.7 times that machine's own yardstick (`pace.ts`), where the code before D10 took over five everywhere. Every other timed check in the suite is stretched the same way (`yard.ts`): two had failed on GitHub's machine with nothing wrong in the game.
+
+### 2026-12-30: D11, Piel 1487
+
+The ninth chapter, a wing of the engine by itself (`src/sim/piel*.ts`). Saves are schema 8. A save of schema 7 opens as it was, and a finished story stays finished until the offer on its last account is taken.
+
+**What it is.** Michaelmas 1485 to Christmas 1487, half an hour at Normal (26 minutes by `howlong.ts`, 10 of them with the clock stopped). Broughton in the woods, Lord Lovell with no luggage, two knights with a box of pardons, a call from Lathom. On 5 June 1487 the landing is heard of: so many men, so many hours, and it is said who drives the ponies and corn to the fell and who stands. Two days after, a company is at the ford and asks to buy. Sell, hold, shut the door, or go with them. Then Stoke, told; Broughton in the barn; the king at Durham; the harvest; and parliament in November. Eight endings.
+
+**Balance.** Every way out of Bosworth, 40 codas a difficulty from each of the six, a plan a seed in turn: 717 codas. One plan in eight is to do nothing about being a traitor, which can only fade.
+
+| | Thriving | Held | Faded | Thriving, by the way out of Bosworth |
+|---|---|---|---|---|
+| Gentle | 74 in 100 | 10 | 16 | 27 to 32 of 40 |
+| Fair | 68 | 18 | 14 | 24 to 30 of 40 |
+| Hard | 34 | 39 | 27 | 11 to 16 of 40 |
+
+All eight endings were reached at each difficulty, the rarest 16 times. What is asked for at the last (`KEEPS`) was set from these same games: how they were played does not hang on it. The first setting was made on 20 seeds and gave Hard 33 in 100 on those and 18 on the next 20, so set nothing by 20. Eighteen whole stories played on, by four plans each: five of the 18 fade by every road, because the scripted player has let the barn run down before June, whoever comes to it.
+
+**The ford**, 150 seeds: a sound player wins 89, 81 and 59 in 100, and handing it over 93, 81 and 60. Six minutes at Normal. The other three fields play as they did, seed for seed.
+
+By the one decision alone the lone house is through the chapter in all of nine tries, and no order was taken back for nothing.
+
+Departures from the contract, and why:
+- **It closes at Christmas and not at Michaelmas.** The corn of 1487 is cut after Michaelmas in this game, and parliament met on 9 November. A chapter about whether there is corn, and who is named, cannot end before either.
+- **It is not offered where Richard is king.** Nobody would have landed against him. The page says why, and that Piel can be played by itself.
+- **It can still be begun from a dale carried on**, until Lady Day 1487, from a box beside it.
+- **The company asks before it takes, and pays**: see the corrections in §10.
+
+What went wrong on the way, for whoever is next:
+- The scripted player who went with the rebels had nothing in the box in August, two times in three, and was named for being poor. So the king takes corn for a pardon as well.
+- `CHAPTERS.length` had meant the end of the story in a dozen places. It is `STORY` now.
+- The box with the offer in it stood under the last account as well as beside a dale that goes on, and the keyboard found it there first. Only the tour saw it.
+- "Faded" was written in the ink of dark mode on a page that is always light.
+
+Still weak:
+- The harvest aim was met in every one of the 360. It is only missed by whoever has stopped his farms or sent away too many.
+- The aim for arms is met one time in five by script, and by the advice alone in six of nine.
+- The attainted seldom stand well with the king by the end, whatever they do.

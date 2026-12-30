@@ -28,7 +28,7 @@ export function bid(f: Field, c: Company, o: CompanyOrder): void {
 export const foesOf = (f: Field, c: Company): Company[] => f.companies.filter(o => up(o) && against(f, c, o));
 export const near = (a: { x: number; y: number }, b: { x: number; y: number }): number => farFrom(a.x, a.y, b.x, b.y);
 export const closest = <T extends { x: number; y: number }>(a: { x: number; y: number }, all: T[]): T | null => all.reduce<T | null>((n, o) => (!n || near(a, o) < near(a, n) ? o : n), null);
-export const isFoot = (c: Company): boolean => c.arm === 'bill' || c.arm === 'arms';
+export const isFoot = (c: Company): boolean => c.arm === 'bill' || c.arm === 'arms' || c.arm === 'pike';
 /** Which way a place lies from a company's front, 0 dead ahead to 8 behind. */
 export const bearing = (of: Company, p: { x: number; y: number }): number => { const B = bodyAt(of); return Math.abs(turnBy(of.face, faceTo(p.x - B.x, p.y - B.y, of.face))); };
 /** Go at a company from the side: straight in when already beside it, and otherwise round to where it can be struck. */
@@ -171,7 +171,7 @@ export function captainsLook(f: Field): void {
     const key = f.parties[p].key;
     if (p === 0 && !f.handed) continue;
     const enemy = f.id !== 'bosworth' && f.parties[p].side === 1;
-    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : p || f.id === 'bosworth' ? FRIEND : YOURS)) continue;
+    if ((f.tick + p * 7) % (enemy ? LOOK[hard] : p || f.id === 'bosworth' || f.id === 'esk' ? FRIEND : YOURS)) continue;
     const mine = ours(f, p);
     if (!mine.length) continue;
     if (p === 0) yours(f, mine); else (SCRIPT[key] ?? (() => {}))(f, mine, hard);
@@ -190,6 +190,7 @@ function yours(f: Field, mine: Company[]): void {
     return keep(f, mine, FIELDS.millom.posts.hill, 0);
   }
   if (f.id === 'solway') return overTheFord(f, mine);
+  if (f.id === 'esk') return atTheFord(f, mine);
   beside(f, mine);
 }
 /** The upper ford, in a body, and down on the flank of whoever holds the lower. */
@@ -202,6 +203,26 @@ export function overTheFord(f: Field, mine: Company[]): void {
   const foes = foesOf(f, mine[0]);
   if (mine.every(over) || (met && mine.filter(over).length * 2 >= mine.length) || mine.some(c => over(c) && foes.some(o => near(c, o) < 700))) { if (mine.some(over)) f.marks.crossed = f.tick; }
   mine.slice().sort((a, b) => a.id - b.id).forEach((c, i) => bid(f, c, { do: 'go', x: post.beyond[0] - Math.floor(i / 2) * 260, y: post.beyond[1] + (i % 2) * 330 }));
+}
+/** The near bank of the Esk: far enough back that they come out of the water before they are met. When there is nobody left on his feet but bowmen, over after them. */
+export function atTheFord(f: Field, mine: Company[]): void {
+  const foes = foesOf(f, mine[0]);
+  if (!foes.some(isFoot)) return press(f, mine, { wait: 0, keep: true, round: true });
+  const [x, y] = FIELDS.esk.posts.bank;
+  const foot = mine.filter(c => isFoot(c) && c.state !== 'fight');
+  const over = foes.filter(o => o.x < 3000);
+  const held = foes.filter(o => o.state === 'fight');
+  const to = (c: Company, tx: number, ty: number) => bid(f, c, near(c, { x: tx, y: ty }) > 70 ? { do: 'go', x: tx, y: ty } : { do: 'hold' });
+  const line = (all: Company[], at: number) => { const wide = all.map(c => c.files * FILE[c.arm] + 60); let side = y - wide.reduce((n, w) => n + w, 0) / 2; all.forEach((c, i) => { if (c.state !== 'fight') to(c, at, side + wide[i] / 2); side += wide[i]; }); };
+  const pressed = over.some(o => !shoots(o) && near(o, { x, y }) < 650);
+  line(mine.filter(shoots), pressed ? x - 260 : x + 180);
+  // Whoever is held is struck in the side by whoever is free. Somebody goes to meet the Irish on their way down from the stones.
+  const free = foot.filter(c => { const o = closest(c, held.filter(k => near(c, k) < 1000)); if (o) flank(f, c, o); return !o; });
+  const irish = over.find(o => o.state !== 'fight' && o.y < 1300);
+  const guard = irish && free.length > 1 ? closest(irish, free) : null;
+  if (guard && irish) { if (near(guard, irish) < 900) bid(f, guard, { do: 'charge', foe: irish.id }); else to(guard, 2450, 1350); }
+  line(free.filter(c => c !== guard), x);
+  for (const c of mine) if (c.arm === 'horse' && c.state !== 'fight') { const p = c.wind > 35 && held.length ? prey(f, c, 1600) : null; if (p) flank(f, c, p); else to(c, x - 350, y + 450); }
 }
 /** At Bosworth, beside Sir William: drive off the watch and take the ground by the way the king must come, and be in it when he does. */
 export function beside(f: Field, mine: Company[]): void {
@@ -239,6 +260,45 @@ const SCRIPT: Record<string, (f: Field, mine: Company[], hard: number) => void> 
       return mine.filter(c => c.arm === 'horse').forEach(c => bid(f, c, near(c, { x: x + 200, y: y + 600 }) > 150 ? { do: 'go', x: x + 200, y: y + 600 } : { do: 'reserve' }));
     }
     press(f, mine, { wait: [250, 420, 600][hard], keep: hard > 0, round: hard > 0 });
+  },
+  /** The pikes come over the ford one behind the other, once their friends' arrows have had a little time. The Irish go up to the stones, where anybody could have looked. */
+  piel(f, mine, hard) {
+    if (f.tick < [560, 480, 400][hard]) return;
+    const foes = foesOf(f, mine[0]);
+    if (!foes.length) return;
+    const post = FIELDS.esk.posts;
+    const over = (c: Company) => c.x < 2950;
+    for (const c of mine) {
+      if (c.state === 'fight') continue;
+      const foe = closest(c, foes)!;
+      if (c.arm === 'pike') {
+        const held = foes.find(o => o.state === 'fight' && near(c, o) < 900);
+        if (over(c) || near(c, foe) < 700) { if (held && hard) flank(f, c, held); else bid(f, c, near(c, foe) < 450 ? { do: 'charge', foe: foe.id } : { do: 'at', foe: foe.id }); } else bid(f, c, { do: 'go', x: post.bank[0] + 120, y: post.bank[1] });
+        continue;
+      }
+      // By the stones, and down the bank from there at whoever is held or nearest.
+      if (!over(c) && !mark(f, `by${c.id}`)) { if (near(c, { x: post.stones[0], y: post.stones[1] }) < 130) f.marks[`by${c.id}`] = f.tick; bid(f, c, { do: 'go', x: post.stones[0], y: post.stones[1] }); continue; }
+      const held = foes.filter(o => o.state === 'fight').sort((a, b) => near(c, a) - near(c, b) || a.id - b.id)[0];
+      if (!over(c)) bid(f, c, { do: 'go', x: post.over[0], y: post.over[1] });
+      else if (held) flank(f, c, held);
+      else if (near(c, foe) < 600 || f.tick > 1500) bid(f, c, near(c, foe) < 450 ? { do: 'charge', foe: foe.id } : { do: 'at', foe: foe.id });
+      else bid(f, c, { do: 'hold' });
+    }
+  },
+  /** His bowmen loose over the water, and his bills follow the pikes. Nobody of his is first at anything. */
+  furness(f, mine) {
+    const foes = foesOf(f, mine[0]);
+    if (!foes.length) return;
+    const post = FIELDS.esk.posts;
+    const met = f.companies.some(c => c.arm === 'pike' && c.state === 'fight');
+    for (const c of mine) {
+      if (c.state === 'fight') { if (shoots(c)) bid(f, c, { do: 'back' }); continue; }
+      const foe = closest(c, foes)!;
+      if (shoots(c)) { bid(f, c, near(c, foe) < 380 ? { do: 'back' } : near(c, { x: 3380, y: 2050 }) > 100 && c.state !== 'loose' ? { do: 'go', x: 3380, y: 2050 } : { do: 'hold' }); continue; }
+      const held = foes.filter(o => o.state === 'fight').sort((a, b) => near(c, a) - near(c, b) || a.id - b.id)[0];
+      if (c.x < 2950) { if (held) flank(f, c, held); else bid(f, c, near(c, foe) < 450 ? { do: 'charge', foe: foe.id } : { do: 'at', foe: foe.id }); } else if (met || f.tick > 1800 || !f.companies.some(o => o.arm === 'pike' && up(o))) bid(f, c, { do: 'go', x: post.bank[0] + 200, y: post.bank[1] - 80 });
+      else bid(f, c, near(c, { x: 3900, y: 1900 }) > 90 ? { do: 'go', x: 3900, y: 1900 } : { do: 'hold' });
+    }
   },
   hudleston(f, mine) {
     const post = FIELDS.solway.posts.lower;

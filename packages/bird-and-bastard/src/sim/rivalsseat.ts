@@ -54,7 +54,7 @@ export function matchShape(s: GameState): boolean {
 }
 
 /** Orders there are in a match. The chapters', the field's and the pestilence's are not among them. */
-const NOT_HERE: readonly string[] = ['CONTINUE', 'TURN', 'CHOOSE', 'ANSWER', 'SCHOOL', 'MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE'];
+const NOT_HERE: readonly string[] = ['CONTINUE', 'TURN', 'CHOOSE', 'ANSWER', 'SCHOOL', 'MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE', 'CODA'];
 export const matchOrder = (a: GameAction): boolean => !NOT_HERE.includes(a.type);
 
 const BARGAINS: readonly string[] = ['OFFER', 'TAKE', 'REFUSE', 'WITHDRAW', 'BREAK'];

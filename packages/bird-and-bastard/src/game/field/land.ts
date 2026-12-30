@@ -35,11 +35,13 @@ const ROADS: Partial<Record<FieldId, { at: readonly (readonly [number, number])[
   bosworth: [{ at: [[-7, 25.6], [14, 25.1], [30, 24.2], [47, 23.7], [63, 22.6], [88, 21.8]], wear: 2.4, track: true }],
   // Down to the sands on either hand. On the sand itself no road lasts a tide.
   solway: [{ at: [[-7, 24], [4, 24.6], [11, 25.2], [17.5, 25.8]], wear: 1.8, track: false }, { at: [[41.5, 27], [47, 28.5], [58, 29], [71, 29.5]], wear: 1.8, track: false }],
+  // From the hall down to the ford, and from the ford up to the fell.
+  esk: [{ at: [[-7, 17], [6, 17.6], [18, 19], [29, 19.8]], wear: 1.9, track: false }, { at: [[34, 19.8], [42, 18.6], [52, 15.5], [64, 13]], wear: 1.9, track: false }],
   millom: [{ at: [[-7, 21], [8, 21.5], [17, 24.5], [30, 22], [40, 19], [55, 17]], wear: 1.2, track: false }],
 };
 
 /** When each was fought tells how the ground lay: February, May and the end of August. */
-export const SEASON: Record<FieldId, Season> = { millom: 3, solway: 0, bosworth: 1 };
+export const SEASON: Record<FieldId, Season> = { millom: 3, solway: 0, bosworth: 1, esk: 0 };
 
 export interface Tree { x: number; y: number; d: number; kind: TreeKind; v: number; k: number }
 export interface Bush { x: number; y: number; d: number; kind: ScrubKind; v: number; k: number }
@@ -140,7 +142,7 @@ export class Land {
 
   /** Woods where the plan has them, and a line of thorn and hazel along each hedge. */
   private plant(p: FieldPlan): void {
-    const kinds: readonly TreeKind[] = this.how.trees ?? (p.id === 'solway' ? ['birch', 'thorn', 'ash', 'thorn'] : p.id === 'millom' ? ['thorn', 'birch', 'ash', 'holly'] : ['oak', 'ash', 'oak', 'thorn']);
+    const kinds: readonly TreeKind[] = this.how.trees ?? (p.id === 'solway' ? ['birch', 'thorn', 'ash', 'thorn'] : p.id === 'esk' ? ['oak', 'birch', 'ash', 'holly'] : p.id === 'millom' ? ['thorn', 'birch', 'ash', 'holly'] : ['oak', 'ash', 'oak', 'thorn']);
     for (let j = -this.over; j < p.h + this.over + 3; j++) for (let i = -PAD; i < p.w + PAD; i++) {
       const u = this.beyond((i + 0.5) * CELL, (j + 0.5) * CELL);
       if (u !== 'wood' && u !== 'hedge') continue;

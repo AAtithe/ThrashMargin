@@ -21,6 +21,7 @@ import {
 import { roll, seedFromString } from './rng';
 import { checkObjectives } from './objectives';
 import { copyGuard, copyWar, isTower } from './warrules';
+import { STORY, landing } from './pielbase';
 import { CHAPTERS, chapterTick, closesAt, copySaga, endOf, judge, reached } from './chapters';
 import { away, copyField, copyMarch } from './abroad';
 import { copyFamily, familyYear, headGives } from './family';
@@ -576,7 +577,7 @@ function plague(s: GameState): void {
 }
 
 /** The clock waits on the player's word. */
-export const waits = (s: GameState): boolean => (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.saga?.ask || away(s);
+export const waits = (s: GameState): boolean => (s.chapter.stage === 'warned' && s.chapter.choice === null) || !!s.saga?.ask || away(s) || landing(s);
 
 function endCheck(s: GameState): void {
   if (households(s) === 0) {
@@ -592,7 +593,7 @@ function endCheck(s: GameState): void {
     s.status = 'ended';
     s.result = judge(s);
     g.past.push({ chapter: c.no, result: s.result, tick: s.tick, households: households(s), silver: s.silver, manors: s.holds?.length ?? 0, met: s.chapter.met.slice(), reached: reached(s) });
-    if (c.no === CHAPTERS.length) g.done = true;
+    if (c.no >= STORY) g.done = true;
     tell(s, `${closesAt(c)}. ${c.title}: the chapter closes.`, 'good');
     return;
   }
