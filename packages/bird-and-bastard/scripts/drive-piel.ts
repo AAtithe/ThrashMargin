@@ -61,7 +61,7 @@ function heard(difficulty: Difficulty = 'fair', was: EndingKey = 'home', friend?
 }
 const purse = (s: GameState, pence: number): GameState => { s.silver += pence; s.purse.received += pence; return s; };
 /** On from the landing by a plan, with nothing done but what waits to be done. `each` sees every state on the way. */
-function through(s: GameState, plan: PielPlan, each?: (s: GameState) => void, step = 20, until = Infinity): GameState {
+function through(s: GameState, plan: PielPlan, each?: (s: GameState) => void, step = 50, until = Infinity): GameState {
   if ((plan === 'earl' || plan === 'both') && !s.saga!.coda!.men) { s = draft(s); sendWith(s, 'derby'); }
   if (plan === 'sued') s = purse(draft(s), 6000);
   for (let k = 0; s.status === 'active' && s.tick < until; k++) {
@@ -279,7 +279,7 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       const from = heard(difficulty, WAS[k % 6]);
       let n = 0;
       let dead = 0;
-      const end = through(from, plan, s => { if (++n % 40 === 0) invariants(s, `${plan} at ${s.tick}`); });
+      const end = through(from, plan, s => { if (++n % 32 === 0) invariants(s, `${plan} at ${s.tick}`); });
       const c = end.saga!.coda!;
       const at = `${difficulty}, ${plan}`;
       reached.add(c.end!);

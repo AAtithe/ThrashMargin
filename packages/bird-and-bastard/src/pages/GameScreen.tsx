@@ -88,7 +88,7 @@ export default function GameScreen() {
       motif="ledger"
       caption="Opening the dale"
       error={wings.lost ? 'This part of the game could not be fetched. Nothing in your dale is lost. Check your connection, and try again.' : null}
-      actions={<><Button tone="primary" onClick={wings.again} data-testid="wing-again">Try again</Button><Button onClick={() => navigate('/')}>Back to your dales</Button></>}
+      actions={<><Button tone="primary" onClick={wings.again} data-testid="fetch-again">Try again</Button><Button onClick={() => navigate('/')}>Back to your dales</Button></>}
     />
   );
   if (!state || state.id !== id || alarmed) {

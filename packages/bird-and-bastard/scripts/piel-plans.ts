@@ -17,7 +17,7 @@ const SAYS: Record<PielPlan, Record<string, string[]>> = {
   both: { call: ['men', 'none'], asked: ['sell'], progress: ['earl', 'own', 'deny'] },
   paid: { oath: ['surety'], fells: ['feed', 'none'], lovell: ['ponies', 'none'], asked: ['sell'], progress: ['own', 'deny'], barn: ['boat', 'none'] },
   shut: { asked: ['shut'], call: ['none'] },
-  sued: { fells: ['feed', 'none'], call: ['none'], asked: ['go', 'sell'], barn: ['boat', 'none'], progress: ['earl', 'sue'] },
+  sued: { fells: ['feed', 'none'], call: ['none'], asked: ['go', 'sell'], barn: ['boat', 'none'], progress: ['earl', 'sue', 'corn'] },
   named: { fells: ['feed', 'none'], call: ['none'], asked: ['go', 'sell'], progress: ['wait'] },
 };
 export function pielAnswer(s: GameState, plan: PielPlan = 'ford'): string {

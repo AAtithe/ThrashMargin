@@ -10,7 +10,7 @@ import { lordOf, pleased } from './lords';
 import { pay } from './manor';
 import { money } from './money';
 import { askedFor, atFord, barred, cornIn, friends, goSouth, goingWith, hearts, holdFord, loads, pick, sell, sendWith, takenFrom, worth } from './piel';
-import { AT_FORD, BOND, CALL, FELLS_FOOD, FINE, FINE_LEAST, FRIEND, GO, LITTLE, LOVELL_PONIES, PAYS, PONIES, SCUTAGE, SPEAKS, SPOKEN_FINE, THANKS } from './pielrules';
+import { AT_FORD, BOND, CALL, FELLS_FOOD, FINE, FINE_CORN, FINE_LEAST, FRIEND, GO, LITTLE, LOVELL_PONIES, PAYS, PONIES, SCUTAGE, SPEAKS, SPOKEN_FINE, THANKS } from './pielrules';
 import { stokeText } from './pielwords';
 import { passTo } from './realm';
 import { roll } from './rng';
@@ -162,6 +162,8 @@ export const QUESTIONS: readonly Put[] = [
       if (c.did === 'went') return [
         sue('sue', 'Sue for a pardon', FINE, null, 'You have a pardon under the great seal. It is a handsome thing, and cost more than the roof.'),
         sue('earl', 'Ask the Earl to say a word', SPOKEN_FINE, word, 'The Earl has said a word, and you have a pardon under the great seal. He has not let you forget it.'),
+        { id: 'corn', label: 'Offer him corn for it', does: `${loads(FINE_CORN)} of corn and food, for the king’s household, which is at Durham and hungry. You are pardoned, and in no act. The king thinks 15 better of you.`, no: cornIn(s) < FINE_CORN ? `There ${cornIn(s) === 1 ? 'is 1 load' : `are ${cornIn(s)} loads`} in the store.` : null,
+          act: d => { for (const [g, n] of pick(d, FINE_CORN)) takeOut(d, g, n); mark(d, 'sued'); king(d, 15, 'You sued for his pardon, and paid in corn'); tell(d, 'You have a pardon under the great seal, and the king has your corn. It is not often that a clerk of the seal has to count oats.', 'good'); } },
         { id: 'wait', label: 'Say nothing, and see', does: 'Nothing is paid. In November parliament names those who were at Stoke, and you with them. The strongbox is forfeit, with whatever manors nobody lives on, and the king thinks nothing of you.', act: d => tell(d, 'You have not written to the king. He has other people’s letters to be going on with.') },
       ];
       if (c.did === 'sold') return [

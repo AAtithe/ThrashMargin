@@ -39,6 +39,8 @@ export const THANKS = 3600;
 export const FINE = 4800;
 /** Whoever has not so much in the strongbox may have it for what there is, if there is this. */
 export const FINE_LEAST = 480;
+/** Or in corn and food, for a house with a barn and no silver: about as much as the least. */
+export const FINE_CORN = 40;
 export const SPOKEN_FINE = 1200;
 export const SPEAKS = 60;
 /** Loads of corn and food asked for at the close: so much in a hundred of what there was when it opened, and never less than so many for every ten households there were. */

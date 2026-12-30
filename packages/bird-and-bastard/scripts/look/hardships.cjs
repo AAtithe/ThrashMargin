@@ -1,7 +1,7 @@
 /**
  * The game where things are wanting: an older browser, a line that drops, a new version put up while somebody plays, a phone short of memory.
  * Each is made by taking the thing away before the page loads, on a built game. Not part of npm run check (it needs Playwright); run it after
- * touching how scripts are fetched (components/later.tsx, hooks/fetched.ts), who paints (game/hands.ts, work.ts) or what is kept (game/memory.ts).
+ * touching how scripts are fetched (components/later.tsx, hooks/fetched.ts, hooks/wings.ts), who paints (game/hands.ts, work.ts) or what is kept (game/memory.ts).
  *
  * What the game leans on, who may lack it (Safari before, Firefox before), and what is done then:
  *   a module worker            15, 114    the page fetches the painters and paints, one thing a frame (hands.ts)
@@ -20,7 +20,7 @@
  * Wanted outright, and in every browser of the last three years: structuredClone (15.4, 94), ResizeObserver, Path2D, class fields, aspect-ratio.
  * Canvas filters, conic gradients, letterSpacing on a canvas, container queries and Object.hasOwn are not used.
  *
- *   node scripts/look/hardships.cjs                    everything (about three minutes)
+ *   node scripts/look/hardships.cjs                    everything (about four minutes)
  *   node scripts/look/hardships.cjs --only old         fetch, old, memory, styles or sound
  *   node scripts/look/hardships.cjs --shots DIR        a picture of each
  */
@@ -141,6 +141,43 @@ const OLD = [
         await page.click('[data-testid=fetch-again]', { timeout: 5000 }).catch(() => {});
         ok('the years between that will not come: Try again brings them', await page.waitForSelector('[data-testid=chronicle]', { timeout: 15000 }).then(() => true, () => false));
         await done(page, 'the years between');
+      }
+      // The rules themselves (src/sim/wings.ts): a dale that wants some at once stands still until they are here, and is not ticked or saved over meanwhile.
+      for (const [what, file, key, there] of [
+        ['the rules of the field that will not come', /fieldwing-.*\.js/, ['bosworth_days', 'field'], '[data-testid=field-map]'],
+        ['the rules of the road that will not come', /fieldwing-.*\.js/, ['bosworth_days', 'muster'], '[data-testid=dale]'],
+        ['the questions that will not come', /storywing-.*\.js/, ['saga_story', '2-ask-terms'], '[data-pick]'],
+      ]) {
+        let no = true;
+        const s = saved(...key);
+        const page = await open(s, { prep: p => p.route(file, r => (no ? r.abort() : r.continue())) });
+        await page.waitForSelector('[data-testid=fetch-again]', { timeout: 20000 }).catch(() => {});
+        ok(`${what}: it says so, with Try again and a way back`, await page.evaluate(() => /could not be fetched/.test(document.querySelector('[data-testid=loading-error]')?.textContent ?? '') && /Back to your dales/.test(document.body.textContent)));
+        await page.waitForTimeout(1500);
+        ok(`${what}: nothing goes on meanwhile`, (await keptTick(page, s.id)) === s.tick && !(await page.locator('[data-testid=dale]').count()));
+        if (shots) await page.screenshot({ path: path.join(shots, `${what.replace(/\W+/g, '-')}-lost.png`) });
+        // Once more while the line is still down, and it is still asked for; then it comes back.
+        await page.click('[data-testid=fetch-again]');
+        await page.waitForTimeout(2500);
+        ok(`${what}: tried again with the line still down, it says so again`, await page.locator('[data-testid=fetch-again]').isVisible());
+        no = false;
+        await page.click('[data-testid=fetch-again]');
+        ok(`${what}: Try again brings them`, await page.waitForSelector(there, { timeout: 20000 }).then(() => true, () => false));
+        await done(page, what);
+      }
+      {
+        // In the first chapter nobody waits for them: they come quietly, once the dale is painted, and if they do not nothing is said.
+        const s = { ...saved('saga_story', '1-close'), id: 'first', tick: 9000, status: 'active', result: null };
+        s.saga = { ...s.saga, past: [], done: false };
+        for (const down of [false, true]) {
+          const asked = [];
+          const page = await open(s, { prep: p => p.route(/(field|story)wing-.*\.js/, r => { asked.push(r.request().url().match(/(\w+)wing-/)[1]); return down ? r.abort() : r.continue(); }) });
+          await full(page);
+          ok(`the first chapter${down ? ', with the line down' : ''}: the dale is played without the wings`, asked.length === 0, asked.join());
+          await page.waitForTimeout(16000);
+          ok(`the first chapter${down ? ', with the line down' : ''}: what the second asks is sent for quietly, and the field is not`, asked.includes('story') && !asked.includes('field') && !(await page.locator('[data-testid=fetch-again]').count()) && (await page.locator('[data-testid=dale]').isVisible()), asked.join());
+          await done(page, `the first chapter${down ? ' with the line down' : ''}`);
+        }
       }
       const save = saved('s_sum');
       const page = await open(save);

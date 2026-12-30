@@ -12,7 +12,7 @@ import { comeHome } from './company';
 import { cloneOwn, copyEnding, copyHomeward } from './abroad';
 import { wing } from './wings';
 import { LORDS, lordName, lordOf, lordsYear, newLords, pleased } from './lords';
-import { QUESTIONS, type Put } from './questions';
+import type { Put } from './questions';
 import { PAGES } from './chaptertext';
 import { deed, draftRealm, priceOf } from './realm';
 import { DIFFICULTY, FIRST_YEAR, HAVENS_MOST, HAVEN_LOADS, HAVEN_PRICE, SEASON, YEAR, yearOf } from './rules';
@@ -23,7 +23,7 @@ import { MEN_A_LOAD, WAR_TIER, newGuard, newWar } from './warrules';
 import { INDENTURE } from './warrules';
 import { PIEL, STORY, copyCoda } from './pielbase';
 import type { Objective } from './objectives';
-import type { Difficulty, GameAction, GameState, Kind, Result, Saga } from './types';
+import type { Difficulty, GameAction, GameState, Kind, Policy, Result, Saga } from './types';
 
 export interface Choice {
   id: string;
@@ -82,6 +82,8 @@ export function openingOf(s: GameState): string {
   const gone = s.realm?.houses.map(h => h.failed) ?? [];
   return p.without.reduce((t, [house, say, instead]) => (gone[house - 1] ? t.replace(say, instead) : t), p.opening).replace(/ {2,}/g, ' ').trim();
 }
+/** What may be put first in the years between. What each does is in between.ts. */
+export const POLICY_IDS: readonly Policy[] = ['plant', 'save', 'arm'];
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
   ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), ...(g.coda ? { coda: copyCoda(g.coda) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
@@ -330,7 +332,7 @@ export function whyJudged(s: GameState): string {
 // Questions.
 
 /** Everything that may be put to him in this chapter and those before it. The ninth has its own. */
-const putsOf = (s: GameState): readonly Put[] => (s.saga?.chapter === PIEL ? wing('piel').QUESTIONS : QUESTIONS);
+const putsOf = (s: GameState): readonly Put[] => (s.saga?.chapter === PIEL ? wing('piel').QUESTIONS : wing('story').QUESTIONS);
 /** What is put to the head of the house, as the screen shows it. */
 export function questionOf(s: GameState): Question | null {
   const q = s.saga?.ask && putsOf(s).find(x => x.id === s.saga!.ask!.id);

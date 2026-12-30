@@ -9,8 +9,7 @@ import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
-import { answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
-import { POLICIES, passYears } from './between';
+import { POLICY_IDS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { fieldRefusal, isFieldOrder, mustering } from './abroad';
 import { wing } from './wings';
 import { schoolRefusal, sendToSchool, withHead } from './family';
@@ -41,7 +40,7 @@ export function closed(s: GameState, k: Kind): string | null {
 }
 
 export function refusal(s: GameState, a: GameAction): string | null {
-  if (a.type === 'TURN') return !s.saga || s.status !== 'ended' || s.result === 'lost' || s.saga.done || s.saga.chapter >= STORY ? 'There is no chapter to turn to.' : Object.prototype.hasOwnProperty.call(POLICIES, a.policy) ? null : 'Choose one of the three.';
+  if (a.type === 'TURN') return !s.saga || s.status !== 'ended' || s.result === 'lost' || s.saga.done || s.saga.chapter >= STORY ? 'There is no chapter to turn to.' : POLICY_IDS.includes(a.policy) ? null : 'Choose one of the three.';
   if (a.type === 'CODA') return codaRefusal(s);
   if (a.type === 'CONTINUE' && s.saga && !s.saga.done) return 'The next chapter comes first.';
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
@@ -206,7 +205,7 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   if (isFieldOrder(a)) return wing('field').fieldOrder(d, a);
   switch (a.type) {
     case 'ANSWER': answer(d, a.choice); break;
-    case 'TURN': passYears(d, a.policy); break;
+    case 'TURN': wing('story').passYears(d, a.policy); break;
     case 'CODA': wing('piel').openCoda(d); break;
     case 'LANDING': wing('piel').landed(d, a.hide); break;
     case 'SCHOOL': sendToSchool(d, a.person, a.school); break;
