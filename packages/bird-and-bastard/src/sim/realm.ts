@@ -534,6 +534,7 @@ function court(s: GameState): void {
   });
   wallsClose(s);
   if (s.saga?.ending) wing('field').reckoning(s);
+  if (s.saga?.coda && !s.saga.done) wing('piel').pielCourt(s);
   if (s.tick % SEASON !== 0) return;
   chapterCourt(s, seasonOf(s.tick) === 2);
   hear(s);

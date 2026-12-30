@@ -18,6 +18,7 @@ import { money } from './money';
 import { newGuard } from './warrules';
 import { CHAPTERS, newSaga, openChapter } from './chapters';
 import { CALLED } from './roadrules';
+import { ASKS, PIEL, STORY, codaShape } from './pielbase';
 import { LORDS } from './lords';
 import { ASKED } from './asked';
 import { newFamily } from './family';
@@ -95,7 +96,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
   for (const g of GOODS) book[g] = { open: start[g] ?? 0, made: 0, in: 0, used: 0, sold: 0 };
   const silver = openingSilver({ setup });
   const s: GameState = {
-    schema: 7, id, name, createdAt, seed, setup, mapSum: base.sum,
+    schema: 8, id, name, createdAt, seed, setup, mapSum: base.sum,
     tick: 0, rng: seedFromString(seat ? `${seed}/dice/${seat}` : `${seed}/dice`), nextId: 1, status: 'active', result: null,
     trees: base.trees, saplings: [], rocks: base.rocks.map(r => [r[0], r[1]]),
     flags: [], roads: [], buildings: [], walkers: [], book, harvest: 4,
@@ -155,7 +156,7 @@ export function settleDale({ id, name, createdAt, seed, setup }: Pick<GameState,
 /** Whether a stored object is a game this build can play: right shape, and the ground it was made on. */
 export function isCurrentShape(raw: unknown): raw is GameState {
   const s = raw as Partial<GameState> | null;
-  if (!s || typeof s !== 'object' || s.schema !== 7 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
+  if (!s || typeof s !== 'object' || s.schema !== 8 || typeof s.tick !== 'number' || typeof s.seed !== 'string' || !s.setup || !s.book || !s.chapter || !s.purse || !s.since || !s.trade || !s.terms || !Array.isArray(s.accounts) || !Array.isArray(s.idle)) return false;
   if (![s.flags, s.roads, s.buildings, s.walkers, s.saplings, s.rocks, s.news].every(Array.isArray) || typeof s.trees !== 'string') return false;
   if (!(s.setup.size in MAP_DIMS) || !(s.setup.difficulty in DIFFICULTY) || !knownMaker(s.setup)) return false;
   const m = mapOf(s as GameState);
@@ -172,10 +173,10 @@ function storyShape(s: GameState): boolean {
   }
   if (!!s.rivals !== (!!setup.rivals && !!r) || (s.rivals && !matchShape(s))) return false;
   if ((s.field && (!g || !fieldShape(s.field))) || (s.march && (!g || !marchShape(s.march)))) return false;
-  if (g && !awayShape(s)) return false;
+  if (g && (!awayShape(s) || !codaShape(s))) return false;
   if (g) {
     if (!whole(g.chapter) || g.chapter < 1 || g.chapter > CHAPTERS.length || typeof g.done !== 'boolean') return false;
-    if (g.ask !== null && !(g.ask && whole(g.ask.at) && ASKED.some(q => q.id === g.ask!.id && q.chapter === g.chapter))) return false;
+    if (g.ask !== null && !(g.ask && whole(g.ask.at) && (g.chapter === PIEL ? ASKS.includes(g.ask.id) : ASKED.some(q => q.id === g.ask!.id && q.chapter === g.chapter)))) return false;
     if (!Array.isArray(g.answers) || !g.answers.every(a => Array.isArray(a) && a.length === 2 && a.every(x => typeof x === 'string'))) return false;
     if (!g.marks || typeof g.marks !== 'object' || Array.isArray(g.marks) || !Object.values(g.marks).every(whole)) return false;
     if (!Array.isArray(g.past) || !g.past.every(c => c && whole(c.chapter) && c.chapter >= 1 && c.chapter <= CHAPTERS.length && Array.isArray(c.met))) return false;
@@ -205,6 +206,7 @@ export function migrateState(raw: unknown): GameState {
   if (s.schema === 4) s = withoutWar(s);
   if (s.schema === 5) s = withoutSaga(s);
   if (s.schema === 6) s = beforeBosworth(s);
+  if (s.schema === 7) s = beforePiel(s);
   if (s.setup.rivals === undefined) s = withoutMatch(s);
   return s as GameState;
 }
@@ -240,10 +242,10 @@ function withoutSaga(old: Old): Old {
 function beforeBosworth(old: Old): Old {
   const to: Old = {
     ...old, schema: 7, setup: { ...old.setup, open: false }, field: null, march: null,
-    saga: old.saga && old.saga.done && old.status === 'ended' && old.saga.chapter < CHAPTERS.length ? { ...old.saga, done: false } : old.saga,
+    saga: old.saga && old.saga.done && old.status === 'ended' && old.saga.chapter < STORY ? { ...old.saga, done: false } : old.saga,
     realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: beforeBosworth(h.dale as Old) as GameState })) },
   };
-  return to.saga?.done && to.status === 'active' && to.saga.chapter < CHAPTERS.length ? wentOn(to) : to;
+  return to.saga?.done && to.status === 'active' && to.saga.chapter < STORY ? wentOn(to) : to;
 }
 /**
  * A story that closed at Lady Day 1484 and was carried on. Before the summer of 1485 there is still time: the eighth chapter opens on the day it has come to, with
@@ -254,12 +256,16 @@ function wentOn(old: Old): Old {
   const word = (text: string) => { s.news = [...s.news, { tick: s.tick, text, tone: 'plain' as const }].slice(-40); };
   if (s.status === 'active' && s.tick < CALLED - SEASON / 2 && isWhole(s)) {
     s.saga!.done = false;
-    openChapter(s, CHAPTERS.length);
+    openChapter(s, STORY);
     s.saga!.tale = null;
-    for (const q of ASKED) if (q.chapter === CHAPTERS.length && !q.road && q.at < s.tick - 100) s.saga!.marks[`put:${q.id}`] = 1;
+    for (const q of ASKED) if (q.chapter === STORY && !q.road && q.at < s.tick - 100) s.saga!.marks[`put:${q.id}`] = 1;
     word('There is an eighth chapter now, and this dale is in time for it: Bosworth, to Michaelmas 1485.');
   } else word('There is an eighth chapter now, Bosworth, but it is fought in August 1485 and this dale has gone by that without it. It can be played by itself, from Lady Day 1484: it is in the list of games to begin, as Bosworth, 1484.');
   return s as unknown as Old;
+}
+/** Before Piel. A story that was finished stays finished, and is not told otherwise: it goes on only when it is asked to (GameAction CODA). */
+function beforePiel(old: Old): Old {
+  return { ...old, schema: 8, realm: old.realm && { ...old.realm, houses: old.realm.houses.map(h => ({ ...h, dale: beforePiel(h.dale as Old) as GameState })) } };
 }
 /** Nothing is opened in a save that would not have opened itself. */
 const isWhole = (s: GameState): boolean => !!s.realm && !!s.saga?.marks && Array.isArray(s.saga.lords) && !!s.guard && !!s.war;

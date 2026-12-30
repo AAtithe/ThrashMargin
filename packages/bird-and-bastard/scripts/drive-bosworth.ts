@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { CALLED, ENDINGS, GIVEN, fedOnly, loafCan, loafWants, roadPrice, HOME, KEPT_WORD, KNOWN, LETTERS, MARCH_DAYS, MILES, OUT, PACES, STAGE, THE_DAY, endingText, musterForecast, musterOf, partyFor, roadOf, spoken, strays, thrives, tideTakes } from '../src/sim/bosworth';
 import { CHAPTERS, closesAt, endOf, judge, questionOf, straightOn, tickOf } from '../src/sim/chapters';
 import { fromEve } from '../src/sim/eve';
+import { STORY } from '../src/sim/pielbase';
 import { homesIn } from '../src/sim/growth';
 import { COMPANIES, LEAST, MOST, menIn, sentRefusal, type Sent } from '../src/sim/host';
 import { lastAccount } from '../src/sim/lastaccount';
@@ -95,7 +96,7 @@ export function driveBosworth(section: Section, check: Check, invariants: (s: Ga
 
   section('bosworth: straight on from the seventh chapter', () => {
     const c = CHAPTERS[7];
-    check(CHAPTERS.length === 8 && c.from === 1484 && c.to === 1485 && closesAt(c) === 'Michaelmas, 1485' && endOf(c) === tickOf(1485) + 2 * SEASON && closesAt(CHAPTERS[6]) === 'Lady Day, 1484' && endOf(CHAPTERS[6]) === tickOf(1484), 'it runs from Lady Day 1484 to Michaelmas 1485');
+    check(STORY === 8 && c.from === 1484 && c.to === 1485 && closesAt(c) === 'Michaelmas, 1485' && endOf(c) === tickOf(1485) + 2 * SEASON && closesAt(CHAPTERS[6]) === 'Lady Day, 1484' && endOf(CHAPTERS[6]) === tickOf(1484), 'it runs from Lady Day 1484 to Michaelmas 1485');
     check(CALLED < OUT && OUT + MARCH_DAYS * STAGE < THE_DAY + 10 && THE_DAY < HOME && HOME < KNOWN && KNOWN % 50 === 0 && KNOWN < endOf(c) && [CALLED, OUT, THE_DAY, HOME].every(t => t % 10 === 0), 'and its days are in order');
     const seven = structuredClone(opened(7));
     later(seven, tickOf(1484) - 1 - seven.tick);

@@ -22,6 +22,7 @@ import { createInitialState, isCurrentShape, migrateState } from '../src/sim/sta
 import { draft, waits } from '../src/sim/tick';
 import { INDENTURE, count, keepMost, noMen } from '../src/sim/war';
 import { sendRiders, turnOf } from '../src/sim/warfare';
+import { STORY } from '../src/sim/pielbase';
 import type { GameAction, GameState, Kind } from '../src/sim/types';
 import { COUNSEL_COST, SUIT_COST, oddsOf } from '../src/sim/realm';
 import { goBy } from '../src/sim/between';
@@ -150,7 +151,7 @@ const ASKED = QUESTIONS.filter(q => q.id !== 'tofts' || lyingEmpty(opened(2)).le
 export function driveChapters(section: Section, check: Check, invariants: (s: GameState, at: string) => void, deep: boolean, part = 1, parts = 1): void {
   section('chapters: the words fit a phone', () => {
     const plain = (t: string, at: string) => check(t.trim().length > 0 && !/—|undefined|NaN|null|  |\btenant right\b/.test(t) && /[.?]$/.test(t.trim()), `${at} is badly put: ${t}`);
-    for (const c of CHAPTERS) {
+    for (const c of CHAPTERS.slice(0, STORY)) {
       check(words(c.opening) <= 90, `${c.title} opens in ninety words (${words(c.opening)})`);
       plain(c.opening, `the opening of ${c.title}`); plain(c.note, `the note of ${c.title}`);
       check(/Recorded:/.test(c.note) && /Disputed:|Invented:/.test(c.note) && /Invented:/.test(c.note), `${c.title} says what is recorded and what is invented`);
@@ -230,7 +231,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
       [{ type: 'POSTURE', posture: 'none' }, 3], [{ type: 'RAID', house: 1, target: 1, men: noMen(), aim: 'lift' }, 3], [{ type: 'GIFT', house: -1, good: null, n: 480 }, 3], [{ type: 'LEASE', manor: 1 }, 5], [{ type: 'SUE', manor: 1 }, 5], [{ type: 'MARRY', house: 1 }, 5],
       [{ type: 'GIFT', house: -2, good: null, n: 480 }, 6], [{ type: 'RETAIN', men: 2 }, 7],
     ];
-    for (const c of CHAPTERS) {
+    for (const c of CHAPTERS.slice(0, STORY)) {
       const s = opened(c.no);
       invariants(s, `${c.title} opened`);
       check(s.setup.growth === c.no > 1 && s.setup.conflict === c.no > 2 && (s.guard !== null) === c.no > 2 && dales(s).every(d => (d.guard !== null) === c.no > 2), `${c.title}: what is on is on for everybody`);
@@ -363,7 +364,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
   });
 
   section('chapters: what each is judged on', () => {
-    for (const c of CHAPTERS) {
+    for (const c of CHAPTERS.slice(0, STORY)) {
       const wants = (['gentle', 'fair', 'hard'] as const).map(d => { const s = opened(c.no, d); return lastAim(s)[1]; });
       check(wants[0] < wants[1] && wants[1] < wants[2], `${c.title}: the last aim is higher the harder the game (${wants.join()})`);
       const s = opened(c.no);
@@ -494,7 +495,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     check(/^8 cottar households/.test(questionOf(terms)!.choices.find(c => c.id === 'land')!.does) && questionOf(terms)!.choices.find(c => c.id === 'land')!.does.includes(money(rentOf(terms))), questionOf(terms)!.choices.find(c => c.id === 'land')!.does);
     // 11, 16, 19 and 22. The words.
     check(!/sickness/.test(CHAPTERS[0].opening) && /steward of Egremont/.test(questionOf(asked('tofts'))!.text) && /kinship with Lathom/.test(CHAPTERS[6].note), 'nobody hears of the pestilence in 1345, Egremont offers what is Egremont’s, and Lathom is disputed');
-    for (const c of CHAPTERS) for (const k of [0, 1, 2]) {
+    for (const c of CHAPTERS.slice(0, STORY)) for (const k of [0, 1, 2]) {
       const s = opened(c.no); s.realm!.houses[k].failed = true;
       const name = ['Pennington', 'Hudleston', 'Furness'][k];
       if (c.no > 1) check(!new RegExp(`${name}( of Millom)? (is|has|sits)`).test(openingOf(s)), `${c.title} does not speak of ${name} as living when he is not`);
@@ -553,7 +554,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
 
   section('chapters: advice that is never refused', () => {
     let given = 0;
-    for (const c of CHAPTERS) for (const silver of [0, 24000]) {
+    for (const c of CHAPTERS.slice(0, STORY)) for (const silver of [0, 24000]) {
       let s = opened(c.no, 'fair', silver);
       const memo = {};
       for (let k = 0; k < 14 && s.status === 'active'; k++) {

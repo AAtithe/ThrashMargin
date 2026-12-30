@@ -6,12 +6,13 @@ import { INDEX_KEY, readIndex, stateKey, type SaveMeta } from './dalelist';
 import type { GameState } from '../sim/types';
 import { mustering } from '../sim/abroad';
 import { chapterWord } from '../sim/chapters';
+import { landing } from '../sim/pielbase';
 import { markName } from './chapterNote';
 
 export { createInitialState };
 
 /** What a dale was left in the middle of: the first thing somebody coming back wants to know. */
-const leftAt = (s: GameState): string | null => (!s.saga || s.saga.done || s.status === 'ended' ? null : s.field ? (s.field.won === null ? 'a battle waits' : 'its battle is over') : s.march ? 'your men are on the road' : mustering(s) ? 'the muster waits' : s.saga.ask ? 'a question waits' : null);
+const leftAt = (s: GameState): string | null => (!s.saga || s.saga.done || s.status === 'ended' ? null : s.field ? (s.field.won === null ? 'a battle waits' : 'its battle is over') : s.march ? 'your men are on the road' : mustering(s) ? 'the muster waits' : landing(s) ? 'an army has landed' : s.saga.ask ? 'a question waits' : null);
 /** Its chapter, and that, as they are written after its name for the list of dales. */
 function noteOf(s: GameState): string | null {
   const c = chapterWord(s);

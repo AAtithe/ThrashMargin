@@ -3,19 +3,21 @@
  * played by the scripted player; every page and question he passes is counted in words, and read at a person's pace, for the clock stands still
  * for all of them. What nobody can count is how long a person sits with the game paused to think, so that is left out and said to be.
  *
- *   npx tsx scripts/howlong.ts [seeds] [difficulty]
+ *   npx tsx scripts/howlong.ts [seeds] [difficulty] [--short]   (short: without the whole story)
  */
 import '../src/sim/allwings';
 import { CHAPTERS, chapterOf, openingOf, questionOf } from '../src/sim/chapters';
-import { fromEve } from '../src/sim/eve';
+import { fromEve, fromPiel } from '../src/sim/eve';
 import { objectives } from '../src/sim/objectives';
 import { processAction } from '../src/sim/orders';
 import { PRESETS, TICKS_PER_SECOND } from '../src/sim/rules';
 import { createInitialState } from '../src/sim/state';
 import { waits } from '../src/sim/tick';
+import { STORY } from '../src/sim/pielbase';
 import type { Difficulty, GameState } from '../src/sim/types';
 import { SOUND, sagaTurn, turnFor } from './saga';
 import eve from '../src/data/eve.json';
+import piel from '../src/data/piel.json';
 
 /** Words a minute, for prose with names in it; and seconds over an answer, over a page of figures, and over the guided start. */
 const [WPM, CHOICE, ACCOUNT, GUIDE] = [200, 20, 20, 120];
@@ -52,7 +54,7 @@ function play(s: GameState): Row[] {
       if (a > last) { last = a; r.accounts++; }
     }
     r.read += 120; // the close
-    if (s.result === 'lost' || s.saga!.done || c.no === CHAPTERS.length) return out;
+    if (s.result === 'lost' || s.saga!.done || c.no === STORY) return out;
     s = processAction(s, { type: 'TURN', policy: turnFor(s) });
   }
 }
@@ -72,4 +74,5 @@ const n = Number(process.argv[2] ?? 3);
 const difficulty = (process.argv[3] ?? 'gentle') as Difficulty;
 const seeds = Array.from({ length: n }, (_, i) => `saga-${i}`);
 tell('Bosworth, 1484', seeds.map(seed => play(fromEve(eve, { id: 'x', name: 'x', difficulty, open: false, seed, createdAt: 0 }))));
-tell('The Stanleys', seeds.map(seed => play(createInitialState('x', 'x', { seed, setup: { ...PRESETS.saga.setup, difficulty }, createdAt: 0 }))));
+tell('Piel, 1487', seeds.map(seed => play(fromPiel(piel, { id: 'x', name: 'x', difficulty, open: false, seed, createdAt: 0 }))));
+if (!process.argv.includes('--short')) tell('The Stanleys', seeds.map(seed => play(createInitialState('x', 'x', { seed, setup: { ...PRESETS.saga.setup, difficulty }, createdAt: 0 }))));

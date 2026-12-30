@@ -92,7 +92,7 @@ const TEXT = {
 /** What is served for a module of the sim: the real one, with these put over it. The sim's modules go round in a ring, so what is put into a table waits until every one of them has been read (`later`). */
 const OVER = {
   chapters: () => `
-    later(() => { for (const c of R.CHAPTERS) Object.assign(c, { opens: T.opens, aim: T.aim, note: T.note }); });
+    later(() => { for (const c of R.CHAPTERS) if (c.no < 9) Object.assign(c, { opens: T.opens, aim: T.aim, note: T.note }); });
     export const openingOf = () => T.opening;
     const F = s => s.saga && s.saga.ask && s.saga.marks.fixture;
     export const questionOf = s => (F(s) ? T.question : R.questionOf(s));

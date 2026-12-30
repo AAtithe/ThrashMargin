@@ -31,6 +31,7 @@ export function armMark(g: G, arm: FieldArm, x: number, y: number, c: string, k 
   g.strokeStyle = g.fillStyle = c; g.lineWidth = 1.5; g.lineCap = g.lineJoin = 'round';
   g.beginPath();
   if (arm === 'bill') { g.moveTo(3, 12); g.lineTo(6, 1); g.stroke(); g.beginPath(); g.moveTo(5, 4.6); g.lineTo(9.4, 3.4); g.lineTo(8.6, 0.6); g.lineTo(6, 1); g.fill(); g.moveTo(4.8, 4.4); g.lineTo(2.4, 3); g.stroke(); }
+  else if (arm === 'pike') { for (const u of [1.6, 5, 8.4]) { g.moveTo(u - 0.9, 12); g.lineTo(u + 0.6, 2.4); } g.stroke(); g.beginPath(); for (const u of [1.6, 5, 8.4]) { g.moveTo(u - 0.6, 3); g.lineTo(u + 1, 0); g.lineTo(u + 1.7, 3.2); } g.fill(); }
   else if (arm === 'bow') { g.moveTo(3, 0.6); g.quadraticCurveTo(10.6, 6, 3, 11.4); g.stroke(); g.lineWidth = 0.8; g.beginPath(); g.moveTo(3, 0.6); g.lineTo(3, 11.4); g.stroke(); g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, 6); g.lineTo(9.6, 6); g.moveTo(7.6, 4.3); g.lineTo(9.8, 6); g.lineTo(7.6, 7.7); g.stroke(); }
   else if (arm === 'horse') { g.moveTo(1.6, 11.6); g.quadraticCurveTo(1.4, 6, 4.2, 3.4); g.lineTo(4.4, 0.6); g.lineTo(6.2, 2.4); g.quadraticCurveTo(8.6, 3.6, 9.8, 7); g.lineTo(8.4, 8.6); g.lineTo(6, 7.2); g.quadraticCurveTo(5.6, 9, 7.6, 11.6); g.closePath(); g.fill(); }
   else if (arm === 'arms') { g.moveTo(1.4, 6.6); g.quadraticCurveTo(1.4, 1, 5.4, 1); g.quadraticCurveTo(9, 1, 9.2, 5.4); g.lineTo(9.2, 10); g.lineTo(5.6, 11.6); g.lineTo(5.6, 7.2); g.lineTo(0.6, 7.6); g.closePath(); g.fill(); }

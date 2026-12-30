@@ -6,6 +6,8 @@ import { CHAPTERS, endOf, lastAim, promised, promisedPrice, wayTo } from './chap
 import { homesIn, levelCap, needsFor, raiseCost, tierName } from './growth';
 import { inStore, totalHands } from './logistics';
 import { billsAhead, meanHeart, priceOf, roadOpen, spentAhead, wageBill } from './manor';
+import { lordOf } from './lords';
+import { PIEL } from './pielbase';
 import { money } from './money';
 import { objectives } from './objectives';
 import { closed, refusal, toolsFor } from './orders';
@@ -221,7 +223,13 @@ export function comesFirst(s: GameState, aim: string): string {
     case 'lord': case 'two': return `Favour is bought at ${money(A_POINT)} a point, or earned by an answer. The next two quarter days will want ${money(billsAhead(s))}, and ${purse}.`;
     case 'food': case 'road': return `More must be grown, baked and caught than is eaten. The dale has ${h} households and ${totalHands(s)} hands.`;
     case 'kept': { const n = (6 - (s.guard?.kept?.men ?? 0)) * INDENTURE; return `Six men want ${money(n)} at the sealing, and ${purse}.`; }
-    case 'purse': return `There is ${money(Math.max(0, 2400 - s.silver))} still to find: goods sold, and cottages let at a rent.`;
+    case 'purse': {
+      const o = objectives(s).find(x => x.id === 'purse');
+      if (no === PIEL && !s.saga!.marks.bound) return `It is counted from Michaelmas 1487, while the corn is cut. There is ${money(s.silver)} today.`;
+      return `There is ${money(Math.max(0, (o ? o.at(s)[1] : 2400) - s.silver))} still to find: goods sold, and cottages let at a rent.`;
+    }
+    case 'crown': return `${s.saga!.marks.told ? 'He has heard, and thinks' : 'It is counted when word of the summer has come to him, in June 1487. Today he thinks'} ${lordOf(s, 'crown')?.favour ?? 0} of you. Favour is bought at ${money(A_POINT)} a point, or earned by an answer, and ${purse}.`;
+    case 'harvest': return s.saga!.marks.bound ? 'Every farm that is at work wants its hands, and a clear path from its door.' : 'It is cut between Michaelmas and Christmas 1487, by whoever is there to cut it.';
     case 'men': return 'Men come of households: more cottages, and none away.';
     case 'ponies': return s.buildings.some(b => b.kind === 'stable' && b.up) ? 'The stable breeds them, one at a time, while it has hay and leather.' : stepsFor(s, 'stable');
     case 'last':
@@ -230,6 +238,7 @@ export function comesFirst(s: GameState, aim: string): string {
       if (no === 4) return 'Goods sold to the packmen and the boats are what counts: whatever there is over, put on sale.';
       if (no === 5) return s.buildings[0].level < MAX_LEVEL ? stepsFor(s, 'hall', s.buildings[0].level + 1) : comesFirst(s, 'homes');
       if (no === 6) return comesFirst(s, 'lord');
+      if (no === PIEL) return `What is in store on the day is what counts. ${comesFirst(s, 'harvest')}`;
       if (no === 7) return 'Men, and something to put in their hands: households, arms in store, and timber for bows.';
       return comesFirst(s, 'homes');
   }

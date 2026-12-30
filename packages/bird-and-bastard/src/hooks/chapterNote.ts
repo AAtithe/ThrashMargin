@@ -5,7 +5,7 @@
  */
 import type { GameState } from '../sim/types';
 
-const MARK = / \((Chapter \d, [^()]+|All eight chapters)\)$/;
+const MARK = / \((Chapter \d, [^()]+|All (?:eight|nine) chapters)\)$/;
 /** A name as it is saved, and as it is read. */
 export const markName = (name: string, chapter: string | null): string => (chapter ? `${name} (${chapter})` : name);
 export const plainName = (name: string): string => name.replace(MARK, '');

@@ -10,6 +10,8 @@
  */
 import '../src/sim/allwings';
 import { CHAPTERS, answerRefusal, aimsOf, chapterOf, inTheField, lastAim, promised, questionOf, reached, tickOf, wayTo } from '../src/sim/chapters';
+import { STORY, landing } from '../src/sim/pielbase';
+import { pielAnswer, pielHides, pielTurn, type PielPlan } from './piel-plans';
 import { given, keepTo, notNow, nothingKept, wayOn, type Kept } from '../src/sim/advice';
 import { MARCH_DAYS, PACES, TOO_LATE, fedOnly, musterForecast, musterOf } from '../src/sim/bosworth';
 import type { Sent } from '../src/sim/host';
@@ -38,7 +40,7 @@ import { landTurn } from './realm';
 import { warTurnOf } from './warplay';
 
 export type Chooser = 'first' | 'second' | 'third' | 'sound';
-export interface SagaPlan { policy: Policy | 'turn'; answers: Chooser; road?: RoadPlan; open?: boolean }
+export interface SagaPlan { policy: Policy | 'turn'; answers: Chooser; road?: RoadPlan; open?: boolean; /** The ninth chapter, for a story that goes on to it (piel-plans.ts). */ piel?: PielPlan }
 export const SOUND: SagaPlan = { policy: 'turn', answers: 'sound' };
 /** What is done about Bosworth: who goes, for whom and when they strike, and what is said to the three who write. */
 export type RoadPlan = 'turn' | 'early' | 'late' | 'stand' | 'stay' | 'king' | 'word';
@@ -170,6 +172,14 @@ function aimTurn(s: GameState): GameState {
   if (no >= 6 && no < 8 && s.saga!.lords) {
     // Whom the great are to be courted, and with what, as the game itself says (chapters.ts, wayTo): never with what the next two quarter days will want.
     for (let k = 0; k < 4; k++) { const w = wayTo(s, no === 6 ? 'last' : 'two'); if (!w || !('order' in w) || !order(w.order)) break; }
+  }
+  if (no === 9) {
+    const w = wayTo(s, 'crown');
+    if (w && 'order' in w) order(w.order);
+    order({ type: 'TRADE', good: 'arms', sell: 40, buy: s.silver > 1800 && inStore(s, 'arms') < 24 ? 24 : 0 });
+    order({ type: 'TRADE', good: 'bread', sell: 99, buy: s.silver > 2400 && foodInStore(s) < homesIn(s) * 2 ? 40 : 0 });
+    order({ type: 'TRADE', good: 'timber', sell: 60, buy: s.silver > 1500 ? 30 : 0 });
+    for (const b of s.buildings) if (b.kind === 'cottage' && (!b.up || b.pile) && !b.first) order({ type: 'FIRST', id: b.id, first: true });
   }
   if (no === 8) {
     // Bread first, and never the last pounds: what the road would cost to feed is kept by from the first day. Bills with what is over that.
@@ -353,7 +363,7 @@ function count(r: Heeded, was: GameState, s: GameState, k: Kept): void {
  * The whole story by somebody who does nothing but press the one decision and answer what is put to him: no eye of his own for the dale. It is what the advice must be good
  * enough for (scripts/drive-advice.ts holds it).
  */
-export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: GameState, text: string) => void, every = 60, look?: (s: GameState, k: Kept) => void): Heeded {
+export function playHeeding(from: GameState, last = STORY, log?: (s: GameState, text: string) => void, every = 60, look?: (s: GameState, k: Kept) => void): Heeded {
   let s = from;
   const r: Heeded = { s, lines: [], looks: 0, silent: 0, dumb: 0, mute: 0, missed: {}, unpaid: 0, stood: 0, undone: 0, turned: 0, undoing: [], down: 0, under: 0, did: {} };
   let k = nothingKept();
@@ -411,7 +421,9 @@ export function playHeeding(from: GameState, last = CHAPTERS.length, log?: (s: G
 /** One look at anything that waits, and then at the dale. Returns the same object only when there is nothing to be done but let time pass. */
 export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): GameState {
   if (s.chapter.stage === 'warned' && s.chapter.choice === null) return processAction(s, { type: 'CHOOSE', choice: 'shut' });
-  if (s.saga!.ask) return processAction(s, { type: 'ANSWER', ask: s.saga!.ask.id, choice: answerFor(s, plan.answers, plan.road) });
+  if (s.saga!.ask) return processAction(s, { type: 'ANSWER', ask: s.saga!.ask.id, choice: s.saga!.coda ? pielAnswer(s, plan.piel) : answerFor(s, plan.answers, plan.road) });
+  if (landing(s)) return processAction(s, { type: 'LANDING', hide: pielHides(s, plan.piel) });
+  if (s.field?.id === 'esk') return pielTurn(s, plan.piel);
   if (s.field) return fieldTurn(s, plan.road ?? 'turn');
   if (s.march) return processAction(s, { type: 'MARCH', pace: paceFor(s) });
   if (s.saga!.marks.muster === 1) return processAction(s, { type: 'MUSTER', send: ROADS[plan.road ?? 'turn'].go ? whoGoes(s) : null });
@@ -419,12 +431,14 @@ export function sagaTurn(s: GameState, memo: Memo, plan: SagaPlan = SOUND): Game
   if (s.tick % 100) return s;
   if (s.saga!.chapter === 1 || homesIn(s) < SMALL) return s.saga!.chapter > 1 ? tidy(aimTurn(adviceTurn(s, memo))) : adviceTurn(s, memo);
   // From Lady Day 1485 what comes in is kept for the road: nothing is begun that is not paid for with something over.
-  const road = s.saga!.chapter === 8 && s.tick >= tickOf(1485) && s.silver < 2400;
+  const road = (s.saga!.chapter === 8 && s.tick >= tickOf(1485) && s.silver < 2400) || (s.saga!.chapter === 9 && (plan.piel === 'sued' ? s.tick >= tickOf(1487) - SEASON && s.tick < tickOf(1487) + 2 * SEASON && s.silver < 6000 : s.tick >= tickOf(1487) + SEASON && s.silver < 2400));
   s = road ? mend(tidy(tenures(s))) : tracks(mend(tidy(tenures(growTurn(s, memo, 100, true, true)))));
   // Land after Ponsonby and not before it.
   const saving = s.saga!.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s));
   if (!saving && !road) s = landTurn(s, false, 700);
   s = aimTurn(s);
+  // Whoever will want a pardon buys nothing until he has it.
+  if (s.saga!.chapter === 9 && plan.piel === 'sued' && s.tick < tickOf(1487) + 2 * SEASON) for (const g of ['arms', 'bread', 'timber'] as const) if (s.trade[g].buy) s = processAction(s, { type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 });
   return s.guard ? warTurnOf(s, 'ready', memo) : s;
 }
 /**
@@ -460,11 +474,11 @@ export function playChapter(s: GameState, memo: Memo = {}, plan: SagaPlan = SOUN
 }
 export interface Line { chapter: number; opened: number; households: number; silver: number; manors: number; tier: number; aims: number; of: number; missed: string[]; reached: number; result: string; ms: number; turn: number }
 /** The whole story, or as much of it as there is before the dale is empty. */
-export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = CHAPTERS.length): { s: GameState; lines: Line[] } {
+export function playSaga(seed: string, difficulty = 'gentle', plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = STORY): { s: GameState; lines: Line[] } {
   return playOn(createInitialState('saga', 'The Stanleys', { seed, setup: { ...PRESETS.saga.setup, difficulty, open: plan.open ?? false }, createdAt: 0 }), plan, each, last);
 }
 /** The same from wherever a story stands: at the opening of a chapter, or at the close of one. */
-export function playOn(s: GameState, plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = CHAPTERS.length): { s: GameState; lines: Line[] } {
+export function playOn(s: GameState, plan: SagaPlan = SOUND, each?: (s: GameState) => void, last = STORY): { s: GameState; lines: Line[] } {
   const lines: Line[] = [];
   let turn = 0;
   if (s.status === 'ended') s = processAction(s, { type: 'TURN', policy: turnFor(s, plan) });
@@ -492,7 +506,7 @@ if (process.argv[1]?.endsWith('saga.ts')) {
   if (args[0] === 'heed') {
     // npx tsx scripts/saga.ts heed <seed> [difficulty] [chapters] [show]
     const s = createInitialState('saga', 'The Stanleys', { seed: args[1] ?? 'h1', setup: { ...PRESETS.saga.setup, difficulty: args[2] ?? 'gentle' }, createdAt: 0 });
-    const r = playHeeding(s, Number(args[3] ?? CHAPTERS.length), args[4] ? (x, text) => console.log(`${(1345 + x.tick / YEAR).toFixed(2)} h${homesIn(x)} ${busyHands(x)}/${totalHands(x)} ${money(x.silver)} food ${foodInStore(x)} oats ${inStore(x, 'oats')} | ${text}`) : undefined);
+    const r = playHeeding(s, Number(args[3] ?? STORY), args[4] ? (x, text) => console.log(`${(1345 + x.tick / YEAR).toFixed(2)} h${homesIn(x)} ${busyHands(x)}/${totalHands(x)} ${money(x.silver)} food ${foodInStore(x)} oats ${inStore(x, 'oats')} | ${text}`) : undefined);
     for (const l of r.lines) console.log(row(l));
     console.log(`${args[1]} ${args[2]} ${r.lines.map(l => l.result[0]).join('')} silent ${((r.silent * 100) / r.looks).toFixed(0)}% dumb ${((r.dumb * 100) / r.looks).toFixed(1)}% mendable ${((r.mute * 100) / r.looks).toFixed(1)}% ${JSON.stringify(r.missed)} unpaid ${(r.unpaid / YEAR).toFixed(1)}y site stood ${(r.stood / YEAR).toFixed(1)}y undone ${r.undone} turned ${r.turned} down ${r.down} under ${r.under} did ${JSON.stringify(r.did)}`);
     if (args[4]) console.log(r.undoing.join('\n'));

@@ -18,6 +18,7 @@ const NEW: Record<string, Livery> = {
   henry: { coat: '#dcd8c6', sash: '#4a7a43', cloth: ['#e8e5d4', '#4a7a43'], mark: '#6ea763' },
   rebels: { coat: '#6d6558', sash: '#8d2f2a', cloth: ['#6d6558', '#8d2f2a'], mark: '#a39880' },
   scots: { coat: '#66707a', sash: '#c9c1a8', cloth: ['#66707a', '#c9c1a8'], mark: '#97a4b0' },
+  piel: { coat: '#4d5a3a', sash: '#c9a24a', cloth: ['#4d5a3a', '#c9a24a'], mark: '#93a86a' },
   foe: { coat: '#7b3a2c', sash: '#d9c58c', cloth: ['#7b3a2c', '#d9c58c'], mark: '#b2634c' },
   friend: { coat: '#c99527', sash: '#2e2a26', cloth: ['#c99527', '#2e2a26'], mark: '#e0b13c' },
 };
@@ -36,7 +37,7 @@ NAMES.forEach((k, i) => { COAT[5 + i] = NEW[k].coat; SASH[5 + i] = NEW[k].sash; 
 /** Other names by which the same people may be called. */
 const ALSO: readonly (readonly [RegExp, number | string])[] = [
   [/^(you|yours|own|dale)/i, 0], [/^watch/i, 'watch'], [/william/i, 'william'], [/hudleston/i, 2], [/pennington/i, 1], [/^north$|northumberland|percy/i, 'northumberland'], [/norfolk|howard|surrey/i, 'norfolk'], [/oxford|vere/i, 'oxford'],
-  [/stanley|lathom|derby/i, 'stanley'], [/henry|tudor|richmond/i, 'henry'], [/king|richard/i, 'king'], [/risen/i, 'rebels'], [/scot|nithsdale|annandale|galloway|dumfries|maxwell|douglas/i, 'scots'], [/rebel|rising|rioter|commons/i, 'rebels'], [/border|graham|armstrong/i, 4],
+  [/stanley|lathom|derby/i, 'stanley'], [/henry|tudor|richmond/i, 'henry'], [/king|richard/i, 'king'], [/risen|furness|broughton/i, 'rebels'], [/^piel$/i, 'piel'], [/scot|nithsdale|annandale|galloway|dumfries|maxwell|douglas/i, 'scots'], [/rebel|rising|rioter|commons/i, 'rebels'], [/border|graham|armstrong/i, 4],
 ];
 /** The number of a party's coat. */
 export function coatOf(p: Party, at: number): number {

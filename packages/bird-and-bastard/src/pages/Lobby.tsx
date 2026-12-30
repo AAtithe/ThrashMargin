@@ -15,21 +15,24 @@ import type { Difficulty, MapSize, Setup } from '../sim/types';
  * The Stanleys is first and is what a new player begins with. Its first chapter is The Heiress over again, with the same six years and the same
  * guided start, and whoever finishes it goes on in the same dale and not back to this page. The Heiress is for somebody who wants the one evening.
  */
-/** The presets of the rules, and the last chapter by itself, which is not begun from the beginning (sim/eve.ts). */
-type Card = Exclude<PresetId, 'rivals'> | 'eve';
+/** The presets of the rules, and two chapters by themselves, which are not begun from the beginning (sim/eve.ts). */
+type Card = Exclude<PresetId, 'rivals'> | 'eve' | 'piel';
+const isLone = (p: Card): p is 'eve' | 'piel' => p === 'eve' || p === 'piel';
 /** What each way in is, in a line, and how long it takes a person: the clock at Normal speed, with the pages and the fields (scripts/howlong.ts). */
 const WAYS: Record<Card, { label: string; what: string; time: string; dale: string }> = {
   saga: { label: 'The Stanleys, 1345 to 1485', what: 'Take a hall and six households in 1345, and bring the family through to the field of Bosworth. The first chapter teaches the game as you play.', time: 'The first chapter is about half an hour. All eight are two to five hours, by how fast you run the clock.', dale: 'The Stanleys' },
   story: { label: 'The Heiress, 1345', what: 'The first chapter by itself, on a smaller map: six years, with a pestilence in the fourth.', time: 'About half an hour.', dale: 'Austhwaite' },
-  eve: { label: 'Bosworth, 1484', what: 'The last chapter by itself, with the house ready made: a year and a half to prepare, the road south, and the battle. For somebody who knows the game.', time: 'About half an hour.', dale: 'The summer of 1485' },
+  eve: { label: 'Bosworth, 1484', what: 'The eighth chapter by itself, with the house ready made: a year and a half to prepare, the road south, and the battle. For somebody who knows the game.', time: 'About half an hour.', dale: 'The summer of 1485' },
+  piel: { label: 'Piel, 1487', what: 'What came after, by itself, with the house ready made. An army lands in Furness for a boy it calls King Edward, and wants your corn. Any story that ends with King Henry can go on to it too.', time: 'About half an hour.', dale: 'The summer of 1487' },
   long: { label: 'The Long Dale', what: 'A wide dale to build up as far as it will go, with iron, cloth, ponies, bridges and silver. No pestilence.', time: 'No end. Growing it to its full size is several evenings.', dale: 'The Long Dale' },
   houses: { label: 'Four Houses', what: 'You and three neighbours in one valley, and land to be won by building, silver, marriage, law or arms.', time: 'No end. Raids begin after about half an hour, unless you turn them off.', dale: 'Four Houses' },
   plain: { label: 'Plain', what: 'Paths, goods and households, and nothing else: no silver, no bad years, no pestilence. The quietest.', time: 'No end.', dale: 'A new dale' },
 };
-const ORDER: readonly Card[] = ['saga', 'story', 'eve', 'houses', 'long', 'plain'];
+const ORDER: readonly Card[] = ['saga', 'story', 'eve', 'piel', 'houses', 'long', 'plain'];
 /** What a difficulty does, in this way of playing. The figures are those of DIFFICULTY (rules.ts) and of the house of 1484 (eve.ts). */
 function hardly(p: Card, d: Difficulty): string {
   if (p === 'eve') return { gentle: '£30 more in the box than the house had, arms for twelve more men, and fewer against you.', fair: '£20 more in the box, arms for six more men, and a stronger enemy.', hard: '£10 more in the box, no arms to spare, and more against you.' }[d];
+  if (p === 'piel') return { gentle: '£20 more in the box than the house had, arms for sixteen more men, and a smaller company at the ford.', fair: '£10 more in the box, arms for eight more men, and a stronger company.', hard: 'What the house had and no more, and a larger company, which pays less and takes more.' }[d];
   if (p === 'houses') return { gentle: 'You begin with as much in store as your neighbours.', fair: 'You begin with less in store than your neighbours, and they decide more often.', hard: 'You begin with about half what your neighbours have, and they decide twice as often as at Gentle.' }[d];
   const store = { gentle: 'Bread for a year and a half, and plenty to build with', fair: 'Bread for little more than a year', hard: 'Bread for less than a year, and little to build with' }[d];
   if (p !== 'saga' && p !== 'story') return `${store}.`;
@@ -88,7 +91,7 @@ export default function Lobby() {
     setRefused(false);
     try {
       const called = name.trim() || WAYS[preset].dale;
-      const id = await createGame(called, setup, preset !== 'story' ? seed.trim() || undefined : undefined, preset === 'eve');
+      const id = await createGame(called, setup, preset !== 'story' ? seed.trim() || undefined : undefined, isLone(preset) ? preset : undefined);
       if (id) navigate(`/game/${id}`);
       else setRefused(true);
     } finally {
@@ -97,9 +100,9 @@ export default function Lobby() {
   };
   const open = (id: string) => navigate(`/game/${id}`);
   const notes = chapterNotes();
-  const choose = (p: Card) => { setPreset(p); setRefused(false); setSetup(PRESETS[p === 'eve' ? 'saga' : p].setup); };
+  const choose = (p: Card) => { setPreset(p); setRefused(false); setSetup(PRESETS[isLone(p) ? 'saga' : p].setup); };
 
-  const seedHint = preset === 'eve' ? 'The house and the land are the same for everybody. The word sets the luck.' : preset === 'saga' ? 'The land is the same for everybody. The same word brings the same weather and luck.' : preset === 'houses' ? 'The same word makes the same valley.' : 'The same word makes the same dale.';
+  const seedHint = isLone(preset) ? 'The house and the land are the same for everybody. The word sets the luck.' : preset === 'saga' ? 'The land is the same for everybody. The same word brings the same weather and luck.' : preset === 'houses' ? 'The same word makes the same valley.' : 'The same word makes the same dale.';
   /** Everything that may be changed and need not be: none of it stands between a newcomer and a first game. */
   const settings = (
     <>
@@ -160,7 +163,7 @@ export default function Lobby() {
                   <div className="bb-way-on">
                     {refused && error && <p role="alert" className="bb-error" data-testid="refused">{error}</p>}
                     <Button tone="primary" onClick={begin} disabled={busy} data-testid="begin">
-                      {busy ? <BusyLabel>Settling</BusyLabel> : refused && preset === 'eve' ? 'Try again' : 'Begin the game'}
+                      {busy ? <BusyLabel>Settling</BusyLabel> : refused && isLone(preset) ? 'Try again' : 'Begin the game'}
                     </Button>
                     <details open={more} onToggle={e => setMore(e.currentTarget.open)}>
                       <summary data-testid="settings"><span>Settings: <b>{DIFFICULTY[setup.difficulty].label}</b>{preset === 'houses' && !setup.conflict && ', no raids'}{setup.open && ', Bosworth undecided'}</span></summary>
@@ -186,7 +189,7 @@ export default function Lobby() {
                   <li key={s.id}>
                     <div>
                       <b>{notReady(s.name) ? s.name.slice(0, -NOT_READY.length) : plainName(s.name)}</b>
-                      <small>{notReady(s.name) ? 'Bosworth, 1484. Its house is given to it when it is opened' : whereIs(s, chapterIn(s.name) ?? notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
+                      <small>{notReady(s.name) ? 'Its house is given to it when it is opened' : whereIs(s, chapterIn(s.name) ?? notes[s.id])} · saved {new Date(s.savedAt).toLocaleString()}</small>
                     </div>
                     <Button tone="primary" size="small" onClick={() => open(s.id)}>{s.status === 'active' ? 'Continue' : 'Open'}</Button>
                     {confirmDelete === s.id ? (

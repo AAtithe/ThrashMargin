@@ -11,7 +11,7 @@ import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import { AimsBox, ChapterPage, aimsMet } from '../components/Saga';
-import { AccountSheet, ChapterClose, ChapterQuestion, EndingPage, FieldScreen, GuardPanel, GuidedTour, LastAccountPage, ManorPanel, MarchPage, MusterPage, QuestionCard, Reckoning, Sound, Succession, ValleyPanel, Waiting, WarStrip, WarTour, ahead } from '../components/parts';
+import { AccountSheet, ChapterClose, ChapterQuestion, EndingPage, FieldScreen, GuardPanel, GuidedTour, LastAccountPage, ManorPanel, MarchPage, LandingPage, MusterPage, PielAccountPage, PielOffer, QuestionCard, Reckoning, Sound, Succession, ValleyPanel, Waiting, WarStrip, WarTour, ahead } from '../components/parts';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/familywords';
 import { endingRead, headsRead, readEnding, readHeads } from '../hooks/told';
@@ -164,10 +164,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [passing, setPassing] = useState(false);
   /** What Bosworth meant has been read, on this device. Until it is, a dale opened again tells it again. */
   const [toldEnd, setToldEnd] = useState(() => endingRead(state.id));
-  const front = frontOf(state, { fought: !!state.saga?.ending && !state.saga.done && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
-  const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' || front === 'muster' ? front : null;
+  const front = frontOf(state, { fought: !!state.saga?.ending && !state.saga.done && !state.saga.coda && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
+  const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' || front === 'muster' || front === 'landing' ? front : null;
   const [folded, setFolded] = useState<string | null>(null);
-  const choice = front === 'pestilence' || front === 'question' || front === 'muster';
+  const choice = front === 'pestilence' || front === 'question' || front === 'muster' || front === 'landing';
   const paged = front === 'opening' || front === 'again';
   /** A page or a card has the whole screen, and nothing is to be ordered under it. */
   const full = front !== null && front !== 'raid' && !(waitingOn && folded === waitingOn);
@@ -314,7 +314,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const trouble = mine.length ? 'fight' : sighted.some(a => a.band.against === 0 && a.band.stage !== 'home' && a.band.stage !== 'sit') ? 'near' : null;
   // A question put while somebody is at the door waits folded under the alarm, and is not laid over it.
   // Away on the road nobody can do anything about it, and the muster says itself who is coming.
-  useLayoutEffect(() => { if (choice && trouble && !state.march && front !== 'muster') setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (choice && trouble && !state.march && front !== 'muster' && front !== 'landing') setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // The end that was put away was that one: carried on, the dale may yet have another.
   useEffect(() => { if (state.status === 'active') setClosed(false); }, [state.status]);
   // A death waits, as the reeve does, until nobody is at the door.
@@ -629,6 +629,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           {waitingOn && !full && (front === 'close'
             ? <Waiting title="The chapter has closed" text="Look round as long as you like. Nothing can be ordered until the page is turned." label="Back to the page" back={() => setFolded(null)} />
             : front === 'muster' ? <Waiting title="The muster is called" text="Nobody goes and nothing goes on until you have said who is sent. You can look at anything meanwhile, but not give orders." label="To the muster" back={() => setFolded(null)} />
+            : front === 'landing' ? <Waiting title="An army has landed" text="Nothing goes on until it is settled who hides and who stands. You can look at anything meanwhile, but not give orders." label="To the news" back={() => setFolded(null)} />
             : <Waiting title={front === 'question' ? questionOf(state)?.title ?? 'A question waits' : 'The pestilence is coming'} text="An answer is waited for. You can look at anything meanwhile, but not give orders." label="Answer it" back={() => setFolded(null)} />)}
           {said.text && <p key={said.n} className="bb-say" aria-hidden="true">{said.text}</p>}
           <LiveRegion message={said.text} nonce={said.n} politeness="assertive" />
@@ -651,6 +652,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
+            {!picked && state.status === 'active' && saga?.done && saga.ending && !saga.coda && <PielOffer boxed state={state} act={act} />}
             {(!picked || !narrow) && saga && <AimsBox state={state} open={() => setAgain(true)} />}
             {!picked && advised && <Advice aside={aiming} second={besieged} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
@@ -686,12 +688,14 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       )}
 
       {front === 'muster' && full && <MusterPage state={state} act={act} fold={() => setFolded(waitingOn)} />}
+      {front === 'landing' && full && <LandingPage state={state} act={act} fold={() => setFolded(waitingOn)} />}
       {front === 'march' && <MarchPage key={state.march!.day} state={state} act={act} />}
       {front === 'ending' && <EndingPage state={state} close={() => { readEnding(state.id); setToldEnd(true); }} />}
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}
-      {front === 'last' && <LastAccountPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
+      {front === 'last' && saga!.coda && <PielAccountPage state={state} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
+      {front === 'last' && !saga!.coda && <LastAccountPage state={state} act={act} leave={leave} on={() => { setClosed(true); act({ type: 'CONTINUE' }); setPaused(true); }} />}
       {(front === 'lost' || front === 'end') && (
         <div className="bb-over">
           <Card labelledby="end-title" testid="ending">

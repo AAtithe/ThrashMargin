@@ -513,7 +513,7 @@ async function checkGame(browser, g) {
 
     // Every panel and page a player meets besides those: from dales kept for looking at, and from the new one above.
     const kept = name => JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(ROOT, g.dir, `scripts/look/${name}.json.gz`))));
-    const [sum, story] = [kept('s_sum'), kept('saga_story')];
+    const [sum, story, piel] = [kept('s_sum'), kept('saga_story'), kept('piel_days')];
     const small = p => p.viewportSize().width < 600;
     const T = id => `[data-testid=${id}]`;
     const press = (p, id) => p.locator(T(id)).first().click({ timeout: 8000 });
@@ -557,6 +557,11 @@ async function checkGame(browser, g) {
       'the years between': async p => { await openState(p, story['2-close']); await p.locator('[data-pick=plant]').click({ timeout: 8000 }); await press(p, 'turn'); await p.locator(T('chronicle')).waitFor({ timeout: 30000 }); return '[role="dialog"]'; },
       succession: async p => { await openState(p, story['3-death']); await p.locator('[role="dialog"]').waitFor({ timeout: 8000 }); return '[role="dialog"]'; },
       'an alarm': async p => { await openState(p, kept('war_alarm')); await p.locator('.bb-war').waitFor({ timeout: 8000 }); return '.bb-war'; },
+      // The ninth chapter: its card, the offer of it, the landing, a question at the ford and the last page of all.
+      'Piel by itself': async p => { await serveApi(p, { saves, state }); await p.goto(`${base}/`); await press(p, 'preset-piel'); await press(p, 'settings'); },
+      'the offer of Piel': async p => { await openState(p, days.last); const offer = p.locator(T('piel-offer')); await offer.waitFor({ timeout: 20000 }); await offer.scrollIntoViewIfNeeded(); return T('piel-offer'); },
+      'the landing': async p => { await openState(p, piel.landing); await p.locator(T('landing')).waitFor({ timeout: 20000 }); return '[role="dialog"]'; },
+      'the last page of Piel': async p => { await openState(p, piel.close); await p.locator(T('piel-account')).waitFor({ timeout: 20000 }); return '[role="dialog"]'; },
       'signed out in the middle': async p => { await openState(p, sum, { status: 401, json: { message: 'expired' } }); await press(p, 'pause'); await wait(1500); await press(p, 'pause'); await p.locator(T('save-trouble')).waitFor({ timeout: 20000 }); return T('save-trouble'); },
       'a fault': async p => { await p.route('**/src/components/Supply.tsx*', r => r.fulfill({ contentType: 'text/javascript', body: 'export function SupplyStrip() { throw new Error("made to fall over, to see what is shown"); }' })); await serveApi(p, { saves, state: sum }); await p.goto(`${base}/game/${sum.id}`); await p.locator(T('fault')).waitFor({ timeout: 20000 }); },
     };
