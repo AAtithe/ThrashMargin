@@ -2,7 +2,7 @@
  * How each aim of the story is come by, for whoever advises (advice.ts): the order or the building that would bring it nearer today, or, where nothing that can be ordered would,
  * a line saying truly what has to come first. Every aim of every chapter has the one or the other (scripts/drive-advice.ts goes through them all).
  */
-import { CHAPTERS, endOf, promised, promisedPrice, wayTo } from './chapters';
+import { CHAPTERS, endOf, lastAim, promised, promisedPrice, wayTo } from './chapters';
 import { homesIn, levelCap, needsFor, raiseCost, tierName } from './growth';
 import { inStore, totalHands } from './logistics';
 import { billsAhead, meanHeart, priceOf, roadOpen, spentAhead, wageBill } from './manor';
@@ -11,7 +11,7 @@ import { objectives } from './objectives';
 import { closed, refusal, toolsFor } from './orders';
 import { manorsOf } from './land';
 import { COURTED_MOST, FEAST, MARRY_FAVOUR, SUIT_COST, askingPrice, borders, giftBuys, oddsOf, priceOf as landPrice, the, wallFee } from './realm';
-import { FOOD, GOODS, GOOD_NAME, MAX_LEVEL, RECIPES, RULES, SEASON, an, makes, someOf } from './rules';
+import { FOOD, GOODS, GOOD_NAME, MAX_LEVEL, RECIPES, RULES, SEASON, an, makes, plagueOf, someOf } from './rules';
 import { INDENTURE } from './warrules';
 import type { GameAction, GameState, Good, Kind } from './types';
 
@@ -60,12 +60,37 @@ function bought(s: GameState, g: Good, most: number): Way {
 }
 const someOfLoads = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
 
-/** The house that would marry soonest, and what is still wanting. */
+/** Whether the road is shut for the pestilence. In winter it is only the packmen who stay away. */
+const shutIn = (s: GameState): boolean => { const c = s.chapter; return s.setup.pestilence && (c.stage === 'sick' || (c.stage === 'warned' && c.choice === 'shut') || (c.stage === 'after' && s.tick < plagueOf(s).again)); };
+/** Whether two houses are before the court against one another, whichever brought it. */
+const atLaw = (s: GameState, i: number) => s.realm!.suits.some(x => (x.by === 0 && x.against === i) || (x.by === i && x.against === 0));
+/** The house that would marry soonest, and what is still wanting. Nobody is courted while there is a suit between you. */
 function suitor(s: GameState): { house: number; no: string | null; favour: number } | null {
   const r = s.realm;
   if (!r) return null;
   const all = r.houses.map((h, i) => ({ house: i + 1, no: refusal(s, { type: 'MARRY', house: i + 1 }), favour: h.favour, failed: h.failed })).filter(x => !x.failed && x.no !== 'Monks do not marry.');
-  return all.sort((p, q) => Number(p.no !== null) - Number(q.no !== null) || q.favour - p.favour || p.house - q.house)[0] ?? null;
+  return all.sort((p, q) => Number(atLaw(s, p.house)) - Number(atLaw(s, q.house)) || Number(p.no !== null) - Number(q.no !== null) || q.favour - p.favour || p.house - q.house)[0] ?? null;
+}
+/** The house being courted for a marriage the chapter still asks for, or 0 when that is done, is not asked, or cannot be. */
+export function courted(s: GameState): number {
+  if (s.saga?.chapter !== 5 || s.chapter.met.includes('kin') || s.realm?.houses.some(h => h.wed)) return 0;
+  const x = suitor(s);
+  // What only favour, ale or silver stands in the way of can still be.
+  return x && !atLaw(s, x.house) && (x.no === null || /think better|A wedding wants|would cost/.test(x.no)) ? x.house : 0;
+}
+/** What is being made for an aim that is not met, or for the next tier: nobody is told to stop it. */
+export function madeFor(s: GameState): ReadonlySet<Kind> {
+  const goods: Good[] = [];
+  if (s.saga && s.saga.chapter > 1) for (const o of objectives(s)) if (!s.chapter.met.includes(o.id)) {
+    if (MADE.includes(o.id)) goods.push(o.id as Good);
+    if (o.id === 'kin' && courted(s) && inStore(s, 'ale') < FEAST.ale) goods.push('ale');
+    if (o.id === 'ponies') goods.push('hay', 'leather');
+  }
+  const out = new Set<Kind>(goods.flatMap(g => makersOf(g)));
+  if (goods.includes('leather')) out.add('stable');
+  // Corn and fuel are for everybody, and are weighed by themselves.
+  for (const k of ['farm', 'peat', 'woodcutter'] as const) out.delete(k);
+  return out;
 }
 
 export function leadTo(s: GameState, aim: string): Way {
@@ -87,7 +112,9 @@ export function leadTo(s: GameState, aim: string): Way {
   }
   if (aim === 'kin') {
     const x = suitor(s);
-    if (!x) return null;
+    if (!x || atLaw(s, x.house)) return null;
+    // The feast wants its ale before anything: what brews it is begun again, all the way up from the barley, and then the packmen are asked.
+    if (/A wedding wants/.test(x.no ?? '')) return makersOf('ale').every(k => s.buildings.some(b => b.kind === k && b.up && b.on)) ? bought(s, 'ale', FEAST.ale) : { make: 'ale' };
     if (x.no === null) return toSpare(s) < FEAST.silver ? null : { order: { type: 'MARRY', house: x.house }, label: `Marry into ${the(s, x.house)}`, cost: `${money(FEAST.silver)} and ${someOf(FEAST.ale, 'ale')} for the feast.` };
     if (!/think better/.test(x.no)) return null;
     const pts = Math.min(5, MARRY_FAVOUR - x.favour, COURTED_MOST - s.realm!.houses[x.house - 1].courted, Math.floor(toSpare(s) / 120));
@@ -96,7 +123,9 @@ export function leadTo(s: GameState, aim: string): Way {
   }
   if (aim === 'law' && !s.realm?.suits.length && toSpare(s) >= SUIT_COST * 2) {
     const l = manorsOf(s);
-    const x = l.manors.filter(m => borders(l, s.holds!, m.id) && refusal(s, { type: 'SUE', manor: m.id }) === null).map(m => ({ m, odds: oddsOf(s, { manor: m.id, by: 0, against: s.realm!.owner[m.id], counsel: false }) })).sort((p, q) => q.odds - p.odds || p.m.id - q.m.id)[0];
+    // Never the house that is being courted: ten pounds of gifts are lost in an afternoon at the bar.
+    const kind = courted(s);
+    const x = l.manors.filter(m => borders(l, s.holds!, m.id) && s.realm!.owner[m.id] !== kind && refusal(s, { type: 'SUE', manor: m.id }) === null).map(m => ({ m, odds: oddsOf(s, { manor: m.id, by: 0, against: s.realm!.owner[m.id], counsel: false }) })).sort((p, q) => q.odds - p.odds || p.m.id - q.m.id)[0];
     if (x && x.odds >= 40) return { order: { type: 'SUE', manor: x.m.id }, label: `Sue for ${x.m.name}`, cost: `${money(SUIT_COST)} each time the court sits, and the goodwill of whoever holds it. The chance is about ${x.odds} in 100.` };
     return null;
   }
@@ -171,6 +200,7 @@ export function comesFirst(s: GameState, aim: string): string {
   }
   switch (aim) {
     case 'homes': {
+      if (shutIn(s)) return 'Nobody new comes in while the road is shut.';
       const room = s.buildings.reduce((n, b) => n + (b.kind === 'cottage' ? Math.max(0, (b.up ? b.level + (b.pile ? 1 : 0) : 1) - b.homes) : 0), 0);
       return room ? `There is a roof ready or in hand for ${room} more. They come one at a time, while there is food to spare.` : 'Every new cottage brings one, and every floor on an old one another, while there is food to spare.';
     }
@@ -183,7 +213,8 @@ export function comesFirst(s: GameState, aim: string): string {
     case 'market': return stepsFor(s, 'market');
     case 'hall': return stepsFor(s, 'hall', Math.min(MAX_LEVEL, s.buildings[0].level + 1));
     case 'half': case 'haven': return owing(s);
-    case 'kin': { const x = suitor(s); return !x ? 'There is no house left to marry into.' : x.no ?? `A wedding costs ${money(FEAST.silver)}, and ${purse}.`; }
+    case 'kin': { const x = suitor(s); return !x ? 'There is no house left to marry into.' : atLaw(s, x.house) ? 'Nobody marries into a house he is at law with. The suit must end first.'
+      : x.no ?? `A wedding costs ${money(FEAST.silver)}, and ${purse}. Of that ${money(billsAhead(s))} is kept back for the next two quarter days${spentAhead(s) ? `, and ${money(spentAhead(s))} for what the packmen have been told to bring` : ''}.`; }
     case 'law': return s.realm?.suits.some(x => x.by === 0 || x.against === 0) ? 'There is a suit of yours before the court. It sits at its own times.' : `A suit costs ${money(SUIT_COST)} each time the court sits. Bring one when there is silver to spare, or answer one when it is brought.`;
     case 'arms': return `Arms are ${money(priceOf(s, 'arms').ask)} a load from the packmen, and ${purse}, with ${money(billsAhead(s))} of it wanted by the next two quarter days. ${s.buildings.some(b => b.kind === 'smithy' && b.up) ? 'The smith can make them from iron.' : 'A smithy with iron would make them.'}`;
     case 'bows': return s.buildings.some(b => b.kind === 'butts' && b.up) ? `They shoot at the butts every Sunday, and it goes up a little every season. It stands at ${s.guard?.practice ?? 0}.` : stepsFor(s, 'butts');
@@ -194,6 +225,7 @@ export function comesFirst(s: GameState, aim: string): string {
     case 'men': return 'Men come of households: more cottages, and none away.';
     case 'ponies': return s.buildings.some(b => b.kind === 'stable' && b.up) ? 'The stable breeds them, one at a time, while it has hay and leather.' : stepsFor(s, 'stable');
     case 'last':
+      if (no === 2) { const [now, want] = lastAim(s); return now < want ? comesFirst(s, 'homes') : `There are ${h} now, and what counts is how many are there on the day.${!shutIn(s) ? '' : ' Nobody new comes in while the road is shut.'}`; }
       if (no === 3) return owing(s);
       if (no === 4) return 'Goods sold to the packmen and the boats are what counts: whatever there is over, put on sale.';
       if (no === 5) return s.buildings[0].level < MAX_LEVEL ? stepsFor(s, 'hall', s.buildings[0].level + 1) : comesFirst(s, 'homes');

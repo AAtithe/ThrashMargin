@@ -36,6 +36,9 @@ const SHAPES: [RegExp, string][] = [
   [/^An? [a-z ]+(?<! and [a-z ]*) are going up/, 'A cottage are going up. The cottage comes first.'],
   [/\b(?:Next|next) (?:Next|next)\b/, 'Next Next, a sheepfold'],
   [/next worst thing is (?:the next aim|becoming)/, 'The next worst thing is the next aim.'],
+  [/too little (?:boards|hides|tools|arms|oats)\b/, 'The next worst thing is too little boards.'],
+  [/(?<![\d£.,/])(?:[2-9]|\d\d+) hands[^.]*, who will work his own/, '2 hands of 61 free, who will work his own land.'],
+  [/of the 1 (?:that is )?free/, '1 hand, of the 1 that is free.'],
   [/\b(?!had\b|that\b)([a-z]{2,}) \1\b/, 'and and'],
 ];
 
@@ -76,7 +79,7 @@ export function driveWords(section: Section, check: Check): void {
     for (let t = 0; t < 14 * YEAR; t += 100) { s = growTurn(s, memo); s = processAction(s, { type: 'ADVANCE', ticks: 100 }); look(s); }
     playWar(createInitialState('id', 'Dale', { seed: 'words-war', setup: PRESETS.houses.setup, createdAt: 1 }), 12 * YEAR, 'ready', {}, look);
     // And in the dales of the story that went wrong, chapter by chapter, for the words of every aim.
-    for (const f of ['gift', 'noroad', 'peat3']) {
+    for (const f of ['gift', 'noroad', 'peat3', 'court', 'feast']) {
       const b = migrateState(JSON.parse(gunzipSync(readFileSync(path.join(import.meta.dirname, `look/advice_${f}.json.gz`))).toString()));
       for (let chapter = 2; chapter <= 8; chapter++) { const s: GameState = { ...b, tick: b.tick - (b.tick % 600), saga: { ...b.saga!, chapter }, chapter: { ...b.chapter, met: [] } }; look(s); for (const o of aimsOf(s)!) hear(comesFirst(s, o.id)); hear(comesFirst(s, 'last')); }
     }

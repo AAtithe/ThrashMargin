@@ -27,7 +27,7 @@ import { CHAPTER_END, GOODS, PRESETS, RULES, SEASON, YEAR } from '../src/sim/rul
 import { createInitialState, migrateState } from '../src/sim/state';
 import { households } from '../src/sim/tick';
 import { bottlenecks } from '../src/sim/why';
-import type { GameAction, GameState } from '../src/sim/types';
+import type { GameAction, GameState, Kind } from '../src/sim/types';
 import { joinUp, playBot } from './bot';
 import { playHeeding } from './saga';
 import { playGrow } from './grow';
@@ -329,6 +329,60 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
     check(cloth !== null && 'make' in cloth && /weaver|sheepfold/i.test(comesFirst(four, 'cloth')) , `and cloth begins with a weaver: ${comesFirst(four, 'cloth')}`);
     check(ways > 30 && lines > 60, `ways ${ways}, lines ${lines}`);
   });
+  /** A dale played on by the advice alone, as its button and nobody else would. */
+  const onward = (s: GameState, ticks: number, each: (s: GameState, x: Advice, k: Kept) => void) => {
+    let k = nothingKept();
+    for (const end = s.tick + ticks; s.tick < end && s.status === 'active' && !s.saga?.ask;) {
+      k = keepTo(s, k);
+      if (k.now) { each(s, k.now, k); if (k.now.action.do === 'order' || k.now.action.do === 'build') { const n = press(s, k.now); if (n.t === s) k = notNow(s, k); else { k = given(s, n.t, k); s = n.t; } } }
+      s = processAction(s, { type: 'ADVANCE', ticks: 60 });
+    }
+    return s;
+  };
+  section('advice: a house is courted or gone to law with, and not both', () => {
+    const c = kept('court');
+    const gift = (s: GameState) => { for (const x of everything(s)) if (x.action.do === 'order' && x.action.order.type === 'GIFT' && x.action.order.house > 0) return x.action.order.house; return 0; };
+    const sued = (s: GameState) => { for (const x of everything(s)) if (x.action.do === 'order' && x.action.order.type === 'SUE') return s.realm!.owner[x.action.order.manor]; return 0; };
+    check(gift(c) === 1 && sued(c) !== 1, `Pennington is courted, and not sued (house ${sued(c)} is)`);
+    const manor = c.realm!.owner.indexOf(1);
+    const suit = processAction(c, { type: 'SUE', manor: c.realm!.owner.findIndex((o, i) => o === 1 && refusal(c, { type: 'SUE', manor: i }) === null) });
+    check(suit !== c && gift(suit) !== 1 && !/think better|ale/.test(comesFirst({ ...suit, realm: { ...suit.realm!, houses: suit.realm!.houses.map((h, i) => (i ? { ...h, failed: true } : h)) } }, 'kin')), 'nobody is courted while there is a suit against him, and it is said why');
+    const wed: GameState = { ...c, chapter: { ...c.chapter, met: ['kin'] } };
+    check(manor >= 0 && sued(wed) === 1, 'once there is a marriage anybody may be sued');
+    let both = 0; let gifts = 0;
+    onward(c, 4 * YEAR, (s, x) => { if (x.action.do !== 'order') return; const o = x.action.order; const law = (h: number) => s.realm!.suits.some(q => (q.by === 0 && q.against === h) || (q.by === h && q.against === 0)); if (o.type === 'GIFT' && o.house > 0) { gifts++; both += Number(law(o.house)); } if (o.type === 'SUE' && !s.chapter.met.includes('kin')) both += Number(s.realm!.owner[o.manor] === gift(s)); });
+    check(both === 0 && gifts > 0, `in four years no gift goes to a house at law, and no suit to a house courted (${gifts} gifts, ${both} amiss)`);
+  });
+  section('advice: what an open aim needs is begun again, and not stopped', () => {
+    const f = kept('feast');
+    const brew = f.buildings.find(b => b.kind === 'brewhouse')!;
+    check(!brew.on && everything(f).some(x => x.id === `start:${brew.id}`), 'a wedding wants ale, and the brewhouse that was stopped is begun again');
+    const malt = f.buildings.find(b => b.kind === 'malthouse')!;
+    const both: GameState = { ...f, buildings: f.buildings.map(b => (b.id === malt.id ? { ...b, on: false } : b.id === brew.id ? { ...b, on: true } : b)) };
+    check(everything(both).some(x => x.id === `start:${malt.id}`), 'and the malthouse before it');
+    let stopped = 0;
+    onward(f, 2 * YEAR, (s, x) => { if (x.action.do === 'order' && x.action.order.type === 'WORK' && !x.action.order.on) { const id = x.action.order.id; const b = s.buildings.find(q => q.id === id)!; stopped += Number(['brewhouse', 'malthouse'].includes(b.kind) && !s.chapter.met.includes('kin') && inStore(s, 'ale') < 12 && !s.buildings.some(q => q.kind === 'cottage' && q.homes && q.hungry > 0)); } });
+    check(stopped === 0, `and is not stopped while the feast is short (${stopped} times)`);
+  });
+  section('advice: what is said to be saved for is saved for', () => {
+    let said = 0; let spent = 0; let built = 0; let long = 0;
+    for (const file of ['feast', 'court', 'noroad']) {
+      let what: { kind: Kind; since: number; last: number } | null = null;
+      onward(kept(file), 4 * YEAR, (s, x) => {
+        if (what && s.buildings.some(b => b.kind === what!.kind && !b.up)) { built++; what = null; }
+        if (x.id.startsWith('save:')) { said++; const kind = x.id.slice(5) as Kind; if (what?.kind !== kind || s.tick - what.last > SEASON * 2) what = { kind, since: s.tick, last: s.tick }; what.last = s.tick; long = Math.max(long, s.tick - what.since); return; }
+        if (!what || s.tick - what.since > SEASON || x.grade === 'danger' || (x.action.do === 'build' && x.action.kind === what.kind)) return;
+        // Whatever takes of the same stuff must leave what is being saved for, if there was so much.
+        const t = press(s, x).t;
+        for (const g of ['boards', 'stone', 'timber'] as const) {
+          const cost = x.action.do === 'build' && !['sawpit', 'woodcutter', 'quarry'].includes(x.action.kind) ? RULES[x.action.kind].cost[g] ?? 0 : x.action.do === 'order' && x.action.order.type === 'TRACK' ? inStore(s, g) - inStore(t, g) : 0;
+          if (cost > 0 && (RULES[what.kind].cost[g] ?? 0) > 0) spent += Number(inStore(s, g) - cost < (RULES[what.kind].cost[g] ?? 0));
+        }
+      });
+    }
+    check(said > 3 && spent === 0, `nothing is advised that spends it (${said} times said, ${spent} spent)`);
+    check(built > 0 && long <= 2 * SEASON + 120, `it is built, or no more is said of it (${built} built, ${long} ticks the longest)`);
+  });
   section('advice: says that nothing is held up only when nothing is', () => {
     let calm = 0; let not = 0;
     const hear = (s: GameState, k: Kept) => {
@@ -348,6 +402,16 @@ export function adviceSections(section: (name: string, fn: () => void) => void, 
     playAdvice(begin('calm-1', PRESETS.long.setup), 6 * YEAR, hear);
     playAdvice(begin('calm-2', story), 5 * YEAR, hear);
     check(not > 20, `enough was heard (${calm} calm, ${not} not)`);
+  });
+  section('advice: small truths', () => {
+    // Beside butter and cheese in the store nobody says that oats and fish are all there is.
+    for (const f of ['court', 'feast', 'gift', 'noroad']) { const s = kept(f); for (const x of everything(s)) check(!(/Oats and fish are all/.test(x.why) && inStore(s, 'dairy') + inStore(s, 'meat') > 0), `${f}: ${x.why}`); }
+    const p = kept('peat3');
+    const shut: GameState = { ...p, chapter: { ...p.chapter, stage: 'sick' } };
+    check(!/They come one at a time|brings one/.test(wayOn(shut)) && !/They come one at a time|brings one/.test(comesFirst(shut, 'last')) && /road is shut/.test(comesFirst(shut, 'homes')), `with the road shut nobody is said to be coming: ${comesFirst(shut, 'last')}`);
+    const f = kept('feast');
+    const poor: GameState = { ...f, silver: 900, buildings: f.buildings.map((b, i) => (i ? b : { ...b, stock: { ...b.stock, ale: b.stock.ale + 12 } })) };
+    check(/kept back for the next two quarter days/.test(comesFirst(poor, 'kin')), `why a feast that could be paid for must wait: ${comesFirst(poor, 'kin')}`);
   });
   const heeds = (name: string, seeds: readonly string[], difficulties: readonly string[], last: number) => section(name, () => {
     const tally: Record<string, number> = { thriving: 0, held: 0, faded: 0, lost: 0 };

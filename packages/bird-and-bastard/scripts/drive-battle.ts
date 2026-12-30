@@ -96,6 +96,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       });
       check(end.tick <= TICKS_MOST && end.won !== null && clockOf(end).includes(':'), `${at}: it ends`);
       const o = outcome(end);
+      check(!(o.why.includes('Theirs broke before yours did.') && o.companies.some(c => !c.stood && !c.left)), `${id}: it is not said that none of yours broke when some did`);
       check(o.companies.every(c => c.home + c.dead === c.came && c.dead >= 0 && c.hurt >= 0 && c.home <= c.came), `${at}: everybody who came is home or dead`);
       if (id !== 'bosworth') check(o.companies.every(c => c.dead * 3 <= c.came), `${at}: no more than a third of any company is lost`);
       check(captainWill(end).endsWith('.') && o.why.length > 0 && o.why.every(t => t.endsWith('.')), `${at}: and there is a reason`);
