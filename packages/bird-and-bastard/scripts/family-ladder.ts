@@ -2,6 +2,7 @@
  * Four Houses with a family and without, seed by seed: `npx tsx scripts/family-ladder.ts [valleys] [years] [part/parts]`. The family should neither
  * wreck a dale nor decide it: households, land and silver level within the noise, and no trait worth more than its sentence.
  */
+import '../src/sim/allwings';
 import { homesIn } from '../src/sim/growth';
 import { TRAITS } from '../src/sim/family';
 import { PRESETS, YEAR } from '../src/sim/rules';

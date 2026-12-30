@@ -2,6 +2,7 @@
  * How long a tick takes late in the story: `npx tsx scripts/pace.ts`. The harness runs it in a process of its own, as a page has one to itself: among all that the harness has
  * played before it, the same tick takes twice as long.
  */
+import '../src/sim/allwings';
 import { processAction } from '../src/sim/orders';
 import { dales } from '../src/sim/realm';
 import { waits } from '../src/sim/tick';

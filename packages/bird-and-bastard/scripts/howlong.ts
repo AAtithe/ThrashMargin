@@ -5,6 +5,7 @@
  *
  *   npx tsx scripts/howlong.ts [seeds] [difficulty]
  */
+import '../src/sim/allwings';
 import { CHAPTERS, chapterOf, openingOf, questionOf } from '../src/sim/chapters';
 import { fromEve } from '../src/sim/eve';
 import { objectives } from '../src/sim/objectives';

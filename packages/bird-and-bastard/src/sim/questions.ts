@@ -16,15 +16,16 @@ import { handsOf } from './manor';
 import { menOut } from './warmen';
 import { joinHouses, matchOf } from './family';
 import { RANSOM } from './warrules';
-import { breadFor, buyBread, cottagesOf, countOf, loafCan, loafCosts, loafWants, lostMost, openSmall, partyFor, roadPrice, sendSmall, tideTakes } from './bosworth';
+import { wing } from './wings';
 import { HALF_BREAD, KEPT_WORD, NO_BREAD, OUT, READY_MILES, SMALL, SMALL_BRINGS, type SmallField } from './roadrules';
-import { companiesOf, menIn } from './host';
 import { noted } from './warrules';
 import type { Building, GameState, Tone } from './types';
 
 export interface Answer { id: string; label: string; does: string; /** Silver it takes at once. */ cost?: number; /** Why it cannot be given today, whatever there is in the box. */ no?: string | null; act: (s: GameState) => void }
 export interface Put { id: string; chapter: number; at: number; /** Put on the road to Bosworth, when its stage is walked, and not by the calendar (bosworth.ts). */ road?: true; when?: (s: GameState) => boolean; title: (s: GameState) => string; text: (s: GameState) => string; choices: (s: GameState) => Answer[] }
 
+/** The rules of men sent away to fight are a wing (wings.ts): only questions of the sixth chapter and after ask anything of them. */
+const field = () => wing('field');
 const on = (year: number, season: number, tick = 50) => (year - FIRST_YEAR) * YEAR + season * SEASON + tick;
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 const hearts = (s: GameState, by: number) => { for (const b of s.buildings) if (b.kind === 'cottage' && b.homes > 0) b.heart = clamp(b.heart + by); };
@@ -73,21 +74,21 @@ const spirits = (s: GameState, by: number) => { s.march!.heart = clamp(s.march!.
 
 /** A field of your own to lead, with what it brings; and the same men, half as many, under somebody else. */
 function lead(s: GameState, id: SmallField, won: string): Answer {
-  const party = partyFor(s, id, true);
-  const n = party ? countOf(party) : 0;
+  const party = field().partyFor(s, id, true);
+  const n = party ? field().countOf(party) : 0;
   const b = SMALL_BRINGS[id];
   return {
-    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages. At most ${lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won} ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
-    no: party ? null : FEW, act: d => { openSmall(d, id); tell(d, `${n} men are gone with you ${id === 'millom' ? 'to Millom' : 'over the Solway'}.`); },
+    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? field().cottagesOf(field().companiesOf(s, party)) : 0} cottages. At most ${field().lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won} ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
+    no: party ? null : FEW, act: d => { field().openSmall(d, id); tell(d, `${n} men are gone with you ${id === 'millom' ? 'to Millom' : 'over the Solway'}.`); },
   };
 }
 const FEW = 'There are not the men to spare for it.';
 function sent(s: GameState, id: SmallField, brings: string, act: (d: GameState) => void): Answer {
-  const party = partyFor(s, id, false);
-  const n = party ? countOf(party) : 0;
+  const party = field().partyFor(s, id, false);
+  const n = party ? field().countOf(party) : 0;
   return {
-    id: 'sent', label: 'Send them under another', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages, under one of Hudleston’s. About one in ${NUMBER[SMALL[id].oneIn]} will not come back. ${brings}`, no: party ? null : FEW,
-    act: d => { sendSmall(d, id); act(d); tell(d, `${n} men are gone ${id === 'millom' ? 'to Millom' : 'over the Solway'}, under one of Hudleston’s.`); },
+    id: 'sent', label: 'Send them under another', does: `${n} men, from ${party ? field().cottagesOf(field().companiesOf(s, party)) : 0} cottages, under one of Hudleston’s. About one in ${NUMBER[SMALL[id].oneIn]} will not come back. ${brings}`, no: party ? null : FEW,
+    act: d => { field().sendSmall(d, id); act(d); tell(d, `${n} men are gone ${id === 'millom' ? 'to Millom' : 'over the Solway'}, under one of Hudleston’s.`); },
   };
 }
 const NUMBER: Record<number, string> = { 6: 'six', 8: 'eight', 10: 'ten' };
@@ -266,7 +267,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!partyFor(s, 'millom', true), title: plain('A rising near Millom'),
+    id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!field().partyFor(s, 'millom', true), title: plain('A rising near Millom'),
     text: s => `Men are up near Millom: Roland Kirkby, and two Penningtons with him. Sir John Hudleston means to have them down again before anybody gives it a name. ${alive(s, 1) ? 'He has not asked Pennington. ' : ''}He writes that yours are the nearest men he would trust, and that he would like them this week.`,
     choices: s => [
       lead(s, 'millom', `Hudleston thinks ${SMALL_BRINGS.millom.house} better of you, and the king ${SMALL_BRINGS.millom.lord}${alive(s, 1) ? `; Pennington thinks ${-SMALL_BRINGS.millom.other} the worse` : ''}; and there is`),
@@ -301,7 +302,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!partyFor(s, 'solway', true), title: plain('Over the Solway'),
+    id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!field().partyFor(s, 'solway', true), title: plain('Over the Solway'),
     text: plain('Gloucester’s men are to be over the Solway this week, to burn Dumfries. Hudleston goes with them, and asks you to go beside him. The way there is across a mile of wet sand, between two tides, behind a guide. The way back is the same, supposing that nobody is standing on it.'),
     choices: s => [
       lead(s, 'solway', `Hudleston thinks ${SMALL_BRINGS.solway.house} better of you, and Gloucester ${SMALL_BRINGS.solway.lord}, and there is`),
@@ -350,7 +351,7 @@ export const QUESTIONS: readonly Put[] = [
     id: 'sands', chapter: 8, at: OUT, road: true, title: plain('The sands'),
     text: plain('The road from Furness to Lancaster goes over the sands of Leven and Kent, when the sea is not on it. The priories keep guides, who know where the river was yesterday. Or there is the road round by Kendal, which is dry, and ten miles longer.'),
     choices: s => {
-      const n = Math.min(tideTakes(countOf(s.march?.companies ?? [])), s.march?.bread ?? 0);
+      const n = Math.min(field().tideTakes(field().countOf(s.march?.companies ?? [])), s.march?.bread ?? 0);
       return [
         { id: 'sands', label: 'Cross behind the guide', does: `One chance in five that the tide is early. Then ${n ? `${n} ${n === 1 ? 'load' : 'loads'} of bread ${n === 1 ? 'goes' : 'go'} out to sea, and ` : ''}hearts on the road fall 6. Nobody is drowned.`,
           act: d => { if (dice(d, 5)) road(d, 'The sands were crossed at low water, behind a guide who did not look round.', 'plain'); else { d.march!.bread -= n; noted(d, 'lost', 'bread', n); spirits(d, -6); road(d, `The tide was early. Everybody is across, and most of them are wet.${n ? ' The bread is on its way to Ireland.' : ''}`, 'bad'); } } },
@@ -391,14 +392,14 @@ export const QUESTIONS: readonly Put[] = [
     id: 'loaf', chapter: 8, at: OUT, road: true, title: plain('The bread is nearly gone'),
     text: plain('There is not enough bread for the next two days. Several other people’s men have come this way already this week, and the country knows to a farthing what a loaf is worth.'),
     choices: s => {
-      const [want, can] = [loafWants(s), loafCan(s)];
-      const each = Math.max(1, breadFor(menIn(s.march?.companies ?? [])));
+      const [want, can] = [field().loafWants(s), field().loafCan(s)];
+      const each = Math.max(1, field().breadFor(field().menIn(s.march?.companies ?? [])));
       const load = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
       const does = Math.floor(((s.march?.bread ?? 0) + can) / each);
       return [
-      { id: 'buy', label: 'Buy what is wanted', does: `${money(loafCosts(s))} for ${load(want)}, which is whole bread to the end of the road.`, cost: loafCosts(s), act: d => { const k = loafWants(d); buyBread(d); road(d, `${load(k)} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
+      { id: 'buy', label: 'Buy what is wanted', does: `${money(field().loafCosts(s))} for ${load(want)}, which is whole bread to the end of the road.`, cost: field().loafCosts(s), act: d => { const k = field().loafWants(d); field().buyBread(d); road(d, `${load(k)} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
       // What there is silver for is better than nothing, and nobody is turned away from a baker's door for not wanting enough.
-      ...(can > 0 && can < want ? [{ id: 'some', label: 'Buy what there is silver for', does: `${money(roadPrice(s, can))} for ${load(can)} of the ${want}. ${does ? `With what they have, that is whole bread for ${does * 2} days.` : 'It is not enough for two days of whole bread, so it is half from here on.'}`, cost: roadPrice(s, can), act: (d: GameState) => { const k = loafCan(d); buyBread(d, k); road(d, `${load(k)} of bread bought on the road, which was all the silver there was.`, 'plain'); if (d.march!.bread < breadFor(menIn(d.march!.companies))) { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } } }] : []),
+      ...(can > 0 && can < want ? [{ id: 'some', label: 'Buy what there is silver for', does: `${money(field().roadPrice(s, can))} for ${load(can)} of the ${want}. ${does ? `With what they have, that is whole bread for ${does * 2} days.` : 'It is not enough for two days of whole bread, so it is half from here on.'}`, cost: field().roadPrice(s, can), act: (d: GameState) => { const k = field().loafCan(d); field().buyBread(d, k); road(d, `${load(k)} of bread bought on the road, which was all the silver there was.`, 'plain'); if (d.march!.bread < field().breadFor(field().menIn(d.march!.companies))) { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } } }] : []),
       { id: 'half', label: 'Give out half', does: `Half bread from here on. Hearts fall ${HALF_BREAD} at every stage of it, or ${NO_BREAD} when there is not even that, and more men go home.`, act: d => { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } },
       ];
     },

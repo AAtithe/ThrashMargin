@@ -2,6 +2,7 @@
  * The seven chapters by the planner: `npx tsx scripts/saga-play.ts [seed] [difficulty] [policy]` plays them through, with the years between, and
  * prints how a dale opened and closed each.
  */
+import '../src/sim/allwings';
 import { CHAPTERS } from '../src/sim/chapters';
 import { homesIn, tierName } from '../src/sim/growth';
 import { money } from '../src/sim/money';

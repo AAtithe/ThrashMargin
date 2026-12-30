@@ -17,7 +17,7 @@
  *
  * What gives way is not lost. It is there when what was before it has been dealt with.
  */
-import { mustering } from '../sim/bosworth';
+import { mustering } from '../sim/abroad';
 import { CHAPTERS, tickOf } from '../sim/chapters';
 import type { GameState } from '../sim/types';
 
