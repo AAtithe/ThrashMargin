@@ -34,7 +34,7 @@ export const FieldScreen = later(() => import('./FieldScreen').then(m => m.defau
 const asking = () => import('./Asking');
 export const QuestionCard = later(() => asking().then(m => m.QuestionCard), 'over', 'Somebody is at the door');
 export const ChapterQuestion = later(() => asking().then(m => m.ChapterQuestion), 'over', 'Somebody is at the door');
-export const YearsBetween = later(() => import('./YearsBetween').then(m => m.YearsBetween), 'panel', 'Reading what was written down');
+export const YearsBetween = later(() => import('./YearsBetween').then(m => m.YearsBetween), 'page', 'Reading what was written down');
 export const OldWords = later(() => import('./OldWords').then(m => m.OldWords), 'nowhere', '');
 export const Sound = later(() => import('./Sound').then(m => m.Sound), 'nowhere', '');
 

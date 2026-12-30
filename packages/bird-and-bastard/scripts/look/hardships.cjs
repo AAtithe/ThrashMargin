@@ -128,6 +128,20 @@ const OLD = [
         }
         await done(page, no ? 'no guided start' : 'the guided start');
       }
+      // The years between are a page over a dimmed dale: what stands in for it must be a page too, and lead somewhere.
+      {
+        let no = true;
+        const page = await open(saved('saga_story', '2-close'), { prep: p => p.route(/YearsBetween-.*\.js/, r => (no ? r.abort() : r.continue())) });
+        await page.click('[data-pick]', { timeout: 60000 });
+        await page.click('[data-testid=turn]');
+        await page.waitForSelector('.bb-over [data-testid=fetch-again]', { timeout: 20000 }).catch(() => {});
+        ok('the years between that will not come: said on a page, with a way back to the list', await page.evaluate(() => { const c = document.querySelector('.bb-over .bb-card.bb-fetching'); return !!c && getComputedStyle(c).backgroundColor !== 'rgba(0, 0, 0, 0)' && /Your dales/.test(c.textContent); }));
+        if (shots) await page.screenshot({ path: path.join(shots, 'years-lost.png') });
+        no = false;
+        await page.click('[data-testid=fetch-again]', { timeout: 5000 }).catch(() => {});
+        ok('the years between that will not come: Try again brings them', await page.waitForSelector('[data-testid=chronicle]', { timeout: 15000 }).then(() => true, () => false));
+        await done(page, 'the years between');
+      }
       const save = saved('s_sum');
       const page = await open(save);
       await page.click('[data-testid=resume]');
