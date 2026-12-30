@@ -123,8 +123,8 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
   section('the field: the page before it says what the difficulty has sent', () => {
     for (const id of IDS) for (const open of id === 'bosworth' ? [false, true] : [false]) {
       const pages = HARD.map(d => { const f = newField(id, hostOf(id, 3, d, { open })); return { f, text: briefOf(f) }; });
-      const foe = { millom: 'risen', solway: 'scots', bosworth: 'watch' }[id];
-      const men = pages.map(({ f }) => f.companies.filter(c => f.parties[c.party].key === foe).reduce((n, c) => n + c.men, 0));
+      const foe = { millom: ['risen'], solway: ['scots'], bosworth: ['watch'], esk: ['piel', 'furness'] }[id];
+      const men = pages.map(({ f }) => f.companies.filter(c => foe.includes(f.parties[c.party].key)).reduce((n, c) => n + c.men, 0));
       const own = pages[0].f.companies.filter(c => c.party === 0).reduce((n, c) => n + c.men, 0);
       check(men[0] < men[1] && men[1] < men[2] && new Set(pages.map(p => p.text)).size === 3, `${id}: more of them each time, and another page (${men.join()})`);
       pages.forEach(({ text }, i) => check(text.startsWith(FIELDS[id].brief) && text.includes(`${men[i]} `) && text.includes(`${own}`) && /[.]$/.test(text) && !/undefined|NaN|—/.test(text) && /Sir William will do/.test(text) === open, `${id}: ${text.slice(-220)}`));
@@ -190,7 +190,7 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
       g = on(g, 700);
       const c = g.companies[0];
       check(c.state !== 'walk' || Math.abs(c.x - START[id].x) > 60 || c.state !== 'walk', `${id}: they set out`);
-      let b = on(given(newField(id, hostOf(id, 9, 'fair')), { do: 'company', id: 1, order: { do: 'back' } }), 900);
+      let b = on(given(newField(id, hostOf(id, 9, 'fair')), { do: 'company', id: 1, order: { do: 'back' } }), id === 'esk' ? 1650 : 900); // The lane is behind them there, with the rest coming up it.
       check(b.companies[0].state === 'stand' && !!whyNot(b, b.companies[0]), `${id}: falling back stops short of the edge, and says so`);
       b = on(given(b, { do: 'company', id: 1, order: { do: 'back' } }), 500);
       check(b.companies[0].state === 'gone' && b.companies[0].men > 0, `${id}: and told again they go home`);
