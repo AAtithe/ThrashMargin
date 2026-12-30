@@ -43,7 +43,7 @@ export interface Skill {
 }
 export const SKILL: Record<Difficulty, Skill> = {
   gentle: { looks: 200, keep: 400, slow: 700, sues: 0, counsel: false, raids: 0, rests: 0, crowd: 3, rents: 0 },
-  fair: { looks: 150, keep: 280, slow: 400, sues: 46, counsel: false, raids: 80, rests: 3 * YEAR, crowd: 2, rents: 0 },
+  fair: { looks: 150, keep: 280, slow: 400, sues: 46, counsel: false, raids: 80, rests: 3 * YEAR, crowd: 2, rents: 40 },
   hard: { looks: 100, keep: 140, slow: 50, sues: 40, counsel: true, raids: 70, rests: 2 * YEAR, crowd: 0, rents: 50 },
 };
 
