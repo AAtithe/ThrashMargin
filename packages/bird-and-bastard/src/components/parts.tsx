@@ -34,6 +34,7 @@ export const FieldScreen = later(() => import('./FieldScreen').then(m => m.defau
 const asking = () => import('./Asking');
 export const QuestionCard = later(() => asking().then(m => m.QuestionCard), 'over', 'Somebody is at the door');
 export const ChapterQuestion = later(() => asking().then(m => m.ChapterQuestion), 'over', 'Somebody is at the door');
+export const Waiting = later(() => asking().then(m => m.Waiting), 'nowhere', '');
 export const YearsBetween = later(() => import('./YearsBetween').then(m => m.YearsBetween), 'page', 'Reading what was written down');
 export const OldWords = later(() => import('./OldWords').then(m => m.OldWords), 'nowhere', '');
 export const Sound = later(() => import('./Sound').then(m => m.Sound), 'nowhere', '');
@@ -45,7 +46,7 @@ const ROAD_FROM = 7;
 export function ahead(s: GameState): (() => Promise<unknown>)[] {
   const chapter = s.saga?.chapter ?? 0;
   return [
-    QuestionCard.fetch, ChapterQuestion.fetch,
+    QuestionCard.fetch, ChapterQuestion.fetch, Waiting.fetch,
     ...(soundChoice().on ? [Sound.fetch] : []),
     ...(s.setup.manor ? [ManorPanel.fetch] : []),
     ...(s.realm ? [ValleyPanel.fetch] : []),

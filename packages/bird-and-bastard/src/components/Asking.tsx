@@ -1,5 +1,5 @@
 /** What is asked of the head of the house, and the answers. The first of it comes years into a dale, so it is fetched soon after the game and not with it. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDialog } from './dialog';
 import { paragraphs } from './Saga';
 import { Button } from '../lib/Kit';
@@ -47,4 +47,16 @@ export function ChapterQuestion({ state: s, give, fold }: { state: GameState; gi
   const q = questionOf(s);
   if (!q) return null;
   return <QuestionCard testid="question" title={q.title} text={q.text} answers={q.choices.map(c => ({ ...c, no: answerRefusal(s, s.saga!.ask!.id, c.id) }))} give={give} fold={fold} />;
+}
+
+/** What waits while the dale is looked at: along the top of the map, with the map live under it. */
+export function Waiting({ title, text, label, back }: { title: string; text: string; label: string; back: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => { box.current?.querySelector('button')?.focus({ preventScroll: true }); }, []);
+  return (
+    <section ref={box} className="bb-paused bb-panel bb-waiting" aria-label={title} data-testid="waiting">
+      <div role="status"><h2>{title}</h2><p>{text}</p></div>
+      <div className="bb-paused-acts"><Button tone="primary" size="small" onClick={back} data-testid="unfold">{label}</Button></div>
+    </section>
+  );
 }

@@ -1,6 +1,6 @@
 /** Words and marks the field's screens share (FieldScreen.tsx, FieldTour.tsx, March.tsx). Everything said here is read from the state. */
-import { many, upper } from './warwords';
-import { ArmIcon } from './menpicker';
+import { upper } from './warwords';
+import { ArmIcon, many } from './menpicker';
 import { doing as doingNow, heartOf, whyNot, windOf } from '../sim/battle';
 import { against } from '../sim/fieldfight';
 import type { Company, Field, FieldArm, FieldSide } from '../sim/types';

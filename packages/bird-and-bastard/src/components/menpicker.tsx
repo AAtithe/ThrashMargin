@@ -1,9 +1,33 @@
-/** Controls and pictures the screens of war share, fetched with them and not with the first of the game (warwords.tsx has what the map itself wants). */
+/** Words, controls and pictures the screens of war share, fetched with them and not with the first of the game (warwords.tsx has what the map itself wants). */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { ARMS_KINDS, count } from '../sim/war';
-import type { Arm, Men } from '../sim/types';
-import { ARM_ONE, upper } from './warwords';
+import { TICKS_PER_SECOND, YEAR, someOf } from '../sim/rules';
+import type { Arm, Band, Good, Men } from '../sim/types';
+import { upper } from './warwords';
+
+export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** A list as it is said: a, b and c. */
+export const said = (list: readonly string[]) => (list.length < 2 ? list[0] ?? '' : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+export const days = (ticks: number) => Math.round((ticks * 365) / YEAR);
+
+export const ARM_ONE: Record<Arm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['border horseman', 'border horse'] };
+export const menWords = (m: Men) => said(ARMS_KINDS.filter(a => m[a] > 0).map(a => many(m[a], ...ARM_ONE[a]))) || 'no men';
+export const lootWords = (b: Pick<Band, 'loot' | 'beasts'>) => said([...(b.beasts ? [many(b.beasts, 'beast')] : []), ...b.loot.filter(([, n]) => n > 0).map(([g, n]) => someOf(n, g))]);
+export const goodsWords = (list: readonly [Good, number][]) => said(list.filter(([, n]) => n > 0).map(([g, n]) => someOf(n, g)));
+
+/** How long, as a watchman would shout it, at Normal speed. */
+export function soon(ticks: number): string {
+  const s = ticks / TICKS_PER_SECOND;
+  if (s < 5) return 'any moment now';
+  if (s < 12) return 'about ten seconds';
+  if (s < 22) return 'about a quarter of a minute';
+  if (s < 40) return 'about half a minute';
+  if (s < 52) return 'about three quarters of a minute';
+  if (s < 76) return 'about a minute';
+  if (s < 105) return 'about a minute and a half';
+  return `about ${['', '', 'two', 'three', 'four', 'five', 'six'][Math.min(6, Math.round(s / 60))]} minutes`;
+}
 
 export function ArmIcon({ arm, size = 26 }: { arm: Arm; size?: number }) {
   return (

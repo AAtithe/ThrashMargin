@@ -113,19 +113,3 @@ export function ChapterPage({ state: s, again, close }: { state: GameState; /** 
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------------------------
-// While something waits.
-
-/** What waits while the dale is looked at: along the top of the map, with the map live under it. */
-export function Waiting({ title, text, label, back }: { title: string; text: string; label: string; back: () => void }) {
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => { box.current?.querySelector('button')?.focus({ preventScroll: true }); }, []);
-  return (
-    <section ref={box} className="bb-paused bb-panel bb-waiting" aria-label={title} data-testid="waiting">
-      <div role="status"><h2>{title}</h2><p>{text}</p></div>
-      <div className="bb-paused-acts"><Button tone="primary" size="small" onClick={back} data-testid="unfold">{label}</Button></div>
-    </section>
-  );
-}
-
