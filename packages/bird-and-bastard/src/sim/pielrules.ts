@@ -15,6 +15,8 @@ export const SPOILT = 20;
 /** Of the corn and food they can find, what they ask to buy, and what they take where nobody sells it to them, in a hundred. Never more of either than so many loads. */
 export const ASKED: By = { gentle: 20, fair: 25, hard: 30 };
 export const ASKED_MOST = 45;
+/** Nobody walks four miles over the fell with a cart to buy less than this. */
+export const ASKED_LEAST = 3;
 export const TAKEN: By = { gentle: 45, fair: 55, hard: 65 };
 export const CARTS = 140;
 /** Of what the packmen would give for it, in a hundred. */
@@ -41,14 +43,27 @@ export const FINE = 4800;
 export const FINE_LEAST = 480;
 /** Or in corn and food, for a house with a barn and no silver: about as much as the least. */
 export const FINE_CORN = 40;
+export const FINE_SHARE = 4;
 export const SPOKEN_FINE = 1200;
+/** What a magistrate who owes you something finds that other people owe you. */
+export const FINED = 360;
 export const SPEAKS = 60;
-/** Loads of corn and food asked for at the close: so much in a hundred of what there was when it opened, and never less than so many for every ten households there were. */
-export const KEEPS: By = { gentle: 66, fair: 78, hard: 82 };
-export const LASTS: By = { gentle: 5, fair: 6, hard: 7 };
-/** The aims: loads of arms, and how many more than there were at the opening; the king's opinion once word of Stoke has come; how much of the corn that stands is to be cut, in a hundred; and silver while it is. */
-export const ARMS = 16;
-export const MORE_ARMS = 4;
+/**
+ * Loads of corn and food asked for at the close: so many for every hundred households there were when it opened, and never less than so much in a hundred of what was in the barn. Of a
+ * house that began hungry (`hungry`, pielbase.ts) as many as it may hope for. The house of the lone start has a figure of its own.
+ */
+export const LASTS: By = { gentle: 45, fair: 84, hard: 86 };
+export const KEEPS: By = { gentle: 40, fair: 42, hard: 44 };
+export const HUNGRY: By = { gentle: 40, fair: 45, hard: 50 };
+export const ALONE: By = { gentle: 240, fair: 268, hard: 340 };
+/** A house with less than half a load to a household is a hungry one. The Earl will make it up to that and no more, or to a whole load for a house that began so, and thinks so much the worse of it. */
+export const BEGGED = 10;
+/** Paths to be laid with stone, over those there were. Nobody does it unless he is told to. */
+export const LAYS: By = { gentle: 3, fair: 4, hard: 5 };
+/** The aims: loads of arms, and how many more than there were at the opening; the king's opinion once word of Stoke has come; and silver while the corn is cut. */
+export const ARMS = 8;
+export const MORE_ARMS: By = { gentle: 1, fair: 1, hard: 1 };
+/** And from Lady Day 1487, when there is a boy in Ireland whom some people call king, so many more again: what was enough for a quiet year is not enough for that one. */
+export const AGAIN: By = { gentle: 1, fair: 3, hard: 3 };
 export const KING_AT = 60;
-export const CUT = 90;
 export const PURSE = 1440;

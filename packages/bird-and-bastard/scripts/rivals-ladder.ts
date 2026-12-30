@@ -1,10 +1,10 @@
 /**
  * How matches of Rivals come out (dalegarth-design.md, D11). Not in check: a match of fourteen years takes a few seconds.
- *   npx tsx scripts/rivals-ladder.ts sound|card|dumper|trader|careless|seats [--n 150] [--years 14] [--at gentle,fair,hard] [--from 0] [--v]
+ *   npx tsx scripts/rivals-ladder.ts sound|card|seller|dumper|trader|careless|seats [--n 150] [--years 14] [--at gentle,fair,hard] [--from 0] [--v]
  * sound, careless  one of the scripted people (rivalsplay.ts) against three houses of the computer's. Asked for: sound wins 45 to 65 in 100 at Gentle, about 33 at Fair and
  *                  about 20 at Hard, in that order.
  * card             the Next card followed and nothing else. Asked for: 35 in 100 at the least at Gentle, and last no oftener than one time in four anywhere.
- * dumper, trader   the sound script, who also makes what he can of the computer's houses by bargains. Asked for: at most 5 in 100 more than sound.
+ * seller, dumper, trader   the sound script, who also makes what he can of the computer's houses by bargains. Asked for: at most 5 in 100 more than sound.
  * seats            four houses of the computer's, all alike. Asked for: 18 to 32 in 100 to each, whichever seat.
  */
 import '../src/sim/allwings';

@@ -11,6 +11,7 @@ import '../src/sim/allwings';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { sweep } from '../src/sim/between';
+import { GOODS } from '../src/sim/rules';
 import { homesIn } from '../src/sim/growth';
 import { processAction } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
@@ -18,7 +19,7 @@ import { migrateState } from '../src/sim/state';
 import { draft } from '../src/sim/tick';
 import type { GameState } from '../src/sim/types';
 import { fromEve } from '../src/sim/eve';
-import { SOUND, playChapter, playOn, playSaga } from './saga';
+import { SOUND, playHeeding, playOn, playSaga } from './saga';
 
 const args = process.argv.slice(2);
 function readSave(file: string): GameState {
@@ -47,7 +48,10 @@ else {
   write(s, EVE, 'It is Lady Day, 1484. The house is yours, with everything that was done to it in a hundred and thirty-nine years.');
 }
 // And the same house after Bosworth, which it stayed away from, on the first morning of Piel.
-let p = playChapter(fromEve(JSON.parse(readFileSync(EVE, 'utf8')), { id: '', name: '', difficulty: 'fair', open: false, seed: 'eve', createdAt: 0 }), {}, { ...SOUND, road: 'stay' });
+// It was run by the one decision for that year and a half, so that there is no row of things left undone in it.
+let p = playHeeding(fromEve(JSON.parse(readFileSync(EVE, 'utf8')), { id: '', name: '', difficulty: 'fair', open: false, seed: 'eve', createdAt: 0 }), 8, undefined, undefined, undefined, undefined, 'stay').s;
 p = processAction(p, { type: 'CODA' });
 if (!p.saga!.coda) throw new Error('that house did not come to Piel');
+// Nothing standing with the packmen: whoever comes to the house says for himself what is bought.
+for (const g of GOODS) p.trade[g] = { ...p.trade[g], buy: 0 };
 write(p, new URL('../src/data/piel.json', import.meta.url), 'It is Michaelmas, 1485. There has been a battle in Leicestershire, and nobody from here went to see it.');

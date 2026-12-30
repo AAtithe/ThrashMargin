@@ -23,6 +23,7 @@ import { isWanted, roadName } from './account';
 import { closed, refusal, spots, toolsFor, trackCost } from './orders';
 import { goodPlot, spotFor, wayToHall } from './suggest';
 import { money } from './money';
+import { PIEL } from './pielbase';
 import { finalAim, objectives } from './objectives';
 import { lastAim, promised, promisedPrice } from './chapters';
 import { manorsOf } from './land';
@@ -433,7 +434,8 @@ function cases(l: Look): Case[] {
 
   // ---- Hands. ----
   // What an open aim is being made at is not stopped for want of hands, but where people have gone without a meal.
-  const aimed = hungry ? new Set<Kind>() : madeFor(s);
+  // In the ninth chapter not there either: there is somebody to ask for bread, and nobody to ask for the rest.
+  const aimed = hungry && s.saga?.chapter !== PIEL ? new Set<Kind>() : madeFor(s);
   const come = settlers(s);
   const still = s.buildings.filter(b => b.up && !b.on).length;
   const fed = food * 2 >= h + 1 && food >= Math.min(8, h) && (growing >= (soon + 1) * 1.6 || food + corn > h * 1.5);
@@ -609,8 +611,8 @@ function cases(l: Look): Case[] {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
       if (t) add({ id: 'tenant', turned: s.terms.unpaid && s.silver < bill, grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and ${saving > s.silver ? `there is ${money(saving - s.silver)} still to find for ${savedName(s)}` : `wages take ${money(bill)} every quarter day`}.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}. ${own(t.homes)} The terms stand for a year.` }, more: at(t) });
     }
-    // In a match land is bought with rents, and there is no such thing as silver enough: a third of the households pay one, from the first, and more when a manor is being saved for.
-    if (s.rivals && !out.some(c => c.id === 'tenant') && rented * (saving ? 2 : 3) < h) {
+    // In a match land is bought with rents, and there is no such thing as silver enough: four households in nine pay one, from the first.
+    if (s.rivals && !out.some(c => c.id === 'tenant') && rented * 9 < h * 4) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && b.homes >= Math.min(b.level, 2) && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
       if (t) add({ id: 'tenant', grade: 'held', title: 'Let a cottage at a rent', cause: `Land is bought with silver, and ${rented ? `only ${many(rented, 'household')} of ${h} pay${rented === 1 ? 's' : ''} any` : 'nobody here pays any'} rent.`, called: 'too little rent coming in', brings: `${cap(money(60 * t.homes))} every Michaelmas toward the next manor, and a tenant who is glad to hold his land by right.`, worth: 150 + 95 * t.homes, want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}. ${own(t.homes)} The terms stand for a year.` }, more: at(t) });
     }

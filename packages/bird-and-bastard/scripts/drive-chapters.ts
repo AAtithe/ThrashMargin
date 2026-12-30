@@ -6,7 +6,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import { advise, wayOn } from '../src/sim/advice';
-import { CHAPTERS, DEARER, closesAt, endOf, EARNEST, PONSONBY, aimText, havenSays, havens, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
+import { CHAPTERS, DEARER, chapterTick, closesAt, endOf, EARNEST, PONSONBY, aimText, havenSays, havens, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
 import { CALLED, loafCosts, musterOf } from '../src/sim/bosworth';
 import { menGone } from '../src/sim/company';
 import { WASTE, manorsOf } from '../src/sim/land';
@@ -23,11 +23,12 @@ import { draft, waits } from '../src/sim/tick';
 import { INDENTURE, count, keepMost, noMen } from '../src/sim/war';
 import { sendRiders, turnOf } from '../src/sim/warfare';
 import { STORY } from '../src/sim/pielbase';
-import type { GameAction, GameState, Kind } from '../src/sim/types';
+import type { Band, GameAction, GameState, Kind } from '../src/sim/types';
 import { COUNSEL_COST, SUIT_COST, oddsOf } from '../src/sim/realm';
 import { goBy } from '../src/sim/between';
 import { money } from '../src/sim/money';
 import { loadsAVisit, priceOf as priceOfGood, rentOf } from '../src/sim/manor';
+import { heartsSaid, said, type Who } from './said';
 import { fitAll, fitOnly } from './drive-wings';
 import { needs } from '../src/sim/wings';
 import { SOUND, playChapter, playSaga, sagaTurn, type Chooser } from './saga';
@@ -169,6 +170,26 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     }
   });
 
+  section('chapters: a question is not overtaken by what it asks about', () => {
+    let tried = 0;
+    for (const q of QUESTIONS) if (q.by !== undefined) {
+      check(q.by > q.at && q.by < endOf(CHAPTERS[q.chapter - 1]) - 60 && q.by % 10 === 0, `${q.id} has a last day in its own chapter`);
+      const s = opened(q.chapter);
+      for (const x of QUESTIONS) if (x.id !== q.id) s.saga!.marks[`put:${x.id}`] = 1;
+      s.saga!.marks.muster = 3;
+      const riders = { against: 0, stage: 'out' } as unknown as Band;
+      const tick = (at: number, bands: Band[]) => { const d = draft({ ...s, tick: at, war: { ...s.war!, bands: [] } }); d.war!.bands = bands; chapterTick(d); return d.saga!.ask?.id ?? null; };
+      // Men enough to be asked for, where men are asked for.
+      if (q.id === 'millom' || q.id === 'solway') crowd(s);
+      check(!q.when || q.when({ ...s, tick: q.by }), `${q.id} can still be asked on its last day`);
+      tried++;
+      check(tick(q.at, []) === q.id && tick(q.by - 10, [riders]) === null && tick(q.by, [riders]) === q.id, `${q.id} waits for riders to be gone, and is put by its last day whether they are or not`);
+    }
+    check(tried === QUESTIONS.filter(q => q.by !== undefined).length && tried >= 11, `${tried} were tried`);
+    const by = (id: string) => QUESTIONS.find(q => q.id === id)!.by!;
+    check(by('fellwatch') < tickOf(1388) + 2 * SEASON + 150 && by('ready') < CALLED && by('array') < by('loan') && by('loan') < by('ready') && by('france') < tickOf(1416) && by('france2') < tickOf(1421) && by('berwick') < QUESTIONS.find(q => q.id === 'solway')!.at, 'and that day is before the riders of 1388, the call from Lathom and the ships home');
+  });
+
   section('chapters: every answer does what it says', () => {
     check(Object.keys(TOLD).sort().join() === QUESTIONS.map(q => q.id).sort().join(), 'every question there is is asked here');
     for (const q of ASKED) {
@@ -190,6 +211,21 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
         by('standing', t.realm!.standing, s.realm!.standing, e.standing);
         t.realm!.houses.forEach((h, k) => by(`the favour of ${h.key}`, h.favour, s.realm!.houses[k].favour, e.favour?.[(k + 1) as 1]));
         if (q.id !== 'henry' || c.id !== 'shelter') for (const k of LORDS) by(k, lordOf(t, k)?.favour ?? 0, lordOf(s, k)?.favour ?? 0, e.lords?.[k]);
+        // And the words of it by themselves: the right man, the right way and the right figure, for everybody it moves and nobody else.
+        const words1 = said(c.does);
+        const moved: [Who, number][] = [['percy', t.realm!.standing - s.realm!.standing], ['pennington', t.realm!.houses[0].favour - s.realm!.houses[0].favour], ['hudleston', t.realm!.houses[1].favour - s.realm!.houses[1].favour], ['furness', t.realm!.houses[2].favour - s.realm!.houses[2].favour],
+          ['king', (lordOf(t, 'crown')?.favour ?? 0) - (lordOf(s, 'crown')?.favour ?? 0)], ['stanley', (lordOf(t, 'stanley')?.favour ?? 0) - (lordOf(s, 'stanley')?.favour ?? 0)], ['gloucester', (lordOf(t, 'gloucester')?.favour ?? 0) - (lordOf(s, 'gloucester')?.favour ?? 0)]];
+        // A field that is led: what it says of a win and of a loss, each against the field so ended.
+        if (c.id === 'lead') for (const won of [0, 1] as const) {
+          const clause = new RegExp(`${won ? 'Lose' : 'Win'}, and ([^.]*\\.)`).exec(c.does)![1];
+          const f = structuredClone(t); f.field!.won = won;
+          const u = act(f, { type: 'LEAVE' });
+          const then = said(clause);
+          const by3: [Who, number][] = [['percy', u.realm!.standing - t.realm!.standing], ['pennington', u.realm!.houses[0].favour - t.realm!.houses[0].favour], ['hudleston', u.realm!.houses[1].favour - t.realm!.houses[1].favour], ['king', lordOf(u, 'crown')!.favour - lordOf(t, 'crown')!.favour], ['gloucester', lordOf(u, 'gloucester')!.favour - lordOf(t, 'gloucester')!.favour], ['stanley', lordOf(u, 'stanley')!.favour - lordOf(t, 'stanley')!.favour]];
+          for (const [who, n] of by3) check((then.get(who) ?? 0) === n, `${at}, ${won ? 'lost' : 'won'}: ${who} moves by ${n}, and it says ${then.get(who) ?? 'nothing'}: ${clause}`);
+        }
+        for (const [who, n] of moved) check((words1.get(who) ?? 0) === n || (q.id === 'henry' && c.id === 'shelter' && who === 'king'), `${at}: ${who} moves by ${n}, and it says ${words1.get(who) ?? 'nothing'}: ${c.does}`);
+        check(heartsSaid(c.does) === (e.hearts ?? 0), `${at}: hearts move by ${e.hearts ?? 0}: ${c.does}`);
         const h = hearts(t); hearts(s).forEach((n, i) => check(h[i] - n === (e.hearts ?? 0), `${at}: every heart moves by ${e.hearts ?? 0}`));
         if (e.hearts) check(new RegExp(`\\b${Math.abs(e.hearts)}\\b`).test(c.does), `${at} says so of hearts`);
         check(e.also?.(s, t) ?? true, `${at}: and the rest of what it says`);

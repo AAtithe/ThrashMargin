@@ -250,8 +250,9 @@ export function landWorth(s: GameState, id: number): number {
 }
 /** A computer's house sells land at three times that, and gives what the bare ground is worth for it and nothing for huts put up to be sold. A lease wants an eighth of it a year. */
 export const SELLS_AT = 300;
-/** Loads it will take of everybody together in a season, as many as the packmen bring, and only of what it is short of. */
-export const TAKES_A_SEASON = 8;
+/** Loads it will take of everybody together in a season, and only of what it is short of; and what it gives, in a hundredth part of the packmen's price. */
+export const TAKES_A_SEASON = 3;
+export const GOODS_AT = 50;
 /** How many loads of a good a house has a use for beyond what is in its stores. What it eats is one good to it, whichever it is. */
 function shortOf(d: GameState, g: Good): number {
   const h = homesIn(d);
@@ -272,6 +273,9 @@ export function usesFor(s: GameState, me: number, goods: readonly (readonly [Goo
   });
 }
 export const LET_AT = 8;
+/** So long before the end of a match a computer's house sells no more land: there would be no time to lay the silver out again. */
+export const KEEPS_LAND = 2 * YEAR;
+const endsAt = (s: GameState): number => (s.setup.rivals ?? 0) * YEAR + 2 * SEASON;
 /** Pence for a year of peace, of a house that has as many people as you or more, and of one that has fewer. */
 export const PEACE_YEAR = { greater: 120, lesser: 48 } as const;
 
@@ -291,7 +295,7 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   const Me = The(s, me);
   if (t.asks.silver) has.push({ text: 'Silver', pence: t.asks.silver });
   const uses = usesFor(s, me, t.asks.goods);
-  t.asks.goods.forEach(([g, n], i) => has.push({ text: `${n} of ${GOOD_NAME[g]}, ${uses[i] === n ? 'at the packmen’s price' : uses[i] ? `of which it has a use for ${uses[i]}, at the packmen’s price` : 'which it has no use for'}`, pence: uses[i] * PRICE[g] }));
+  t.asks.goods.forEach(([g, n], i) => has.push({ text: `${n} of ${GOOD_NAME[g]}, ${uses[i] === n ? 'at half the packmen’s price' : uses[i] ? `of which it has a use for ${uses[i]}, at half the packmen’s price` : 'which it has no use for'}`, pence: Math.floor((uses[i] * PRICE[g] * GOODS_AT) / 100) }));
   const spare = t.asks.goods.filter(([, n], i) => uses[i] < n).map(([g]) => GOOD_NAME[g]);
   if (t.asks.manor >= 0) has.push({ text: `${l[t.asks.manor].name}, at the worth of the bare ground`, pence: l[t.asks.manor].worth });
   if (t.gives.silver) out.push({ text: 'Silver', pence: t.gives.silver });
@@ -311,6 +315,7 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   const wants = Math.ceil((sum(out) * MARGIN[s.setup.difficulty]) / 100);
   const told = (says: string): Price => ({ has, out, wants, takes: false, says });
   if (t.asks.lease >= 0) return no(`${Me} pays rent to nobody.`);
+  if (t.gives.manor >= 0 && s.tick > endsAt(s) - KEEPS_LAND) return no(`${Me} will part with no land so near the end. Silver wins nothing.`);
   if (ahead && (years || t.gives.manor >= 0 || t.gives.lease >= 0)) return no(`${Me} will part with no land to whoever is ahead, and swear nothing to him.`);
   if ((years || t.gives.lease >= 0) && standingWith(s, other) < WORD_NEEDS) return no(`${Me} does not take the word of a house that stands at ${standingWith(s, other)} with Percy. It would have to be ${WORD_NEEDS}.`);
   if (t.gives.manor >= 0 && d.holds!.length <= 2) return no(`${Me} has too little land to part with any.`);

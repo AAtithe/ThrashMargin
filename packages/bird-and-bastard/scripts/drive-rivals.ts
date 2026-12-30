@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { advise, wayOn } from '../src/sim/advice';
 import { playAdvice } from './drive-advice';
-import { homesIn } from '../src/sim/growth';
+import { homesIn, landOf } from '../src/sim/growth';
 import { manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
 import { CHECK_EVERY, ORDER_DELAY, advanceTo, openSavePoint, savePoint, savePointHash, stateHash, type SeatOrder } from '../src/sim/lockstep';
@@ -18,12 +18,15 @@ import {
 } from '../src/sim/online';
 import { LAPSE_MS, SHARED, applyBirdOnline, awaitedBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
 import { placed } from '../src/components/matchwords';
-import { processAction, refusal } from '../src/sim/orders';
+import { processAction, refusal, spots } from '../src/sim/orders';
+import { siteProblem } from '../src/sim/build';
+import { within } from '../src/sim/lattice';
+import { wayToHall } from '../src/sim/suggest';
 import { packState } from '../src/sim/pack';
 import { FEAST, MATCH_HOUSES, borders, dales, oddsOf, passTo, draftRealm } from '../src/sim/realm';
 import { advanceMatch } from '../src/sim/rivals';
-import { network } from '../src/sim/route';
-import { allLeases, allSuits } from '../src/sim/rivalsbargain';
+import { network, occupied } from '../src/sim/route';
+import { GOODS_AT, TAKES_A_SEASON, allLeases, allSuits } from '../src/sim/rivalsbargain';
 import { demesne } from '../src/sim/rivalsland';
 import { sitAt } from '../src/sim/rivalsswap';
 import { GOODS, GOOD_NAME, PRESETS, PRICE, SEASON, YEAR } from '../src/sim/rules';
@@ -170,6 +173,25 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       whole(q, `seat ${k}: after a raid`);
       run(q, { type: 'ARBITRATE', house: h });
       run(rich, { type: 'SHUT', shut: true });
+      // A path of some length, whole as it is laid: flags one at a time, and all along it.
+      const vk = houseView(rich, k);
+      const mk = landOf(vk);
+      const ok = occupied(vk);
+      for (const n of within(mk, mk.hall, 45).reverse()) {
+        if (siteProblem(mk, ok, vk, 'store', n) !== null) continue;
+        const put = processActionFor(rich, k, { type: 'PLACE', kind: 'store', node: n });
+        const pv = houseView(put, k);
+        const way = put === rich ? null : wayToHall(pv, pv.buildings[pv.buildings.length - 1].flag);
+        if (!way || way.length < 7) continue;
+        const laid = run(put, { type: 'ROAD', path: way });
+        const lv = houseView(laid, k);
+        const road = lv.roads[lv.roads.length - 1];
+        const at = spots(lv, landOf(lv), road);
+        if (!at.length) continue;
+        run(laid, { type: 'FLAG', node: at[0] });
+        run(laid, { type: 'SPACE', road: road.id });
+        break;
+      }
       run(rich, { type: 'MAKE', id: houseView(rich, k).buildings.find(b => b.kind === 'smithy')?.id ?? 0, make: 'arms' });
       run(rich, { type: 'CROP', id: houseView(rich, k).buildings.find(b => b.kind === 'farm' && b.up)!.id, crop: houseView(rich, k).buildings.find(b => b.kind === 'farm' && b.up)!.crop === 'oats' ? 'barley' : 'oats' });
       // A siege, and the march to break it.
@@ -342,28 +364,36 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     for (const g of GOODS) { full.buildings[0].stock[g] += 400; full.book[g].in += 400; }
     const bare = (x: GameState, g: Good) => { for (const h of x.realm!.houses) { h.dale = draft(h.dale); for (const b of h.dale.buildings) { h.dale.book[g].used += b.stock[g]; b.stock[g] = 0; } h.dale.silver += 5000; h.dale.purse.received += 5000; } };
     for (const g of ['bread', 'timber', 'stone', 'fish', 'dairy', 'meat', 'meal', 'oats', 'peat', 'boards'] as const) bare(full, g);
-    const paid = (x: GameState, goods: [Good, number][], extra: Partial<Terms> = {}) => priceOf(x, 1, { ...noTerms(), ...extra, gives: { ...noTerms().gives, goods } })!.has.reduce((n, q) => n + Math.round(q.pence / (goods.find(z => q.text.includes(GOOD_NAME[z[0]])) ? PRICE[goods.find(z => q.text.includes(GOOD_NAME[z[0]]))![0]] : 1)), 0);
-    check(paid(full, [['bread', 200]]) === 8 && paid(full, [['timber', 200]]) === 8, 'of two hundred loads it pays for eight');
-    check(paid(full, [['bread', 50], ['timber', 50], ['stone', 50], ['fish', 50], ['oats', 50], ['peat', 50]]) === 8, 'and for no more of six kinds');
-    check(paid(full, [['bread', 200]], { truce: 5 }) === 8, 'nor for a truce');
+    const paid = (x: GameState, goods: [Good, number][], extra: Partial<Terms> = {}) => priceOf(x, 1, { ...noTerms(), ...extra, gives: { ...noTerms().gives, goods } })!.has.reduce((n, q) => n + Math.round((q.pence * 100) / (GOODS_AT * (goods.find(z => q.text.includes(GOOD_NAME[z[0]])) ? PRICE[goods.find(z => q.text.includes(GOOD_NAME[z[0]]))![0]] : 100000))), 0);
+    check(paid(full, [['bread', 200]]) === TAKES_A_SEASON && paid(full, [['timber', 200]]) === TAKES_A_SEASON, 'of two hundred loads it pays for three');
+    check(paid(full, [['bread', 50], ['timber', 50], ['stone', 50], ['fish', 50], ['oats', 50], ['peat', 50]]) === TAKES_A_SEASON, 'and for no more of six kinds');
+    check(paid(full, [['bread', 200]], { truce: 5 }) === TAKES_A_SEASON, 'nor for a truce');
     check(paid(full, [['iron', 50], ['cloth', 50], ['web', 50]]) === 0, 'and for what it has no use for, nothing');
     check(paid(s, [['oats', 99]]) < 30, 'nor for what it has');
     let x = full; let sold = 0;
     for (let i = 0; i < 5; i++) {
       const t = noTerms();
-      t.gives.goods = [[(['bread', 'timber', 'stone', 'oats', 'peat', 'boards'] as const)[i], 8]];
-      t.asks.silver = 24;
+      t.gives.goods = [[(['bread', 'timber', 'stone', 'oats', 'peat', 'boards'] as const)[i], TAKES_A_SEASON]];
+      t.asks.silver = 6;
       const u = processAction(x, { type: 'OFFER', house: 1, terms: t });
       const says = priceOf(x, 1, t)!;
       const a = processAction(u, { type: 'ADVANCE', ticks: 100 });
       const did = a.rivals!.told.some(q => q.tick > x.tick && /struck/.test(q.text) && q.who.includes(0) && q.who.includes(1));
       check(did === says.takes && (did || /no use for more/.test(says.says)), `offer ${i + 1} of a season: ${says.says}`);
-      if (did) sold += 8;
+      if (did) sold += TAKES_A_SEASON;
       x = a;
     }
-    check(sold === 8, `one after another comes to the same (${sold})`);
+    check(sold === TAKES_A_SEASON, `one after another comes to the same (${sold})`);
     const later = advanceMatch(x, SEASON);
-    check((later.rivals!.bought ?? []).every(n => n <= 8) && later.rivals!.bought![1] < 8, 'and the next season it may want some again');
+    check((later.rivals!.bought ?? []).every(n => n <= 8) && later.rivals!.bought![1] < TAKES_A_SEASON, 'and the next season it may want some again');
+    // And nobody buys a match at the last with silver that is of no use to whoever sells.
+    const late = { ...s, tick: 14 * YEAR };
+    const l = manorsOf(s);
+    const m = l.manors.find(q => s.realm!.owner[q.id] > 0 && q.seat < 0)!;
+    const buy = noTerms();
+    buy.asks.manor = m.id;
+    buy.gives.silver = 90000;
+    check(priceOf(s, s.realm!.owner[m.id], buy)!.takes && !priceOf(late, s.realm!.owner[m.id], buy)!.takes && /so near the end/.test(priceOf(late, s.realm!.owner[m.id], buy)!.says), 'land is sold at a price, and not at the last');
     // Peace is sold only for the years somebody might ride in.
     const young = match('early', null, 14, 'fair');
     const line = (g: GameState) => priceOf(g, 1, { ...noTerms(), truce: 2 })!.out.reduce((n, q) => n + q.pence, 0);

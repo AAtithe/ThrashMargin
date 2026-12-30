@@ -10,8 +10,8 @@ import { Counter } from './menpicker';
 import { SideMark, upper } from './warwords';
 import { when } from './Panels';
 import { between, known, wouldStand, worthOf } from './matchwords';
-import { cannotPass } from '../sim/rivalsbargain';
-import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, houseName, landWorth, leader, noTerms, nobodyRides, offersFrom, offersTo, orderAs, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
+import { KEEPS_LAND, TAKES_A_SEASON, cannotPass } from '../sim/rivalsbargain';
+import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, endsAt, houseName, landWorth, leader, noTerms, nobodyRides, offersFrom, offersTo, orderAs, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
 import { inStore } from '../sim/logistics';
 import { manorsOf } from '../sim/land';
 import { money } from '../sim/money';
@@ -280,6 +280,7 @@ export function Bargains({ state: s, act, deal, look }: Order & { deal: Deal | n
       </ul>
       {first === 0 && <p className="bb-soft">You are ahead, and half the match is gone: no house the computer plays will part with land to you now, or swear you anything.</p>}
       {first > 0 && <p className="bb-soft">{upper(houseName(s, first))} is ahead, and half the match is gone: no house the computer plays will part with land to them now, or swear them anything.</p>}
+      {!over && s.rivals!.seats.some((x, i) => i > 0 && !x.person && !x.failed) && <p className="bb-soft" data-testid="deal-ways">{s.tick > endsAt(s.setup.rivals!) - KEEPS_LAND ? 'So near the end no house the computer plays will part with land. ' : ''}A house the computer plays gives half the packmen’s price for goods it is short of, for {TAKES_A_SEASON} loads a season at the most, and nothing for the rest.</p>}
       <p className="bb-soft">Peace sworn between the others: {[...s.rivals!.truces, ...s.rivals!.weddings].filter(p => p.a !== 0 && p.b !== 0 && p.until > s.tick).map(p => `${houseName(s, p.a)} and ${houseName(s, p.b)} until ${yearOf(p.until)}`).join('; ') || 'none'}.</p>
     </>
   );

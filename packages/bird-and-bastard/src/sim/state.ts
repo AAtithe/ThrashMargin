@@ -1,5 +1,5 @@
 /** A new dale, and the check a loaded one must pass. */
-import { awayShape, fieldShape, marchShape } from './abroad';
+import { awayShape, fieldShape, marchShape, rowsShape } from './abroad';
 import { unpackState } from './pack';
 import { distance, within } from './lattice';
 import { mapOf } from './maps';
@@ -172,7 +172,8 @@ function storyShape(s: GameState): boolean {
     if (!r.houses.every((h, k) => h && h.key === (setup.rivals ? MATCH_HOUSES[k + 1] : HOUSES[k]).key && whole(h.favour) && Array.isArray(h.deeds) && h.memo && isCurrentShape(h.dale)) || (setup.conflict && !s.war)) return false;
   }
   if (!!s.rivals !== (!!setup.rivals && !!r) || (s.rivals && !matchShape(s))) return false;
-  if ((s.field && (!g || !fieldShape(s.field))) || (s.march && (!g || !marchShape(s.march)))) return false;
+  if ((s.field && (!g || !fieldShape(s.field))) || (s.march && (!g || !marchShape(s, s.march)))) return false;
+  if (s.guard && !(rowsShape(s, s.guard.from) && rowsShape(s, s.guard.awayFrom))) return false;
   if (g && (!awayShape(s) || !codaShape(s))) return false;
   if (g) {
     if (!whole(g.chapter) || g.chapter < 1 || g.chapter > CHAPTERS.length || typeof g.done !== 'boolean') return false;

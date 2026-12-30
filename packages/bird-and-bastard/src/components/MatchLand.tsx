@@ -48,7 +48,7 @@ export function MatchHolding({ state: s, id, act, offer }: Order & { id: number;
   const near = borders(l, s.holds!, id);
   const over = !!s.rivals!.over;
   const percy = o === FREEHOLD && demesne(s, id);
-  const holder = lease ? `Leased of ${houseName(s, lease.of)} by ${houseName(s, lease.to ?? 0)} until ${yearOf(lease.until)}, at ${money(lease.rent)} a year` : o === 0 ? (m.id === l.of[s.buildings[0]?.node ?? 0] ? 'Yours: your own hall stands here' : 'Yours') : o > 0 ? `Held by ${known(s, o)}` : o === WASTE ? 'Waste, held by nobody' : percy ? 'Percy’s own, and he does not sell' : 'Held by a freeholder';
+  const holder = lease ? `Leased of ${houseName(s, lease.of)} by ${houseName(s, lease.to ?? 0)} until ${yearOf(lease.until)}, at ${money(lease.rent)} a year` : o === 0 ? (m.id === l.of[s.buildings[0]?.node ?? 0] ? 'Yours: your own hall stands here' : 'Yours') : o > 0 ? `Held by ${known(s, o)}` : o === WASTE ? 'Waste, held by nobody' : percy ? 'Percy’s own, and he seldom sells' : 'Held by a freeholder';
   const mine = !!suit && (suit.by === 0 || suit.against === 0);
   /** Whom you could sell or let it to. */
   const takers = o === 0 && !lease ? [1, 2, 3].filter(i => !s.rivals!.seats[i].failed && cannotPass(s, id, 0, i) === null) : [];
@@ -79,8 +79,8 @@ export function MatchHolding({ state: s, id, act, offer }: Order & { id: number;
           <div className="bb-acts">{takers.map(i => <Button key={i} onClick={() => offer({ house: i, give: id })} data-testid={`sell-${i}`}>Offer it to {houseName(s, i)}</Button>)}</div>
         </>
       )}
-      {o !== 0 && !percy && !near && !over && <p className="bb-soft">It does not border your land. You can only gain what lies beside what you have.</p>}
-      {o !== 0 && !percy && near && !wall && !over && (
+      {o !== 0 && !near && !over && <p className="bb-soft">It does not border your land. You can only gain what lies beside what you have.</p>}
+      {o !== 0 && near && !wall && !over && (
         <>
           <h3>To gain it</h3>
           <div className="bb-acts">

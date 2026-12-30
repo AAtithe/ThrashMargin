@@ -20,7 +20,12 @@ import { LANDED, landing } from '../../src/sim/pielbase';
   for (let i = 0; ; i++) {
     s = playChapter(fromPiel(raw, { id: 'piel', name: 'The summer of 1487', difficulty: 'gentle', open: false, seed: `tour${i}`, createdAt: 0 }), {}, { ...SOUND, piel: 'shut' }, undefined, LANDED - 1);
     while (!landing(s)) s = processAction(s, { type: 'ADVANCE', ticks: 1 });
-    if (!s.war!.bands.length && !s.war!.sieges.length) break;
+    // And one whose ford is held by the captain, which is the first ending the tour looks for.
+    let f = processAction(s, { type: 'LANDING', hide: 0 });
+    while (!f.saga!.ask) f = processAction(f, { type: 'ADVANCE', ticks: 20 });
+    f = processAction(processAction(f, { type: 'ANSWER', ask: 'asked', choice: 'hold' }), { type: 'HAND_OVER' });
+    while (f.field!.won === null) f = processAction(f, { type: 'FIGHT', ticks: 600 });
+    if (!s.war!.bands.length && !s.war!.sieges.length && f.field!.won === 0) break;
   }
   const end = playChapter(s, {}, { ...SOUND, piel: 'paid' });
   if (end.saga!.coda!.end !== 'paid') throw new Error(`it ended ${end.saga!.coda!.end}`);
