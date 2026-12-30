@@ -129,7 +129,7 @@ export function foundMatch(id: string, name: string, o: NewGameOptions & { setup
   s.war = newWar(seedFromString(`${seed}/war`), 3);
   s.rivals = {
     seats: all.map((_, i): RivalSeat => ({ name: played(i) ? folk[i].slice(0, 40) : '', person: played(i), left: false, failed: false, memo: {}, own: i ? { standing: 40, courted: 0, gained: none(), reports: [] } : null })),
-    table: !!o.people, next: 1, bargains: [], truces: [], weddings: [], feuds: [], leases: [], suits: [], told: [], half: null, over: null, post: [],
+    table: !!o.people, next: 1, bargains: [], truces: [], weddings: [], feuds: [], leases: [], suits: [], told: [], heard: [0, 0, 0, 0], half: null, over: null, post: [],
   };
   return s;
 }
