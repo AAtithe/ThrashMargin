@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { advise, wayOn } from '../src/sim/advice';
 import { playAdvice } from './drive-advice';
-import { homesIn } from '../src/sim/growth';
+import { homesIn, landOf } from '../src/sim/growth';
 import { manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
 import { CHECK_EVERY, ORDER_DELAY, advanceTo, openSavePoint, savePoint, savePointHash, stateHash, type SeatOrder } from '../src/sim/lockstep';
@@ -16,11 +16,14 @@ import {
   standingWith, truceOf, valleyWorth, whatDecides,
 } from '../src/sim/online';
 import { SHARED, applyBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
-import { processAction, refusal } from '../src/sim/orders';
+import { processAction, refusal, spots } from '../src/sim/orders';
+import { siteProblem } from '../src/sim/build';
+import { within } from '../src/sim/lattice';
+import { wayToHall } from '../src/sim/suggest';
 import { packState } from '../src/sim/pack';
 import { FEAST, MATCH_HOUSES, borders, dales, oddsOf, passTo, draftRealm } from '../src/sim/realm';
 import { advanceMatch } from '../src/sim/rivals';
-import { network } from '../src/sim/route';
+import { network, occupied } from '../src/sim/route';
 import { allLeases, allSuits } from '../src/sim/rivalsbargain';
 import { demesne } from '../src/sim/rivalsland';
 import { sitAt } from '../src/sim/rivalsswap';
@@ -168,6 +171,25 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       whole(q, `seat ${k}: after a raid`);
       run(q, { type: 'ARBITRATE', house: h });
       run(rich, { type: 'SHUT', shut: true });
+      // A path of some length, whole as it is laid: flags one at a time, and all along it.
+      const vk = houseView(rich, k);
+      const mk = landOf(vk);
+      const ok = occupied(vk);
+      for (const n of within(mk, mk.hall, 45).reverse()) {
+        if (siteProblem(mk, ok, vk, 'store', n) !== null) continue;
+        const put = processActionFor(rich, k, { type: 'PLACE', kind: 'store', node: n });
+        const pv = houseView(put, k);
+        const way = put === rich ? null : wayToHall(pv, pv.buildings[pv.buildings.length - 1].flag);
+        if (!way || way.length < 7) continue;
+        const laid = run(put, { type: 'ROAD', path: way });
+        const lv = houseView(laid, k);
+        const road = lv.roads[lv.roads.length - 1];
+        const at = spots(lv, landOf(lv), road);
+        if (!at.length) continue;
+        run(laid, { type: 'FLAG', node: at[0] });
+        run(laid, { type: 'SPACE', road: road.id });
+        break;
+      }
       run(rich, { type: 'MAKE', id: houseView(rich, k).buildings.find(b => b.kind === 'smithy')?.id ?? 0, make: 'arms' });
       run(rich, { type: 'CROP', id: houseView(rich, k).buildings.find(b => b.kind === 'farm' && b.up)!.id, crop: houseView(rich, k).buildings.find(b => b.kind === 'farm' && b.up)!.crop === 'oats' ? 'barley' : 'oats' });
       // A siege, and the march to break it.
