@@ -11,10 +11,12 @@ import { manorsOf } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
 import { CHECK_EVERY, ORDER_DELAY, advanceTo, openSavePoint, savePoint, savePointHash, stateHash, type SeatOrder } from '../src/sim/lockstep';
 import {
+  type Rank,
   BREAK_COSTS, KIN_YEARS, LEAVE_TABLE, MATCH_START, OFFER_STANDS, bargainSays, endsAt, feudOf, houseView, howItEnded, kinOf, landOfEach, leaveTable, leader, noTerms, priceOf, processActionFor, ranking, refusalFor,
   standingWith, truceOf, valleyWorth, whatDecides,
 } from '../src/sim/online';
 import { LAPSE_MS, SHARED, applyBirdOnline, idleBirdOnline, lapseBirdOnline, matchSettings, newBirdOnline, openingMatch, reportOf, retireBirdOnline, type BirdOnline } from '../src/sim/onlineMatch';
+import { placed } from '../src/components/matchwords';
 import { processAction, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
 import { FEAST, MATCH_HOUSES, borders, dales, oddsOf, passTo, draftRealm } from '../src/sim/realm';
@@ -517,6 +519,10 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     // Somebody never says.
     check(lapseBirdOnline(first, LAPSE_MS - 1) === first && lapseBirdOnline(o, LAPSE_MS * 9) === o && lapseBirdOnline(out, LAPSE_MS * 9) === out, 'a match nobody has given a word on is left as it is, however long');
     check((lapseBirdOnline(first, LAPSE_MS) as BirdOnline).winner === 0 && (lapseBirdOnline(say(first, 1, 2), LAPSE_MS) as BirdOnline).status === 'disputed', 'a week after the last word, what was said settles it');
+    // One wording for a place, wherever it is said: shared, it is the first of those that share it.
+    const row = (land: number, level: boolean) => ({ land, households: 9, level }) as Rank;
+    const [tie, two] = [[row(9, false), row(8, false), row(7, true), row(7, true)], [row(9, true), row(9, true), row(7, true), row(7, true)]];
+    check(tie.map((_, i) => placed(tie, i)).join() === '1st,2nd,Equal 3rd,Equal 3rd' && two.map((_, i) => placed(two, i)).join() === 'Equal 1st,Equal 1st,Equal 3rd,Equal 3rd', 'two who are level are both in the place they share');
     // The fingerprint is of the whole number.
     const s0 = openingMatch(o, 'm');
     for (const more of [2 ** 32, -(2 ** 32), 2 ** 40]) check(stateHash({ ...s0, silver: s0.silver + more }) !== stateHash(s0), 'a purse with so much more in it has another fingerprint');

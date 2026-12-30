@@ -11,7 +11,7 @@ import { Command } from './War';
 import { Bar, many } from './menpicker';
 import { SideMark, upper } from './warwords';
 import { when } from './Panels';
-import { PLACE, between, known, standingOf } from './matchwords';
+import { between, known, placed, standingOf, worthOf } from './matchwords';
 import type { Deal } from './Bargain';
 import { cannotPass } from '../sim/rivalsbargain';
 import { demesne } from '../sim/rivalsland';
@@ -159,7 +159,7 @@ function RivalCard({ state: s, act, i, look, see, plan, offer }: Order & { i: nu
     <section className="bb-house" aria-labelledby={`house-${i}`} data-testid={`house-${h.key}`}>
       <h3 id={`house-${i}`}><SideMark side={i} size={16} /> {who.name} <span className="bb-soft">of {who.seat}</span></h3>
       <p className="bb-soft">{x.name ? `Played by ${x.name}.` : x.left ? 'Left to the computer, and it cannot win.' : 'The computer plays it.'}</p>
-      <p>{rows[at].in ? `${PLACE[at]} in the match. ` : ''}{upper(an(tierName(d.tier).toLowerCase()))} of {many(homesIn(d), 'household')} on {many(rows[at].manors, 'manor')}, worth {money(rows[at].land)}. Percy thinks {standingWith(s, i)} of them{s.rivals!.heard[i] > s.tick ? `, and hears nobody against them before ${yearOf(s.rivals!.heard[i])}` : ''}.</p>
+      <p>{rows[at].in ? `${placed(rows, at)} in the match. ` : ''}{upper(an(tierName(d.tier).toLowerCase()))} of {many(homesIn(d), 'household')} on {many(rows[at].manors, 'manor')}, worth {money(rows[at].land)}. Percy thinks {standingWith(s, i)} of them{s.rivals!.heard[i] > s.tick ? `, and hears nobody against them before ${yearOf(s.rivals!.heard[i])}` : ''}.</p>
       {!feudOf(s, 0, i) && <p className="bb-why" data-tone={tie.tone}>{tie.text}</p>}
       <div className="bb-row">
         {!s.rivals!.over && <Button size="small" tone="primary" onClick={() => offer({ house: i })} data-testid={`offer-${i}`}>Make an offer</Button>}
@@ -176,7 +176,6 @@ export function MatchValley({ state: s, act, look, see, call, offer }: Order & {
   const [against, setAgainst] = useState<number | null>(null);
   const r = s.realm!;
   const l = manorsOf(s);
-  const name = (id: number) => l.manors[id].name;
   if (against !== null && !s.rivals!.seats[against].failed) return <RaidPlan state={s} act={act} house={against} back={() => setAgainst(null)} look={n => see(n, undefined, true)} call={call} />;
   const near = l.manors.filter(m => r.owner[m.id] < 0 && borders(l, s.holds!, m.id));
   const forSale = near.filter(m => r.sale.some(x => x.manor === m.id));
@@ -184,9 +183,9 @@ export function MatchValley({ state: s, act, look, see, call, offer }: Order & {
   const estates = l.manors.filter(m => r.owner[m.id] > 0 && s.rivals!.seats[r.owner[m.id]].failed && borders(l, s.holds!, m.id));
   const go = (id: number, text: string) => <li key={`${id}${text}`}><button type="button" onClick={() => look(id)}>{text}</button></li>;
   const inHand = [
-    ...allSuits(s).map(x => go(x.manor, `${x.by === 0 ? 'Your suit' : `The suit of ${houseName(s, x.by)}`}${x.against === 0 ? ' against you' : x.by === 0 ? '' : ` against ${houseName(s, x.against)}`} for ${name(x.manor)}: ${x.heard} of ${SUIT_TERMS} hearings, ${oddsOf(s, x)} in 100`)),
-    ...r.walling.map(w => go(w.manor, `${w.by === 0 ? 'Walling' : `${Name(s, w.by)} is walling`} in ${name(w.manor)}, until ${yearOf(w.until)}`)),
-    ...allLeases(s).map(x => go(x.manor, `${name(x.manor)}, leased of ${houseName(s, x.of)} by ${houseName(s, x.to ?? 0)} until ${yearOf(x.until)}, ${money(x.rent)} a year`)),
+    ...allSuits(s).map(x => go(x.manor, `${x.by === 0 ? 'Your suit' : `The suit of ${houseName(s, x.by)}`}${x.against === 0 ? ' against you' : x.by === 0 ? '' : ` against ${houseName(s, x.against)}`} for ${worthOf(s, x.manor)}: ${x.heard} of ${SUIT_TERMS} hearings, ${oddsOf(s, x)} in 100`)),
+    ...r.walling.map(w => go(w.manor, `${w.by === 0 ? 'Walling' : `${Name(s, w.by)} is walling`} in ${worthOf(s, w.manor)}, until ${yearOf(w.until)}`)),
+    ...allLeases(s).map(x => go(x.manor, `${worthOf(s, x.manor)}, leased of ${houseName(s, x.of)} by ${houseName(s, x.to ?? 0)} until ${yearOf(x.until)}, ${money(x.rent)} a year`)),
   ];
   const gift = refusal(s, { type: 'GIFT', house: -1, good: null, n: 480 });
   return (
@@ -194,9 +193,9 @@ export function MatchValley({ state: s, act, look, see, call, offer }: Order & {
       <h2 id="valley-title">The valley</h2>
       <h3>Land to be had</h3>
       <ul className="bb-lines" data-testid="land-near">
-        {forSale.map(m => go(m.id, `${m.name}: for sale at ${money(priceOf(s, m.id))}`))}
-        {estates.map(m => go(m.id, `${m.name}: to be bought of the estate`))}
-        {waste.map(m => go(m.id, `${m.name}: waste, to wall in for ${WALL_STONE} stone and ${money(wallFee(s, m.id))}`))}
+        {forSale.map(m => go(m.id, `${worthOf(s, m.id)}: for sale at ${money(priceOf(s, m.id))}`))}
+        {estates.map(m => go(m.id, `${worthOf(s, m.id)}: to be bought of the estate`))}
+        {waste.map(m => go(m.id, `${worthOf(s, m.id)}: waste, to wall in for ${WALL_STONE} stone and ${money(wallFee(s, m.id))}`))}
         {forSale.length + waste.length + estates.length === 0 && <li>Nothing is to be had just now but from the other houses.</li>}
       </ul>
       {inHand.length > 0 && <><h3>In hand</h3><ul className="bb-lines" data-testid="in-hand">{inHand}</ul></>}

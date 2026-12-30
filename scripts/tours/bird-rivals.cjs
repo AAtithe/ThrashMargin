@@ -10,6 +10,7 @@
  * Checks, per run: the steps shown are the steps expected, in order; the driver acts only on what the card names (data-tour-target) or on the card's own
  * buttons; no step completes itself while left alone for 1.5 s; the clock stands still throughout; ring on the target, card on screen and not over it;
  * from the save: no order was given by it and the match is as it was; it is offered once; no page errors.
+ * Then `screens`: what a newcomer could not find on the screens of a match, on the same saves.
  */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -178,10 +179,62 @@ async function runOne(browser, run) {
   await ctx?.close();
 }
 
+/** What a newcomer could not find or could not read on the screens of a match: each held here, on the same saves. */
+async function screens(browser) {
+  const say = (ok, what) => { if (!ok) problems.push(`screens: ${what}`); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); };
+  const at = async (state, vp, look) => {
+    VIEWPORTS.at = vp;
+    const { ctx, page } = await open(browser, { vp: 'at', dark: false, state });
+    page.on('pageerror', e => problems.push(`screens: ${e}`));
+    await page.evaluate(() => { localStorage.setItem('bird_match_tour', '["local-dev"]'); localStorage.setItem('bird_levy_tour', '["local-dev"]'); });
+    await page.reload();
+    await page.locator('[data-testid="dale"]').waitFor({ timeout: 30000 });
+    await wait(800);
+    await look(page).catch(e => say(false, e.message.split('\n')[0]));
+    await ctx.close();
+  };
+  const upright = { width: 412, height: 839 };
+  await at('match_mid', upright, async page => {
+    const dot = await page.evaluate(() => { const b = document.querySelector('[data-testid="when"]'); const i = b.querySelector('.bb-lamp'); const [p, r] = [b.getBoundingClientRect(), i?.getBoundingClientRect()]; return { said: b.getAttribute('aria-label'), wide: r?.width ?? 0, within: !!r && r.left >= p.left && r.right <= p.right && r.top >= p.top && r.bottom <= p.bottom && p.right <= innerWidth }; });
+    say(dot.wide >= 8 && dot.within && /offers? waits? for your answer/.test(dot.said), `an offer that waits is a dot to be seen on the date, and is said (${JSON.stringify(dot)})`);
+    await page.click('[data-testid="when"]');
+    say(await page.locator('[data-testid="offer-in"]').first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'which opens the bargains');
+    await page.click('[data-testid="when"]');
+    await page.click('[data-testid="valley-open"]');
+    await page.locator('[data-testid="land-near"]').waitFor({ timeout: 8000 });
+    const land = await page.locator('[data-testid="land-near"] li button').allInnerTexts();
+    say(land.length > 0 && land.every(t => /, worth (£|\d)/.test(t)), `every piece of land to be had says what it is worth (${land.join(' | ')})`);
+  });
+  await at('match_new', upright, async page => {
+    const [bar] = (await page.locator('[data-testid="when"] small').innerText()).split(' of 4');
+    await page.click('[data-testid="when"]');
+    const mine = await page.locator('[data-testid="ranking"] [data-mine] .bb-stand-at').innerText();
+    say(bar === mine && /^(Equal )?\d/.test(bar), `the place is in the same words on the date and in the standing ("${bar}", "${mine}")`);
+  });
+  await at('match_end', upright, async page => {
+    await page.click('[data-testid="match-look"]');
+    say(!(await page.locator('[data-testid="pause"], [data-testid="speed"], [data-testid="rail-timber"], [data-testid="build-open"]').count()), 'when the match is over nothing is left to stop, hurry or build');
+    await page.keyboard.press('p');
+    say(!(await page.locator('[data-testid="paused"]').count()), 'by a key either');
+    await page.click('[data-testid="match-over"]');
+    say(await page.locator('[data-testid="match-end"]').count() === 1, 'and what stands in its place opens the last page again');
+  });
+  await at('match_mid', { width: 839, height: 412 }, async page => {
+    await page.click('[data-testid="when"]');
+    await page.locator('button[data-testid^="deal-"]:not([disabled])').first().click();
+    await page.selectOption('[data-testid="deal-truce"]', '3');
+    await wait(300);
+    const g = await page.evaluate(() => { const h = q => document.querySelector(q).getBoundingClientRect(); const [bar, box, panel] = [h('.bb-deal-bar'), h('[data-testid="deal-truce"]'), h('[data-testid="match"]')]; return { foot: Math.round(bar.height), panel: Math.round(panel.height), clear: box.bottom <= bar.top && box.top >= panel.top, says: h('[data-testid="price-says"]').height > 0 }; });
+    say(g.foot < g.panel * 0.3 && g.clear && g.says, `on a phone laid on its side the foot of an offer leaves the offer to be seen (${JSON.stringify(g)})`);
+    await page.screenshot({ path: path.join(OUT, 'screens-side.png') });
+  });
+}
+
 (async () => {
   const browser = await chromium.launch();
   const left = RUNS.slice();
   await Promise.all([0, 1].map(async () => { for (let r; (r = left.shift());) await runOne(browser, r); }));
+  if (!ONLY || ONLY === 'screens') await screens(browser);
   await browser.close();
   console.log(`\nPROBLEMS (${problems.length})`);
   for (const p of problems) console.log('  - ' + p);

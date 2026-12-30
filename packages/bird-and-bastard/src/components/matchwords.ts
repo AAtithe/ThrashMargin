@@ -1,5 +1,6 @@
 /** What the screens of Rivals say in more places than one. All of it is read from a view: house 0 is whoever is looking (sim/online.ts). */
 import { MATCH_HOUSES, endsAt, houseName, kinOf, ranking, truceOf, feudOf, type Rank } from '../sim/online';
+import { manorsOf } from '../sim/land';
 import { money } from '../sim/money';
 import { SEASON, YEAR, yearOf } from '../sim/rules';
 import type { GameState } from '../sim/types';
@@ -18,12 +19,17 @@ export function standingOf(s: GameState): Rank[] {
   kept.set(s.id, { look, rows });
   return rows;
 }
+/** The place a row of the standing is in, and "Equal" where it is shared: the one wording for it, wherever it is said. */
+export function placed(rows: readonly Rank[], k: number): string {
+  let first = k;
+  while (first > 0 && rows[k].level && rows[first - 1].level && rows[first - 1].land === rows[k].land && rows[first - 1].households === rows[k].households) first--;
+  return `${rows[k].level ? 'Equal ' : ''}${PLACE[first]}`;
+}
 /** Which place you are in, in words, and whether anybody shares it. */
 export function placeOf(s: GameState): { at: number; words: string } {
   const rows = standingOf(s);
   const at = rows.findIndex(r => r.house === 0);
-  const me = rows[at];
-  return { at, words: s.rivals!.seats[0].failed ? 'Out of it' : `${me.level ? 'Equal ' : ''}${PLACE[at]} of 4` };
+  return { at, words: s.rivals!.seats[0].failed ? 'Out of it' : `${placed(rows, at)} of 4` };
 }
 /** How the land stands between you and whoever is next to you, in a few words. */
 export const gapOf = (s: GameState): string => gapIn(s, standingOf(s));
@@ -44,7 +50,8 @@ export function wouldStand(s: GameState, after: GameState): { text: string; tone
   const at = (rows: Rank[]) => rows.findIndex(r => r.house === 0);
   const [a, b] = [at(was), at(now)];
   const by = now[b].land - was[a].land;
-  return { text: `You would ${a === b ? `still be ${PLACE[b]}` : `${b > a ? 'fall' : 'rise'} from ${PLACE[a]} to ${PLACE[b]}`}, ${gapIn(after, now).replace(/^L/, 'l')}.`, tone: by < 0 || b > a ? 'bad' : by > 0 || b < a ? 'good' : undefined };
+  const [then, will] = [placed(was, a), placed(now, b)].map(x => x.replace(/^E/, 'e'));
+  return { text: `You would ${a === b ? `still be ${will}` : `${b > a ? 'fall' : 'rise'} from ${then} to ${will}`}, ${gapIn(after, now).replace(/^L/, 'l')}.`, tone: by < 0 || b > a ? 'bad' : by > 0 || b < a ? 'good' : undefined };
 }
 /** The time there is left, in years and seasons; or in years alone while there are many, where there is little room. */
 export function leftOf(s: GameState, brief = false): string {
@@ -55,6 +62,8 @@ export function leftOf(s: GameState, brief = false): string {
 }
 /** A house by its name, and whoever plays it. */
 export const known = (s: GameState, i: number): string => { const x = s.rivals!.seats[i]; const name = i ? houseName(s, i) : MATCH_HOUSES[s.seat].name; return x.name && i ? `${name}, played by ${x.name}` : name; };
+/** A manor by its name, and what it counts for in the match: the bare worth of its ground. Wherever land is there to be chosen, this is what it is chosen by. */
+export const worthOf = (s: GameState, id: number): string => { const m = manorsOf(s).manors[id]; return `${m.name}, worth ${money(m.worth)}`; };
 /** What lies between you and a house, in a sentence. */
 export function between(s: GameState, i: number): { text: string; tone?: 'good' | 'bad' } {
   if (s.rivals!.seats[i].failed) return { text: 'The last of its people have gone. Its land can be bought of the estate.' };

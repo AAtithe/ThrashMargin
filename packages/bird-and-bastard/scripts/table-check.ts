@@ -2,11 +2,12 @@
  * A match between people played for real on this machine: the built game in two and then four browsers, the portal's own handlers over a real Postgres, and
  * the relay itself as a process of its own. What is not real is Vercel (a small server here answers for it), the encrypted line, and the email service.
  *
- *   API_TEST_DATABASE_URL=postgresql://postgres@localhost:5571/postgres NODE_PATH=$(npm root -g) npx tsx scripts/table-check.ts [two] [end] [four] [close]
+ *   API_TEST_DATABASE_URL=postgresql://postgres@localhost:5571/postgres NODE_PATH=$(npm root -g) npx tsx scripts/table-check.ts [two] [end] [four] [close] [last]
  *
  * two: a table opened and joined on the lobby, orders both ways, a bargain struck, the pace, a pause, a reload, a dropped line, and one of them leaving.
  * end: the last season of a match to its last page in both browsers, and the last page opened again. four: four people for a year and more, with save points
- * agreed. TABLE_SIDE=1 lays the phone on its side. close: one of three goes away for good, and is closed out after five minutes. The database is wiped; it must be a local one. Not in `npm run check`.
+ * agreed. last: a house that is gone, a leaving the portal never heard, a result one browser gave alone, a false word that it is over, and the lobby with no relay.
+ * TABLE_SIDE=1 lays the phone on its side. close: one of three goes away for good, and is closed out after five minutes. The database is wiped; it must be a local one. Not in `npm run check`.
  */
 import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -251,6 +252,85 @@ const PLAY = '/api/play/bird-and-bastard';
       await goBird(ann);
       await until('it is over on the lobby', async () => /Over/.test(await ann.page.locator(T('online-list')).innerText()));
       await shot(ann, 'end-2-lobby');
+    }
+    if (doing('last')) {
+      // What a hostile review found. The house of one of three is gone: he may go and come back, and nobody waits.
+      const [ann, ben, cat] = [await person('ann'), await person('ben', true), await person('cat')];
+      const id = await seated([ann, ben, cat]);
+      const o = (await get(`${PLAY}?op=get&match=${id}`, ann.token)).match.state;
+      let s: Any = structuredClone(advanceTo(openingMatch(o, id), [], 1000).state);
+      const dale = s.realm.houses[0].dale;
+      Object.assign(dale, { status: 'ended', result: 'lost' });
+      for (const b of dale.buildings) b.adults = 0;
+      s = advanceTo(s, [], 1200).state;
+      ok(s.rivals.seats[1].failed && !s.rivals.over, 'a match in which the Penningtons are gone, and the other houses are not');
+      for (const p of [ann, ben, cat]) await post(`${PLAY}?op=checkpoint&match=${id}`, { tick: 1200, hash: stateHash(s), state: savePoint(s) }, p.token);
+      ok((await get(`${PLAY}?op=checkpoint&match=${id}`, ann.token)).tick === 1200, 'kept by all three');
+      const tick = async (p: Person) => Number(await p.page.evaluate(() => (document.querySelector('.bb-game') as Any)?.dataset.tick ?? 0));
+      for (const p of [ann, ben, cat]) await goBird(p, `online/${id}`);
+      await playing(ann); await playing(cat);
+      await until('ben is told that nobody waits for him', async () => /nobody waits for you/.test(await ben.page.locator(T('table-word')).innerText()));
+      await until('and the portal has it', async () => ((await get(`${PLAY}?op=get&match=${id}`, ann.token)).match.state.out ?? [])[1] === true);
+      await shot(ben, 'last-1-gone');
+      await ben.page.locator(T('match-end')).getByRole('button', { name: /look|valley|away/i }).first().click();
+      await ben.page.locator('.bb-back').click(); await ben.page.locator(T('table-out')).waitFor({ timeout: 5000 });
+      ok(!(await ben.page.locator(T('table-leave')).count()) && /Nothing is given up by going/.test(await ben.page.locator(T('table-out')).innerText()), 'the way out says that going gives nothing up, and does not offer to leave for good');
+      await shot(ben, 'last-2-out');
+      await press(ben, 'table-rise');
+      await ben.page.locator(T('online-list')).waitFor({ timeout: 10000 });
+      const t1 = await tick(ann);
+      await until('ann and cat play on at once', async () => (await tick(ann)) > t1 + 30 && (await status(ann)) === 'playing', 8000);
+      ok((await get(`${PLAY}?op=get&match=${id}`, ben.token)).match.seats[1].retired === null, 'and he has not left');
+      await ben.page.locator(T('online-list')).getByRole('button', { name: 'Sit down' }).first().click();
+      await until('ben comes back to look on, where they are', async () => Math.abs((await tick(ben)) - (await tick(ann))) < 60 && (await tick(ben)) > t1, 30000);
+      // Cat leaves, and her word to the portal is lost.
+      let lost = 0;
+      await cat.page.route(/op=leave/, (r: Any) => { lost++; return r.abort(); });
+      await cat.page.locator('.bb-back').click(); await press(cat, 'table-leave'); await press(cat, 'table-leave-sure');
+      await until('cat gets up, the portal cannot be reached from there, and it has her as gone all the same', async () => lost > 0 && (await get(`${PLAY}?op=get&match=${id}`, ann.token)).match.seats[2].retired === 'left');
+      await until('ann is the last with a house, and has won, by her own word', async () => { const m = (await get(`${PLAY}?op=get&match=${id}`, ann.token)).match; return m.status === 'finished' && m.state.winner === 0 && m.state.reports[0] === 0; });
+      await cat.page.unroute(/op=leave/);
+
+      // The match runs out, the winner's word is in and his page is shut; the other's never got there. He opens it again.
+      const id2 = await seated([ann, ben], { difficulty: 'fair' });
+      const o2 = (await get(`${PLAY}?op=get&match=${id2}`, ann.token)).match.state;
+      const at = Math.floor((endsAt(8) - 100) / 1200) * 1200;
+      const hand = (v: Any, person: boolean) => ({ ...v, rivals: { ...v.rivals, seats: v.rivals.seats.map((x: Any, i: number) => (i < 2 ? { ...x, person } : x)) } });
+      const late = hand(advanceTo(hand(openingMatch(o2, id2), false), [], at).state, true);
+      for (const p of [ann, ben]) await post(`${PLAY}?op=checkpoint&match=${id2}`, { tick: at, hash: stateHash(late), state: savePoint(late) }, p.token);
+      await ben.page.route(/op=act/, (r: Any) => r.abort());
+      await goBird(ann, `online/${id2}`); await goBird(ben, `online/${id2}`);
+      await playing(ann); await playing(ben);
+      await faster([ann, ben]);
+      await until('the last Michaelmas comes for ben, whose word does not get through', async () => await ben.page.locator(T('match-end')).count(), 120000);
+      await until('ann’s does', async () => (await get(`${PLAY}?op=get&match=${id2}`, ann.token)).match.state.reports[0] !== null);
+      await goBird(ann); await ben.page.goto(`${BASE}/bird-and-bastard/theme-init.js`);
+      await ben.page.unroute(/op=act/);
+      await wait(1500);
+      await goBird(ben, `online/${id2}`);
+      await until('ben opens it again, alone, and it is settled as they both saw it', async () => { const m = (await get(`${PLAY}?op=get&match=${id2}`, ben.token)).match; return m.status === 'finished' && m.state.status === 'over' && m.state.winner === m.state.reports[0] && !m.seats[0].retired; }, 60000);
+      await until('and he has its last page', async () => await ben.page.locator(T('match-end')).count());
+
+      // Somebody says that it is over when it is not.
+      const id3 = await seated([ann, cat]);
+      await goBird(ann, `online/${id3}`); await goBird(cat, `online/${id3}`);
+      await playing(ann); await playing(cat);
+      await post(`${PLAY}?op=act&match=${id3}`, { action: { type: 'report', winner: 1 } }, cat.token);
+      await until('cat says that she has won, and ann is asked', async () => /cat’s browser says that the match is over/.test(await ann.page.locator(T('table-differs')).innerText()), 45000);
+      await shot(ann, 'last-3-differs');
+      ok((await get(`${PLAY}?op=get&match=${id3}`, ann.token)).match.status === 'active', 'nothing is settled by it');
+      await press(ann, 'table-differ');
+      const t3 = await tick(ann);
+      await until('ann plays on', async () => (await status(ann)) === 'playing' && (await tick(ann)) > t3 + 20);
+      ok(!(await ann.page.locator(T('table-differs')).count()), 'and is not asked again');
+
+      // Online play is shut, with a match still being played.
+      const secret = process.env.RELAY_SECRET;
+      delete process.env.RELAY_SECRET;
+      await goBird(ann);
+      await until('with no relay the lobby says so, and offers no seat', async () => (await ann.page.locator(T('online-shut')).count()) === 1 && (await ann.page.locator(T('online-kept')).count()) > 0 && !(await ann.page.locator(T('online')).getByRole('button', { name: 'Sit down' }).count()));
+      await shot(ann, 'last-4-shut');
+      process.env.RELAY_SECRET = secret;
     }
     if (doing('four')) {
       const all = [await person('ann'), await person('ben', true), await person('cat'), await person('dan')];

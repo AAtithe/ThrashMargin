@@ -2,13 +2,14 @@
  * Bargains between the houses of a match: what has been offered to you, what you have offered, whose word you have, and an offer made up line by line.
  * What a computer's house would say to it is shown as it reckons it, before it is put to it (sim/rivalsbargain.ts, priceOf): there is nothing to guess.
  */
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, SelectField, Toggle } from '../lib/Kit';
+import { useLow } from '../hooks/useNarrow';
 import { GoodIcon } from './icons';
 import { Counter } from './menpicker';
 import { SideMark, upper } from './warwords';
 import { when } from './Panels';
-import { between, known, wouldStand } from './matchwords';
+import { between, known, wouldStand, worthOf } from './matchwords';
 import { cannotPass } from '../sim/rivalsbargain';
 import { BREAK_COSTS, KIN_YEARS, TRUCE_MOST, bargainSays, houseName, landWorth, leader, noTerms, offersFrom, offersTo, orderAs, priceOf, standingWith, the, truceOf, type Price, type PriceLine } from '../sim/online';
 import { inStore } from '../sim/logistics';
@@ -141,6 +142,7 @@ function Means({ s, b, house, part }: { s: GameState; b: { id: number; from: num
   const other = houseName(s, house);
   return (
     <div className="bb-means" data-testid="deal-means">
+      {land && <p data-testid="deal-worth">{[b.gives.manor, b.asks.manor].filter(id => id >= 0).map(id => worthOf(s, id).replace(', worth', ' is worth')).join(', and ')} in the match.</p>}
       {stand && <p data-tone={stand.tone} data-testid="deal-stand">{stand.text}</p>}
       {words && (b.gives.lease >= 0 || b.asks.lease >= 0) && <p className="bb-soft">Land on a lease still counts, in the match, for whoever lets it.</p>}
       {words && b.truce > 0 && <p className="bb-soft">Until {yearOf(s.tick + b.truce * YEAR)} you may not ride against {other}, nor they against you. Either may still go to law, and whoever breaks it is known to everybody for it.</p>}
@@ -158,6 +160,14 @@ function Composer({ state: s, act, deal, back }: Order & { deal: Deal; back: () 
   const tie = between(s, house);
   const { price, would } = blank ? { price: null, would: null } : answer(s, house, t);
   const person = s.rivals!.seats[house].person;
+  const low = useLow();
+  // What it all comes to stands over the button. Where the screen is low it would leave no room for the offer itself: there it comes above, and only the answer stays by the button.
+  const comes = (
+    <>
+      <p>{blank ? 'Nothing is offered yet.' : `${upper(bargainSays(s, t))}.`}</p>
+      {!blank && <Means s={s} b={{ ...t, id: -1, from: 0, to: house }} house={house} part="standing" />}
+    </>
+  );
   return (
     <>
       <div className="bb-turnback"><h2 id="match-title">An offer to {houseName(s, house)}</h2><Button tone="quiet" size="small" onClick={back}>Back to the bargains</Button></div>
@@ -175,10 +185,10 @@ function Composer({ state: s, act, deal, back }: Order & { deal: Deal; back: () 
       <Side s={s} x={t.asks} set={asks => set({ ...t, asks })} giver={house} house={house} />
       {!blank && <Means s={s} b={{ ...t, id: -1, from: 0, to: house }} house={house} part="words" />}
       {price && <Reckoned s={s} house={house} p={price} />}
-      <div className="bb-orderbar bb-deal-bar">
+      {low && <div className="bb-deal-side bb-deal-sum">{comes}</div>}
+      <div className="bb-orderbar bb-deal-bar" data-low={low ? '' : undefined}>
         <div aria-live="polite">
-          <p>{blank ? 'Nothing is offered yet.' : `${upper(bargainSays(s, t))}.`}</p>
-          {!blank && <Means s={s} b={{ ...t, id: -1, from: 0, to: house }} house={house} part="standing" />}
+          {!low && comes}
           {price && <p className="bb-why" data-tone={price.takes ? 'good' : 'stuck'} data-testid="price-says">{price.says}</p>}
           {!blank && person && <p className="bb-soft" data-testid="price-says">{s.rivals!.seats[house].name} answers for {houseName(s, house)}.</p>}
         </div>
@@ -206,13 +216,20 @@ function Break({ state: s, act, house }: Order & { house: number }) {
 export function Bargains({ state: s, act, deal, look }: Order & { deal: Deal | null; look: (manor: number) => void }) {
   const [making, setMaking] = useState<Deal | null>(deal);
   const over = !!s.rivals!.over;
-  if (making && !over && !s.rivals!.seats[making.house].failed) return <Composer key={making.n} state={s} act={act} deal={making} back={() => setMaking(null)} />;
+  // An offer opens at its beginning, however far down the list it was asked for, and the list again after it.
+  const page = useRef<HTMLSpanElement>(null);
+  const at = making?.n ?? 0;
+  const was = useRef(at);
+  useLayoutEffect(() => { if (was.current !== at) { was.current = at; page.current?.closest('.bb-build')?.scrollTo({ top: 0 }); } }, [at]);
+  const top = <span ref={page} hidden />;
+  if (making && !over && !s.rivals!.seats[making.house].failed) return <>{top}<Composer key={making.n} state={s} act={act} deal={making} back={() => setMaking(null)} /></>;
   const [to, from] = [offersTo(s), offersFrom(s)];
   const first = leader(s);
   const lands = (t: Terms) => [t.gives.manor, t.gives.lease, t.asks.manor, t.asks.lease].filter(id => id >= 0);
   const shows = (t: Terms) => lands(t).map(id => <Button key={id} size="small" tone="quiet" onClick={() => look(id)}>Show me {manorsOf(s).manors[id].name}</Button>);
   return (
     <>
+      {top}
       <h2 id="match-title">Bargains</h2>
       <p className="bb-soft">Silver, goods, land, a truce or a marriage, for whatever the other will give. Both sides are looked at again when it is taken, and everybody hears what was struck.</p>
       <h3>Put to you</h3>

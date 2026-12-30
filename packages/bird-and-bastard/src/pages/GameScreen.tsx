@@ -127,6 +127,8 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
   // A match: its panel, the half it opens at, and a bargain begun from somewhere else.
   const match = !!state.rivals;
   const settled = !!state.rivals?.over;
+  /** There is no more to play for: it is decided, or your people have gone. The dale can be looked at, and nothing about it can be changed. */
+  const done = match && state.status !== 'active';
   const [half, setHalf] = useState<'standing' | 'bargains'>('standing');
   const [deal, setDeal] = useState<Deal | null>(null);
   const [learning, setLearning] = useState(false);
@@ -485,6 +487,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
         return;
       }
       if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
+      if (done && (e.key === ' ' || ['p', 'b'].includes(e.key.toLowerCase()))) return;
       if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a, summary')) { e.preventDefault(); setPaused(p => !p); }
       if (e.key.toLowerCase() === 'p') setPaused(p => !p);
       if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
@@ -493,7 +496,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, posting, panel, group, charted, front, waitingOn, full, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placing, from, posting, panel, group, charted, front, waitingOn, full, done, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Taken over from elsewhere, there is no use in the clock running on.
   const lost = saveError === SAVE_TROUBLE.conflict || saveError === SAVE_TROUBLE.missing;
@@ -527,7 +530,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
   const shown = !narrow || sheet || (tour !== null && STEPS[tour].id === 'ask');
   const openGroup = groupsOpen(state).find(g => g.id === group) ?? groupsOpen(state)[0];
   /** The paused card stands aside for whatever else has the top of the map, and for a panel or sheet on a phone. */
-  const resting = paused && !held && tour === null && !placing && from === null && !posting && !(narrow && (panel || sheet || charted));
+  const resting = paused && !done && !held && tour === null && !placing && from === null && !posting && !(narrow && (panel || sheet || charted));
   // It teaches a beginning, and says things that are only so of one: no mill yet, and the bread running out.
   const green = !state.buildings.some(b => b.kind === 'mill' && b.up);
   // On a phone what to do next is behind a button, so it is opened when the run ends, gone through or skipped. The same function at every drawing: the tour waits a moment before it goes on, and a new one would begin the wait again.
@@ -575,7 +578,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
             {!table && <Button size="small" data-testid="save" title={saveError ?? 'The dale saves itself as you play'} onClick={keep}><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
           </div>
         )}
-        <div className="bb-speed" role="group" aria-label="Speed" data-testid="speed">
+        {done ? <Button size="small" className="bb-done" data-testid="match-over" title="The four houses, as they ended" onClick={() => { setPanel(null); setSheet(false); setCharted(false); setClosed(false); }}>{settled ? 'The match is over' : 'Your house is gone'}</Button> : <div className="bb-speed" role="group" aria-label="Speed" data-testid="speed">
           {SPEEDS.map(v => (
             <Button key={v.label} size="small" aria-label={v.label} aria-pressed={speed === v.x} onClick={() => setSpeed(v.x)}>
               {narrow ? <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{v.x === 1 ? <path d="m7 1 9 6-9 6z" /> : v.x === 2 ? <path d="m3 1 8 6-8 6zM11 1l8 6-8 6z" /> : <path d="m0 2 7 5-7 5zM7.5 2l7 5-7 5zM15 2l7 5-7 5z" />}</svg> : v.label}
@@ -585,7 +588,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
             <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{paused && !narrow ? <path d="m7 1 9 6-9 6z" /> : <path d="M6 1h3.5v12H6zM12.5 1H16v12h-3.5z" />}</svg>
             {!narrow && <span>{paused ? 'Resume' : 'Pause'}</span>}
           </Button>
-        </div>
+        </div>}
       </header>
       {narrow && saveError && <SaveTrouble bar said={saveError} id={state.id} save={save} leave={leave} />}
       {table?.bar}
@@ -594,6 +597,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
         <Rail
           state={state}
           group={panel}
+          build={!done}
           open={toggle}
           before={narrow && (
             <>
@@ -703,11 +707,11 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
             {(!picked || !narrow) && saga && <AimsBox state={state} open={() => setAgain(true)} />}
             {!picked && advised && <Advice aside={aiming} second={besieged} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
-            <section className="bb-goingup">
+            {!done && <section className="bb-goingup">
               <h2 className="bb-rule">Building</h2>
               {openGroup && <button type="button" className="bb-open" aria-expanded={building} data-testid="build-open" onClick={() => toggle(building ? panel! : openGroup.id)}><b>Build</b><span>{openGroup.name}</span></button>}
               <Works state={state} choose={id => choose({ type: 'building', id }, true)} />
-            </section>
+            </section>}
             <section className="bb-chosen" key={picked ? `${picked.type}${picked.house ?? ''}/${picked.id}` : 'dale'}>
               {picked && !narrow && <p className="bb-rule bb-h2">Chosen</p>}
               <SidePanel offer={d => openMatch('bargains', d)} advised={advised} state={state} picked={picked} act={act} choose={choose} lead={lead} begin={begin} />

@@ -10,7 +10,7 @@ import { Tabs } from './Family';
 import { Bargains, type Deal } from './Bargain';
 import { when } from './Panels';
 import { SideMark } from './warwords';
-import { PLACE, gapOf, known, leftOf, placeOf, standingOf } from './matchwords';
+import { gapOf, known, leftOf, placeOf, placed, standingOf } from './matchwords';
 import { endsAt, howItEnded, offersTo, whatDecides, type Rank } from '../sim/online';
 import { money } from '../sim/money';
 import { yearOf } from '../sim/rules';
@@ -34,17 +34,17 @@ export function StandingBox({ state: s, open }: { state: GameState; open: () => 
 export function MatchWhen({ state: s, open }: { state: GameState; open: () => void }) {
   const waits = offersTo(s).length;
   return (
-    <button type="button" className="bb-when bb-when-aims" data-testid="when" onClick={open} aria-label={`${when(s.tick)}. ${placeOf(s).words} in the match. ${gapOf(s)}.${waits ? ` ${many(waits, 'offer')} to answer.` : ''}`}>
-      <span>{when(s.tick)}</span><small>{waits > 0 && <i className="bb-lamp" data-tone="bad" aria-hidden="true" />}{placeOf(s).words}</small>
+    <button type="button" className="bb-when bb-when-aims" data-testid="when" data-waits={waits || undefined} onClick={open} aria-label={`${when(s.tick)}. ${placeOf(s).words} in the match. ${gapOf(s)}.${waits ? ` ${many(waits, 'offer')} ${waits === 1 ? 'waits' : 'wait'} for your answer.` : ''}`}>
+      <span>{when(s.tick)}</span><small>{placeOf(s).words}</small>{waits > 0 && <i className="bb-lamp" data-tone="bad" aria-hidden="true" />}
     </button>
   );
 }
 
-function Standing({ s, r, at }: { s: GameState; r: Rank; at: number }) {
+function Standing({ s, r, at }: { s: GameState; r: Rank; /** Its place, in words. */ at: string }) {
   const x = s.rivals!.seats[r.house];
   return (
     <li className="bb-stand" data-mine={r.house === 0 ? '' : undefined} data-out={r.in ? undefined : ''}>
-      <span className="bb-stand-at">{r.in ? PLACE[at] : 'Out'}</span>
+      <span className="bb-stand-at">{r.in ? at : 'Out'}</span>
       <span className="bb-stand-who"><SideMark side={r.house} size={16} /> <b>{r.name}</b>{r.house === 0 ? ' (you)' : x.name ? ` (${x.name})` : ''}{x.left ? ', left to the computer' : x.failed ? ', nobody left' : ''}</span>
       <b className="bb-stand-land">{money(r.land)}</b>
       <span className="bb-stand-bar" role="img" aria-label={`${r.share} in 100 of the valley`}><i style={{ width: `${Math.min(100, r.share)}%` }} /></span>
@@ -59,7 +59,7 @@ function StandingTab({ s }: { s: GameState }) {
     <>
       <h2 id="match-title">The standing</h2>
       <p data-testid="decides">{whatDecides(s)}</p>
-      <ol className="bb-stands" data-testid="ranking">{standingOf(s).map((r, i) => <Standing key={r.house} s={s} r={r} at={i} />)}</ol>
+      <ol className="bb-stands" data-testid="ranking">{standingOf(s).map((r, i, rows) => <Standing key={r.house} s={s} r={r} at={placed(rows, i)} />)}</ol>
       <p className="bb-soft">The mark on each bar is half the valley. {s.rivals!.over ? '' : `${leftOf(s)} to go, to Michaelmas ${end}. `.replace(/^./, c => c.toUpperCase())}Level for land, the house with more households has it, and then the one with more silver. Land let on a lease counts for whoever let it.</p>
       <h3>Said in the valley</h3>
       <ul className="bb-lines" data-testid="told">
@@ -108,7 +108,7 @@ export function MatchEnd({ state: s, close, leave, foot, look = 'Look at the val
         <p className="bb-matchend-how">{v.over ? howItEnded(s) : 'The last of your people have gone, and there is nobody to play for you.'}</p>
         <div className="bb-scroll" tabIndex={0} role="group" aria-label="The four houses side by side">
           <table>
-            <thead><tr><td />{rows.map((r, i) => <th key={r.house} scope="col"><SideMark side={r.house} size={14} /> <b>{r.name}</b><small>{r.house === 0 ? 'You' : r.player || 'Computer'}</small><small>{r.in ? PLACE[i] : v.seats[r.house].left ? 'Left' : 'Gone'}</small></th>)}</tr></thead>
+            <thead><tr><td />{rows.map((r, i) => <th key={r.house} scope="col"><SideMark side={r.house} size={14} /> <b>{r.name}</b><small>{r.house === 0 ? 'You' : r.player || 'Computer'}</small><small>{r.in ? placed(rows, i) : v.seats[r.house].left ? 'Left' : 'Gone'}</small></th>)}</tr></thead>
             <tbody>
               <tr className="t"><th scope="row">Land</th>{rows.map(r => <td key={r.house}>{money(r.land)}</td>)}</tr>
               <tr><th scope="row">Share, in 100</th>{rows.map(r => <td key={r.house}>{r.share}</td>)}</tr>

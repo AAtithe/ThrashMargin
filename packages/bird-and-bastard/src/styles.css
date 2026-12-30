@@ -1458,9 +1458,10 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-match-art path:first-child { stroke: none; }
 .bb-standbox .bb-aim b { white-space: nowrap; }
 .bb-stand-offer { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-weight: 700; color: var(--bad-ink); }
-.bb-when-aims small .bb-lamp { margin-right: 5px; }
+.bb-when-aims .bb-lamp { position: absolute; bottom: 6px; right: 7px; width: 11px; height: 11px; box-shadow: 0 0 0 1.5px var(--oak-deep); }
+.bb-when-aims[data-waits] { position: relative; padding-right: 24px; }
 .bb-stands { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 7px; }
-.bb-stand { display: grid; grid-template-columns: 34px 1fr auto; gap: 1px 8px; align-items: baseline; padding: 7px 10px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--wood-2); line-height: 1.28; }
+.bb-stand { display: grid; grid-template-columns: minmax(34px, max-content) 1fr auto; gap: 1px 8px; align-items: baseline; padding: 7px 10px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--wood-2); line-height: 1.28; }
 .bb-stand[data-mine] { border-color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass); }
 .bb-stand-at { font-family: var(--fell); font-size: 1.12rem; color: var(--brass-ink); }
 .bb-stand-land { white-space: nowrap; }
@@ -1509,6 +1510,10 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-paper.bb-matchend .t th { border-bottom: 3px double var(--paper-ink); }
 .bb-deal-bar > div { flex: 1 1 190px; min-width: 0; }
 .bb-deal-bar .bb-why { margin: 3px 0 0 !important; }
+.bb-deal-bar[data-low] { flex-wrap: nowrap; padding-block: 5px calc(5px + var(--sb)); gap: 5px 9px; }
+.bb-deal-bar[data-low] .bb-why, .bb-deal-bar[data-low] p { margin: 0 !important; line-height: 1.2; font-size: 0.92rem; }
+.bb-deal-sum { padding-block: 8px; gap: 3px; }
+.bb-done { grid-area: speed; justify-self: end; min-height: 40px; font-weight: 700; }
 @media (max-height: 480px) and (orientation: landscape) { .bb-game:has(.bb-levy) .bb-build[data-testid="match"], .bb-game:has(.bb-levy) .bb-build[data-testid="valley"] { max-height: none; width: 50%; } }
 @media (max-width: 520px) {
   .bb-paper.bb-matchend table { font-size: 0.82rem; table-layout: fixed; }
