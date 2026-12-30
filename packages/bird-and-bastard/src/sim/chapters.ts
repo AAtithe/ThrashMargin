@@ -9,8 +9,8 @@ import { inStore } from './logistics';
 import { billsAhead, meanHeart, pay, priceOf as goodPrice } from './manor';
 import { money } from './money';
 import { comeHome } from './company';
-import { copyEnding, onTheRoad, year1485 } from './bosworth';
-import { cloneOwn, comeIn, copyHomeward } from './host';
+import { cloneOwn, copyEnding, copyHomeward } from './abroad';
+import { wing } from './wings';
 import { LORDS, lordName, lordOf, lordsYear, newLords, pleased } from './lords';
 import { QUESTIONS } from './questions';
 import { PAGES } from './chaptertext';
@@ -345,7 +345,7 @@ export function answer(s: GameState, choice: string): void {
   g.ask = null;
   if (s.realm) s.realm = draftRealm(s.realm);
   c.act(s);
-  onTheRoad(s);
+  if (s.march) wing('field').onTheRoad(s);
 }
 
 /** Nobody is at the door, or on the way to it: orders are refused while a question waits, and that is no time for one. */
@@ -362,8 +362,8 @@ export function chapterTick(s: GameState): void {
   if (g.marks['had:sales'] === undefined && g.chapter > 1) { for (const k of ['wool', 'ale', 'cloth', 'iron', 'arms'] as const) g.marks[`had:${k}`] = s.book[k].made; g.marks['had:sales'] = s.purse.sales; }
   if (s.tick % 10 || g.chapter < 2) return;
   if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
-  comeIn(s);
-  year1485(s);
+  if (g.homeward) wing('field').comeIn(s);
+  if (g.chapter > 7 && !g.done) wing('field').year1485(s);
   if (s.tick === CROWNED && g.lords) crowned(s);
   if (g.chapter === 3 && s.tick === endOf(c) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }

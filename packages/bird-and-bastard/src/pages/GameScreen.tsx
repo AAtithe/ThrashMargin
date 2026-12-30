@@ -16,6 +16,7 @@ import { frontOf } from '../components/front';
 import { familyWants } from '../components/familywords';
 import { endingRead, headsRead, readEnding, readHeads } from '../hooks/told';
 import { keepBefore, quietly } from '../hooks/fetched';
+import { useWings } from '../hooks/wings';
 import { SaveTrouble } from '../components/SaveTrouble';
 import { CHAPTERS, questionOf } from '../sim/chapters';
 import { Advice, NextLine, adviceFor } from '../components/Advice';
@@ -79,6 +80,17 @@ export default function GameScreen() {
   const alarmed = !!state && state.id === id && shown.current !== id && !strip && stirring(state) && !WarStrip.here();
   useEffect(() => { if (alarmed) WarStrip.fetch().catch(() => {}).then(() => setStrip(true)); }, [alarmed]);
 
+  // Nothing is ticked or ordered in a dale whose next tick may want rules that are not here yet (sim/wings.ts).
+  const wings = useWings(state && state.id === id ? state : null);
+
+  if (state && state.id === id && !wings.ready) return (
+    <LoadingScreen
+      motif="ledger"
+      caption="Opening the dale"
+      error={wings.lost ? 'This part of the game could not be fetched. Nothing in your dale is lost. Check your connection, and try again.' : null}
+      actions={<><Button tone="primary" onClick={wings.again} data-testid="wing-again">Try again</Button><Button onClick={() => navigate('/')}>Back to your dales</Button></>}
+    />
+  );
   if (!state || state.id !== id || alarmed) {
     const expired = error === SESSION_EXPIRED;
     return (

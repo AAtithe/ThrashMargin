@@ -4,6 +4,7 @@
  *   npx tsx scripts/look/make-story.ts <folder> [seed] [difficulty]     every opening, question, death and close, each a file
  *   npx tsx scripts/look/make-story.ts                                   the few that scripts/tours/bird-saga.cjs opens, in saga_story.json.gz
  */
+import '../../src/sim/allwings';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';

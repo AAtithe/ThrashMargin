@@ -30,8 +30,6 @@ export const MOST = 60;
 export const COMPANIES = 12;
 
 const dice = (s: GameState, n: number): number => { const r = roll(s.rng, n); s.rng = r.seed; return r.value; };
-export const cloneOwn = (l: readonly Own[]): Own[] => l.map(c => ({ ...c, from: c.from.map(([b, n]): [number, number] => [b, n]) }));
-export const copyHomeward = (l: readonly Homeward[]): Homeward[] => l.map(h => ({ ...h, from: h.from.map(([b, n]): [number, number] => [b, n]) }));
 export const menIn = (l: readonly Own[]): number => l.reduce((n, c) => n + c.men, 0);
 const hall = (s: GameState): Building => s.buildings.find(b => b.kind === 'hall')!;
 const hallManor = (s: GameState): number => manorsOf(s).of[hall(s).node];

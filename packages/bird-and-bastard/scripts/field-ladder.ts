@@ -2,6 +2,7 @@
  * The fields, plan against plan: npx tsx scripts/field-ladder.ts [--seeds 150] [--fields millom,solway] [--plans sound,handed] [--hard fair] [--from 0] [--open]
  * Won is by the side you are on; home is men brought home of those who came. 150 seeds or the table is noise.
  */
+import '../src/sim/allwings';
 import { hostOf, HARD, IDS, PLANS, outcome, playField, type PlanName } from './field-plans';
 import type { FieldId } from '../src/sim/types';
 

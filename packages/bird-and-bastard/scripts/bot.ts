@@ -2,6 +2,7 @@
  * The scripted player: a plain, sound plan played through the same orders and refusals a person has.
  * It is a measuring stick for the harness and the balance runs, not a computer opponent.
  */
+import '../src/sim/allwings';
 import { network } from '../src/sim/route';
 import { spotFor, wayToHall } from '../src/sim/suggest';
 import { busyHands, totalHands } from '../src/sim/logistics';

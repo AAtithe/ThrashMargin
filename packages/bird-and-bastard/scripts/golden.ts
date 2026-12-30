@@ -3,6 +3,7 @@
  * growth. A rule added behind a switch must leave these alone. `npx tsx scripts/golden.ts` prints them anew; change
  * GOLDEN in drive.ts only on purpose, and say so in the commit.
  */
+import '../src/sim/allwings';
 import { createInitialState } from '../src/sim/state';
 import { CHAPTER_END } from '../src/sim/rules';
 import { playBot, STEADY } from './bot';

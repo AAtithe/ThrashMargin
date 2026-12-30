@@ -1,6 +1,5 @@
 /** A new dale, and the check a loaded one must pass. */
-import { fieldShape } from './battle';
-import { awayShape, marchShape } from './bosworth';
+import { awayShape, fieldShape, marchShape } from './abroad';
 import { unpackState } from './pack';
 import { distance, within } from './lattice';
 import { mapOf } from './maps';

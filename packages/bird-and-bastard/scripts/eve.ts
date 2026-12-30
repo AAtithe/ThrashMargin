@@ -6,6 +6,7 @@
  *
  * To be made again whenever the ground, the packing or the schema changes so that the old file will not open: scripts/drive-bosworth.ts says when.
  */
+import '../src/sim/allwings';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { sweep } from '../src/sim/between';

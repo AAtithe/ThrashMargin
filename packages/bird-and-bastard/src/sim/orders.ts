@@ -11,7 +11,8 @@ import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
 import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
 import { POLICIES, passYears } from './between';
-import { isFieldOrder, fieldOrder, fieldRefusal, mustering, onField } from './bosworth';
+import { fieldRefusal, isFieldOrder, mustering } from './abroad';
+import { wing } from './wings';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
@@ -189,8 +190,7 @@ export function roadProblem(s: GameState, m: DaleMap, p: readonly number[]): str
 export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
   if (a.type === 'ADVANCE') return advanceAll(s, a.ticks);
-  const f = onField(s, a);
-  if (f) return f;
+  if (s.field && isFieldOrder(a)) { const f = wing('field').onField(s, a); if (f) return f; }
   const d = draft(s);
   keepBook(d);
   carryOut(d, a);
@@ -206,7 +206,7 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   if (isLandOrder(a)) return landOrder(d, a);
   if (isBargainOrder(a)) return bargainOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
-  if (isFieldOrder(a)) return fieldOrder(d, a);
+  if (isFieldOrder(a)) return wing('field').fieldOrder(d, a);
   switch (a.type) {
     case 'ANSWER': answer(d, a.choice); break;
     case 'TURN': passYears(d, a.policy); break;

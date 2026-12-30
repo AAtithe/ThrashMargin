@@ -4,7 +4,7 @@ import { createInitialState } from '../sim/state';
 import { yearOf } from '../sim/rules';
 import { INDEX_KEY, readIndex, stateKey, type SaveMeta } from './dalelist';
 import type { GameState } from '../sim/types';
-import { mustering } from '../sim/bosworth';
+import { mustering } from '../sim/abroad';
 import { chapterWord } from '../sim/chapters';
 import { markName } from './chapterNote';
 

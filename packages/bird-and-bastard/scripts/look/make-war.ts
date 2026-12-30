@@ -3,6 +3,7 @@
  *   npx tsx scripts/look/make-war.ts [name ...]
  * alarm, fight, burn, siege, raid, peace: scripts/look/war_<name>.json.gz, packed as a game saves itself.
  */
+import '../../src/sim/allwings';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';

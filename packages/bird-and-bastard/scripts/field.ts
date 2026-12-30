@@ -1,4 +1,5 @@
 /** One battle, played and printed: npx tsx scripts/field.ts <seed> <millom|solway|bosworth> <gentle|fair|hard> <plan> [open] [map] */
+import '../src/sim/allwings';
 import { calledOf, clockOf, doing, whyNot } from '../src/sim/battle';
 import { FIELDS, SQUARE } from '../src/sim/fields';
 import { hostOf, outcome, playField, type PlanName } from './field-plans';

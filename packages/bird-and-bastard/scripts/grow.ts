@@ -2,6 +2,7 @@
  * The second scripted player: the planner (src/sim/plan.ts) set to run your own dale, from hamlet toward honour.
  * `npx tsx scripts/grow.ts [seed] [years]` prints how it got on.
  */
+import '../src/sim/allwings';
 import { writeFileSync } from 'node:fs';
 import { homesIn, needsFor, tierName } from '../src/sim/growth';
 import { growTurn } from '../src/sim/plan';

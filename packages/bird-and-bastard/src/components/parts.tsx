@@ -6,6 +6,8 @@
 import type { GameState } from '../sim/types';
 import { soundChoice } from '../game/soundchoice';
 import { fetchHosts } from '../game/hosted';
+import { fetchWing } from '../hooks/wings';
+import { mayNeed } from '../sim/wings';
 import { later } from './later';
 
 const manor = () => import('./Manor');
@@ -46,6 +48,8 @@ const ROAD_FROM = 7;
 export function ahead(s: GameState): (() => Promise<unknown>)[] {
   const chapter = s.saga?.chapter ?? 0;
   return [
+    // Rules before pages: a dale whose rules are late stands still (hooks/wings.ts).
+    ...mayNeed(s).map(n => () => fetchWing(n)),
     QuestionCard.fetch, ChapterQuestion.fetch, Waiting.fetch,
     ...(soundChoice().on ? [Sound.fetch] : []),
     ...(s.setup.manor ? [ManorPanel.fetch] : []),

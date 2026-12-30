@@ -11,6 +11,7 @@
  * answers  the same riders against the same towered dale under each posture, with its beacon and without; `--bare` with nothing in the armoury.
  * The parts print one line of JSON each; `--sum file ...` adds up what several parts wrote.
  */
+import '../src/sim/allwings';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { homesIn } from '../src/sim/growth';
