@@ -1,5 +1,5 @@
 /**
- * Where the player is: at the list of dales, or in one of them. Two addresses are all there are, and the library the other games find theirs with
+ * Where the player is: at the list of dales, in one of them, or at a table of people. Three addresses are all there are, and the library the other games find theirs with
  * is seventeen thousand bytes of script that everybody would fetch before the first screen of play.
  */
 import { useCallback, useSyncExternalStore } from 'react';
@@ -14,11 +14,13 @@ const watch = (f: () => void) => {
 const here = () => window.location.pathname;
 
 /** The dale the address names, or null at the list. An address that means nothing is the list. */
-function daleAt(path: string): string | null {
-  const m = /^\/game\/([^/]+)\/?$/.exec(path.startsWith(`${BASE}/`) ? path.slice(BASE.length) : path);
-  try { return m && decodeURIComponent(m[1]); } catch { return null; }
+function daleAt(path: string, what: 'game' | 'online'): string | null {
+  const m = /^\/(game|online)\/([^/]+)\/?$/.exec(path.startsWith(`${BASE}/`) ? path.slice(BASE.length) : path);
+  try { return m && m[1] === what ? decodeURIComponent(m[2]) : null; } catch { return null; }
 }
-export const useDale = (): string | null => daleAt(useSyncExternalStore(watch, here));
+export const useDale = (): string | null => daleAt(useSyncExternalStore(watch, here), 'game');
+/** The match between people the address names (pages/OnlineTable.tsx), or null. */
+export const useTable = (): string | null => daleAt(useSyncExternalStore(watch, here), 'online');
 
 /** Go to an address of the game's own. `replace` leaves the one before it out of the browser's history. */
 export function useNavigate(): (to: string, how?: { replace?: boolean }) => void {
@@ -30,7 +32,7 @@ export function useNavigate(): (to: string, how?: { replace?: boolean }) => void
 }
 
 const KEY = 'bird_wanted';
-/** The dale somebody signed out came for by its address, so that signing in leads to it. Without an argument, which it was. */
+/** The dale or the table (`game/...`, `online/...`) somebody signed out came for by its address, so that signing in leads to it. Without an argument, which it was. */
 export function wanted(id?: string | null): string | null {
   try {
     if (id) sessionStorage.setItem(KEY, id); else if (id === null) sessionStorage.removeItem(KEY);

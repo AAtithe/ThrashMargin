@@ -19,12 +19,12 @@ export function RailButton({ name, art, on, onClick, children, testid, bad }: { 
   );
 }
 
-export function Rail({ state: s, group, open, before, after }: { state: GameState; group: string | null; open: (id: string) => void; before?: ReactNode; after?: ReactNode }) {
+export function Rail({ state: s, group, open, before, after, build = true }: { /** Whether there is anything still to be built. */ build?: boolean; state: GameState; group: string | null; open: (id: string) => void; before?: ReactNode; after?: ReactNode }) {
   return (
     <nav className="bb-rail bb-oak" aria-label="Build and manage">
       {before && <div className="bb-pinned">{before}</div>}
       <div className="bb-trades">
-        {groupsOpen(s).map(g => <RailButton key={g.id} name={g.name} art={g.art} on={group === g.id} onClick={() => open(g.id)} testid={`rail-${g.id}`} />)}
+        {build && groupsOpen(s).map(g => <RailButton key={g.id} name={g.name} art={g.art} on={group === g.id} onClick={() => open(g.id)} testid={`rail-${g.id}`} />)}
         {after}
       </div>
     </nav>

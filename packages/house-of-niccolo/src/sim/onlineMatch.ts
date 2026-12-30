@@ -74,7 +74,12 @@ function settle(o: HouseOnline): HouseOnline {
   if (o.status !== 'playing') return o;
   const stayed = o.gone.flatMap((g, i) => (g ? [] : [i]));
   if (stayed.length === 0) return { ...o, status: 'over', winner: null };
-  if (o.names.length === 2 && stayed.length === 1) return { ...o, status: 'over', winner: stayed[0] };
+  // One left of two has won: beaten, his game would have been over before the other left. Where the leaver had a word on
+  // how it ended, true or false, it is this seat's own that settles it.
+  if (o.names.length === 2 && stayed.length === 1) {
+    const word = o.reports[stayed[0]];
+    return word === null && o.reports.some(r => r !== null) ? o : { ...o, status: 'over', winner: word ?? stayed[0] };
+  }
   const reports = stayed.map(i => o.reports[i]);
   if (reports.some(r => r === null)) return o;
   return reports.every(r => r === reports[0]) ? { ...o, status: 'over', winner: reports[0] } : { ...o, status: 'disputed', winner: null };
@@ -96,5 +101,13 @@ export function applyHouseOnline(state: unknown, seat: number, action: unknown):
 }
 
 export const finishedHouseOnline = (state: unknown): boolean => (state as HouseOnline).status !== 'playing';
-export const retireHouseOnline = (state: unknown, seat: number): unknown => applyHouseOnline(state, seat, { type: 'concede' });
+/**
+ * A seat goes: by its own leaving, or closed out for being away. Whoever has said how it ended may well be away, and is
+ * not put out of it for that; but to leave is to lose, whatever was said first, or a forfeit could be made a dispute.
+ */
+export const retireHouseOnline = (state: unknown, seat: number, x?: { why: string }): unknown =>
+  x?.why === 'closed' && (state as HouseOnline).reports[seat] !== null ? state : applyHouseOnline(state, seat, { type: 'concede' });
+/** Seats that have said how it ended: nobody waits for them. */
+export const idleHouseOnline = (state: unknown): number[] => (state as HouseOnline).reports.flatMap((r, i) => (r !== null && !(state as HouseOnline).gone[i] ? [i] : []));
+
 export const titleHouseOnline = (state: unknown): string => (state as HouseOnline).name;

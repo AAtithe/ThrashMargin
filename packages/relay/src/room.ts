@@ -7,12 +7,17 @@
  *  - An order from a seat is stamped `{ tick: clock + ORDER_DELAY, side: seat, seq }`, kept in the log and
  *    sent at once to every seat, before the frame that reaches its tick (one connection keeps its order).
  *  - A seat that joins, or comes back, is sent the whole log, and replays the battle from its start.
+ *  - A seat whose game is over says so (`over`). Nobody waits for it after that, though it may stay; the others are
+ *    told, and play on until every seat still in has said the same. Only then has the room ended: one seat's word
+ *    stops nobody.
  *  - Each seat sends `{ t: 'hash', tick, hash }` at checkpoints; when two seats disagree about one tick the
  *    room tells everyone (`desync`) and stops the clock. A desync is a bug; nothing smooths it over.
  *
  * The relay never runs the game and never judges an order: every browser runs the same reducer, which
  * refuses an illegal order identically everywhere. It only checks an order's shape and size.
  */
+
+import { randomUUID } from 'node:crypto';
 
 /** Must equal ORDER_DELAY in packages/fireline/src/sim/lockstep.ts (scripts/test.ts checks it). */
 export const ORDER_DELAY = 3;
@@ -50,6 +55,12 @@ export class Room {
   private conns: (Send | null)[];
   /** Seats whose player has left the battle for good (surrendered): the clock no longer waits for them. */
   departed: boolean[];
+  /** Seats that have said the game is over, or that only watch: nobody waits for them, and they may come and go. */
+  said: boolean[];
+  /** What tells this room from another of the same match: a relay begun afresh numbers its orders from the beginning again. */
+  begun = randomUUID();
+  from: number;
+  private last = 'The battle is over';
   private seq: number[];
   private hashes = new Map<number, Map<number, string>>();
   private sent: { second: number; count: number }[];
@@ -69,7 +80,7 @@ export class Room {
   /** Ticks between an order and its stamp: ORDER_DELAY unless the ticket names the game's own. */
   readonly delay: number;
   /** Close-out (the ticket's `co`, `ca`): how long a seat may be away while others wait, the order given for it, and the relay's signed word. */
-  readonly closeOut: { ms: number; action: string; prove: (seat: number) => string } | null;
+  readonly closeOut: { ms: number; action: string; prove: (seat: number, why?: 'closed' | 'left') => string } | null;
   /** When each seat was last connected (or the room opened), for close-out. */
   private awaySince: number[];
   /** Since when someone has been here waiting for a missing seat; null while nobody waits. */
@@ -78,7 +89,7 @@ export class Room {
   closedOut: boolean[];
 
   constructor(id: string, seats: number, now: number, baseMs = TICK_MS, startTick = 0, delay = ORDER_DELAY,
-    closeOut: { ms: number; action: string; prove: (seat: number) => string } | null = null) {
+    closeOut: { ms: number; action: string; prove: (seat: number, why?: 'closed' | 'left') => string } | null = null) {
     this.id = id;
     this.closeOut = closeOut;
     this.awaySince = Array(seats).fill(now);
@@ -88,12 +99,14 @@ export class Room {
     this.delay = delay;
     // A game resumed from a save point: the clock (and so every order's stamp) starts there.
     this.tick = startTick;
+    this.from = startTick;
     this.seats = seats;
     this.baseMs = baseMs;
     this.prefs = Array(seats).fill(baseMs);
     this.pausesLeft = Array(seats).fill(MAX_PAUSES);
     this.conns = Array(seats).fill(null);
     this.departed = Array(seats).fill(false);
+    this.said = Array(seats).fill(false);
     this.seq = Array(seats).fill(0);
     this.sent = Array.from({ length: seats }, () => ({ second: 0, count: 0 }));
     this.emptySince = now;
@@ -101,13 +114,18 @@ export class Room {
 
   get running(): boolean {
     return (
-      this.ended === null && this.desyncAt === null && this.departed.some(d => !d) && this.conns.every((c, i) => c !== null || this.departed[i])
+      this.ended === null && this.desyncAt === null && (this.departed.some((d, i) => !d && !this.said[i]) || this.pending) && this.conns.every((c, i) => c !== null || this.departed[i] || this.said[i])
     );
   }
 
-  /** Seats with nobody connected. */
+  /** An order is stamped for a tick that has not been played: the clock runs on until it has, though nobody but onlookers is left to see it. */
+  private get pending(): boolean {
+    return this.log.length > 0 && this.log[this.log.length - 1].tick >= this.tick;
+  }
+
+  /** Seats with nobody connected that the others wait for. */
   missing(): number[] {
-    return this.conns.flatMap((c, i) => (c || this.departed[i] ? [] : [i]));
+    return this.conns.flatMap((c, i) => (c || this.departed[i] || this.said[i] ? [] : [i]));
   }
 
   /**
@@ -116,16 +134,61 @@ export class Room {
    */
   join(seat: number, send: Send): boolean {
     if (this.departed[seat]) {
-      send({ t: 'refused', reason: this.closedOut[seat] ? 'You were away too long and were closed out of this game' : 'You have left this battle' });
+      send({ t: 'refused', why: this.closedOut[seat] ? 'closed' : 'left', reason: this.closedOut[seat] ? 'You were away too long and were closed out of this game' : 'You have left this battle' });
       return false;
     }
     const old = this.conns[seat];
     if (old) old({ t: 'gone', reason: 'This seat was opened somewhere else' });
     this.conns[seat] = send;
     this.emptySince = null;
-    send({ t: 'welcome', seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, ...this.clock() });
+    this.welcome(seat, send);
     this.tellWaiting();
     return true;
+  }
+  private welcome(seat: number, send: Send): void {
+    send({ t: 'welcome', begun: this.begun, from: this.from, seat, seats: this.seats, upTo: this.tick, orders: this.log, nextSeq: this.seq[seat], desyncAt: this.desyncAt, ended: this.ended, over: this.said.flatMap((x, i) => (x ? [i] : [])), ...this.clock() });
+  }
+
+  /**
+   * What the portal knows and this relay may not (the ticket's `g` and `i`): a room begun afresh has forgotten who
+   * left, and a line can go down before a leaving is heard. A seat gone for good has its leaving order given, if it
+   * has not been, so that every browser plays on without it alike; whom nobody waits for is not waited for.
+   */
+  told(gone: readonly number[], idle: readonly number[]): void {
+    for (const seat of gone) {
+      if (this.departed[seat] || !this.closeOut) continue;
+      this.give(seat, { type: this.closeOut.action });
+      this.departed[seat] = true;
+      const c = this.conns[seat];
+      this.conns[seat] = null;
+      c?.({ t: 'refused', why: 'left', reason: 'You have left this battle' });
+    }
+    for (const seat of idle) this.said[seat] = true;
+    if (gone.length || idle.length) this.tellWaiting();
+  }
+  /**
+   * The portal has kept a save point this room has not reached: it was begun from an older one. Whoever has stood here
+   * agreed to the later one before he came, or it would not have been kept, so nobody has anything to lose by it: the
+   * room begins again there, and everybody in it is told, as by a relay begun afresh. A room in play is always past every
+   * save point agreed in it, and a ticket's word on that is the portal's, so no seat can bring this about by itself.
+   */
+  catchUp(t0: number): void {
+    if (t0 <= this.tick) return;
+    this.tick = this.from = t0;
+    this.begun = randomUUID();
+    this.log = [];
+    this.seq.fill(0);
+    this.said.fill(false);
+    this.hashes.clear();
+    this.desyncAt = null;
+    this.ended = null;
+    this.departed.forEach((d, i) => { if (d && this.closeOut) this.give(i, { type: this.closeOut.action }); });
+    this.conns.forEach((c, i) => { if (c) this.welcome(i, c); });
+  }
+  private give(seat: number, action: unknown): void {
+    const o: Order = { tick: this.tick + this.delay, side: seat, seq: this.seq[seat]++, action };
+    this.log.push(o);
+    this.broadcast({ t: 'order', order: o });
   }
 
   /**
@@ -137,7 +200,10 @@ export class Room {
     this.departed[seat] = true;
     this.conns[seat] = null;
     if (this.conns.every(c => c === null)) this.emptySince = now;
+    // The others have the relay's word for it, for the portal: whoever left may not have reached it himself.
+    if (this.closeOut) this.broadcast({ t: 'closed', seat, why: 'left', proof: this.closeOut.prove(seat, 'left') });
     this.tellWaiting();
+    this.endIfAllSaid('Everybody else has left');
   }
 
   /** A connection closed. Only the connection holding the seat frees it. */
@@ -163,6 +229,7 @@ export class Room {
     if (this.ended !== null) return 'The battle is over';
     if (!action || typeof action !== 'object' || Array.isArray(action) || typeof (action as { type?: unknown }).type !== 'string') return 'Not an order';
     if ((action as { type: string }).type === 'tick') return 'Nobody orders the clock';
+    if (this.said[seat] && (action as { type: string }).type !== this.closeOut?.action) return 'Your game is over';
     if (JSON.stringify(action).length > MAX_ORDER_BYTES) return 'The order is too large';
     const second = Math.floor(now / 1000);
     const r = this.sent[seat];
@@ -179,7 +246,7 @@ export class Room {
 
   /** A seat's fingerprint of the battle at a tick (a departed seat's no longer count). Two seats disagreeing is a desync: everyone is told, and the clock stops. */
   hash(seat: number, tick: unknown, hash: unknown): void {
-    if (!Number.isInteger(tick) || (tick as number) < 0 || (tick as number) > this.tick || typeof hash !== 'string' || hash.length > 64) return;
+    if (!Number.isInteger(tick) || (tick as number) < 0 || (tick as number) > this.tick || typeof hash !== 'string' || hash.length > 64 || this.said[seat]) return;
     const t = tick as number;
     let at = this.hashes.get(t);
     if (!at) {
@@ -191,12 +258,27 @@ export class Room {
       this.desyncAt = t;
       this.broadcast({ t: 'desync', tick: t, hashes: Object.fromEntries(at) });
     }
-    // Once every seat has reported a tick, it is settled and forgotten.
-    if (at.size >= this.departed.filter(d => !d).length) this.hashes.delete(t);
+    // Once every seat still played has reported a tick, it is settled and forgotten.
+    if (at.size >= this.departed.filter((d, i) => !d && !this.said[i]).length) this.hashes.delete(t);
     for (const k of this.hashes.keys()) if (k < this.tick - 600) this.hashes.delete(k);
   }
 
-  /** A seat says the battle is over (it was won): the clock stops for everyone. */
+  /**
+   * A seat says its battle is over, or that it only watches from now on: it is waited for no longer, and the others
+   * are told. The clock stops for good when every seat still in has said it.
+   */
+  over(seat: number, reason: string): void {
+    if (this.ended !== null || this.said[seat] || this.departed[seat]) return;
+    this.said[seat] = true;
+    this.broadcast({ t: 'over', seat });
+    this.tellWaiting();
+    this.endIfAllSaid(reason);
+  }
+  private endIfAllSaid(reason: string): void {
+    this.last = reason;
+    if (!this.pending && this.said.some(Boolean) && this.said.every((x, i) => x || this.departed[i])) this.end(reason);
+  }
+  /** The room is done with: the clock stops for everyone. */
   end(reason: string): void {
     if (this.ended !== null) return;
     this.ended = reason.slice(0, 200);
@@ -207,7 +289,7 @@ export class Room {
   get ms(): number {
     let ms = 0;
     this.prefs.forEach((p, i) => {
-      if (!this.departed[i]) ms = Math.max(ms, p);
+      if (!this.departed[i] && !this.said[i]) ms = Math.max(ms, p);
     });
     return ms || this.baseMs;
   }
@@ -226,6 +308,7 @@ export class Room {
 
   /** A seat pauses the clock: once at a time, MAX_PAUSES times a game, for at most MAX_PAUSE_MS. */
   pause(seat: number, now: number): string | null {
+    if (this.said[seat]) return 'Your game is over: only those still playing may stop the clock';
     if (this.pausedBy !== null) return 'The clock is already paused';
     if (this.pausesLeft[seat] <= 0) return 'You have used your pauses';
     this.pausesLeft[seat]--;
@@ -255,7 +338,8 @@ export class Room {
       this.resume();
     }
     if (now < this.nextAt) return;
-    this.nextAt = now + this.ms;
+    // Reckoned from when it was due, not from when it was looked at: the server looks every twenty milliseconds, and a pace of twenty-five would be one of forty.
+    this.nextAt = Math.max(this.nextAt, now - 20) + this.ms;
     this.advance();
   }
 
@@ -280,17 +364,16 @@ export class Room {
     let closed = false;
     for (const seat of missing) {
       if (now - Math.max(this.awaySince[seat], this.waitingSince) < co.ms) continue;
-      const o: Order = { tick: this.tick + this.delay, side: seat, seq: this.seq[seat]++, action: { type: co.action, closedOut: true } };
-      this.log.push(o);
-      this.broadcast({ t: 'order', order: o });
+      this.give(seat, { type: co.action, closedOut: true });
       this.departed[seat] = true;
       this.closedOut[seat] = true;
-      this.broadcast({ t: 'closed', seat, proof: co.prove(seat) });
+      this.broadcast({ t: 'closed', seat, why: 'closed', proof: co.prove(seat) });
       closed = true;
     }
     if (closed) {
       this.waitingSince = null;
       this.tellWaiting();
+      this.endIfAllSaid('Everybody else is out');
     }
   }
 
@@ -303,5 +386,6 @@ export class Room {
     }
     this.tick++;
     this.broadcast({ t: 'frame', upTo: this.tick });
+    this.endIfAllSaid(this.last);
   }
 }

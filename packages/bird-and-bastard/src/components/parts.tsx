@@ -43,6 +43,14 @@ export const ChapterQuestion = later(() => asking().then(m => m.ChapterQuestion)
 export const Waiting = later(() => asking().then(m => m.Waiting), 'nowhere', '');
 export const YearsBetween = later(() => import('./YearsBetween').then(m => m.YearsBetween), 'page', 'Reading what was written down');
 export const OldWords = later(() => import('./OldWords').then(m => m.OldWords), 'nowhere', '');
+const match = () => import('./Match');
+export const StandingBox = later(() => match().then(m => m.StandingBox), 'nowhere', '');
+export const MatchWhen = later(() => match().then(m => m.MatchWhen), 'nowhere', '');
+export const MatchPanel = later(() => match().then(m => m.MatchPanel), 'panel', 'Reckoning up the valley');
+export const MatchEnd = later(() => match().then(m => m.MatchEnd), 'over', 'Reckoning up the valley');
+export const MatchValley = later(() => import('./MatchLand').then(m => m.MatchValley), 'panel', 'Looking over the valley');
+export const MatchHolding = later(() => import('./MatchLand').then(m => m.MatchHolding), 'panel', 'Asking whose land it is');
+export const MatchTour = later(() => import('./MatchTour').then(m => m.MatchTour), 'nowhere', '');
 export const Sound = later(() => import('./Sound').then(m => m.Sound), 'nowhere', '');
 
 /** Chapters from which a field may be fought, and from which the road to Bosworth may be taken. */
@@ -57,7 +65,7 @@ export function ahead(s: GameState): (() => Promise<unknown>)[] {
     QuestionCard.fetch, ChapterQuestion.fetch, Waiting.fetch,
     ...(soundChoice().on ? [Sound.fetch] : []),
     ...(s.setup.manor ? [ManorPanel.fetch] : []),
-    ...(s.realm ? [ValleyPanel.fetch] : []),
+    ...(s.rivals ? [StandingBox.fetch, MatchWhen.fetch, MatchPanel.fetch, MatchValley.fetch, MatchHolding.fetch, MatchEnd.fetch, MatchTour.fetch] : s.realm ? [ValleyPanel.fetch] : []),
     ...(s.setup.conflict ? [WarStrip.fetch, Reckoning.fetch, fetchHosts, GuardPanel.fetch, WarTour.fetch] : []),
     OldWords.fetch,
     Sound.fetch,

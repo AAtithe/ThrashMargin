@@ -11,10 +11,10 @@ import { Button, LiveRegion } from '../lib/Kit';
 import { useCountUp, usePace } from '../lib/motion';
 import Dale, { type DaleHandle } from '../components/Dale';
 import { AimsBox, ChapterPage, aimsMet } from '../components/Saga';
-import { AccountSheet, ChapterClose, ChapterQuestion, EndingPage, FieldScreen, GuardPanel, GuidedTour, LastAccountPage, ManorPanel, MarchPage, LandingPage, MusterPage, PielAccountPage, PielOffer, QuestionCard, Reckoning, Sound, Succession, ValleyPanel, Waiting, WarStrip, WarTour, ahead } from '../components/parts';
+import { AccountSheet, ChapterClose, ChapterQuestion, EndingPage, FieldScreen, GuardPanel, GuidedTour, LastAccountPage, ManorPanel, MarchPage, MatchEnd, MatchPanel, MatchTour, MatchValley, MatchWhen, LandingPage, MusterPage, PielAccountPage, PielOffer, QuestionCard, Reckoning, Sound, StandingBox, Succession, ValleyPanel, Waiting, WarStrip, WarTour, ahead } from '../components/parts';
 import { frontOf } from '../components/front';
 import { familyWants } from '../components/familywords';
-import { endingRead, headsRead, readEnding, readHeads } from '../hooks/told';
+import { endingRead, headsRead, matchRead, readEnding, readHeads, readMatch } from '../hooks/told';
 import { keepBefore, quietly } from '../hooks/fetched';
 import { useWings } from '../hooks/wings';
 import { SaveTrouble } from '../components/SaveTrouble';
@@ -46,6 +46,8 @@ import { households } from '../sim/tick';
 import { DIFFICULTY, GOODS, GOOD_NAME, OPEN_GIFT, RULES, an, plagueOf, TICKS_PER_SECOND } from '../sim/rules';
 import { processAction } from '../sim/orders';
 import type { GameAction, GameState, Kind } from '../sim/types';
+import type { Table } from '../online/table';
+import type { Deal } from '../components/Bargain';
 
 const SPEEDS = [{ label: 'Normal', x: 1 }, { label: 'Fast', x: 2 }, { label: 'Faster', x: 4 }];
 
@@ -65,7 +67,7 @@ export default function GameScreen() {
   useEffect(() => { keepBefore(keep); return () => keepBefore(null); }, [keep]);
   useEffect(() => {
     // The same gate as the lobby, which explains itself: nobody signed out sees a dale.
-    if (!allowed) { if (!user) wanted(id); navigate('/', { replace: true }); return; }
+    if (!allowed) { if (!user && id) wanted(`game/${encodeURIComponent(id)}`); navigate('/', { replace: true }); return; }
     wanted(null);
     if (id && state?.id !== id) loadGame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,11 +111,29 @@ export default function GameScreen() {
   return <Game key={state.id} state={state} dispatch={dispatch} saveError={error} save={flush} leave={() => navigate('/')} />;
 }
 
-function Game({ state, dispatch, saveError, save, leave }: { state: GameState; dispatch: (a: GameAction) => void; saveError: string | null; save: () => void; leave: () => void }) {
+/** The dale on the screen. `table`: it is a seat in a match between people, and the clock is everybody's (online/table.ts). */
+export function Game({ state, dispatch, saveError, save, leave, table }: { state: GameState; dispatch: (a: GameAction) => void; saveError: string | null; save: () => void; leave: () => void; table?: Table }) {
   // Pausing keeps the pace chosen, as Fireline's does: resume, and the clock goes on as fast as it was. A dale opened again waits for you.
-  const [speed, setSpeed] = useState(1);
+  const [pace1, setPace1] = useState(1);
+  const speed = table ? table.speed : pace1;
+  const shared = useRef(table);
+  shared.current = table;
+  const setSpeed = useCallback((x: number) => { if (shared.current) shared.current.pace(x); else setPace1(x); }, []);
   const [tour, setTour] = useState<number | null>(() => tourAt(state));
-  const [paused, setPaused] = useState(state.tick > 0 && tour === null);
+  const [stopped, setStopped] = useState(!table && state.tick > 0 && tour === null);
+  const paused = table ? table.paused : stopped;
+  /** Stop the clock, or let it go. At a table it is everybody's, and is asked of the relay: only ever by the player's own hand. */
+  const setPaused = useCallback((v: boolean | ((was: boolean) => boolean)) => { const t = shared.current; if (!t) setStopped(v); else if (v !== true && t.paused) t.resume(); else if (typeof v === 'function') t.pause(); }, []);
+  // A match: its panel, the half it opens at, and a bargain begun from somewhere else.
+  const match = !!state.rivals;
+  const settled = !!state.rivals?.over;
+  /** There is no more to play for: it is decided, or your people have gone. The dale can be looked at, and nothing about it can be changed. */
+  const done = match && state.status !== 'active';
+  const [half, setHalf] = useState<'standing' | 'bargains'>('standing');
+  const [deal, setDeal] = useState<Deal | null>(null);
+  const [learning, setLearning] = useState(false);
+  /** The first match is explained before the first levy is: one offer at a time. */
+  const [matchTold, setMatchTold] = useState(() => !match || !!table || matchRead());
   const [picked, setPicked] = useState<Picked>(null);
   const [view, setView] = useState<View>('dale');
   // One panel at a time beside the rail: a group of the build list by name, the manor or the valley.
@@ -164,7 +184,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const [passing, setPassing] = useState(false);
   /** What Bosworth meant has been read, on this device. Until it is, a dale opened again tells it again. */
   const [toldEnd, setToldEnd] = useState(() => endingRead(state.id));
-  const front = frontOf(state, { fought: !!state.saga?.ending && !state.saga.done && !state.saga.coda && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
+  const front = frontOf(state, { table: !!table?.sheet, fought: !!state.saga?.ending && !state.saga.done && !state.saga.coda && !toldEnd, over: closed, read, told, again, account, dead: !!state.family && state.family.heads.length > known && (!passing || state.status === 'ended') });
   const waitingOn = front === 'question' ? state.saga!.ask!.id : front === 'close' ? `close/${state.saga!.chapter}` : front === 'pestilence' || front === 'muster' || front === 'landing' ? front : null;
   const [folded, setFolded] = useState<string | null>(null);
   const choice = front === 'pestilence' || front === 'question' || front === 'muster' || front === 'landing';
@@ -194,7 +214,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, [dispatch]);
-  const clock = useCallback(() => (running.current.x ? running.current.tick + running.current.ahead : latest.current.tick), []);
+  const clock = useCallback(() => (shared.current ? shared.current.clock() : running.current.x ? running.current.tick + running.current.ahead : latest.current.tick), []);
 
   const say = useCallback((text: string) => setSaid(p => ({ text, n: p.n + 1 })), []);
   useEffect(() => {
@@ -205,9 +225,11 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
 
   /** Give an order, or say why not. */
   const act = useCallback((a: GameAction): boolean => {
-    const no = refusal(latest.current, a);
+    const no = latest.current.rivals?.over ? 'The match is over.' : refusal(latest.current, a);
     if (no) { say(no); return false; }
-    dispatch(a);
+    const lost = shared.current?.order(a);
+    if (lost) { say(lost); return false; }
+    if (!shared.current) dispatch(a);
     return true;
   }, [dispatch, say]);
 
@@ -221,6 +243,17 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     setManorAt(0);
     setPanel(p => (p === id ? null : id));
   };
+  /** The match, at the standing or at the bargains, and there at terms begun. */
+  const openMatch = (at: 'standing' | 'bargains', d: Omit<Deal, 'n'> | null = null) => {
+    stopAiming();
+    setSheet(false);
+    setCharted(false);
+    setHalf(at);
+    setDeal(old => (d ? { ...d, n: (old?.n ?? 0) + 1 } : null));
+    setPanel('match');
+    window.requestAnimationFrame(() => screen.current?.querySelector<HTMLElement>('.bb-build')?.focus({ preventScroll: true }));
+  };
+  const askedOf = state.rivals?.bargains.some(b => b.to === 0) ?? false;
   const stopAiming = useCallback(() => { setPlacing(null); setFrom(null); setHover(null); setPosting(false); }, []);
   const lead = useCallback((flag: number) => {
     const f = latest.current.flags.find(x => x.id === flag);
@@ -317,16 +350,19 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   useLayoutEffect(() => { if (choice && trouble && !state.march && front !== 'muster' && front !== 'landing') setFolded(waitingOn); }, [waitingOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // The end that was put away was that one: carried on, the dale may yet have another.
   useEffect(() => { if (state.status === 'active') setClosed(false); }, [state.status]);
+  // Whoever put away the page of his own end is shown how the match ended when it does.
+  const ended = useRef(settled);
+  useEffect(() => { if (settled && !ended.current) setClosed(false); ended.current = settled; }, [settled]);
   // A death waits, as the reeve does, until nobody is at the door.
   useEffect(() => setPassing(!!trouble), [trouble]);
   // The reeve waits with his account until nobody is at the door.
   // And until the guided start is over: thirteen new words are no help in the middle of it.
-  useEffect(() => { if (!trouble && tour === null && lastAccount > readAccount.current) { readAccount.current = lastAccount; setAccount(true); } }, [lastAccount, trouble, tour]);
+  useEffect(() => { if (!trouble && tour === null && lastAccount > readAccount.current) { readAccount.current = lastAccount; if (!table && !settled) setAccount(true); } }, [lastAccount, trouble, tour]);
   // The guided start stands aside for an alarm, and the clock is not held by a card nobody can see.
   const guiding = tour !== null && !trouble && !told && !paged;
   // The clock stands still for all of it but the one step that is there to be watched, however slowly it is read.
-  const held = front !== null || taught || state.status !== 'active' || (guiding && STEPS[tour!].id !== 'watch');
-  running.current.x = held || paused ? 0 : speed;
+  const held = table ? false : front !== null || taught || learning || state.status !== 'active' || (guiding && STEPS[tour!].id !== 'watch');
+  running.current.x = table || held || paused ? 0 : speed;
   /** Advice is one voice among several, and gives way to a lesson, a first alarm and anybody at the door. */
   const advised = !trouble && !told && !taught && !choice && state.status === 'active' && (!guiding || STEPS[tour!].id === 'ask');
   /** Round a tower of yours, whatever else is wanted comes after. */
@@ -371,7 +407,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       if (to) to.focus({ preventScroll: true }); else dale.current?.focus();
     }
   });
-  const slow = useCallback(() => { if (speedNow.current <= 1) return false; setSpeed(1); return true; }, []);
+  const slow = useCallback(() => { if (shared.current || speedNow.current <= 1) return false; setSpeed(1); return true; }, []);
+
+  /** A manor, chosen and shown in the view of who holds what. */
+  const lookAt = (id: number) => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); };
 
   /** Take up a building to place: the nearest good plot is brought into view, or the reason there is none. */
   const begin = (k: Kind, node?: number) => {
@@ -442,18 +481,22 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
         if (e.key !== 'Escape') return;
         if (front === 'account') setAccount(false);
         else if (front === 'again') setAgain(false);
+        else if (front === 'match') setClosed(true);
+        else if (front === 'table') table?.menu();
         else if (waitingOn && !document.querySelector('.bb-over [aria-busy="true"]')) setFolded(waitingOn);
         return;
       }
       if (e.key === 'Escape') { if (placing || from !== null || posting) stopAiming(); else if (panel) setPanel(null); else if (charted) setCharted(false); else { setPicked(null); setSheet(false); } }
+      if (done && (e.key === ' ' || ['p', 'b'].includes(e.key.toLowerCase()))) return;
       if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a, summary')) { e.preventDefault(); setPaused(p => !p); }
       if (e.key.toLowerCase() === 'p') setPaused(p => !p);
       if (e.key.toLowerCase() === 'b') toggle(building ? panel! : group);
       if (e.key.toLowerCase() === 'g' && latest.current.guard) toggle('guard');
+      if (e.key.toLowerCase() === 'm' && latest.current.rivals) { if (panel === 'match') setPanel(null); else openMatch(askedOf && !learning ? 'bargains' : 'standing'); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [placing, from, posting, panel, group, charted, front, waitingOn, full, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placing, from, posting, panel, group, charted, front, waitingOn, full, done, stopAiming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Taken over from elsewhere, there is no use in the clock running on.
   const lost = saveError === SAVE_TROUBLE.conflict || saveError === SAVE_TROUBLE.missing;
@@ -470,7 +513,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
     return () => window.clearTimeout(t);
   }, [paused]);
   useEffect(() => {
-    const hide = () => { if (document.visibilityState === 'hidden') setPaused(true); };
+    const hide = () => { if (document.visibilityState === 'hidden' && !shared.current) setPaused(true); };
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
   }, []);
@@ -487,7 +530,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   const shown = !narrow || sheet || (tour !== null && STEPS[tour].id === 'ask');
   const openGroup = groupsOpen(state).find(g => g.id === group) ?? groupsOpen(state)[0];
   /** The paused card stands aside for whatever else has the top of the map, and for a panel or sheet on a phone. */
-  const resting = paused && !held && tour === null && !placing && from === null && !posting && !(narrow && (panel || sheet || charted));
+  const resting = paused && !done && !held && tour === null && !placing && from === null && !posting && !(narrow && (panel || sheet || charted));
   // It teaches a beginning, and says things that are only so of one: no mill yet, and the bread running out.
   const green = !state.buildings.some(b => b.kind === 'mill' && b.up);
   // On a phone what to do next is behind a button, so it is opened when the run ends, gone through or skipped. The same function at every drawing: the tour waits a moment before it goes on, and a new one would begin the wait again.
@@ -505,7 +548,7 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       {!picked && state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)} data-testid="account-open">The reeve’s account</Button>}
       {!picked && narrow && <SoundToggle small />}
       {!picked && narrow && green && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
-      {!picked && narrow && <Button size="small" onClick={keep} data-testid="save"><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
+      {!picked && narrow && !table && <Button size="small" onClick={keep} data-testid="save"><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
       {!picked && <a className="kit-btn kit-btn--quiet kit-btn--small" href="/thrash-margin/feedback" target="_blank" rel="noreferrer" data-testid="feedback">Tell us what you think</a>}
     </>
   );
@@ -514,11 +557,11 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
   if (front === 'field') return <FieldScreen key={state.field!.id} state={state} dispatch={dispatch} leave={leave} saveError={saveError} tools={<SoundToggle small />} />;
 
   return (
-    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
+    <div ref={screen} onFocus={e => { last.current = e.target; lastIn.current = e.target.closest('.bb-war') !== null; }} className="bb-game" data-tick={state.tick} data-stands={state.buildings.length} data-trouble={trouble ?? undefined} data-sheet={sheeted ? '' : undefined} data-aiming={placing || from !== null || posting ? '' : undefined} data-posting={posting ? '' : undefined} data-ring={ring || (placing && best !== null) ? '' : undefined} data-running={!held && speed ? '' : undefined}>
       <header className="bb-bar bb-oak">
-        <Button size="small" className="bb-back" onClick={leave} aria-label="Your dales"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Your dales</span></Button>
+        <Button size="small" className="bb-back" onClick={table ? table.menu : leave} aria-label={table ? 'Leave the table, or go back to it' : 'Your dales'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5 4 8l5.5 5.5M4.5 8H14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><span>{table ? 'The table' : 'Your dales'}</span></Button>
         <h1 title={state.name}>{state.name}</h1>
-        {saga && !saga.done && narrow ? (
+        {match && narrow ? <MatchWhen state={state} open={() => (panel === 'match' ? setPanel(null) : openMatch(askedOf && !learning ? 'bargains' : 'standing'))} /> : saga && !saga.done && narrow ? (
           <button type="button" className="bb-when bb-when-aims" data-testid="when" onClick={() => setAgain(true)} aria-haspopup="dialog" aria-label={`${when(state.tick)}. ${CHAPTERS[saga.chapter - 1].title}: ${aimsMet(state).join(' of ')} aims met`}>
             <span>{when(state.tick)}</span><small>{aimsMet(state).join(' of ')} aims</small>
           </button>
@@ -532,10 +575,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           <div className="bb-tools">
             <SoundToggle />
             {green && <Button size="small" onClick={guide} data-testid="tour-open">Guided start</Button>}
-            <Button size="small" data-testid="save" title={saveError ?? 'The dale saves itself as you play'} onClick={keep}><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>
+            {!table && <Button size="small" data-testid="save" title={saveError ?? 'The dale saves itself as you play'} onClick={keep}><i className="bb-lamp" data-tone={saveError ? 'bad' : 'good'} aria-hidden="true" />{saveError ? 'Not saved' : 'Save'}</Button>}
           </div>
         )}
-        <div className="bb-speed" role="group" aria-label="Speed" data-testid="speed">
+        {done ? <Button size="small" className="bb-done" data-testid="match-over" title="The four houses, as they ended" onClick={() => { setPanel(null); setSheet(false); setCharted(false); setClosed(false); }}>{settled ? 'The match is over' : 'Your house is gone'}</Button> : <div className="bb-speed" role="group" aria-label="Speed" data-testid="speed">
           {SPEEDS.map(v => (
             <Button key={v.label} size="small" aria-label={v.label} aria-pressed={speed === v.x} onClick={() => setSpeed(v.x)}>
               {narrow ? <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{v.x === 1 ? <path d="m7 1 9 6-9 6z" /> : v.x === 2 ? <path d="m3 1 8 6-8 6zM11 1l8 6-8 6z" /> : <path d="m0 2 7 5-7 5zM7.5 2l7 5-7 5zM15 2l7 5-7 5z" />}</svg> : v.label}
@@ -545,14 +588,16 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             <svg viewBox="0 0 22 14" width="20" height="13" aria-hidden="true" fill="currentColor">{paused && !narrow ? <path d="m7 1 9 6-9 6z" /> : <path d="M6 1h3.5v12H6zM12.5 1H16v12h-3.5z" />}</svg>
             {!narrow && <span>{paused ? 'Resume' : 'Pause'}</span>}
           </Button>
-        </div>
+        </div>}
       </header>
       {narrow && saveError && <SaveTrouble bar said={saveError} id={state.id} save={save} leave={leave} />}
-      {state.war && state.guard && (stirring(state) || WarStrip.here()) && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} />}
+      {table?.bar}
+      {state.war && state.guard && (stirring(state) || WarStrip.here()) && <WarStrip state={state} act={act} look={see} call={callMen} slow={slow} hold={setTold} shared={!!table} />}
       <div className="bb-body">
         <Rail
           state={state}
           group={panel}
+          build={!done}
           open={toggle}
           before={narrow && (
             <>
@@ -565,6 +610,11 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           after={(
             <>
               {state.setup.manor && <RailButton name="Manor" art="hall" on={panel === 'manor'} bad={familyWants(state)} onClick={() => toggle('manor')} testid="manor-open" />}
+              {match && (
+                <RailButton name="Match" on={panel === 'match'} bad={askedOf} onClick={() => (panel === 'match' ? setPanel(null) : openMatch(askedOf && !learning ? 'bargains' : 'standing'))} testid="match-open">
+                  <svg viewBox="0 0 52 37" width="52" height="37" aria-hidden="true" className="bb-match-art"><path d="M11 32V20h9v12zM21.500 32V9h9v23zM32 32V15h9v17z" /><path d="M6 32.500h40" /></svg>
+                </RailButton>
+              )}
               {state.realm && <RailButton name="Valley" art="chapel" on={panel === 'valley'} onClick={() => toggle('valley')} testid="valley-open" />}
               {state.guard && state.war && (
                 <RailButton name="Guard" on={panel === 'guard'} bad={state.guard.shut} onClick={() => toggle('guard')} testid="guard-open">
@@ -582,8 +632,10 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
             </section>
           )}
           {panel === 'manor' && <section className="bb-build bb-panel" aria-labelledby="manor-title" data-testid="manor"><ManorPanel key={manorAt} first={manorAt ? 'family' : 'manor'} state={state} act={act} /></section>}
-          {panel === 'valley' && state.realm && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={id => { setView('land'); choose({ type: 'manor', id }); dale.current?.look(manorsOf(state).manors[id].at); }} see={see} call={callMen} /></section>}
-          {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} teach={trouble ? undefined : () => { stopAiming(); setPaused(false); setLesson(n => n + 1); }} /></section>}
+          {panel === 'match' && match && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="match-title" data-testid="match"><MatchPanel key={`${half}${deal?.n ?? ''}`} state={state} act={act} first={half} deal={deal} look={lookAt} /></section>}
+          {panel === 'valley' && match && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><MatchValley state={state} act={act} look={lookAt} see={see} call={callMen} offer={d => openMatch('bargains', d)} /></section>}
+          {panel === 'valley' && state.realm && !match && <section tabIndex={-1} className="bb-build bb-panel" aria-labelledby="valley-title" data-testid="valley"><ValleyPanel state={state} act={act} look={lookAt} see={see} call={callMen} /></section>}
+          {panel === 'guard' && state.guard && state.war && <section key={levy ? 'levy' : 'guard'} tabIndex={-1} className="bb-build bb-panel" aria-labelledby="guard-title" data-testid="guard"><GuardPanel state={state} act={act} look={see} levy={levy} setLevy={setLevy} post={post} teach={trouble || table ? undefined : () => { stopAiming(); setPaused(false); setLesson(n => n + 1); }} /></section>}
           <Dale ref={dale} state={state} overlay={overlay} clock={clock} still={pace === 'off'} marker={wantSpot && spot >= 0 ? spot : placing && best !== null ? best : ring ? ringed(state, ring) : null} covered={covered} onTap={onTap} onHover={setHover} described="dale-told" />
           {/* The picture in words, for whoever cannot see it: read when the map takes the focus, and not said again each time it changes. */}
           <p id="dale-told" className="kit-sr-only">{inWords}</p>
@@ -617,12 +669,12 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               <svg viewBox="0 0 22 26" width="22" height="26" aria-hidden="true" fill="currentColor"><path d="M2 0h6v26H2zM14 0h6v26h-6z" /></svg>
               <div role="status">
                 <h2>Paused</h2>
-                <p>{saveError ? 'Time is holding, but the dale is not saved to your account.' : 'Time is holding and the dale is kept as it stands.'}<span> Build, lead paths and give orders, then resume.</span></p>
+                <p>{table ? table.pausedSays : saveError ? 'Time is holding, but the dale is not saved to your account.' : 'Time is holding and the dale is kept as it stands.'}<span> Build, lead paths and give orders, then resume.</span></p>
               </div>
               <div className="bb-paused-acts">
                 <Button tone="primary" size="small" onClick={() => setPaused(false)} data-testid="resume">Resume <kbd>P</kbd></Button>
                 {state.accounts.length > 0 && <Button size="small" onClick={() => setAccount(true)}>The reeve’s account</Button>}
-                <Button size="small" onClick={leave}>Save and leave</Button>
+                {!table && <Button size="small" onClick={leave}>Save and leave</Button>}
               </div>
             </section>
           )}
@@ -652,18 +704,19 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
               {state.setup.manor && <div className="bb-box"><h3>Silver</h3><p className="bb-big">{money(silver)}</p></div>}
               <Hands busy={busy} all={all} shut={state.guard?.shut ? sheltered(state) : null} arms={underArms(state)} />
             </div>
+            {(!picked || !narrow) && match && <StandingBox state={state} open={() => openMatch(askedOf && !learning ? 'bargains' : 'standing')} />}
             {!picked && state.status === 'active' && saga?.done && saga.ending && !saga.coda && <PielOffer boxed state={state} act={act} />}
             {(!picked || !narrow) && saga && <AimsBox state={state} open={() => setAgain(true)} />}
             {!picked && advised && <Advice aside={aiming} second={besieged} state={state} act={act} choose={choose} lead={lead} begin={begin} />}
             {!narrow && <><h2 className="bb-rule">The valley</h2>{radar}</>}
-            <section className="bb-goingup">
+            {!done && <section className="bb-goingup">
               <h2 className="bb-rule">Building</h2>
               {openGroup && <button type="button" className="bb-open" aria-expanded={building} data-testid="build-open" onClick={() => toggle(building ? panel! : openGroup.id)}><b>Build</b><span>{openGroup.name}</span></button>}
               <Works state={state} choose={id => choose({ type: 'building', id }, true)} />
-            </section>
+            </section>}
             <section className="bb-chosen" key={picked ? `${picked.type}${picked.house ?? ''}/${picked.id}` : 'dale'}>
               {picked && !narrow && <p className="bb-rule bb-h2">Chosen</p>}
-              <SidePanel advised={advised} state={state} picked={picked} act={act} choose={choose} lead={lead} begin={begin} />
+              <SidePanel offer={d => openMatch('bargains', d)} advised={advised} state={state} picked={picked} act={act} choose={choose} lead={lead} begin={begin} />
               <div className="bb-acts">{foot}</div>
             </section>
           </aside>
@@ -691,6 +744,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
       {front === 'landing' && full && <LandingPage state={state} act={act} fold={() => setFolded(waitingOn)} />}
       {front === 'march' && <MarchPage key={state.march!.day} state={state} act={act} />}
       {front === 'ending' && <EndingPage state={state} close={() => { readEnding(state.id); setToldEnd(true); }} />}
+      {front === 'table' && table!.sheet}
+      {front === 'match' && <MatchEnd state={state} close={() => setClosed(true)} leave={leave} foot={table?.foot} />}
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}
@@ -717,7 +772,8 @@ function Game({ state, dispatch, saveError, save, leave }: { state: GameState; d
           </Card>
         </div>
       )}
-      {state.guard && <WarTour state={state} panel={panel} levy={levy} hidden={front !== null || paused || tour !== null || !!trouble || !!placing || posting || from !== null} pressing={pressing && !narrow} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
+      {match && !table && <MatchTour state={state} panel={panel} hidden={front !== null || paused || tour !== null || taught || !!trouble || !!placing || posting || from !== null} narrow={narrow} hold={setLearning} settled={() => { readMatch(); setMatchTold(true); }} told={matchTold} />}
+      {state.guard && !table && <WarTour state={state} panel={panel} levy={levy} hidden={front !== null || paused || tour !== null || !!trouble || learning || !matchTold || !!placing || posting || from !== null} pressing={pressing && !narrow} lesson={lesson} guard={() => { setPanel('guard'); setLevy(false); }} hold={setTaught} />}
       <Sound state={state} dale={dale} still={held || paused} pace={speed} />
       <GuidedTour screen={{ s: state, building: building ? panel : null, placing, view }} index={tour} setIndex={onStep} hidden={front !== null || !guiding} narrow={narrow} />
     </div>

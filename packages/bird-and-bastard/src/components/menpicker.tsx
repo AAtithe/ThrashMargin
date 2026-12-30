@@ -3,12 +3,16 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { ARMS_KINDS, count } from '../sim/war';
 import { TICKS_PER_SECOND, YEAR, someOf } from '../sim/rules';
-import type { Arm, Band, Good, Men } from '../sim/types';
+import type { Arm, Band, GameState, Good, Men } from '../sim/types';
 import { upper } from './warwords';
+import { MATCH_WAR_FROM } from '../sim/rivalswar';
+import { WAR_FROM } from '../sim/warrules';
 
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 /** A list as it is said: a, b and c. */
 export const said = (list: readonly string[]) => (list.length < 2 ? list[0] ?? '' : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+/** The tick from which anybody rides out against anybody. */
+export const warFrom = (s: GameState): number => (s.rivals ? MATCH_WAR_FROM : WAR_FROM);
 export const days = (ticks: number) => Math.round((ticks * 365) / YEAR);
 
 export const ARM_ONE: Record<Arm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['border horseman', 'border horse'] };

@@ -63,7 +63,8 @@ export function stateHash(s: GameState): string {
   let h = 0x811c9dc5;
   const feed = (t: string) => { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193); };
   const walk = (v: unknown): void => {
-    if (typeof v === 'number') { h = Math.imul(h ^ (v | 0), 0x01000193); h = Math.imul(h ^ 35, 0x01000193); return; }
+    // The whole number, as written: folded to 32 bits, a purse with 2^32 more in it had the same print.
+    if (typeof v === 'number') { feed(String(v)); h = Math.imul(h ^ 35, 0x01000193); return; }
     if (typeof v === 'string') { feed(v); h = Math.imul(h ^ 34, 0x01000193); return; }
     if (v === null || typeof v !== 'object') return feed(v === undefined ? 'null;' : `${String(v)};`);
     if (Array.isArray(v)) { feed('['); for (const x of v) walk(x); return feed(']'); }

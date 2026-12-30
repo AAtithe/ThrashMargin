@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
-import { applyHouseOnline, CLOSE_OUT_MS, finishedHouseOnline, newHouseOnline, retireHouseOnline, titleHouseOnline } from '../../src/sim/onlineMatch';
+import { applyHouseOnline, CLOSE_OUT_MS, finishedHouseOnline, idleHouseOnline, newHouseOnline, retireHouseOnline, titleHouseOnline } from '../../src/sim/onlineMatch';
 import { stateHash } from '../../src/sim/lockstep';
 import { isCurrentShape } from '../../src/sim/state';
 
@@ -44,6 +44,7 @@ export const houseMatch: MatchSpec = {
     finished: finishedHouseOnline,
     retire: retireHouseOnline,
     title: titleHouseOnline,
+    idle: idleHouseOnline,
   },
 };
 

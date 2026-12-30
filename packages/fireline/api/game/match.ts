@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { matchHandler, type MatchSpec } from '../_lib/matchApi';
 import { cleanName } from '../_lib/saves';
-import { applyOnline, cleanChoices, CLOSE_OUT_MS, finishedOnline, newOnline, onlineSetup, retireOnline, titleOnline } from '../../src/sim/online';
+import { applyOnline, cleanChoices, CLOSE_OUT_MS, finishedOnline, idleOnline, newOnline, onlineSetup, retireOnline, titleOnline } from '../../src/sim/online';
 
 /**
  * Fireline online: two to four commanders (one on one, three or four for themselves, or two against two),
@@ -41,6 +41,7 @@ export const firelineMatch: MatchSpec = {
     finished: finishedOnline,
     retire: retireOnline,
     title: titleOnline,
+    idle: idleOnline,
   },
 };
 

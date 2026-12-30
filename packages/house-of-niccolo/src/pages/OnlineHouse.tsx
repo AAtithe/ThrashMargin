@@ -414,6 +414,7 @@ function Playing({ match, onSettled }: { match: MatchView<HouseOnline>; onSettle
 
   const leave = async () => {
     link.leave();
+    if (link.winner !== null) { navigate('/'); return; }
     setLeft(true);
     await api.leave(match.id);
     navigate('/');

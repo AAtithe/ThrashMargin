@@ -50,6 +50,8 @@ export interface MatchView<S> {
 }
 
 export interface MatchSummary {
+  /** Another seat has said how it ended, and this account's word is waited for. */
+  awaited?: boolean;
   id: string;
   status: MatchStatus;
   seat: number;

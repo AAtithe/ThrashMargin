@@ -28,6 +28,10 @@ export interface RelayTicket {
   co?: number;
   /** The leaving order the relay gives for a seat it closes out. */
   ca?: string;
+  /** Seats the portal has as gone for good: the relay gives their leaving order if it has not, and does not wait for them. */
+  g?: number[];
+  /** Seats nobody waits for, though they may come (they have said how the game ended, or only watch). */
+  i?: number[];
 }
 
 export const RELAY_TICKET_LIFE_MS = 5 * 60 * 1000;
@@ -43,15 +47,21 @@ export function signRelayTicket(secret: string, t: RelayTicket): string {
   return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`;
 }
 
-/** The relay's signed word that it closed a seat out (the relay's ticket.ts, closeOutProof: the same HMAC). */
-export function closeOutProof(secret: string, match: string, seat: number): string {
-  return createHmac('sha256', secret).update(`closed-out:${match}:${seat}`).digest('base64url');
+/** Why a seat is out: away too long while the others waited, or its player got up for good. */
+export type OutWhy = 'closed' | 'left';
+
+/** The relay's signed word that a seat is out, and why (the relay's ticket.ts, closeOutProof: the same HMAC). */
+export function closeOutProof(secret: string, match: string, seat: number, why: OutWhy = 'closed'): string {
+  return createHmac('sha256', secret).update(`${why === 'left' ? 'left' : 'closed-out'}:${match}:${seat}`).digest('base64url');
 }
 
-/** Whether `proof` is the relay's word that it closed `seat` of `match` out. */
-export function isCloseOutProof(secret: string, match: string, seat: unknown, proof: unknown): boolean {
-  if (!Number.isInteger(seat) || (seat as number) < 0 || (seat as number) > 7 || typeof proof !== 'string' || proof.length > 100) return false;
-  const want = Buffer.from(closeOutProof(secret, match, seat as number));
+/** What `proof` is the relay's word for, about `seat` of `match`: closed out, left, or nothing. */
+export function outProof(secret: string, match: string, seat: unknown, proof: unknown): OutWhy | null {
+  if (!Number.isInteger(seat) || (seat as number) < 0 || (seat as number) > 7 || typeof proof !== 'string' || proof.length > 100) return null;
   const given = Buffer.from(proof);
-  return given.length === want.length && timingSafeEqual(given, want);
+  for (const why of ['closed', 'left'] as const) {
+    const want = Buffer.from(closeOutProof(secret, match, seat as number, why));
+    if (given.length === want.length && timingSafeEqual(given, want)) return why;
+  }
+  return null;
 }

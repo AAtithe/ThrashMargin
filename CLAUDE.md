@@ -237,8 +237,8 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   Its lockstep is `src/sim/lockstep.ts` (orders stamped with a day; the relay runs the House's pace, the
   slowest any player asks for, with limited pauses). On the portal it is a match with `relay: true` and
   `relayPace: 1000` (`api/game/match.ts`, record in `src/sim/onlineMatch.ts`), and save points
-  (`match_checkpoints`, `op=checkpoint`: kept only when every seat still in sent the same fingerprint, the
-  portal recomputing it with the game's own `stateHash`; tickets then carry `t0`). Each person keeps their
+  (`match_checkpoints`, `op=checkpoint`: kept only when every seat still in sent the same game, which the
+  portal checks against the game's own `stateHash` and compares by its own SHA-256; tickets then carry `t0`). Each person keeps their
   own accounts book (`ledgerOf` in `ledger.ts`; every record function takes the owner's book). On the
   screen at `/online/:id` (`src/pages/OnlineHouse.tsx`): the ordinary `GameScreen` with its `online` prop,
   showing the seat's `houseView`, sending orders through `src/online/houseLink.ts` (the relay's clock is
@@ -256,7 +256,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   seat. Nobody is closed out while nobody is connected. **The table's call**
   (`packages/thrash-margin/api/_lib/tableCall.ts`, `op=summon`, handled in `api/play/[kind].ts`): after
   20 seconds of waiting a browser at the table asks, and the portal emails each missing seat once in half
-  an hour, by the turn-reminder switch, with links only to `PORTAL_URL`. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
+  an hour, by the turn-reminder switch, with links only to `PORTAL_URL`. A relay room ends only when every seat still in has said `over`, and a welcome carries `begun`
+  and `from`: a link that meets another room keeps what was final and drops the rest. Every request's body passes
+  `isStorable` (`api/_lib/saves.ts`) in `api/play/[kind].ts`, 400 otherwise. A game played in rounds returns `{ seats, key }` from `turnOf`: every seat
   still to send its orders, stored in `matches.turn_seats`; lists, reminders and hand-over then work
   per seat.
 - **Adding a game:** one entry in `packages/thrash-margin/shared/games.ts` (feedback, profile and
@@ -581,6 +583,17 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   FIGHT, HAND_OVER, LEAVE and the like move it. Screens and picture ask `battle.ts`'s readers, never the companies' own fields. After a change to the engine, a captain or a field run `npx tsx scripts/field-ladder.ts` over 150 seeds (handing over must stay within 5 points of
   `competent`, fields-won in order of difficulty) and `scripts/drive.ts --deep --only bosworth` (every ending, every difficulty). The lone start's house is `src/data/eve.json`, made by `scripts/eve.ts`: make it again after a schema change or a change to its aims. Look at a field with
   `scripts/look/field.html` and time it with `scripts/look/field-perf.cjs`. `npm run tours -- bird-bosworth` plays all three fields' screens, the muster, the march and the end.
+  **Rivals** (`setup.rivals`: 0, or a match of 8, 14 or 20 years for land; a wing, `rivals`: `rivals.ts` the match and its clock, `rivalsbargain.ts`, `rivalsland.ts`, `rivalswar.ts`, `rivalsmind.ts` the computer, `rivalsadvice.ts`; `online.ts` is the door, and its head lists
+  every reader and order; only `rivalsseat.ts`, `rivalsdeal.ts` and the types are in the first load, and founding a match wants the wing too). The rules are written for house 0, and any other seat plays by `sitAt` (`rivalsswap.ts`): whatever is added to the state that names a
+  house by number must be named anew there, or a seat will act on another's, and sitting down twice must give back the same valley. A message is for somebody: `sayTo(s, side, ...)` and `played(s, side)`, never `side === 0`. Bands take their numbers from `s.rivals.next`. An order from
+  another browser is read by `cleanAction` (`rivalsclean.ts`), so a new order or field wants its line there. At a table the clock is `advanceTo` (`lockstep.ts`) and never `ADVANCE`, and `rivals.over` says whether it is done, not `status`. What starting land is worth is worked out in
+  `rivalsdeal.ts` and is not in the save: a change to it moves matches that people have saved. After any change to `SKILL`, a price, the planner, the advice, or what is for sale, run `npx tsx scripts/rivals-ladder.ts sound|card|seller|dumper|seats --n 150` at all three difficulties
+  (some three hours in all on this machine; `--at`, `--from` and `--years` to split it): sound 45 to 65, about 33 and about 20; the card 35 at Gentle and last at most 25 anywhere; selling at most 5 over sound; each seat 18 to 32. `scripts/drive.ts --only rivals` is a minute.
+  **Rivals online** (`/online/:id`; `src/pages/OnlineTable.tsx`, `src/online/tableLink.ts`, `src/sim/lockstep.ts`, the record in `src/sim/onlineMatch.ts`, `api/game/match.ts`): lockstep through the relay, seat i being house i, each browser seeing `houseView`.
+  It shares `GameScreen`'s `Game` through its `table` prop. The portal never runs the match. A save point is kept only when every seat still played has sent the same match (`saveCheckpoint`), and a result stands only on every word still wanted or on an agreed last page:
+  never settle a match on one browser's word, or on silence, while another's is wanted. `idle`, `lapse`, `retire` and `awaited` in `MatchRules` are the record's say in that. After touching any of it, the relay or `matches.ts`, run `npm test --workspace=packages/relay`,
+  `npm run test:api` and `scripts/table-check.ts` (its header says how; Playwright and a local Postgres, so not in check). `npm run tours -- bird-rivals` plays the match's guide and holds what a newcomer could not find on its screens. The matches it opens are made by
+  `scripts/look/make-match.ts`: make them again after a change to the rules.
   **Piel, 1487** (chapter nine, a wing of its own, `piel`: `piel.ts` the rules, `pielrules.ts` the figures, `pielquestions.ts`, `pielwords.ts`, `pielaccount.ts`; only `pielbase.ts` is in the first load): two years after Bosworth, to Christmas 1487.
   It is only ever begun by the order `CODA`, from the offer on the last account (`components/PielOffer.tsx`), never by a save being opened: a finished story stays finished. `STORY` (8) is where the story ends and `CHAPTERS.length` (9) is not: whatever means "the
   end of the story" says `STORY`. The landing (`landing(s)`) stops the clock like a question. Its field, `esk`, is in `fields.ts` with the rest. `npx tsx scripts/piel.ts 20 0 gentle,fair,hard turn,early,late,stay,stand,king,word each` plays 20 codas a difficulty from each way
