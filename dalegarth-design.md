@@ -1276,6 +1276,8 @@ The ninth chapter, a wing of the engine by itself (`src/sim/piel*.ts`). Saves ar
 | Fair | 21 of 30 | 8 of 10 | 0 of 40 |
 | Hard | 5 of 30 | 4 of 10 | 0 of 40 |
 
+Hard was then eased a little, from 86 loads to every hundred households to 80, and played on 60 more stories nobody had looked at (prefix `fresher`): 21 of 60 by the advice, and 0 of 60 by one order and nothing else. The 5 of 30 was mostly luck: at 86 the set tuned on (`sixty`) would have given a third and more.
+
 The set before it (`stone`) gave 17, 18 and 10 of 24 for stories at a lower asking, and one order throve in 11 lone games of 30 and no story: a house may come by arms from raiders. Five houses are five houses, so one set may be ten in a hundred out either way. The figures are `LASTS`, `KEEPS`, `HUNGRY`, `ALONE`, `ARMS`, `MORE_ARMS`, `AGAIN` and `LAYS` (`pielrules.ts`).
 
 **The ford**, 450 seeds: a sound player wins 94, 83 and 59 in 100, and handing it over 96, 80 and 54. Six minutes at Normal. Whoever walks away from it loses it. The other three fields play as they did, seed for seed.

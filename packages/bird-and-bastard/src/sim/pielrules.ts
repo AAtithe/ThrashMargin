@@ -52,7 +52,7 @@ export const SPEAKS = 60;
  * Loads of corn and food asked for at the close: so many for every hundred households there were when it opened, and never less than so much in a hundred of what was in the barn. Of a
  * house that began hungry (`hungry`, pielbase.ts) as many as it may hope for. The house of the lone start has a figure of its own.
  */
-export const LASTS: By = { gentle: 45, fair: 84, hard: 86 };
+export const LASTS: By = { gentle: 45, fair: 84, hard: 80 };
 export const KEEPS: By = { gentle: 40, fair: 42, hard: 44 };
 export const HUNGRY: By = { gentle: 40, fair: 45, hard: 50 };
 export const ALONE: By = { gentle: 240, fair: 268, hard: 340 };
