@@ -423,6 +423,11 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     check(land[s.rivals!.over!.winner] === Math.max(...land) && ranking(s)[0].house === s.rivals!.over!.winner && /won/.test(howItEnded(s)), 'and the most land has won');
     check(processActionFor(s, 1, { type: 'POSTURE', posture: 'none' }) === s && advanceMatch(s, 100) === s && leaveTable(s, 1) === s, 'after which nothing is ordered and no time goes by');
     check([0, 1, 2, 3].every(k => houseView(s, k).rivals!.over!.winner === (k === s.rivals!.over!.winner ? 0 : s.rivals!.over!.winner === 0 ? k : s.rivals!.over!.winner)), 'every seat sees the same winner');
+    // Four with no land, as many households and as much silver share it: made by hand, for it would hardly ever happen.
+    const dawn = match('level', FOLK);
+    const eve = (d: GameState): GameState => ({ ...d, tick: endsAt(8) - 1, holds: [], buildings: d.buildings.map(b => ({ ...b, eat: endsAt(8) + 900, fire: endsAt(8) + 900 })) });
+    const level = advanceMatch({ ...eve(dawn), realm: { ...dawn.realm!, owner: dawn.realm!.owner.map(() => -1), houses: dawn.realm!.houses.map(h => ({ ...h, dale: eve(h.dale) })) } }, 1);
+    check(level.rivals!.over?.winner === -1 && level.rivals!.over.shared.length === 4 && /shared between/.test(howItEnded(level)) && dales(level).every(d => d.result === 'thriving') && reportOf(level) === SHARED, `and level in everything, it is shared (${JSON.stringify(level.rivals!.over)})`);
     // More than half the valley, for a year.
     const l = manorsOf(s);
     const base = grown();
