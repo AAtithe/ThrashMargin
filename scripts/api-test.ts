@@ -2200,6 +2200,156 @@ async function suite(mode: 'fresh' | 'legacy') {
       delete process.env.RELAY_URL;
     }
 
+    // Rivals online (packages/bird-and-bastard/api/game/match.ts, record in src/sim/onlineMatch.ts): the match is played in the browsers
+    // through the relay, and the portal keeps the record, the save points and the result.
+    {
+      const bird = 'bird-and-bastard';
+      const RT = require(path.join(ROOT, 'packages/relay/src/ticket'));
+      const BO = require(path.join(ROOT, 'packages/bird-and-bastard/src/sim/onlineMatch'));
+      const LK = require(path.join(ROOT, 'packages/bird-and-bastard/src/sim/lockstep'));
+      const ON = require(path.join(ROOT, 'packages/bird-and-bastard/src/sim/online'));
+      const go = (method: string, token: string | undefined, query: Record<string, string>, body?: unknown) => call(handlers.play, method, { kind: bird, ...query }, body, token);
+      const table = async (tokens: string[], config: Record<string, unknown> = {}) => {
+        const c = await go('POST', tokens[0], { op: 'create' }, { config: { players: tokens.length, ...config }, turnHours: null });
+        for (const t of tokens.slice(1)) await go('POST', t, { op: 'join' }, { code: c.body.inviteCode });
+        await go('POST', tokens[0], { op: 'start', match: c.body.matchId });
+        return c.body.matchId as string;
+      };
+      const read = async (token: string, id: string) => (await go('GET', token, { op: 'get', match: id })).body.match;
+      const report = (token: string, id: string, winner: unknown) => go('POST', token, { op: 'act', match: id }, { action: { type: 'report', winner } });
+
+      // Alone, a match is a save like any other.
+      const alone = await call(handlers.play, 'POST', { kind: bird }, { name: 'alone', setup: { mode: 'plain', rivals: 8, difficulty: 'hard' }, seed: 'api' }, P);
+      ok(alone.status === 201 && alone.body.state.setup.rivals === 8 && alone.body.state.rivals.seats.map((x: any) => x.person).join() === 'true,false,false,false' && alone.body.state.rivals.table === false, 'rivals alone: begun on the server, one person and three of the computer');
+      await call(handlers.play, 'DELETE', { kind: bird, id: alone.body.gameId }, undefined, P);
+
+      // Who may ask at all.
+      for (const [m, q, b] of [['GET', { op: 'list' }], ['POST', { op: 'create' }, { config: {} }], ['GET', { op: 'get', match: 'x' }], ['POST', { op: 'ticket', match: 'x' }], ['POST', { op: 'checkpoint', match: 'x' }, {}], ['POST', { op: 'closeout', match: 'x' }, {}], ['POST', { op: 'summon', match: 'x' }, {}]] as [string, Record<string, string>, unknown?][]) {
+        ok((await go(m, undefined, q, b)).status === 401, `rivals: ${q.op} without a session is refused`);
+      }
+      // What a table may be.
+      for (const config of [{ players: 1 }, { players: 5 }, { players: 2.5 }, { players: '3' }]) ok((await go('POST', P, { op: 'create' }, { config })).status === 400, `rivals: ${JSON.stringify(config)} is not a table`);
+      for (const config of [{ years: 9 }, { years: '8' }, { difficulty: 'easy' }, { difficulty: { a: 1 } }]) ok((await go('POST', P, { op: 'create' }, { config })).status === 400, `rivals: ${JSON.stringify(config)} is not a setting`);
+      const c = await go('POST', P, { op: 'create' }, { config: { players: 3, years: 8, difficulty: 'hard', name: 'Three houses', seed: 'mine', winner: 0 }, turnHours: null });
+      ok(c.status === 201 && c.body.inviteCode.length === 8, `rivals: pia opens a table for three (${JSON.stringify(c.body)})`);
+      const id = c.body.matchId as string;
+      ok((await go('POST', P, { op: 'start', match: id })).status === 409, 'rivals: it cannot begin with seats empty');
+      ok((await go('POST', P, { op: 'ticket', match: id })).body.code === 'no_relay', 'rivals: no ticket until the relay is set up, and it is said as such');
+      ok((await go('POST', Q, { op: 'ticket', match: 'none' })).body.code === 'no_relay', 'rivals: which the lobby can ask before there is any table');
+      for (const t of [Q, T]) ok((await go('POST', t, { op: 'join' }, { code: c.body.inviteCode })).status === 200, 'rivals: joined by its code');
+      ok((await go('POST', A2, { op: 'join' }, { code: c.body.inviteCode })).status === 409, 'rivals: a fourth finds it full');
+      ok((await go('POST', Q, { op: 'start', match: id })).status === 403, 'rivals: only whoever opened it begins it');
+      ok((await go('POST', P, { op: 'start', match: id })).status === 200, 'rivals: and it begins');
+
+      const m = await read(T, id);
+      const st = m.state;
+      ok(st.kind === 'bird-online' && st.years === 8 && st.difficulty === 'hard' && JSON.stringify(st.names) === '["pia","quin","Tom"]' && st.seed !== 'mine' && st.seed.length > 8 && st.winner === null && JSON.stringify(st).length < 1000, `rivals: a small record, with a seed of the server's own (${JSON.stringify(st)})`);
+      ok(m.seat === 2, 'rivals: tom has the seat he took');
+      const s0 = BO.openingMatch(st, id);
+      ok(isDeepStrictEqual(s0, BO.openingMatch(JSON.parse(JSON.stringify(st)), id)) && s0.rivals.table && s0.rivals.seats.map((x: any) => x.name).join() === 'pia,quin,Tom,' && !s0.rivals.seats[3].person, 'rivals: every browser opens the same match from it, with the computer in the fourth house');
+
+      // Whose it is to read, and to play.
+      for (const op of ['get', 'checkpoint', 'log']) ok((await go('GET', A2, { op, match: id })).status === 404, `rivals: ${op} by an account without a seat finds nothing`);
+      ok(!(await go('GET', A2, { op: 'list' })).body.matches.some((x: any) => x.id === id), 'rivals: nor is it in his list');
+      ok((await go('GET', Q, { op: 'list' })).body.matches.some((x: any) => x.id === id && x.seat === 1), "rivals: it is in quin's");
+      ok((await report(A2, id, 0)).status === 404 && (await go('POST', A2, { op: 'leave', match: id })).status === 404 && (await go('POST', A2, { op: 'checkpoint', match: id }, { tick: 1200, hash: 'x' })).status === 404, 'rivals: nor can he report, leave or keep a save point in it');
+      ok((await call(handlers.play, 'GET', { kind: 'house-of-niccolo', op: 'get', match: id }, undefined, P)).status === 404, 'rivals: it is not to be had through another game');
+      const quinId = (await admin.query("SELECT id FROM users WHERE username = 'quin'")).rows[0].id;
+      await adminApi('PATCH', 'access', T, { id: quinId, game: 'bird_bastard', enabled: false });
+      for (const [mm, q, b] of [['GET', { op: 'list' }], ['GET', { op: 'get', match: id }], ['POST', { op: 'ticket', match: id }], ['GET', { op: 'checkpoint', match: id }], ['POST', { op: 'summon', match: id }, { seats: [0] }], ['POST', { op: 'act', match: id }, { action: { type: 'report', winner: 1 } }]] as [string, Record<string, string>, unknown?][]) {
+        const r = await go(mm, Q, q, b);
+        ok(r.status === 403 && r.body.code === 'no_game_access', `rivals: ${q.op} with the game turned off for the account is refused, seat or no seat (${r.status})`);
+      }
+      await adminApi('PATCH', 'access', T, { id: quinId, game: 'bird_bastard', enabled: true });
+
+      // Tickets.
+      process.env.RELAY_SECRET = 'relay-test-secret-that-is-long-enough-to-use';
+      process.env.RELAY_URL = 'wss://relay.test';
+      const tk = RT.readTicket(process.env.RELAY_SECRET, (await go('POST', T, { op: 'ticket', match: id })).body.ticket, Date.now());
+      ok(tk.m === id && tk.s === 2 && tk.n === 3 && tk.r === undefined && tk.d === undefined && tk.t0 === undefined, `rivals: tom's ticket is for his own seat of three, at the relay's own pace of ten ticks a second (${JSON.stringify(tk)})`);
+      ok(tk.co === 300_000 && tk.ca === ON.LEAVE_TABLE, "rivals: and carries the rule of five minutes, with the game's own leaving order");
+      ok((await go('POST', A2, { op: 'ticket', match: id })).status === 404, 'rivals: no ticket without a seat');
+      ok((await go('POST', T, { op: 'ticket', match: 'none' })).status === 404, 'rivals: nor for no match, once there is a relay');
+
+      // Save points: kept when every seat still in says the same, of a match the portal has reckoned for itself.
+      const LAST = LK.SAVE_EVERY as number;
+      const at = LK.advanceTo(s0, [{ tick: 5, seat: 1, seq: 0, action: { type: 'POSTURE', posture: 'none' } }], LAST).state;
+      const [h, raw] = [LK.stateHash(at), LK.savePoint(at)];
+      const forged = { ...raw, silver: raw.silver + 99999 };
+      const put = (t: string, tick: unknown, hash: unknown, state?: unknown) => go('POST', t, { op: 'checkpoint', match: id }, { tick, hash, ...(state !== undefined ? { state } : {}) });
+      ok(JSON.stringify(raw).length < 200 * 1024, `rivals save points: the match written short (${JSON.stringify(raw).length} bytes)`);
+      ok((await go('GET', P, { op: 'checkpoint', match: id })).body.tick === 0, 'rivals save points: none yet');
+      ok((await put(P, LAST, h, forged)).body.code === 'mismatch', 'rivals save points: a match that is not what its fingerprint says is refused');
+      ok((await put(P, LAST, h, { kind: 'junk' })).body.code === 'mismatch' && (await put(P, LAST, h, 'junk')).body.code === 'mismatch', 'rivals save points: and so is what is no match');
+      ok((await put(P, LAST, 7, raw)).status === 422 && (await put(P, -1, h, raw)).status === 422, 'rivals save points: and what is not a tick or a fingerprint');
+      ok((await put(P, LAST, LK.savePointHash(forged), forged)).body.tick === 0, 'rivals save points: a forged match with a true fingerprint of itself is held and not kept');
+      ok((await put(Q, LAST, h, raw)).body.tick === 0 && (await put(T, LAST, h)).body.tick === 0, 'rivals save points: two agree, and it waits for the third, who said otherwise');
+      ok((await put(P, LAST, h, raw)).body.tick === LAST, 'rivals save points: all three agree, and it is kept');
+      const cp = (await go('GET', Q, { op: 'checkpoint', match: id })).body;
+      ok(cp.tick === LAST && cp.hash === h && LK.savePointHash(cp.state) === h && isDeepStrictEqual(LK.openSavePoint(cp.state), at), 'rivals save points: read back from the database it is the same match, whatever became of the order of its keys');
+      ok(LK.stateHash(LK.advanceTo(LK.openSavePoint(cp.state), [], LAST + 400).state) === LK.stateHash(LK.advanceTo(at, [], LAST + 400).state), 'rivals save points: and plays on as it would have');
+      ok(RT.readTicket(process.env.RELAY_SECRET, (await go('POST', Q, { op: 'ticket', match: id })).body.ticket, Date.now()).t0 === LAST, "rivals save points: the next ticket begins the relay's clock there");
+      ok((await put(P, LAST * 2, 'x', { ...raw, junk: 'x'.repeat(600 * 1024) })).status === 413, 'rivals save points: more than 512 KB is refused');
+
+      // The result.
+      ok((await report(P, id, 4)).status === 422 && (await report(P, id, 1.5)).status === 422 && (await report(P, id, 'me')).status === 422, 'rivals result: there is no such house');
+      ok((await go('POST', P, { op: 'act', match: id }, { action: { type: 'win', winner: 0 } })).status === 422, 'rivals result: nobody declares herself the winner in other words');
+      ok((await report(P, id, 0)).status === 200, 'rivals result: pia says that she has won');
+      let now = await read(Q, id);
+      ok(now.status === 'active' && now.state.winner === null, 'rivals result: and nobody has, on her word alone');
+      ok((await report(P, id, 1)).status === 422, 'rivals result: nor does she say twice');
+      await report(Q, id, 3);
+      await report(T, id, 3);
+      now = await read(P, id);
+      ok(now.status === 'finished' && now.state.status === 'disputed' && now.state.winner === null, 'rivals result: the others say otherwise, so it is disputed and nobody is credited');
+      ok((await go('POST', P, { op: 'ticket', match: id })).body.code === 'not_active', 'rivals result: and there are no more tickets for it');
+      ok((await go('GET', T, { op: 'checkpoint', match: id })).body.tick === LAST, 'rivals result: whoever sat there may still look at it');
+      const agreed = await table([P, Q]);
+      ok((await read(P, agreed)).state.years === 14 && (await read(P, agreed)).state.difficulty === 'fair', 'rivals: fourteen years and a fair computer unless it is said otherwise');
+      for (const t of [P, Q]) await report(t, agreed, 3);
+      now = await read(Q, agreed);
+      ok(now.status === 'finished' && now.state.status === 'over' && now.state.winner === 3, "rivals result: agreed by both, the computer's house has won");
+      const shared = await table([P, Q]);
+      for (const t of [P, Q]) await report(t, shared, -1);
+      ok((await read(P, shared)).state.winner === -1, 'rivals result: or it is shared');
+
+      // Getting up, and being closed out.
+      const two = await table([P, Q]);
+      ok((await go('POST', Q, { op: 'leave', match: two })).status === 200, 'rivals: quin leaves a match of two');
+      now = await read(P, two);
+      ok(now.status === 'finished' && now.state.winner === 0 && now.state.gone[1] === true && now.seats[1].retired === 'left', 'rivals: which leaves pia the winner of it');
+      const three = await table([P, Q, T]);
+      const word = (seat: number, match = three) => RT.closeOutProof(process.env.RELAY_SECRET, match, seat);
+      const close = (t: string, seat: unknown, proof: unknown) => go('POST', t, { op: 'closeout', match: three }, { seat, proof });
+      for (const [why, seat, proof] of [['made up', 2, 'x'], ['that is none', 2, undefined], ['for another seat', 2, word(1)], ['for another match', 2, word(2, two)], ['for no seat', 9, word(9)]] as [string, number, unknown][]) ok((await close(P, seat, proof)).status >= 400, `rivals close-out: a word ${why} is not believed`);
+      ok((await close(A2, 2, word(2))).status >= 400, 'rivals close-out: nor from somebody who is not at the table');
+      ok((await read(T, three)).seats[2].retired === null, 'rivals close-out: and tom is still in');
+      ok((await close(P, 2, word(2))).status === 200, "rivals close-out: the relay's own word is");
+      now = await read(T, three);
+      ok(now.status === 'active' && now.seats[2].retired === 'closed' && now.state.gone[2] && now.state.winner === null, 'rivals close-out: tom is out, he is told why, and the other two play on');
+      ok((await close(Q, 2, word(2))).status >= 400 && (await go('POST', T, { op: 'ticket', match: three })).body.code === 'retired' && (await report(T, three, 2)).status >= 400, 'rivals close-out: once only, with no more tickets and no word on the result for him');
+      // A save point is agreed by those who are left.
+      const opened = BO.openingMatch(now.state, three);
+      const later3 = LK.advanceTo(opened, [{ tick: 9, seat: 2, seq: 0, action: { type: tk.ca, closedOut: true } }], LAST).state;
+      ok(later3.rivals.seats[2].left && !later3.rivals.over, "rivals close-out: the relay's order puts the computer in his house in every browser");
+      const keep3 = (t: string, state?: unknown) => go('POST', t, { op: 'checkpoint', match: three }, { tick: LAST, hash: LK.stateHash(later3), ...(state ? { state } : {}) });
+      ok((await keep3(T, LK.savePoint(later3))).body.code === 'retired', 'rivals close-out: he has no say in save points');
+      await keep3(P, LK.savePoint(later3));
+      ok((await keep3(Q)).body.tick === LAST, 'rivals close-out: and is not waited for');
+      for (const t of [P, Q]) await report(t, three, 1);
+      ok((await read(T, three)).state.winner === 1, 'rivals close-out: he can read how it ended');
+
+      // The table's call.
+      const TC = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/tableCall'));
+      const mail = TC.callEmail({ game: 'bird_bastard', matchId: id, matchName: 'Three houses', caller: 'ana', userId: 'u', username: 'ben', email: 'b@x.test' }, 'https://games.test');
+      ok(/five minutes/.test(String(mail.text)) && /cannot win/.test(String(mail.text)) && String(mail.html).includes(`https://games.test/bird-and-bastard/online/${id}`), 'rivals table call: says what five minutes away means, and links to the match');
+      const four = await table([P, Q]);
+      ok((await go('POST', P, { op: 'summon', match: four }, { seats: [1] })).body.status === 'off', 'rivals table call: it is there to be asked, and sends nothing without the email service');
+      await go('POST', P, { op: 'leave', match: four });
+      delete process.env.RELAY_SECRET;
+      delete process.env.RELAY_URL;
+    }
+
     // Turn reminders (api/_lib/turnNudges.ts), with the email service stubbed.
     {
       const N = require(path.join(ROOT, 'packages/thrash-margin/api/_lib/turnNudges'));

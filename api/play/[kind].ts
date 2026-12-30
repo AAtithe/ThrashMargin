@@ -15,6 +15,7 @@ import houseMatch from '../../packages/house-of-niccolo/api/game/match';
 import wedding from '../../packages/wedding/api/game/index';
 import mahjong from '../../packages/mahjong/api/game/index';
 import birdAndBastard from '../../packages/bird-and-bastard/api/game/index';
+import birdMatch from '../../packages/bird-and-bastard/api/game/match';
 import { getDb } from '../../packages/thrash-margin/api/_lib/db';
 import { requireUser } from '../../packages/thrash-margin/api/_lib/auth';
 import { handleCors } from '../../packages/thrash-margin/api/_lib/cors';
@@ -53,6 +54,7 @@ const MATCH_HANDLERS: Record<string, (req: VercelRequest, res: VercelResponse) =
   niccolo: bancoMatch,
   fireline: firelineMatch,
   'house-of-niccolo': houseMatch,
+  'bird-and-bastard': birdMatch,
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
