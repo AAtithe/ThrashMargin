@@ -29,6 +29,7 @@ export function matchLandRefusal(s: GameState, a: LandOrder): string | null {
   if (allSuits(s).some(x => x.manor === a.manor)) return 'It is before the courts already.';
   // Whoever has a neighbour on either hand would otherwise be at law with both at once, and the houses at the ends of the valley never.
   if (allSuits(s).some(x => x.against === o)) return `${The(s, o)} is answering another suit, and Percy’s court hears one at a time against any house.`;
+  if (s.rivals!.heard[o] > s.tick) return `${The(s, o)} has lately answered a suit, and Percy’s court will hear nobody else against it before ${yearOf(s.rivals!.heard[o])}.`;
   return allLeases(s).some(x => x.manor === a.manor) ? 'It is held on lease, and there is nobody to sue for it until that is out.' : null;
 }
 /** Land orders that go otherwise here. True when one of them was this. */
@@ -55,6 +56,8 @@ export function matchOdds(s: GameState, x: Pick<Suit, 'manor' | 'by' | 'against'
   return clamp(30 + manorsOf(s).manors[x.manor].doubt + Math.floor((standingWith(s, x.by) - standingWith(s, x.against)) / 2) + (speaksFor(full, x.by) ? 15 : 0) - (speaksFor(full, x.against) ? 15 : 0), 5, 90);
 }
 
+/** Whoever has answered a suit to its end is left alone by the court so long. */
+export const LEFT_ALONE = 2 * YEAR;
 function endLease(s: GameState, x: Lease, says: (eye: number) => string): void {
   s.realm!.leases = s.realm!.leases.filter(q => q.manor !== x.manor);
   s.rivals!.leases = s.rivals!.leases.filter(q => q.manor !== x.manor);
@@ -66,7 +69,7 @@ function endLease(s: GameState, x: Lease, says: (eye: number) => string): void {
 export function matchHears(s: GameState): void {
   const r = s.realm!;
   const v = s.rivals!;
-  const over = (x: Suit) => { r.suits = r.suits.filter(q => q.manor !== x.manor); v.suits = v.suits.filter(q => q.manor !== x.manor); };
+  const over = (x: Suit) => { r.suits = r.suits.filter(q => q.manor !== x.manor); v.suits = v.suits.filter(q => q.manor !== x.manor); v.heard[x.against] = s.tick + LEFT_ALONE; };
   for (const x of allSuits(s).sort((p, q) => p.manor - q.manor)) {
     const name = manorsOf(s).manors[x.manor].name;
     if (dales(s)[x.by].silver < SUIT_COST) {

@@ -12,7 +12,7 @@ import { COUNSEL_COST, SUIT_COST, SUIT_TERMS, WALL_STONE, askingPrice, borders, 
 import { leader } from './rivals';
 import { bargainRefusal, noTerms, priceOf as priceOfTerms, reckon } from './rivalsbargain';
 import { bare, sitAt } from './rivalsswap';
-import { feudOf, truceOf, kinOf } from './rivalswar';
+import { MATCH_WAR_FROM, feudOf, kinOf, truceOf } from './rivalswar';
 import { played } from './rivalsseat';
 import { SEASON, YEAR, seasonOf } from './rules';
 import { levyForecast, mostMen, raidForecast, raidTargets } from './war';
@@ -41,7 +41,7 @@ export interface Skill {
 }
 export const SKILL: Record<Difficulty, Skill> = {
   gentle: { looks: 200, keep: 720, slow: YEAR, sues: 0, counsel: false, raids: 0, rests: 0, crowd: 5 },
-  fair: { looks: 150, keep: 360, slow: SEASON, sues: 50, counsel: false, raids: 85, rests: 2 * YEAR, crowd: 3 },
+  fair: { looks: 150, keep: 280, slow: 400, sues: 46, counsel: false, raids: 80, rests: 2 * YEAR, crowd: 2 },
   hard: { looks: 100, keep: 160, slow: 150, sues: 42, counsel: true, raids: 75, rests: YEAR, crowd: 0 },
 };
 
@@ -123,9 +123,19 @@ export function makeOffers(s: GameState, memo: Memo, k: Skill): GameState {
     if (h === ahead || !f || f.heat < 15 || owedTo(f) > 0 || truceOf(s, 0, h)) continue;
     if (put(h, { ...noTerms(), truce: 3 })) return s;
   }
+  // The same thing is not asked again for two years: whoever would not have it then will not have it now.
+  const asked = (what: string) => (memo[`ask:${what}`] ?? -99999) > s.tick - 2 * YEAR;
+  const once = (what: string, house: number, t: Terms) => { if (asked(what) || !put(house, t)) return false; memo[`ask:${what}`] = s.tick; return true; };
+  // Peace with whoever has a good many more people than it, now that there are raids to be had, and it will pay for it.
+  if (s.tick >= MATCH_WAR_FROM) for (const h of others.slice().sort((p, q) => homesIn(s.realm!.houses[q - 1].dale) - homesIn(s.realm!.houses[p - 1].dale) || p - q)) {
+    if (h === ahead || homesIn(s.realm!.houses[h - 1].dale) < homesIn(s) + 5 || truceOf(s, 0, h) || kinOf(s, 0, h)) continue;
+    const t = { ...noTerms(), truce: 3 };
+    t.gives.silver = played(s, h) ? 120 : priceOfTerms(s, h, t, ahead === 0)?.wants ?? 0;
+    if (t.gives.silver * 4 <= s.silver && once(`peace${h}`, h, t)) return s;
+  }
   // Bread, when there is not a load to a household, of whoever has people enough to have some.
   const food = foodInStore(s);
-  if (food * 2 < homesIn(s) && s.silver > 300) for (const h of others) { const t = noTerms(); t.asks.goods = [['bread', 6]]; t.gives.silver = 6 * 36 + 12; if (put(h, t)) return s; }
+  if (food * 2 < homesIn(s) && s.silver > 300 && !asked('bread')) for (const h of others) { const t = noTerms(); t.asks.goods = [['bread', 6]]; t.gives.silver = 6 * 36 + 12; if (once('bread', h, t)) return s; }
   // Land of another's that lies against its own, for what it would think a good price.
   if (s.silver > k.keep + 900) for (const x of l.manors.filter(q => s.realm!.owner[q.id] > 0 && q.seat < 0 && borders(l, s.holds!, q.id)).sort((p, q) => q.worth - p.worth || p.id - q.id)) {
     const house = s.realm!.owner[x.id];
@@ -134,7 +144,7 @@ export function makeOffers(s: GameState, memo: Memo, k: Skill): GameState {
     t.gives.silver = s.silver - k.keep;
     const fair = reckon(s, 0, house, t, false).has.reduce((n, q) => n + q.pence, 0);
     t.gives.silver = Math.floor(Math.min(fair, t.gives.silver) / 12) * 12;
-    if (t.gives.silver >= fair / 2 && put(house, t)) return s;
+    if (t.gives.silver >= fair / 2 && once(`land${x.id}`, house, t)) return s;
   }
   return s;
 }

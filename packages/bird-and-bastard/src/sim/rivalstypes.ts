@@ -92,6 +92,8 @@ export interface Rivals {
   leases: Lease[];
   suits: Suit[];
   told: Told[];
+  /** By house: the tick until which Percy's court will hear nobody else against it, having heard one suit to its end. */
+  heard: number[];
   /** Whoever holds more than half the worth of the valley, and since when. */
   half: { house: number; since: number } | null;
   over: MatchEnd | null;
