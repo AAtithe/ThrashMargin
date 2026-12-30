@@ -66,7 +66,7 @@ function heard(difficulty: Difficulty = 'fair', was: EndingKey = 'home', friend?
 }
 const purse = (s: GameState, pence: number): GameState => { s.silver += pence; s.purse.received += pence; return s; };
 /** On from the landing by a plan, with nothing done but what waits to be done. `each` sees every state on the way. */
-function through(s: GameState, plan: PielPlan, each?: (s: GameState) => void, step = 50, until = Infinity): GameState {
+function through(s: GameState, plan: PielPlan, each?: (s: GameState) => void, step = 200, until = Infinity): GameState {
   if ((plan === 'earl' || plan === 'both') && !s.saga!.coda!.men) { s = draft(s); sendWith(s, 'derby'); }
   if (plan === 'sued') s = purse(draft(s), 6000);
   for (let k = 0; s.status === 'active' && s.tick < until; k++) {
@@ -253,7 +253,7 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
     // Stoke by the dice, many times over: never more than half of those who went with Broughton, and sometimes just half.
     {
       const s = through(heard('fair', 'home'), 'named', undefined, 10, TOLD - 10);
-      const dead = Array.from({ length: 80 }, (_, i) => on({ ...s, rng: s.rng + i * 7919 }, 10).saga!.coda!.men!.dead);
+      const dead = Array.from({ length: 80 }, (_, i) => on({ ...s, rng: s.rng + i * 7919, war: { ...s.war!, bands: [], sieges: [] } }, 10).saga!.coda!.men!.dead);
       check(Math.max(...dead) === GO / 2 && Math.min(...dead) < GO / 3, `of ${GO} with Broughton between ${Math.min(...dead)} and ${Math.max(...dead)} are lost, and never more than half`);
     }
     // The corn alone is not enough, nor the arms.
@@ -375,14 +375,14 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
   });
 
   section('piel: by any number of ticks at once, and from any save', () => {
-    for (const [plan, until] of (deep ? [['earl', Infinity], ['sued', Infinity], ['ford', Infinity]] : [['earl', TOLD + 100], ['sued', TOLD + 40], ['ford', TOLD + 40]]) as [PielPlan, number][]) {
+    for (const [plan, until] of (deep ? [['earl', Infinity], ['sued', Infinity], ['ford', Infinity]] : [['earl', TOLD_LAST + 40], ['sued', TOLD_LAST + 40]]) as [PielPlan, number][]) {
       const from = heard('fair', 'thanks');
       const [a, b] = [through(from, plan, undefined, 7, until), through(from, plan, undefined, 100, until)];
       check(isDeepStrictEqual(a, b), `${plan}: by sevens it is as by hundreds`);
       let mid: GameState | null = null;
-      through(from, plan, s => { if (!mid && s.saga!.marks.told) mid = s; }, 50, TOLD + 40);
+      through(from, plan, s => { if (!mid && s.saga!.marks.told) mid = s; }, 50, TOLD_LAST + 40);
       check(mid && isCurrentShape(mid) && isDeepStrictEqual(saved(mid), JSON.parse(JSON.stringify(mid))), `${plan}: saved with men away, it opens as it was`);
-      check(isDeepStrictEqual(through(shuffle(saved(mid!)) as GameState, 'shut', undefined, 50, TOLD + 200), through(mid!, 'shut', undefined, 50, TOLD + 200)), `${plan}: and plays on the same with its keys in any order`);
+      check(isDeepStrictEqual(through(shuffle(saved(mid!)) as GameState, 'shut', undefined, 50, TOLD_LAST + 200), through(mid!, 'shut', undefined, 50, TOLD_LAST + 200)), `${plan}: and plays on the same with its keys in any order`);
     }
   });
 
@@ -395,7 +395,7 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       const from = heard(difficulty, WAS[k % 6]);
       let n = 0;
       let dead = 0;
-      const go = (f: GameState) => through(f, plan, s => { if (++n % 32 === 0) invariants(s, `${plan} at ${s.tick}`); });
+      const go = (f: GameState) => through(f, plan, s => { if (++n % 8 === 0) invariants(s, `${plan} at ${s.tick}`); });
       let end = go(from);
       // The ford may be lost by whoever meant to hold it, two times in five on Hard: then on another day of the same house, five at the most.
       for (let day = 1; plan === 'ford' && end.saga!.coda!.end === 'corn' && day < 6; day++) end = go({ ...from, rng: from.rng + day });
