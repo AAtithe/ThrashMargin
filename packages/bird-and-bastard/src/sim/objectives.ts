@@ -1,6 +1,6 @@
 /** The chapter's aims, in the order a sound plan meets them. Each stays met once met. */
 import { aimText, aimsOf } from './chapters';
-import { DIFFICULTY, FOOD, GOODS, plagueOf } from './rules';
+import { DIFFICULTY, FOOD, GOODS, YEAR, plagueOf, yearOf } from './rules';
 import type { GameState } from './types';
 
 export interface Objective {
@@ -20,10 +20,10 @@ const ALL: readonly Objective[] = [
   { id: 'store', text: 'Hold 20 loads of food in store', at: s => [Math.min(20, stored(s)), 20] },
   { id: 'trade', text: 'Sell 10 loads to the packmen', at: s => [Math.min(10, GOODS.reduce((n, g) => n + s.book[g].sold, 0)), 10] },
 ];
-export const objectives = (s: GameState): readonly Objective[] => aimsOf(s) ?? ALL.filter(o => o.id !== 'trade' || s.setup.manor);
+export const objectives = (s: GameState): readonly Objective[] => (s.setup.rivals ? [] : aimsOf(s) ?? ALL.filter(o => o.id !== 'trade' || s.setup.manor));
 
 /** The last aim is the chapter itself, judged on Lady Day 1351. */
-export const finalAim = (s: GameState) => (s.saga ? aimText(s) : `Have ${DIFFICULTY[s.setup.difficulty].goal} households on Lady Day, 1351`);
+export const finalAim = (s: GameState) => (s.setup.rivals ? `Hold the most land at Michaelmas, ${yearOf(s.setup.rivals * YEAR)}` : s.saga ? aimText(s) : `Have ${DIFFICULTY[s.setup.difficulty].goal} households on Lady Day, 1351`);
 
 export function checkObjectives(s: GameState): void {
   for (const o of objectives(s)) {

@@ -17,6 +17,8 @@ export interface Wings {
   field: typeof import('./fieldwing');
   /** The ninth chapter: piel.ts and theirs. It leans on the field, which is wanted from the sixth. */
   piel: typeof import('./pielwing');
+  /** A match for land between four houses alike, with people in any of the seats: rivals.ts, online.ts and theirs. */
+  rivals: typeof import('./rivalswing');
   /** What the story asks, and the years between its chapters: questions.ts and between.ts. */
   story: typeof import('./storywing');
 }
@@ -44,6 +46,8 @@ const WANTED: Record<WingName, { now: (s: GameState) => boolean; soon: (s: GameS
   field: { now: s => chapter(s) > 5 || !!s.field || !!s.march, soon: s => chapter(s) > 4 },
   // Nothing is asked of it until a story has gone on to Piel, and whoever is offered that has it fetched before the page is turned (components/PielOffer.tsx).
   piel: { now: s => !!s.saga?.coda, soon: s => chapter(s) > 7 },
+  // From the first tick to the last, and in no other game. Founding a match asks for it too, before there is any state to look at.
+  rivals: { now: s => !!s.setup.rivals, soon: () => false },
   // The first question is in 1362, in the second chapter, and the first years between are chosen when the first closes.
   story: { now: s => chapter(s) > 1 || (chapter(s) === 1 && s.tick >= endOf(CHAPTERS[0]) - YEAR), soon: s => chapter(s) > 0 },
 };

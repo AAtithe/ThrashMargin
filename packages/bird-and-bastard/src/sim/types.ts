@@ -1,4 +1,5 @@
 /** Every shape the simulation keeps. Whole numbers, strings and booleans only: see rules.ts for units. */
+import type { MatchYears, Rivals, Terms } from './rivalstypes';
 
 export type Good =
   | 'timber' | 'boards' | 'stone' | 'oats' | 'meal' | 'bread' | 'fish' | 'peat'
@@ -44,6 +45,8 @@ export interface Setup {
   lords: boolean;
   /** At Bosworth the crown itself is in play. Off, Richard falls as he did, whatever your house does (bosworth.ts). Only with chapters. */
   open: boolean;
+  /** A match for land between four houses alike: the years it lasts, or nought (rivals.ts). Left out of saves from before it. */
+  rivals?: MatchYears;
   /** Whose ground it is played on (makers.ts). Without it, the first maker's: a save from before there were names. */
   maker?: string;
 }
@@ -543,6 +546,8 @@ export interface GameState {
   field: Field | null;
   /** The road to Bosworth, while you are on it. The dale's clock moves only as the days of it do (bosworth.ts). */
   march: March | null;
+  /** The match, in Rivals only, and in your own state only (rivals.ts). Left out of every other game. */
+  rivals?: Rivals;
 }
 
 // ---- Fields (D9): a battle on ground of its own. battle.ts runs it, fields.ts has the ground, captain.ts orders whoever you do not.
@@ -818,6 +823,8 @@ export interface Tally {
 }
 export interface Feud {
   house: number;
+  /** Whose tale it is: `done` is what this house did to the other. Left out when it is yours, as it always is but in Rivals. */
+  of?: number;
   cause: string;
   since: number;
   /** 0 to 100. It cools by the year, and flares with every wrong done. */
@@ -863,7 +870,8 @@ export interface Report {
 
 /** Who has a manor: a house by number (0 is yours), waste nobody has walled, or a freeholder. */
 export type Holder = number;
-export type HouseKey = 'pennington' | 'hudleston' | 'furness';
+/** The last two are of Rivals only, where yours has a name to the others as well. */
+export type HouseKey = 'pennington' | 'hudleston' | 'furness' | 'broughton' | 'stanley';
 export interface Deed {
   year: number;
   text: string;
@@ -887,8 +895,10 @@ export interface House {
 }
 export interface Lease {
   manor: number;
-  /** The house whose land it is. The tenant is always yours. */
+  /** The house whose land it is. The tenant is always yours, but in Rivals. */
   of: number;
+  /** The tenant, when it is not you. */
+  to?: number;
   rent: number;
   until: number;
 }
@@ -903,6 +913,8 @@ export interface Suit {
   heard: number;
   /** Of those, how many the serjeant spoke at. Counted only in the story. */
   spoke?: number;
+  /** In Rivals: the other house has a serjeant too. */
+  theirs?: boolean;
 }
 export interface Walling {
   manor: number;
@@ -976,6 +988,12 @@ export type GameAction =
   | { type: 'SETTLE'; house: number }
   /** Put it to Percy. */
   | { type: 'ARBITRATE'; house: number }
+  /** In Rivals: a bargain put to another house, one taken, refused or taken back, and a truce broken in front of everybody. */
+  | { type: 'OFFER'; house: number; terms: Terms }
+  | { type: 'TAKE'; bargain: number }
+  | { type: 'REFUSE'; bargain: number }
+  | { type: 'WITHDRAW'; bargain: number }
+  | { type: 'BREAK'; house: number }
   | { type: 'CHOOSE'; choice: 'shut' | 'open' }
   /** An answer to what is asked (Saga.ask). */
   | { type: 'ANSWER'; ask: string; choice: string }

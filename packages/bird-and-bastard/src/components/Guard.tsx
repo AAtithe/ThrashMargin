@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../lib/Kit';
 import { BuildingIcon, GoodIcon } from './icons';
 import { SideMark, bandNode, upper, warKey } from './warwords';
-import { ArmIcon, Bar, MenPicker, within, days, goodsWords, lootWords, many, menWords, said } from './menpicker';
+import { ArmIcon, Bar, MenPicker, within, days, goodsWords, lootWords, many, menWords, said, warFrom } from './menpicker';
 import { landOf } from '../sim/growth';
 import { manorsOf } from '../sim/land';
 import { distance } from '../sim/lattice';
@@ -11,7 +11,7 @@ import { money } from '../sim/money';
 import { refusal } from '../sim/orders';
 import { GOOD_NAME, RULES, yearOf } from '../sim/rules';
 import { ARMS_KINDS, INDENTURE, keepMost, canCall, count, grown, isTower, levyForecast, menOut, mostMen, noMen, roomIn, sight } from '../sim/war';
-import { PRACTICE_UP, SERVICE, WAR_FROM, WAR_TIER, reachOf } from '../sim/warrules';
+import { PRACTICE_UP, SERVICE, WAR_TIER, reachOf } from '../sim/warrules';
 import type { GameAction, GameState, Men, Posture } from '../sim/types';
 import { Command, Reports, standing, type Look, type Order } from './War';
 
@@ -59,7 +59,7 @@ export function GuardPanel({ state: s, act, look, levy, setLevy, post, teach }: 
         </>
       ) : (
         <>
-          <p>Nobody is under arms.{s.tier < WAR_TIER ? ' A hamlet is not worth robbing, and nobody answers a call here until it is a township.' : s.tick < WAR_FROM ? ` No band sets out before Lady Day ${yearOf(WAR_FROM)}.` : ''}</p>
+          <p>Nobody is under arms.{s.tier < WAR_TIER ? ' A hamlet is not worth robbing, and nobody answers a call here until it is a township.' : s.tick < warFrom(s) ? ` No band sets out before Lady Day ${yearOf(warFrom(s))}.` : ''}</p>
           <div className="bb-acts"><Button tone="primary" onClick={() => setLevy(true)} data-testid="levy-open">Call men up</Button></div>
         </>
       )}

@@ -27,7 +27,7 @@ export function needsFor(s: GameState, tier: number): Need[] {
     case 3: return [homes(110), yes('A market', has(s, 'market')), yes('A bridge', has(s, 'bridge')), { text: '12 loads of cloth or of iron made', now: Math.min(12, Math.max(s.book.cloth.made, s.book.iron.made)), need: 12 }];
     case 4: return [homes(200), yes('The hall raised to its height', has(s, 'hall', MAX_LEVEL)), yes('A quay', has(s, 'quay')), made('cloth', 40, '40 loads of cloth made'), made('iron', 40, '40 loads of iron made'),
       // Among neighbours, an honour is land and a name as well.
-      ...(s.realm ? [{ text: 'Three manors gained', now: Math.max(0, Math.min(3, s.holds!.length - 3)), need: 3 }, { text: 'Standing of 70 with Percy', now: Math.min(70, s.realm.standing), need: 70 }] : [])];
+      ...(s.realm && !s.rivals ? [{ text: 'Three manors gained', now: Math.max(0, Math.min(3, s.holds!.length - 3)), need: 3 }, { text: 'Standing of 70 with Percy', now: Math.min(70, s.realm.standing), need: 70 }] : [])];
     default: return [];
   }
 }

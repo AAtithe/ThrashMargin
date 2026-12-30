@@ -2,7 +2,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
 import { GoodIcon, BuildingIcon } from './icons';
-import { HoldingPanel, Household, WarBuilding } from './parts';
+import { HoldingPanel, Household, MatchHolding, WarBuilding } from './parts';
 import { houseName } from '../sim/realm';
 import { money } from '../sim/money';
 import { handsOf } from '../sim/manor';
@@ -96,6 +96,8 @@ interface Props {
   begin: (k: Kind) => void;
   /** Whether the advice is on the screen above, and what it says is not to be said again. */
   advised?: boolean;
+  /** Begin a bargain about a manor, in a match. */
+  offer?: (d: { house: number; give?: number; ask?: number }) => void;
 }
 
 /** Where the trouble really is, when a building waits for something nobody has in store: at whoever makes it, or in there being nobody. */
@@ -170,9 +172,11 @@ function TheirsPanel({ state: s, house, id }: { state: GameState; house: number;
       <Head name={b.kind === 'hall' ? `${d.name} Hall` : b.kind === 'chapel' && b.level > 1 ? 'Church' : RULES[b.kind].name} kind={b.kind}>
         Held by {houseName(s, house)}{b.level > 1 ? `. ${LEVEL_NAME[b.level]}` : ''}
       </Head>
-      <Reason why={whyBuilding(d, b)} />
+      {/* In a match nobody is told what a rival has in his stores, nor what he is short of. */}
+      {!s.rivals && <Reason why={whyBuilding(d, b)} />}
+      {s.rivals && !b.up && <p className="bb-soft">Not finished yet.</p>}
       {b.kind === 'cottage' && b.homes > 0 && <p>{many(b.homes, 'household')}, {b.adults} grown.</p>}
-      {isStore(b) && <Goods list={GOODS.filter(g => b.stock[g] > 0).map(g => [g, String(b.stock[g])])} />}
+      {!s.rivals && isStore(b) && <Goods list={GOODS.filter(g => b.stock[g] > 0).map(g => [g, String(b.stock[g])])} />}
     </>
   );
 }
@@ -201,7 +205,7 @@ export function SidePanel(props: Props) {
   // Looked over once a second of the game at Normal speed, and at every order: nobody reads faster, and a grown dale is a long look.
   const look = `${s.id}/${s.orders}/${Math.floor(s.tick / TICKS_PER_SECOND)}/${picked ? 1 : 0}`;
   const held = useMemo(() => (picked ? [] : bottlenecks(s)), [look]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (picked?.type === 'manor' && s.realm) return <HoldingPanel state={s} id={picked.id} act={act} />;
+  if (picked?.type === 'manor' && s.realm) return s.rivals ? <MatchHolding state={s} id={picked.id} act={act} offer={props.offer} /> : <HoldingPanel state={s} id={picked.id} act={act} />;
   if (picked?.type === 'building' && picked.house) return <TheirsPanel state={s} house={picked.house} id={picked.id} />;
   if (picked?.type === 'building') {
     const b = net.building(picked.id);

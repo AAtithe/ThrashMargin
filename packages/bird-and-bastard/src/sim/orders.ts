@@ -15,6 +15,7 @@ import { wing } from './wings';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
+import { isBargainOrder, matchOrder } from './rivalsseat';
 import { isWarOrder, warOrder, warRefusal } from './war';
 import { keepBook, ordered } from './review';
 import { STORY, codaRefusal, cornIn, landing } from './pielbase';
@@ -41,10 +42,11 @@ export function closed(s: GameState, k: Kind): string | null {
 
 export function refusal(s: GameState, a: GameAction): string | null {
   if (a.type === 'TURN') return !s.saga || s.status !== 'ended' || s.result === 'lost' || s.saga.done || s.saga.chapter >= STORY ? 'There is no chapter to turn to.' : POLICY_IDS.includes(a.policy) ? null : 'Choose one of the three.';
+  if (s.rivals && !matchOrder(a)) return 'There is no such thing to be said in a match.';
   if (a.type === 'CODA') return codaRefusal(s);
   if (a.type === 'CONTINUE' && s.saga && !s.saga.done) return 'The next chapter comes first.';
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
-  if (s.status !== 'active') return 'This chapter is over.';
+  if (s.status !== 'active') return !s.rivals ? 'This chapter is over.' : s.rivals.over ? 'The match is over.' : 'There is nobody left of your house to order.';
   const waiting = s.chapter.stage === 'warned' && s.chapter.choice === null;
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';
@@ -60,6 +62,7 @@ export function refusal(s: GameState, a: GameAction): string | null {
   const soon = tooSoon(s, a);
   if (soon) return soon;
   if (isLandOrder(a)) return landRefusal(s, a);
+  if (isBargainOrder(a)) return s.rivals ? wing('rivals').bargainRefusal(s, a) : 'Nobody strikes such bargains in this dale.';
   if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
@@ -193,6 +196,7 @@ export function processAction(s: GameState, a: GameAction): GameState {
   keepBook(d);
   carryOut(d, a);
   ordered(s, d, a);
+  if (d.rivals?.post.length) wing('rivals').deliver(d);
   return d;
 }
 
@@ -201,6 +205,7 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   const m = landOf(d);
   d.orders++;
   if (isLandOrder(a)) return landOrder(d, a);
+  if (isBargainOrder(a)) return wing('rivals').bargainOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
   if (isFieldOrder(a)) return wing('field').fieldOrder(d, a);
   switch (a.type) {

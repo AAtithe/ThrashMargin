@@ -19,8 +19,8 @@ import { refusal } from '../sim/orders';
 import { SEASON, seasonOf, yearOf } from '../sim/rules';
 import type { Arm, GameState, Men } from '../sim/types';
 import { ARMS_KINDS, alarms, canCall, count, isTower, levyForecast, mostMen, noMen, underArms } from '../sim/war';
-import { WAR_FROM, WAR_TIER } from '../sim/warrules';
-import { many, said } from './menpicker';
+import { WAR_TIER } from '../sim/warrules';
+import { many, said, warFrom } from './menpicker';
 
 export interface WarTourScreen {
   state: GameState;
@@ -128,7 +128,7 @@ export const LEVY_STEPS: Step[] = [
     id: 'why', title: 'What a soldier costs', target: () => [], manual: () => true,
     body: ({ state: s }) => (
       <>
-        <p>{s.tier < WAR_TIER ? 'Once this is a township, raiders' : s.tick < WAR_FROM ? `From Lady Day ${yearOf(WAR_FROM)} raiders` : 'Raiders'} may come out of the next valley or over the fell. They want beasts and stores, not land, and go home once they are laden.</p>
+        <p>{s.tier < WAR_TIER ? 'Once this is a township, raiders' : s.tick < warFrom(s) ? `From Lady Day ${yearOf(warFrom(s))} raiders` : 'Raiders'} may come out of the next valley or over the fell. They want beasts and stores, not land, and go home once they are laden.</p>
         <p>You keep no soldiers. You call your own people away from their work.</p>
       </>
     ),
@@ -328,7 +328,7 @@ export function WarTour({ hold, lesson, guard, pressing, ...screen }: WarTourScr
     const map = document.querySelector('.bb-map');
     return map && createPortal(
       <section className="bb-levy-offer bb-panel" aria-label="A lesson in calling men up" data-testid="levy-offer">
-        <div role="status"><h2>{s.tick < WAR_FROM ? 'Before raiders come' : 'Before the next raid'}</h2><p>See what a soldier costs, before you need one. It takes two minutes.</p></div>
+        <div role="status"><h2>{s.tick < warFrom(s) ? 'Before raiders come' : 'Before the next raid'}</h2><p>See what a soldier costs, before you need one. It takes two minutes.</p></div>
         <div className="bb-levy-acts">
           <Button tone="primary" onClick={begin} data-testid="levy-offer-yes">Show me</Button>
           <Button tone="quiet" onClick={end} data-testid="levy-offer-no">Not now</Button>

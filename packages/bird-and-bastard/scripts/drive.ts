@@ -52,6 +52,7 @@ import { driveBattle } from './drive-battle';
 import { lakesSections } from './drive-lakes';
 import { driveMakers } from './drive-makers';
 import { driveRelease } from './drive-release';
+import { driveRivals } from './drive-rivals';
 import { driveWings } from './drive-wings';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
@@ -1790,6 +1791,7 @@ section('the clock is quick', () => {
 driveFamily(section, check, invariants, shuffle, deep);
 driveMakers(section, check, HOUSES);
 driveRelease(section, check);
+driveRivals(section, check, one, shuffle, deep);
 driveWings(section, check);
 
 

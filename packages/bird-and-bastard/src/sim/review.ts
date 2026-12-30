@@ -26,8 +26,8 @@ const blank = (s: GameState, before: number, notes: YearNote[]): YearBook => ({ 
 // Through the year. Every one of these does nothing in a dale that keeps no such book.
 
 /** At the start of any change to a state: the book is copied so that it may be written in, begun if there is none, and told of land that has come or gone. */
-export function keepBook(s: GameState): void {
-  if (s.seat !== 0) return;
+export function keepBook(s: GameState, /** In Rivals a house has one if it is given one, when a person sits down to it. */ begin = false): void {
+  if (s.setup.rivals ? !s.year && !begin : s.seat !== 0) return;
   const y = s.year;
   s.year = y ? { ...y, made: y.made.map(r => [r[0], r[1], r[2]]), stood: y.stood.slice(), dealt: y.dealt.map(r => [r[0], r[1], r[2], r[3], r[4]]), taken: [y.taken[0], y.taken[1], y.taken[2]], raised: [y.raised[0], y.raised[1], y.raised[2]], notes: y.notes.map(n => (n.k === 'path' ? { ...n, ids: n.ids.slice() } : { ...n })) } : blank(s, s.nextId, []);
   landNow(s, s.year);

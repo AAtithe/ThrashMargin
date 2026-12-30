@@ -16,6 +16,7 @@ const BUDGET = 400;
 const LOBBY = 75;
 /** Never in the first load, whatever the figure says: nobody sees them in a first evening. */
 const LATER = ['components/FieldScreen', 'components/March', 'components/LastAccount', 'components/Succession', 'components/Close', 'components/Guard', 'components/Valley', 'components/Manor', 'game/field/', 'game/host.ts', 'game/sound.ts', 'game/voices', 'game/work.ts', 'game/buildings/plans', 'data/eve', 'data/piel', 'components/Piel',
+  'sim/rivals.ts', 'sim/rivalsadvice', 'sim/rivalsbargain', 'sim/rivalsclean', 'sim/rivalsland', 'sim/rivalsmind', 'sim/rivalsswap', 'sim/rivalswar', 'sim/online', 'sim/lockstep', 'sim/rivalswing',
   // The wings of the engine (src/sim/wings.ts).
   'sim/battle', 'sim/captain', 'sim/field', 'sim/bosworth', 'sim/host', 'sim/lastaccount', 'sim/questions', 'sim/between', 'sim/storywing', 'sim/piel.ts', 'sim/pielwords', 'sim/pielquestions', 'sim/pielaccount', 'sim/pielwing'];
 

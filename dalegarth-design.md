@@ -1311,3 +1311,33 @@ Still weak:
 - Two orders for arms, one of them after Lady Day 1487, and nothing else, would still do in most houses at Fair and in the lone start, whose corn holds up by itself.
 - The lone start is one house, and its games are much alike.
 - The attainted seldom stand well with the king by the end, whatever they do.
+
+### 2026-12-30: D11, Rivals: the screens and online play
+
+**What it is.** Two to four accounts at one table, a house each, and the computer in the rest. The browsers play in lockstep through the relay: ten ticks a second at Normal, orders stamped three ticks ahead, prints compared every 200 ticks, a save point every 1,200 (half a year). The portal never runs the match. It keeps the record, the save points and the tickets. The screen is the game's own, seen from the seat's house (`houseView`), so a match alone and one between people have the same panels, bargains and last page.
+
+- A save point is kept only when every seat still played has sent the same match, compared by SHA-256.
+- Each browser says who won. If all agree, it stands; if not, nobody is credited.
+- Silence wins nothing. After a week a result stands only if the last page all had agreed to says the same. Otherwise the table is closed unfinished.
+- Leaving loses, whatever was said first. Away five minutes while the others wait, the computer has the house.
+- Whoever's house is gone may go, come back and look on. Nobody waits for him.
+- A relay begun afresh goes back to the last save point. A browser that cannot sit down where the others are tries five times more, each after twice as long, and then says so.
+- Until there is a relay the lobby says that playing with friends is not open yet, and offers no seat.
+
+**Checked by** 211 relay tests, 2,109 server tests, and real browsers against the real server code, a real database and the real relay (`scripts/table-check.ts`: two, end, four, close, last, stuck). First load 358 KB of 400, lobby 67 of 75.
+
+What went wrong on the way, for whoever is next:
+- The print folded numbers to 32 bits, so silver with 2^32 more in it had the same one, and the portal took the first match sent under a print.
+- One browser's word that it was over stopped everybody, and a winner who had put his page away could be closed out and lose.
+- Orders were cleared at a relay restart that the others had already played.
+- A week of silence once settled a match on whoever had spoken: a false word half a year in would have won it.
+- The dot for a waiting offer had no width, and only a newcomer saw that it was missing.
+- The guard on sitting down again never counted past one, and only a browser with a false relay showed it.
+
+Still weak:
+- A false word followed by a closed tab makes a dispute, so the true winner is not credited.
+- An unfinished table lets a silent loser off.
+- A cheat can stop save points being kept by never agreeing.
+- The last player at a table is believed.
+- After a relay restart, two Fireline or House browsers that heard different last frames can part.
+- Not tried on real phones or over a real network.

@@ -8,7 +8,7 @@ import { upper, warKey } from './warwords';
 import { Bar, MenPicker, anyMen, within, lootWords, many, menWords, soon } from './menpicker';
 import { money } from '../sim/money';
 import { refusal } from '../sim/orders';
-import { houseName } from '../sim/realm';
+import { houseName, placeName } from '../sim/realm';
 import { RULES, yearOf } from '../sim/rules';
 import { when } from './Panels';
 import { count, feudWith, isTower, noMen, raidForecast, raidTargets, termsOf } from '../sim/war';
@@ -125,7 +125,7 @@ export function RaidPlan({ state: s, act, house, back, look, call }: Order & { h
             <li key={t.id}>
               <button type="button" aria-pressed={at?.id === t.id} onClick={() => { changed(setTarget)(t.id); look(t.node); }}>
                 <span className="bb-thumb"><BuildingIcon kind={t.kind} width={46} /></span>
-                <span><b>{RULES[t.kind].name === RULES.hall.name ? 'Their hall' : RULES[t.kind].name}</b><small>{upper(t.says)}</small></span>
+                <span><b>{RULES[t.kind].name === RULES.hall.name ? 'Their hall' : RULES[t.kind].name}</b><small>{upper(s.rivals ? `At ${placeName(s, t.node)}` : t.says)}</small></span>
               </button>
             </li>
           ))}
@@ -140,15 +140,15 @@ export function RaidPlan({ state: s, act, house, back, look, call }: Order & { h
             <div data-tone={f.odds < 50 ? 'bad' : undefined}><dt>Chance</dt><dd><b>{f.odds} in 100</b> of doing what they went for</dd></div>
             <div><dt>Guard</dt><dd>{f.guard ? `${many(f.guard, 'man', 'men')} within call of it` : 'Nobody within call of it'}</dd></div>
             <div><dt>On the way</dt><dd>{upper(soon(f.there))} there, and {soon(f.back)} back</dd></div>
-            {aim === 'lift' && <div><dt>To bring away</dt><dd>{lootWords(f) || 'Little or nothing'}</dd></div>}
-            <div data-tone="bad"><dt>It will cost</dt><dd>{costWords(f, name)}</dd></div>
+            {aim === 'lift' && !s.rivals && <div><dt>To bring away</dt><dd>{lootWords(f) || 'Little or nothing'}</dd></div>}
+            <div data-tone="bad"><dt>It will cost</dt><dd>{costWords(s.rivals ? { ...f, favour: 0 } : f, name)}</dd></div>
           </dl>
         )}
       </div>
       <div className="bb-orderbar">
         {sure && order ? (
           <>
-            <p><b>This cannot be taken back.</b> {upper(menWords(men))} against {name}{f ? `, at a cost of ${costWords(f, name, true)}` : ''}.</p>
+            <p><b>This cannot be taken back.</b> {upper(menWords(men))} against {name}{f ? `, at a cost of ${costWords(s.rivals ? { ...f, favour: 0 } : f, name, true)}` : ''}.</p>
             <div className="bb-row">
               <Button tone="danger" disabled={no !== null} disabledReason={no ?? ''} onClick={() => { if (act(order) !== false) back(); else setSure(false); }} data-testid="raid-sure">Let them ride</Button>
               <Button onClick={() => setSure(false)}>Not yet</Button>

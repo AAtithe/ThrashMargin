@@ -102,9 +102,29 @@ export function sendGameLimit(res: VercelResponse) {
   });
 }
 
+/** How deep a request's values may lie within one another: no game comes near it, and past some thousands every reader falls over. */
+const MAX_DEPTH = 100;
+const UNKEPT = /[\0\ud800-\udfff]/u;
+/** Whether the database can keep a value from a browser: no NUL and no half of a character in any text, which Postgres refuses, and nothing nested past reading. */
+export function isStorable(v: unknown): boolean {
+  const left: [unknown, number][] = [[v, 0]];
+  for (let x = left.pop(); x; x = left.pop()) {
+    const [y, depth] = x;
+    if (typeof y === 'string') { if (UNKEPT.test(y)) return false; continue; }
+    if (!y || typeof y !== 'object') continue;
+    if (depth >= MAX_DEPTH) return false;
+    if (Array.isArray(y)) for (const z of y) left.push([z, depth + 1]);
+    else for (const [k, z] of Object.entries(y)) { if (UNKEPT.test(k)) return false; left.push([z, depth + 1]); }
+  }
+  return true;
+}
+
+/** Text cut by whole characters, never through the middle of one, and without what the database cannot keep. */
+const cut = (s: string, most: number): string => Array.from(s.replace(/[\0\ud800-\udfff]/gu, '').trim()).slice(0, most).join('');
+
 /** A display name from the request: a string, trimmed, at most 40 characters, else the fallback. */
 export function cleanName(raw: unknown, fallback: string): string {
-  return (typeof raw === 'string' ? raw.trim().slice(0, 40) : '') || fallback;
+  return (typeof raw === 'string' ? cut(raw, 40) : '') || fallback;
 }
 
 /** Player names for a multi-seat game: strings only, each cleaned, at most `max` of them. */
@@ -112,7 +132,7 @@ export function cleanNames(raw: unknown, max: number, fallback: string[]): strin
   if (!Array.isArray(raw)) return fallback;
   return raw
     .filter((n): n is string => typeof n === 'string')
-    .map(n => n.trim().slice(0, 40))
+    .map(n => cut(n, 40))
     .slice(0, max);
 }
 

@@ -8,6 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import * as field from '../src/sim/fieldwing';
 import * as piel from '../src/sim/pielwing';
+import * as rivals from '../src/sim/rivalswing';
 import * as story from '../src/sim/storywing';
 import { ASKED } from '../src/sim/asked';
 import { POLICIES } from '../src/sim/between';
@@ -23,12 +24,14 @@ import type { GameState } from '../src/sim/types';
 import { eve, toEnding, atMuster } from './drive-bosworth';
 import { later, opened } from './drive-chapters';
 import { SOUND, sagaTurn } from './saga';
+import { noTerms } from '../src/sim/online';
+import { playMatch } from './rivalsplay';
 
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
 
 /** As allwings.ts has them. A wing of your own wants its line here too, and nothing passes until it has one. */
-const ALL: Wings = { field, piel, story };
+const ALL: Wings = { field, piel, rivals, story };
 export const NAMES = Object.keys(ALL) as WingName[];
 /** Only these, until `fitAll`. */
 export function fitOnly(names: readonly WingName[]): void { for (const n of NAMES) if (!names.includes(n)) unfit(n); else if (!isFitted(n)) fit(n, ALL[n]); }
@@ -69,7 +72,7 @@ export function driveWings(section: Section, check: Check): void {
   });
 
   section('the wings: making and reading a dale wants none', () => {
-    for (const id of Object.keys(PRESETS) as (keyof typeof PRESETS)[]) {
+    for (const id of Object.keys(PRESETS) as (keyof typeof PRESETS)[]) if (id !== 'rivals') {
       const make = () => createInitialState('id', 'Dale', { seed: 'wings', setup: PRESETS[id].setup, createdAt: 1 });
       const s = having([], make);
       check(isDeepStrictEqual(s, make()), `${id} is made the same without any`);
@@ -83,6 +86,26 @@ export function driveWings(section: Section, check: Check): void {
       }
     }
     check(isDeepStrictEqual(having([], () => eve('hard')), eve('hard')), 'and the lone start');
+  });
+
+  section('the wings: a match wants its own from the first', () => {
+    const make = () => createInitialState('id', 'Match', { seed: 'wings', setup: { ...PRESETS.rivals.setup, rivals: 8 }, createdAt: 1 });
+    check(having(without('rivals'), () => said(make))?.includes('The rules of the rivals are wanted'), 'a match is not made without its rules');
+    const young = make();
+    check(needs(young).join() === 'rivals' && isDeepStrictEqual(having(['rivals'], make), young), 'and wants no others');
+    const from = playMatch(young, 'sound', 5200);
+    for (const [what, a] of [['a tick', { type: 'ADVANCE', ticks: 60 }], ['an offer', { type: 'OFFER', house: 1, terms: noTerms() }], ['land', { type: 'WALL', manor: 1 }]] as const) {
+      const no = having(without('rivals'), () => said(() => { refusal(from, a as never); return processAction(from, a as never); }));
+      check(no?.includes('The rules of the rivals are wanted'), `${what} of a match without them stops (${no ?? 'it went on'})`);
+    }
+    // A save of one is read, checked and packed with nothing here; and no other game has any use for them.
+    const read = () => { const s = migrateState(JSON.parse(JSON.stringify(packState(from)))); return [isCurrentShape(s), s]; };
+    check(isDeepStrictEqual(having([], read), read()) && read()[0], 'a match is read without any');
+    const four = createInitialState('id', 'x', { seed: 'wings', setup: PRESETS.houses.setup, createdAt: 1 });
+    check(!mayNeed(four).includes('rivals') && having([], () => refusal(four, { type: 'TAKE', bargain: 1 })) !== null && isDeepStrictEqual(having([], () => go(four, 700)), go(four, 700)), 'four houses that are not at a match never ask for it');
+    // A whole match, with only what was said to be needed at the look before.
+    fitOnly(needs(young));
+    try { check(isDeepStrictEqual(playMatch(young, 'sound', Infinity, x => fitOnly(needs(x))), having(NAMES, () => playMatch(young, 'sound'))), 'a whole match comes out the same with only what is needed'); } finally { fitAll(); }
   });
 
   section('the wings: every question has its day, and every day its question', () => {
