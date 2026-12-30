@@ -12,6 +12,7 @@ import { SURE, shotTo } from '../src/sim/fieldstep';
 import { FIELDS, SQUARE, START, groundAt, heightAt, others } from '../src/sim/fields';
 import type { Company, CompanyOrder, Field, FieldId, FieldOrder } from '../src/sim/types';
 import { HARD, IDS, PLANS, busy, hostOf, playField, type PlanName } from './field-plans';
+import { slowness } from './yard';
 
 /** Nothing on any field lasts longer than this. */
 const TICKS_MOST = 7200;
@@ -112,7 +113,8 @@ export function driveBattle(section: Section, check: Check, shuffle: (o: unknown
     }
     best.sort((x, y) => x - y);
     const p99 = best[Math.floor(best.length * 0.99)];
-    check(p99 < 2, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)}, and ${best[best.length >> 1].toFixed(2)} at the middle)`);
+    const busy = slowness();
+    check(p99 < 2 * busy, `a tick of Bosworth takes under 2 ms at p99 (${p99.toFixed(2)} on a machine ${busy.toFixed(1)} times as slow as a quiet one, and ${best[best.length >> 1].toFixed(2)} at the middle)`);
     check(fidgets * 100 <= spells, `a company keeps to what it is doing (${fidgets} of ${spells} spells of ten seconds had more than five changes)`);
     check(within * 50 <= pairs, `companies do not stand in one another (${within} of ${pairs} pairs)`);
     check(lost * 100 <= strides * 3, `companies that walk get somewhere (${lost} of ${strides} did not)`);

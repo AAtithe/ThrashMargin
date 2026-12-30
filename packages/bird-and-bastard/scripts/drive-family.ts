@@ -26,6 +26,7 @@ import type { Chronicle, GameAction, GameState, Policy, School } from '../src/si
 import { STEADY, playBot } from './bot';
 import { playRealm } from './realm';
 import { playChapter, sagaOf } from './saga-play';
+import { slowness } from './yard';
 
 type Check = (ok: unknown, what: string) => void;
 type Section = (name: string, fn: () => void) => void;
@@ -332,7 +333,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
       }
     }
     console.log(`     ${tell.join(' ')}; the longest gap took ${slow.toFixed(0)} ms`);
-    check(slow < 4000, `a gap of four houses takes under two seconds, twice over for a busy machine (${slow.toFixed(0)} ms)`);
+    check(slow < 4000 * slowness(), `a gap of four houses takes under two seconds, twice over for a busy machine (${slow.toFixed(0)} ms)`);
   });
 
   section('the years between: a siege, a fire, a suit, a lease', () => {

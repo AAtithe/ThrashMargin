@@ -12,8 +12,9 @@ jobs:
   checks:
     name: Typecheck and game test suites
     runs-on: ubuntu-24.04
-    # npm run check is about 9 minutes on a runner; the extra is headroom, not room to grow into.
-    timeout-minutes: 30
+    # npm run check takes 19 to 27 minutes, by which runner it is given (2026-12-30): at 30 a slow one was cut off with
+    # nothing wrong. The rest is for telling a hang, not room to grow into: past 27, split Fireline off as nightly.yml does.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

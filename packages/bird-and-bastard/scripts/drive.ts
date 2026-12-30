@@ -53,6 +53,7 @@ import { driveRelease } from './drive-release';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
+import { slowness } from './yard';
 
 /** Whole games without growth, as they came out when D4 was finished (the third since D5 freed a two-season gridlock in it). Change them only on purpose (scripts/golden.ts). */
 /** The four dales of a valley at peace after four years. */
@@ -1493,7 +1494,7 @@ if (deep) section('four houses: a generation, and every way to land', () => {
   const p99 = times[1188];
   console.log(`     land gained ${JSON.stringify(gained)}; ${dales(last).map(d => households(d)).join(', ')} households; save ${kb.toFixed(0)} KB; a tick ${times[600].toFixed(2)} ms, p99 ${p99.toFixed(2)}`);
   check(kb < 250, `the save of four houses is under 250 KB (${kb.toFixed(0)})`);
-  check(p99 < 16, `a tick of four houses is under 8 ms, twice over for a busy machine (${p99.toFixed(1)})`);
+  check(p99 < 16 * slowness(), `a tick of four houses is under 8 ms, twice over for a busy machine (${p99.toFixed(1)})`);
 });
 
 section('replay, through a save, and in any steps', () => {
@@ -1717,8 +1718,8 @@ if (deep && part <= HONOURS.length) section('growth: from hamlet to honour, and 
   for (let i = 0; i < 20; i++) { const at = performance.now(); const u = processAction(t, { type: 'REMOVE_ROAD', road: t.roads[(i * 37) % t.roads.length].id }); processAction(u, { type: 'ADVANCE', ticks: 1 }); net.push(performance.now() - at); }
   net.sort((a, b) => a - b);
   console.log(`     ${seed}: honour in ${Math.floor(s.tick / YEAR)} years, ${households(s)} households, ${s.buildings.length} buildings, ${s.roads.length} paths; save ${kb.toFixed(0)} KB; a tick ${times[300].toFixed(2)} ms, p99 ${p99.toFixed(2)}; after a change to the paths ${net[10].toFixed(1)} ms, worst ${net[19].toFixed(1)}`);
-  check(p99 < 16, `${seed}: a tick under the budget of 8 ms, twice over for a busy machine (${p99.toFixed(1)})`);
-  check(net[10] < 40, `${seed}: a change to the paths under 20 ms, twice over for a busy machine (${net[10].toFixed(1)})`);
+  check(p99 < 16 * slowness(), `${seed}: a tick under the budget of 8 ms, twice over for a busy machine (${p99.toFixed(1)})`);
+  check(net[10] < 40 * slowness(), `${seed}: a change to the paths under 20 ms, twice over for a busy machine (${net[10].toFixed(1)})`);
 });
 
 section(`whole chapters, and a stopped dale says why (${seeds} seeds)`, () => {
@@ -1779,7 +1780,7 @@ section('the clock is quick', () => {
   times.sort((a, b) => a - b);
   const p99 = times[Math.floor(times.length * 0.99)];
   console.log(`     ${s.buildings.length} buildings, ${s.roads.length} roads: four ticks, median ${times[200].toFixed(2)} ms, p99 ${p99.toFixed(2)} ms`);
-  check(p99 < 25, `four ticks (a frame at the fastest speed) under 25 ms at p99 (${p99.toFixed(1)})`);
+  check(p99 < 25 * slowness(), `four ticks (a frame at the fastest speed) under 25 ms at p99 (${p99.toFixed(1)})`);
 });
 
 driveFamily(section, check, invariants, shuffle, deep);

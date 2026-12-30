@@ -16,6 +16,7 @@ import { spotFor } from '../src/sim/suggest';
 import type { GameState, Kind } from '../src/sim/types';
 import { playBot } from './bot';
 import { playRealm } from './realm';
+import { slowness } from './yard';
 
 type Check = (ok: unknown, what: string) => void;
 /** What the ground adds up to. After release it may never change: every save made on it would be refused. */
@@ -33,7 +34,8 @@ export function lakesSections(section: (name: string, fn: () => void) => void, c
     const t = performance.now();
     const m = lakesMap();
     const took = performance.now() - t;
-    check(took < 1500, `the ground is made in under a second and a half (${took.toFixed(0)} ms)`);
+    const busy = slowness();
+    check(took < 1500 * busy, `the ground is made in under a second and a half (${took.toFixed(0)} ms, on a machine ${busy.toFixed(1)} times as slow as a quiet one)`);
     check(m.sum === LAKES && lakesMap().sum === LAKES, `the ground is what it was (${m.sum})`);
     check(mapFor('one', 'lakes', undefined) === mapFor('another', 'lakes', undefined), 'and the same whatever the dice');
     check(m.height.every(h => Number.isInteger(h) && h >= 0 && h <= 60), 'heights are whole');

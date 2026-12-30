@@ -529,7 +529,7 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   building or good needs its sentence there). `npm run ladder:bird` plays the chapter by four plans at each difficulty
   (150 seeds for a balance change). The ground is rebuilt from the seed and checked by its sum, never saved: **never
   change what `src/sim/maps.ts`, `lakes.ts` or the dividing in `land.ts` makes**: a save names its maker (`Setup.maker`, `makers.ts`; none is the first), and other ground is a second maker added beside the first in files of its own, its sums recorded in
-  `scripts/drive-makers.ts`, and `NEWEST` moved to it. Ask for the ground with `mapOf(s)`. A tick late in the story is held under 8 ms at p99 (`npx tsx scripts/pace.ts`).
+  `scripts/drive-makers.ts`, and `NEWEST` moved to it. Ask for the ground with `mapOf(s)`. A tick late in the story is held under 8 ms at p99 (`npx tsx scripts/pace.ts`). Anything else held to a time is multiplied by `slowness()` (`scripts/yard.ts`): a bare stopwatch fails on GitHub's crowded machine with nothing wrong.
   Goods, staff and houses move only through `logistics.ts`; `book` must balance at every tick. Silver moves only through
   `pay` (`manor.ts`), so the Michaelmas account (`account.ts`) can be made up from the purse; it and everything else of the
   manor is off in Plain and in saves from before it (`migrateState`, schema 1). The harness checks the reeve's finding against
