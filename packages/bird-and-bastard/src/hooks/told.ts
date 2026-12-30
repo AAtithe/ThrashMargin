@@ -1,4 +1,5 @@
 /** What this device has told of each dale already: how the house came out of Bosworth, and who has headed it. */
+import { getStoredUser } from '../lib/portalAuth';
 import { yearOf } from '../sim/rules';
 import type { GameState } from '../sim/types';
 
@@ -31,4 +32,13 @@ export function readHeads(id: string, n: number): void {
   const all = kept();
   delete all[id];
   try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(all), [id, n]].slice(-60)))); } catch { /* private mode: it may be told again on opening the dale */ }
+}
+
+/** Accounts on this device that have been offered the first match's guide (components/MatchTour.tsx). */
+const MATCH = 'bird_match_tour';
+const guided = (): string[] => { try { const v = JSON.parse(localStorage.getItem(MATCH) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const me = (): string => getStoredUser()?.userId ?? '';
+export const matchRead = (): boolean => guided().includes(me());
+export function readMatch(): void {
+  try { localStorage.setItem(MATCH, JSON.stringify([...new Set([...guided(), me()])].slice(-20))); } catch { /* private mode: it is offered again */ }
 }

@@ -13,6 +13,8 @@
  *      is a question, and so is read before they walk on
  *   7. the chapter's page asked for again
  *   8. the reeve's account, which waits for all of these, and for anybody at the door
+ *   In Rivals there are no chapters: its last page comes first of all, then the note of the first raid, then the reeve's account. At a table of people
+ *   the way out, and a match that cannot go on, come before those, and the clock stops for none of them.
  *   9. the guided start, the levy lesson, the word that time stands still, and advice: these stand aside for everything above
  *
  * What gives way is not lost. It is there when what was before it has been dealt with.
@@ -21,7 +23,7 @@ import { mustering } from '../sim/abroad';
 import { CHAPTERS, tickOf } from '../sim/chapters';
 import type { GameState } from '../sim/types';
 
-export type Front = 'field' | 'lost' | 'succession' | 'end' | 'close' | 'last' | 'opening' | 'raid' | 'pestilence' | 'question' | 'muster' | 'march' | 'ending' | 'again' | 'account' | null;
+export type Front = 'field' | 'lost' | 'succession' | 'end' | 'close' | 'last' | 'opening' | 'raid' | 'pestilence' | 'question' | 'muster' | 'march' | 'ending' | 'again' | 'account' | 'table' | 'match' | null;
 
 export interface Wants {
   /** The end has been read and put away. */
@@ -37,12 +39,16 @@ export interface Wants {
   fought: boolean;
   /** Somebody heads the house whom the player has not been told of. */
   dead: boolean;
+  /** Something of the table of people has the screen: the way out, or a match that cannot go on. */
+  table?: boolean;
 }
 
 /** A chapter that has not begun to be played: no tick of it has gone by. */
 export const unopened = (s: GameState) => !!s.saga && s.status === 'active' && !s.saga.done && s.tick === tickOf(CHAPTERS[s.saga.chapter - 1].from);
 
 export function frontOf(s: GameState, w: Wants): Front {
+  if (w.table) return 'table';
+  if (s.rivals) return s.status === 'ended' && !w.over ? 'match' : w.told ? 'raid' : w.account && s.accounts.length > 0 ? 'account' : null;
   if (s.field) return 'field';
   if (s.status === 'ended' && s.result === 'lost' && !w.over) return 'lost';
   if (w.dead && !unopened(s)) return 'succession';

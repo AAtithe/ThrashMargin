@@ -534,6 +534,7 @@ async function checkGame(browser, g) {
       }
       throw new Error(`nothing chosen like ${what}`);
     };
+    const openMatch = (p, name) => openState(p, kept(name));
     const beginNew = async p => { await openGame(p); await pastFirst(p); await dismissTours(p); await wait(500); };
     const screens = {
       'lobby settings': async p => { await serveApi(p, { saves, state }); await p.goto(`${base}/`); await press(p, 'settings'); await press(p, 'open-switch'); },
@@ -549,6 +550,15 @@ async function checkGame(browser, g) {
       manor: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); return '.bb-build'; },
       family: async p => { await openState(p, story['6-mid']); await press(p, 'manor-open'); await wait(700); await p.locator('.bb-build').getByRole('button', { name: /family/i }).or(p.locator('.bb-build').getByRole('tab', { name: /family/i })).first().click({ timeout: 5000 }); return '.bb-build'; },
       valley: async p => { await openState(p, story['6-mid']); await press(p, 'valley-open'); await wait(700); return '.bb-build'; },
+      'lobby rivals': async p => { await serveApi(p, { saves, state }); await p.goto(`${base}/`); await press(p, 'preset-rivals'); await press(p, 'settings'); },
+      'the standing': async p => { await openMatch(p, 'match_mid'); await press(p, 'match-open'); await press(p, 'tab-standing'); await wait(700); return '.bb-build'; },
+      bargains: async p => { await openMatch(p, 'match_mid'); await press(p, 'match-open'); await p.locator(T('offer-in')).first().waitFor({ timeout: 8000 }); return '.bb-build'; },
+      'an offer': async p => { await openMatch(p, 'match_mid'); await press(p, 'match-open'); await press(p, 'deal-1'); await p.locator(T('deal-truce')).selectOption('3'); await p.locator(T('price')).waitFor({ timeout: 5000 }); await p.locator(`${T('deal-gives')} select`).first().selectOption({ index: 1 }); return '.bb-build'; },
+      'the valley of a match': async p => { await openMatch(p, 'match_mid'); await press(p, 'valley-open'); await wait(700); return '.bb-build'; },
+      'a raid in a match': async p => { await openMatch(p, 'match_mid'); await press(p, 'valley-open'); await press(p, 'raid-1'); await wait(700); return '.bb-build'; },
+      'a manor in a match': async p => { await openMatch(p, 'match_mid'); await press(p, 'valley-open'); await p.locator(`${T('land-near')} button`).first().click({ timeout: 5000 }); await wait(500); return T('side'); },
+      'a match over': async p => { await openMatch(p, 'match_end'); await p.locator(T('match-end')).waitFor({ timeout: 10000 }); return '[role="dialog"]'; },
+      'the first match explained': async p => { await openMatch(p, 'match_new'); await press(p, 'match-offer-yes'); await press(p, 'tour-next'); await wait(600); return '[data-tour-step]'; },
       guard: async p => { await openState(p, story['6-mid']); await press(p, 'guard-open'); await wait(700); return '.bb-build'; },
       'the aims again': async p => { await openState(p, story['6-mid']); await p.locator(small(p) ? T('when') : T('aims-open')).click({ timeout: 8000 }); return '[role="dialog"]'; },
       account: async p => { await openState(p, story['6-mid']); if (small(p)) await press(p, 'sheet-open'); await press(p, 'account-open'); return '[role="dialog"]'; },

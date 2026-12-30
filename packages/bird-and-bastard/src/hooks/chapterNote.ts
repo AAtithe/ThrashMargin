@@ -5,13 +5,13 @@
  */
 import type { GameState } from '../sim/types';
 
-const MARK = / \((Chapter \d, [^()]+|All eight chapters)\)$/;
+const MARK = / \((Chapter \d, [^()]+|All eight chapters|Rivals, [^()]+)\)$/;
 /** A name as it is saved, and as it is read. */
 export const markName = (name: string, chapter: string | null): string => (chapter ? `${name} (${chapter})` : name);
 export const plainName = (name: string): string => name.replace(MARK, '');
 export const chapterIn = (name: string): string | undefined => MARK.exec(name)?.[1];
-/** An opened dale with its own name again. Only a dale with chapters was ever marked: a player may call another what he likes. */
-export const unmarked = (s: GameState): GameState => (s.saga && MARK.test(s.name) ? { ...s, name: plainName(s.name) } : s);
+/** An opened dale with its own name again. Only a dale with chapters, or a match, was ever marked: a player may call another what he likes. */
+export const unmarked = (s: GameState): GameState => ((s.saga || s.rivals) && MARK.test(s.name) ? { ...s, name: plainName(s.name) } : s);
 
 const KEY = 'bird_chapters';
 /** What this browser wrote down before that. */

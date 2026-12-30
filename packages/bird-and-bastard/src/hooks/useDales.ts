@@ -123,7 +123,8 @@ function useBrowser(): Dales {
     const id = newId();
     const createdAt = Date.now();
     try {
-      const { createInitialState, writeSave } = await import('./store');
+      const { createInitialState, writeSave, fitFor } = await import('./store');
+      await fitFor(setup);
       const s = eve ? await houseFor({ id, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt }) : createInitialState(id, name, { setup, seed, createdAt });
       if (!writeSave(s)) { setError('This browser will not take the save, so nothing was begun.'); return null; }
     } catch {
