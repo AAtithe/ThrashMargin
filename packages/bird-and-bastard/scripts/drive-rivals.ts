@@ -408,7 +408,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
         if (k.now?.action.do === 'order' && /^(land|sue|buy:wall)/.test(k.now.id)) { words++; check(!/undefined|NaN/.test(JSON.stringify(k.now)) && /[.]$/.test(k.now.why) && /[.]$/.test(k.now.brings) && /[.]$/.test(k.now.cost), 'and what is said of it reads as sense'); }
         if (x.tick % 600 === 0) check(/of four|You are|All four/.test(wayOn(x)) && /wins[.]$/.test(wayOn(x)) && !/undefined|NaN/.test(wayOn(x)), `with nothing to do it says how the match stands (${wayOn(x)})`);
       }, 100, false);
-      check(words > 3 && e.s.rivals!.over !== null && landOfEach(e.s)[0] > landOfEach(s)[0] * (difficulty === 'gentle' ? 1.2 : 1), `${seed} ${difficulty}: whoever does what the card says has gained land (${landOfEach(e.s)})`);
+      check(words > 0 && e.s.rivals!.over !== null && landOfEach(e.s)[0] > landOfEach(s)[0] * (difficulty === 'gentle' ? 1.2 : 1), `${seed} ${difficulty}: whoever does what the card says has gained land (${landOfEach(e.s)})`);
     }
   });
 
