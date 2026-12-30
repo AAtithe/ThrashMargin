@@ -179,11 +179,13 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
       s.saga!.marks.muster = 3;
       const riders = { against: 0, stage: 'out' } as unknown as Band;
       const tick = (at: number, bands: Band[]) => { const d = draft({ ...s, tick: at, war: { ...s.war!, bands: [] } }); d.war!.bands = bands; chapterTick(d); return d.saga!.ask?.id ?? null; };
-      if (q.when && !q.when({ ...s, tick: q.by })) continue;
+      // Men enough to be asked for, where men are asked for.
+      if (q.id === 'millom' || q.id === 'solway') crowd(s);
+      check(!q.when || q.when({ ...s, tick: q.by }), `${q.id} can still be asked on its last day`);
       tried++;
       check(tick(q.at, []) === q.id && tick(q.by - 10, [riders]) === null && tick(q.by, [riders]) === q.id, `${q.id} waits for riders to be gone, and is put by its last day whether they are or not`);
     }
-    check(tried >= 8, `${tried} were tried`);
+    check(tried === QUESTIONS.filter(q => q.by !== undefined).length && tried >= 11, `${tried} were tried`);
     const by = (id: string) => QUESTIONS.find(q => q.id === id)!.by!;
     check(by('fellwatch') < tickOf(1388) + 2 * SEASON + 150 && by('ready') < CALLED && by('array') < by('loan') && by('loan') < by('ready') && by('france') < tickOf(1416) && by('france2') < tickOf(1421) && by('berwick') < QUESTIONS.find(q => q.id === 'solway')!.at, 'and that day is before the riders of 1388, the call from Lathom and the ships home');
   });

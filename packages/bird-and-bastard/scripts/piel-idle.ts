@@ -2,13 +2,13 @@
  * Whether Piel, 1487 asks anything of the dale (src/sim/piel.ts): the same houses played by somebody who answers what is put to him and does nothing else, by somebody who presses
  * the one decision and nothing else, and by the scripted player. A chapter that the first of them thrives in is a chapter that plays itself.
  *
- *   npx tsx scripts/piel-idle.ts <seeds> [from] [gentle,fair,hard] [lone,turn,early,late,stay,stand,word] [idle,heed,script] [shut,paid,sued,ford,earl, or `each`: one a house, in turn] [prefix of the seeds]
+ *   npx tsx scripts/piel-idle.ts <seeds> [from] [gentle,fair,hard] [lone,turn,early,late,stay,stand,word] [idle,arms,heed,script] [shut,paid,sued,ford,earl, or `each`: one a house, in turn] [prefix of the seeds]
  */
 import '../src/sim/allwings';
 import { readFileSync } from 'node:fs';
 import { totalHands, busyHands } from '../src/sim/logistics';
 import { homesIn } from '../src/sim/growth';
-import { armed, cornIn, wanted } from '../src/sim/piel';
+import { armed, armsFor, cornIn, laid, wanted } from '../src/sim/piel';
 import { processAction } from '../src/sim/orders';
 import { fromPiel } from '../src/sim/eve';
 import { waits } from '../src/sim/tick';
@@ -24,9 +24,11 @@ export function playIdle(s: GameState, piel: PielPlan = 'shut', each?: (s: GameS
   while (s.status === 'active') { s = waits(s) ? sagaTurn(s, {}, { ...SOUND, piel }) : processAction(s, { type: 'ADVANCE', ticks: 50 }); each?.(s); }
   return s;
 }
-export type How = 'idle' | 'heed' | 'script';
+/** The same, but for one order to the packmen on the first day: arms, as many as are asked for. */
+export const playArms = (s: GameState, piel: PielPlan): GameState => playIdle(processAction(s, { type: 'TRADE', good: 'arms', sell: 99, buy: Math.min(99, armsFor(s)) }), piel);
+export type How = 'idle' | 'arms' | 'heed' | 'script';
 export const PLAY: Record<How, (s: GameState, piel: PielPlan) => GameState> = {
-  idle: playIdle, heed: (s, piel) => playHeeding(s, 9, undefined, undefined, undefined, piel).s, script: (s, piel) => playChapter(s, {}, { ...SOUND, piel }),
+  idle: playIdle, arms: playArms, heed: (s, piel) => playHeeding(s, 9, undefined, undefined, undefined, piel).s, script: (s, piel) => playChapter(s, {}, { ...SOUND, piel }),
 };
 
 const EACH: readonly PielPlan[] = ['shut', 'paid', 'ford', 'sued', 'earl'];
@@ -39,7 +41,7 @@ if (process.argv[1]?.endsWith('scripts/piel-idle.ts')) {
       for (const how of hows.split(',') as How[]) for (const plan of plans === 'each' ? [EACH[(i + k) % EACH.length]] : (plans.split(',') as PielPlan[])) {
         const s = PLAY[how](s0, plan);
         const c = s.saga!.coda!;
-        console.log([d, i, h, how, plan, c.end, s.result, `met ${s.chapter.met.join() || '-'}`, `corn ${cornIn(s0)}>${cornIn(s)}/${wanted(s)}`, `armed ${armed(s) ? 1 : 0}`, `homes ${homesIn(s0)}>${homesIn(s)}`, `£${(s.silver / 240).toFixed(1)}`, `hands ${busyHands(s)}/${totalHands(s)}`, `king ${s.saga!.lords!.find(l => l.key === 'crown')!.favour}`].join(' '));
+        console.log([d, i, h, how, plan, c.end, s.result, `met ${s.chapter.met.join() || '-'}`, `corn ${cornIn(s0)}>${cornIn(s)}/${wanted(s)}`, `armed ${armed(s) ? 1 : 0}`, `laid ${laid(s) - laid(s0)}`, `homes ${homesIn(s0)}>${homesIn(s)}`, `£${(s.silver / 240).toFixed(1)}`, `hands ${busyHands(s)}/${totalHands(s)}`, `king ${s.saga!.lords!.find(l => l.key === 'crown')!.favour}`].join(' '));
       }
     }
   }

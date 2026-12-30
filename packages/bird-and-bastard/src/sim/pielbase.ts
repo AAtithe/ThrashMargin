@@ -75,8 +75,9 @@ export function codaShape(s: GameState): boolean {
   const c = g.coda;
   if (!!c !== (g.chapter === PIEL)) return false;
   if (!c) return true;
-  return whole(c.from, c.friend, c.hid?.men, c.hid?.ponies, c.took?.loads, c.took?.ponies, c.took?.pence) && !!g.ending && typeof c.was === 'string' && Array.isArray(c.deeds) && !!c.then && Object.values(c.then).every(n => whole(n))
-    && Array.isArray(c.hid.goods) && c.hid.goods.every(r => Array.isArray(r) && GOODS.includes(r[0]) && whole(r[1]) && r[1] >= 0)
+  const count = (...n: unknown[]): boolean => whole(...n) && n.every(x => (x as number) >= 0);
+  return count(c.from, c.friend, c.hid?.men, c.hid?.ponies, c.took?.loads, c.took?.ponies, c.took?.pence) && c.friend <= 100 && !!g.ending && typeof c.was === 'string' && Array.isArray(c.deeds) && !!c.then && Object.values(c.then).every(n => whole(n))
+    && Array.isArray(c.hid.goods) && c.hid.goods.every(r => Array.isArray(r) && GOODS.includes(r[0]) && count(r[1]))
     && [null, 'sold', 'held', 'lost', 'shut', 'went'].includes(c.did) && [null, 'ford', 'corn', 'earl', 'both', 'paid', 'shut', 'sued', 'named'].includes(c.end)
-    && (c.men === null || (ownShape(c.men.companies) && whole(c.men.dead) && (c.men.to === 'derby' || c.men.to === 'broughton')));
+    && (c.men === null || (ownShape(s, c.men.companies) && count(c.men.dead) && (c.men.to === 'derby' || c.men.to === 'broughton')));
 }

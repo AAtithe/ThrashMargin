@@ -23,6 +23,7 @@ import { isWanted, roadName } from './account';
 import { closed, refusal, spots, toolsFor, trackCost } from './orders';
 import { goodPlot, spotFor, wayToHall } from './suggest';
 import { money } from './money';
+import { PIEL } from './pielbase';
 import { finalAim, objectives } from './objectives';
 import { lastAim, promised, promisedPrice } from './chapters';
 import { manorsOf } from './land';
@@ -433,7 +434,8 @@ function cases(l: Look): Case[] {
 
   // ---- Hands. ----
   // What an open aim is being made at is not stopped for want of hands, but where people have gone without a meal.
-  const aimed = hungry ? new Set<Kind>() : madeFor(s);
+  // In the ninth chapter not there either: there is somebody to ask for bread, and nobody to ask for the rest.
+  const aimed = hungry && s.saga?.chapter !== PIEL ? new Set<Kind>() : madeFor(s);
   const come = settlers(s);
   const still = s.buildings.filter(b => b.up && !b.on).length;
   const fed = food * 2 >= h + 1 && food >= Math.min(8, h) && (growing >= (soon + 1) * 1.6 || food + corn > h * 1.5);
