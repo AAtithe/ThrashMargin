@@ -12,7 +12,7 @@ import { lordOf, pleased } from './lords';
 import { pay } from './manor';
 import { money } from './money';
 import { askedFor, atFord, barred, cornIn, foes, friends, goSouth, goingWith, hearts, holdFord, loads, pick, sell, sendWith, takenFrom, worth } from './piel';
-import { AT_FORD, BEGGED, BOND, CALL, FELLS_FOOD, FINE, FINE_CORN, FINE_SHARE, FINE_LEAST, FINED, FRIEND, GO, LENDS_MOST, LITTLE, LOVELL_PONIES, PAYS, PONIES, SCUTAGE, SPEAKS, SPOKEN_FINE, THANKS } from './pielrules';
+import { AT_FORD, BEGGED, BOND, CALL, FELLS_FOOD, FINE, FINE_CORN, FINE_SHARE, FINE_LEAST, FINED, FRIEND, GO, LITTLE, LOVELL_PONIES, PAYS, PONIES, SCUTAGE, SPEAKS, SPOKEN_FINE, THANKS } from './pielrules';
 import { stokeText } from './pielwords';
 import { passTo } from './realm';
 import { roll } from './rng';
@@ -37,10 +37,13 @@ const names = (s: GameState, l: readonly number[]): string => { const x = l.map(
 const cornFine = (s: GameState): number => Math.max(FINE_CORN, Math.ceil(cornIn(s) / FINE_SHARE));
 /** What can be said to an empty barn. */
 const lent = (s: GameState): Answer[] => {
-  const n = Math.min(LENDS_MOST, homesIn(s));
+  // Half a load to a household, less what there is; and a whole one to a house that came to this chapter hungry, which has nothing behind it.
+  const t = coda(s).then;
+  const bare = (t.corn ?? 0) * 2 < (t.Households ?? 0);
+  const n = Math.max(1, (bare ? homesIn(s) : Math.ceil(homesIn(s) / 2)) - cornIn(s));
   const meal = n >> 1;
   return [
-    { id: 'ask', label: 'Ask the Earl', does: `${loads(n)} of meal and oats come over the sands. The Earl thinks ${BEGGED} the worse of you.`, act: d => {
+    { id: 'ask', label: 'Ask the Earl', does: `${loads(n)} of meal and oats come over the sands: ${bare ? 'a' : 'half a'} load to a household, with what there is. The Earl thinks ${BEGGED} the worse of you.`, act: d => {
       const hall = d.buildings.find(b => b.kind === 'hall')!;
       for (const [g, k] of [['meal', meal], ['oats', n - meal]] as const) { hall.stock[g] += k; d.book[g].in += k; }
       earl(d, -BEGGED, 'You asked him for bread'); tell(d, `${loads(n)} of meal and oats have come over the sands from Lathom, with a man to see them counted.`, 'good');
@@ -70,7 +73,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'dearth', chapter: 9, at: on(1485, 3, 60), by: on(1485, 3, 400), when: hungry, title: plain('An empty barn'),
+    id: 'dearth', chapter: 9, at: on(1485, 3, 60), by: on(1485, 3, 400), when: s => hungry(s) && s.tick <= on(1485, 3, 400), title: plain('An empty barn'),
     text: s => `There ${cornIn(s) === 1 ? 'is 1 load' : `are ${cornIn(s) || 'no'} loads`} of corn and food in the barn, and ${homesIn(s)} households looking at ${cornIn(s) === 1 ? 'it' : 'them'}. The reeve has counted twice, in case it was a mistake.\n\nThe Earl of Derby has corn at Lathom, more than anybody could want. He likes to be asked.`,
     choices: s => lent(s),
   },
@@ -161,7 +164,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'again', chapter: 9, at: on(1487, 1, 200), by: on(1487, 1, 400), when: hungry, title: plain('Hungry in August'),
+    id: 'again', chapter: 9, at: on(1487, 1, 200), by: on(1487, 1, 400), when: s => hungry(s) && s.tick <= on(1487, 1, 400), title: plain('Hungry in August'),
     text: s => `It is five weeks to the corn, and there ${cornIn(s) === 1 ? 'is 1 load' : `are ${cornIn(s) || 'no'} loads`} of food in the barn for ${homesIn(s)} households. Half the north says the same this summer, and has an army to blame for it.\n\nThere is still corn at Lathom. The Earl is said to be keeping a list.`,
     choices: s => lent(s),
   },

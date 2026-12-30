@@ -373,11 +373,11 @@ Archive.org items are at archive.org/details/ID. BEES, BOOTH, JEFF, N&B, SEN: as
 - Eskdale, Millom, Muncaster and Dalegarth in those weeks: nothing found. Weather and harvest of 1487: nothing found.
 - No fine, forfeiture or pardon of a Stanlawe found, 1485-89.
 
-**The act, counted.** Its enacting words name twenty-eight, all told: Lincoln, Bodrugan, Sir Thomas Broughton and John Beaumont, then twenty-four more in the order of the recital, from Thomas Harrington to Rowland Robinson. So Broughton was attainted with twenty-seven others. [sourced: ATT in BROOKE, app. V, pp. 315-17; counted, the enacting list being cut short there with "&c."] William Kay "of Halyfax, gentilman" comes near the end, and those after him are "yomen". [sourced: the same] Lovell was left out of it, and was attainted in 1495. [sourced: BROOKE, app. VI]
+**The act, counted.** Its enacting words seem to name twenty-eight, all told: Lincoln, Bodrugan, Sir Thomas Broughton and John Beaumont, then twenty-four more in the order of the recital, from Thomas Harrington to Rowland Robinson. So Broughton was attainted with some twenty-seven others. [inference: a count of the recital in ATT, as BROOKE prints it, app. V, pp. 315-17. The enacting list itself is cut short there with "&c."] William Kay "of Halyfax, gentilman" comes near the end, and those after him are "yomen". [sourced: the same] Lovell was left out of it, and was attainted in 1495. [sourced: BROOKE, app. VI]
 
-**The true Earl of Warwick.** Clarence's son, born in 1475. [sourced: WIKW] In the Tower from the age of ten, but for once at St Paul's; beheaded on Tower Hill on 28 November 1499, at twenty-four. [sourced: AMINW] The day at St Paul's is given above as 8 July 1487, after the landing: no showing of him before it is to be put in anybody's mouth in May.
+**The true Earl of Warwick.** Clarence's son, born in 1475. [summary: WIKW] In the Tower from the age of ten, but for once at St Paul's; beheaded on Tower Hill on 28 November 1499, at twenty-four. [summary: AMINW] The day at St Paul's is given above as 8 July 1487, after the landing: no showing of him before it is to be put in anybody's mouth in May.
 
-**The Irish at Stoke.** "Half-naked", with darts and skeins, and thinned by the king's archers. [sourced late: BROOKE, p. 179; WIKS] Not in the papers of that year. Lay it to what people said.
+**The Irish at Stoke.** "Half-naked", with darts and skeins, and thinned by the king's archers. [sourced late: BROOKE, p. 179; summary: WIKS] Not in the papers of that year. Lay it to what people said.
 
 **Lovell** was made chamberlain of King Richard's household on 28 June 1483. [sourced: LOVC]
 

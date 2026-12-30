@@ -364,7 +364,7 @@ function count(r: Heeded, was: GameState, s: GameState, k: Kept): void {
  * The whole story by somebody who does nothing but press the one decision and answer what is put to him: no eye of his own for the dale. It is what the advice must be good
  * enough for (scripts/drive-advice.ts holds it).
  */
-export function playHeeding(from: GameState, last = STORY, log?: (s: GameState, text: string) => void, every = 60, look?: (s: GameState, k: Kept) => void, piel?: PielPlan): Heeded {
+export function playHeeding(from: GameState, last = STORY, log?: (s: GameState, text: string) => void, every = 60, look?: (s: GameState, k: Kept) => void, piel?: PielPlan, road?: RoadPlan): Heeded {
   let s = from;
   const r: Heeded = { s, lines: [], looks: 0, silent: 0, dumb: 0, mute: 0, missed: {}, unpaid: 0, stood: 0, undone: 0, turned: 0, undoing: [], down: 0, under: 0, did: {} };
   let k = nothingKept();
@@ -384,7 +384,7 @@ export function playHeeding(from: GameState, last = STORY, log?: (s: GameState, 
       owed = 0;
       continue;
     }
-    if (waits(s)) { s = sagaTurn(s, {}, { ...SOUND, piel }); continue; }
+    if (waits(s)) { s = sagaTurn(s, {}, { ...SOUND, piel, road }); continue; }
     k = keepTo(s, k);
     r.looks++;
     look?.(s, k);

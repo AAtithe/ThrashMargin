@@ -142,6 +142,15 @@ async function runOne(browser, run) {
     const s = migrateState(JSON.parse(localStorage.getItem(`bird_save_${location.pathname.split('/game/')[1]}`)));
     return { tick: s.tick, status: s.status, chapter: s.saga.chapter, done: s.saga.done, coda: s.saga.coda ?? null, marks: s.saga.marks, field: s.field && { tick: s.field.tick, won: s.field.won, moved: s.field.companies.filter(c => c.party === 0 && c.order.do !== 'hold').length }, ask: s.saga.ask?.id ?? null, homeward: s.saga.homeward?.length ?? 0 };
   });
+  /** Whatever is under the foot of the sheet is said to be, and gone to: the last of `all`. */
+  const underFoot = async (foot, all, what) => {
+    await wait(300);
+    const under = () => page.evaluate(([foot, all]) => { const f = document.querySelector(foot).getBoundingClientRect(); const b = [...document.querySelectorAll(all)].pop().getBoundingClientRect(); return b.top + b.height / 2 > f.top; }, [foot, all]);
+    if (!(await under())) return;
+    if (!(await page.locator(T('more-below')).count())) return fail(`${what} is below the foot of the sheet, and nothing says so`);
+    await press(T('more-below')); await wait(600);
+    if (await page.locator(T('more-below')).count() || await under()) await fail(`it does not go to ${what}, which is below`);
+  };
   const choose = async id => { await press(`[data-pick="${id}"]`); await press(T('answer')); await wait(300); };
 
   try {
@@ -194,6 +203,7 @@ async function runOne(browser, run) {
     if (!/An army has landed/.test(await page.locator(T('waiting')).innerText())) await fail('folded, nothing says what waits');
     await press(T('unfold'));
     await page.locator(T('landing')).waitFor({ timeout: 8000 });
+    await underFoot('.bb-leaf-foot', '.bb-landing-sum > *', 'who would stand at the ford');
     const sum = () => page.locator(T('landing-sum')).innerText();
     const before = await sum();
     await page.locator('#landing-hide').focus();
@@ -207,12 +217,7 @@ async function runOne(browser, run) {
     await put(days.landing, { ...ENDS[0], until: 'asked' });
     await expect('question', ['answer']);
     if (await page.locator('[data-pick]').count() !== 4) await fail('there are not four answers at the ford');
-    // Whatever is under the foot of the sheet is said to be, and gone to.
-    const under = await page.evaluate(() => { const f = document.querySelector('.bb-card-foot').getBoundingClientRect(); const b = [...document.querySelectorAll('[data-pick]')].pop().getBoundingClientRect(); return b.top + b.height / 2 > f.top; });
-    if (under) {
-      if (!(await page.locator(T('more-below')).count())) await fail('an answer is below the foot of the sheet, and nothing says so');
-      else { await press(T('more-below')); await wait(500); if (await page.locator(T('more-below')).count()) await fail('it does not go to the answer that is below'); }
-    }
+    await underFoot('.bb-card-foot', '[data-pick]', 'an answer');
     await choose('hold');
     await expect('field-brief', ['field-begin']);
     if (!/ford of the Esk/.test(await page.locator(T('field-brief')).innerText())) await fail('the brief is of another field');

@@ -15,9 +15,9 @@ import { lordOf, pleased } from './lords';
 import { pay, priceOf } from './manor';
 import { money } from './money';
 import { LINES } from './lastaccount';
-import { ACT, BOUND, COMES, DOWN, EATS, HOME_EARL, HOME_REBEL, LANDED, LANDED_LAST, OPENS, PIEL, PRIEST, TOLD, TOLD_LAST, cornFor, cornIn } from './pielbase';
+import { ACT, BOUND, COMES, DOWN, EATS, HOME_EARL, HOME_REBEL, LANDED, LAST_CALL, LANDED_LAST, OPENS, PIEL, PRIEST, TOLD, TOLD_LAST, cornFor, cornIn } from './pielbase';
 import {
-  AT_FORD, ASKED, ASKED_LEAST, ASKED_MOST, BOND, CALL, CARRIES, ARMS, CARTS, EARL_LOSES, FRIEND, FRIEND_AT, GO, KING_AT, LITTLE, MORE_ARMS, PAYS, PONIES, PURSE, READY, REBEL_LOSES, SMELTS, SPOILT, STAND_LEAST, STAND_MOST, TAKEN,
+  AGAIN, AT_FORD, ASKED, ASKED_LEAST, ASKED_MOST, BOND, CALL, CARRIES, ARMS, CARTS, EARL_LOSES, FRIEND, FRIEND_AT, GO, KING_AT, LITTLE, MORE_ARMS, PAYS, PONIES, PURSE, READY, REBEL_LOSES, LAYS, SPOILT, STAND_LEAST, STAND_MOST, TAKEN,
 } from './pielrules';
 import { QUESTIONS } from './pielquestions';
 import { stillOut } from './pielwords';
@@ -60,7 +60,7 @@ export function openCoda(s: GameState): void {
   g.done = false;
   g.tale = null;
   g.coda = {
-    from: s.tick, was: e.key, friend: FRIEND_AT[e.key], then: { ...Object.fromEntries(LINES.map(l => [l.name, l.at(s)])), corn, king: lordOf(s, 'crown')!.favour, earl: lordOf(s, 'stanley')!.favour, broughton: FRIEND_AT[e.key] }, hid: { men: 0, goods: [], ponies: 0 }, did: null, took: { loads: 0, ponies: 0, pence: 0 }, men: null, end: null,
+    from: s.tick, was: e.key, friend: FRIEND_AT[e.key], then: { ...Object.fromEntries(LINES.map(l => [l.name, l.at(s)])), corn, laid: laid(s), king: lordOf(s, 'crown')!.favour, earl: lordOf(s, 'stanley')!.favour, broughton: FRIEND_AT[e.key] }, hid: { men: 0, goods: [], ponies: 0 }, did: null, took: { loads: 0, ponies: 0, pence: 0 }, men: null, end: null,
     deeds: [{ year: 1485, text: e.side === 1 ? 'You were for King Richard at Bosworth' : e.side === 0 ? 'You were for Henry Tudor at Bosworth' : 'You struck for nobody at Bosworth', by: 0 }],
   };
   // A story that had been carried on comes in on the day it has got to, and is not asked today what was asked of others last year: but the only pardon there is for a man left out by name is kept for him.
@@ -73,20 +73,19 @@ export function openCoda(s: GameState): void {
 
 /** Loads of corn and food asked for on the last day. */
 export const wanted = (s: GameState): number => { const t = coda(s).then; return t.asks ?? cornFor(s.setup.difficulty, t.Households ?? 0, t.corn ?? 0); };
-/** Loads of iron smelted since the chapter began, and those that are asked for. */
-export const smelted = (s: GameState): number => (s.saga!.marks['had:iron'] === undefined ? 0 : Math.max(0, s.book.iron.made - s.saga!.marks['had:iron']));
-export const smelts = (s: GameState): number => SMELTS[s.setup.difficulty];
-/** Loads of arms to be laid in: some more than there were. Once they have been there it does not matter who carried them where. */
-export const armsFor = (s: GameState): number => Math.max(ARMS, (coda(s).then['Arms in store, in loads'] ?? 0) + MORE_ARMS[s.setup.difficulty]);
+/** Paths laid with stone. */
+export const laid = (s: GameState): number => s.roads.reduce((n, r) => n + (r.track ? 1 : 0), 0);
+/** Loads of arms to be laid in: some more than there were, and from Lady Day 1487 some more than that. Once they have been there it does not matter who carried them where. */
+export const armsFor = (s: GameState): number => Math.max(ARMS, (coda(s).then['Arms in store, in loads'] ?? 0) + MORE_ARMS[s.setup.difficulty]) + (s.tick >= LAST_CALL ? AGAIN[s.setup.difficulty] : 0);
 export const armed = (s: GameState): boolean => s.chapter.met.includes('arms') || inStore(s, 'arms') >= armsFor(s);
 export const aims = (s: GameState): readonly Objective[] => {
-  const iron = smelts(s);
+  const more = LAYS[s.setup.difficulty];
   const m = s.saga!.marks;
   const arms = armsFor(s);
   return [
     { id: 'arms', text: `Hold ${arms} loads of arms in store`, at: x => [Math.min(arms, inStore(x, 'arms')), arms] },
     { id: 'crown', text: `Stand at ${KING_AT} with the king once he has heard of the summer`, at: x => [x.saga?.marks.told ? Math.min(KING_AT, lordOf(x, 'crown')?.favour ?? 0) : 0, KING_AT] },
-    { id: 'iron', text: `Smelt ${iron} loads of iron`, at: x => [Math.min(iron, smelted(x)), iron] },
+    { id: 'stones', text: `Lay ${more} more paths with stone`, at: x => [Math.max(0, Math.min(more, laid(x) - (coda(x).then.laid ?? 0))), more] },
     { id: 'purse', text: m.surety && !m.bound ? `Have ${money(PURSE)} left at Michaelmas 1487, after the ${money(BOND)} bond` : `Have ${money(PURSE)} in the strongbox at Michaelmas 1487, or after`, at: x => [x.saga?.marks.bound ? Math.min(PURSE, x.silver) : 0, PURSE] },
   ];
 };
@@ -265,6 +264,13 @@ export function pielTick(s: GameState): void {
   const g = s.saga!;
   const c = g.coda!;
   const m = g.marks;
+  // What was laid in for a quiet year is asked for again, and more of it.
+  if (!m.rumour && s.tick >= LAST_CALL) {
+    m.rumour = 1;
+    const had = s.chapter.met.includes('arms');
+    s.chapter = { ...s.chapter, met: s.chapter.met.filter(x => x !== 'arms') };
+    if (inStore(s, 'arms') < armsFor(s)) tell(s, `There is a boy in Ireland whom some people call a king, and nobody supposes that he will stay there. ${had ? 'The arms you laid in were enough for a quiet year.' : 'You have fewer arms than you would like.'} You would feel easier with ${armsFor(s)} loads.`);
+  }
   if (s.tick === PRIEST) tell(s, 'A priest has been before the bishops in London about a boy he taught. He says that he was in Furness Fells himself, with Lord Lovell, and it sounds as if he would as soon be there now.');
   if (!m.landing && s.tick >= LANDED && (s.tick >= LANDED_LAST || quiet(s))) { m.landing = 1; tell(s, 'An army has landed in Furness. It has a king with it.', 'bad'); }
   if (m.landing === 2 && s.tick >= m.comes && !g.ask) { m.landing = 3; g.ask = { id: 'asked', at: s.tick }; }
@@ -328,7 +334,7 @@ export function endOfIt(s: GameState): CodaEnd {
 function act1487(s: GameState): void {
   const c = coda(s);
   c.end = endOfIt(s);
-  if (c.end !== 'named') { tell(s, `Parliament has met. Sir Thomas Broughton is attainted with twenty-seven others. ${stillOut(s) ? 'You are not, because it was done to you two years ago, and nobody has undone it.' : 'Nobody from Eskdale is.'}`); return; }
+  if (c.end !== 'named') { tell(s, `Parliament has met. Sir Thomas Broughton is attainted, with something like twenty-seven others. ${stillOut(s) ? 'You are not, because it was done to you two years ago, and nobody has undone it.' : 'Nobody from Eskdale is.'}`); return; }
   const f = forfeits(s);
   const crown = lordOf(s, 'crown')!;
   crown.favour = 0;

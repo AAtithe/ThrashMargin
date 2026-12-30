@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { newField } from '../src/sim/battle';
-import { comesFirst, leadTo } from '../src/sim/aims';
+import { comesFirst, leadTo, madeFor, makersOf } from '../src/sim/aims';
 import { CHAPTERS, aimText, aimsOf, answerRefusal, closesAt, endOf, judge, openingOf, questionOf, startOf, tickOf, whyJudged } from '../src/sim/chapters';
 import { fromPiel } from '../src/sim/eve';
 import { homesIn } from '../src/sim/growth';
@@ -21,11 +21,11 @@ import { openingSilver, priceOf } from '../src/sim/manor';
 import { money } from '../src/sim/money';
 import { processAction as act, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
-import { askedFor, atFord, cornIn, foes, hiding, landingOf, pielCourt, sendWith, wanted } from '../src/sim/piel';
+import { askedFor, atFord, cornIn, foes, hiding, landingOf, pielCourt, pielTick, sendWith, wanted } from '../src/sim/piel';
 import { pielAccount } from '../src/sim/pielaccount';
 import { ASKS, ACT, BOUND, COMES, LANDED, LAST_CALL, OPENS, EATS, PIEL, STORY, TOLD, TOLD_LAST, cornFor, codaRefusal, landing } from '../src/sim/pielbase';
 import { QUESTIONS } from '../src/sim/pielquestions';
-import { ALONE, ARMS, BOND, CALL, FRIEND_AT, GO, MORE_ARMS, PAYS, SPEAKS, SPOILT, SPOKEN_FINE } from '../src/sim/pielrules';
+import { AGAIN, ALONE, ARMS, BOND, CALL, FRIEND_AT, GO, MORE_ARMS, PAYS, SPEAKS, SPOILT, SPOKEN_FINE } from '../src/sim/pielrules';
 import { ENDS } from '../src/sim/pielwords';
 import { GOODS, SEASON } from '../src/sim/rules';
 import { isCurrentShape, migrateState } from '../src/sim/state';
@@ -150,7 +150,23 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
     // The offer says what will be asked, and it is what is asked.
     { const out = act(end, { type: 'CODA' }); check(cornFor(end.setup.difficulty, homesIn(end), cornIn(end)) === wanted(out), 'what the offer says will be asked is what is asked'); }
     // A company with nothing in it is no company, and a save with one is not opened.
-    { const bad = JSON.parse(JSON.stringify(heard())); bad.saga.coda.men = { to: 'derby', companies: [null], dead: 0 }; check(!isCurrentShape(bad), 'a save with a company of nothing in it is not taken for whole'); }
+    {
+      const out = through(heard('fair', 'thanks'), 'earl', undefined, 10, LANDED + 40);
+      const c0 = out.saga!.coda!.men!.companies[0];
+      const spoilt = (f: (s: any) => void) => { const x = JSON.parse(JSON.stringify(out)); f(x); return isCurrentShape(x); };
+      const first = (f: (c: any) => void) => (s: any) => f(s.saga.coda.men.companies[0]);
+      check(isCurrentShape(out) && c0.from.length > 0, 'with men away it is whole');
+      const bad: [string, (s: any) => void][] = [
+        ['nothing in it', s => { s.saga.coda.men.companies = [null]; }], ['a cottage that never was', first(c => { c.from[0][0] = 999999; })], ['no cottage', first(c => { c.from[0][0] = 0; })], ['fewer than nobody of a cottage', first(c => { c.from[0][1] = -1; })],
+        ['half a man of a cottage', first(c => { c.from[0][1] = 0.5; })], ['fewer than nobody in it', first(c => { c.men = -1; })], ['half a man', first(c => { c.men = 1.5; })], ['more home than went', first(c => { c.men = c.went + 1; })], ['a manor that is not there', first(c => { c.manor = 999; })], ['more of it than went', first(c => { c.from[0][1] = c.went + 5; })],
+        ['fewer dead than none', s => { s.saga.coda.men.dead = -1; }], ['a friend beyond a hundred', s => { s.saga.coda.friend = 101; }], ['fewer than nobody on the fell', s => { s.saga.coda.hid.men = -2; }], ['silver short of nothing', s => { s.saga.coda.took.pence = -1; }],
+        ['men on the way home from no cottage', s => { s.saga.homeward = [{ at: s.tick + 9, of: 'stoke', from: [[999999, 1]], kept: 0, arms: 0, timber: 0, bread: 0, ponies: 0, lost: 0 }]; }], ['half a man on the way home', s => { s.saga.homeward = [{ at: s.tick + 9, of: 'stoke', from: [[1, 0.5]], kept: 0, arms: 0, timber: 0, bread: 0, ponies: 0, lost: 0 }]; }],
+        ['a loss below nothing on the way home', s => { s.saga.homeward = [{ at: s.tick + 9, of: 'stoke', from: [], kept: 0, arms: 0, timber: 0, bread: 0, ponies: 0, lost: -1 }]; }], ['land that is not there', s => { s.saga.ending.land = [999]; }], ['a levy from no cottage', s => { s.guard.from = [[999999, 1]]; }], ['half a man in the levy', s => { s.guard.awayFrom = [[1, 0.5]]; }],
+      ];
+      for (const [what, f] of bad) check(!spoilt(f), `a save with ${what} is not opened`);
+    }
+    // Asked of an empty barn, or not at all: neither is put after its day.
+    for (const id of ['dearth', 'again']) { const q = QUESTIONS.find(x => x.id === id)!; const s = structuredClone(heard()); for (const b of s.buildings) for (const g of EATS) b.stock[g] = 0; check(q.when!({ ...s, tick: q.by! }) && !q.when!({ ...s, tick: q.by! + 10 }), `${id} lapses on its last day`); }
     // Carried on, it comes in on the day it has got to, and is not asked last year's questions.
     let more = act(end, { type: 'CONTINUE' });
     more = { ...more, tick: OPENS + 2400 };
@@ -242,6 +258,26 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
     check(asked > 40, `${asked} answers were given`);
     // A friend is paid in full.
     { const s = heard('hard', 'attainted', 80); s.saga!.marks.landing = 3; s.saga!.marks.stand = 60; s.saga!.ask = { id: 'asked', at: s.tick }; const t = act(s, { type: 'ANSWER', ask: 'asked', choice: 'sell' }); check(t.silver - s.silver === GOODS.reduce((n, g) => n + (inStore(s, g) - inStore(t, g)) * priceOf(s, g).give, 0), 'and a friend is paid what the packmen would give'); }
+    // At Lady Day 1487 more arms are wanted than were enough for a quiet year, and whoever had met that aim has it to meet again.
+    for (const stocked of [false, true]) {
+      const s = structuredClone(alone('fair'));
+      const first = aimsOf(s)!.find(a => a.id === 'arms')!.at(s)[1];
+      s.tick = LAST_CALL - 5; s.saga!.marks['had:iron'] = s.book.iron.made; s.chapter.met = ['arms', 'crown'];
+      if (stocked) { const n = 60 - inStore(s, 'arms'); s.buildings[0].stock.arms += n; s.book.arms.open += n; }
+      const d = draft({ ...s, tick: LAST_CALL }); pielTick(d);
+      const then = aimsOf(d)!.find(a => a.id === 'arms')!.at(d)[1];
+      check(then === first + AGAIN.fair && d.chapter.met.join() === 'crown' && d.news.some(n => n.text.includes(`${then} loads`)) === !stocked, `${first} loads of arms, and from Lady Day 1487 ${then}: ${stocked ? 'there already, and nothing said' : 'and it is said'}`);
+      const e = { ...d, news: [] }; pielTick(e); check(!e.news.length, 'once');
+    }
+    // The Earl lends what is short of half a load to a household, and no more.
+    for (const [left, bare] of [[0, false], [30, false], [30, true]] as const) {
+      const s = structuredClone(heard('fair'));
+      if (bare) s.saga!.coda!.then.corn = 10;
+      for (const b of s.buildings) for (const g of EATS) { s.book[g].used += b.stock[g]; b.stock[g] = 0; }
+      s.buildings[0].stock.oats += left; s.book.oats.used -= left; s.saga!.marks.landing = 3; s.saga!.ask = { id: 'again', at: s.tick };
+      const t = act(s, { type: 'ANSWER', ask: 'again', choice: 'ask' });
+      check(cornIn(t) === (bare ? homesIn(s) : Math.ceil(homesIn(s) / 2)) && questionOf(s)!.choices[0].does.includes(`${cornIn(t) - left} loads`), `with ${left} in the barn he sends ${cornIn(t) - left} for ${homesIn(s)} households`);
+    }
     // The Earl's word is had by whoever stands well with him, for less, and by nobody else.
     for (const did of ['went', 'sold'] as const) for (const favour of [SPEAKS, SPEAKS - 1]) {
       const s = purse(heard('fair', 'home'), 12000);
@@ -264,7 +300,7 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       const hall = s.buildings.find(b => b.kind === 'hall')!;
       hall.stock.oats += Math.max(0, want - cornIn(s));
       hall.stock.arms += need - 1 - inStore(s, 'arms');
-      check(judge(s) !== 'thriving' && need === Math.max(ARMS, s.saga!.coda!.then['Arms in store, in loads'] + MORE_ARMS[d]), `${d}: a load of arms short is short`);
+      check(judge(s) !== 'thriving' && need === Math.max(ARMS, s.saga!.coda!.then['Arms in store, in loads'] + MORE_ARMS[d]) + AGAIN[d], `${d}: a load of arms short is short`);
       hall.stock.arms++;
       check(judge(s) === 'thriving', `${d}: and with it, and ${want} loads of corn, the house thrives`);
       hall.stock.oats -= cornIn(s) - want + 1;
@@ -486,7 +522,6 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
   section('piel: by itself, with its house', () => {
     for (const d of HARD) {
       const s = alone(d);
-      check(s.buildings.every(b => !b.up || b.on), `${d}: everything in it is at work`);
       const gift = leadTo(s, 'crown');
       check(!gift || !('order' in gift) || gift.order.type !== 'GIFT' || gift.order.n * 5 <= s.silver || gift.order.n === 480, `${d}: and nobody is told to send the king more than a fifth of what there is`);
       check(isCurrentShape(s) && s.id === 'piel' && s.setup.difficulty === d && !s.setup.open && s.tick === OPENS && s.saga!.chapter === 9 && s.status === 'active' && s.saga!.past.length === 8 && homesIn(s) > 80 && (RAW as GameState).schema === s.schema, `${d}: it opens on Michaelmas 1485`);
@@ -494,6 +529,26 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       check(s.saga!.coda!.then['Silver in the strongbox'] === s.silver && s.saga!.coda!.then['Arms in store, in loads'] === inStore(s, 'arms'), `${d}: and what it had then is what it has`);
       check(isDeepStrictEqual(saved(s), JSON.parse(JSON.stringify(s))), `${d}: it is saved as it is`);
     }
+    // The first season of it by the advice alone: no row of things to stop, and never a work that the arms want.
+    {
+      let stops = 0;
+      const done = new Error('enough');
+      let at = '';
+      try {
+        playHeeding(alone('gentle'), PIEL, undefined, undefined, (s, k) => {
+          if (s.tick > OPENS + SEASON) throw done;
+          const a = k.now?.action;
+          if (a?.do !== 'order' || a.order.type !== 'WORK' || a.order.on || k.now!.id === at) return;
+          at = k.now!.id;
+          stops++;
+          const kind = s.buildings.find(b => b.id === (a.order as { id: number }).id)!.kind;
+          check(s.chapter.met.includes('arms') || !makersOf('arms').includes(kind) || ['farm', 'peat', 'woodcutter'].includes(kind), `the ${kind} is stopped while there are arms to find`);
+        });
+      } catch (e) { if (e !== done) throw e; }
+      check(stops <= 1, `it does not open on a row of works to stop (${stops})`);
+    }
+    // Hungry or not, what an open aim is made at is not one of the things that may be stopped.
+    { const s = alone('fair'); s.chapter.met = []; const kept = madeFor(s); check(kept.has('smithy') && kept.has('bloomery') && kept.has('charcoal') && kept.has('ironpit'), 'the smith and what feeds him are kept at work while the arms are not there'); s.chapter.met = ['arms']; check(!madeFor(s).has('smithy'), 'and may rest when they are'); }
     check(alone('gentle').silver > alone('hard').silver && !isDeepStrictEqual(alone('fair', 'a').rng, alone('fair', 'b').rng), 'an easier house has more, and a word sets the luck');
   });
 }

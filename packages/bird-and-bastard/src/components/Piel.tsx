@@ -50,7 +50,7 @@ export function LandingPage({ state: s, act, fold }: { state: GameState; act: (a
           <div><dt>At the ford</dt><dd><b data-testid="landing-line">{many(line ? h.line : h.stand, 'man', 'men')}</b><small>{line ? `They would stand${at}.${h.stand + h.seat > h.line ? ` There are not the arms or the ponies for ${many(h.stand + h.seat - h.line, 'other', 'others')}.` : ''}` : `It wants ${STAND_LEAST} at the least, with something in their hands, to hold it.`}</small></dd></div>
         </dl>
         <p className="bb-soft">Nothing more is settled today. When they come you may sell to them, hold the ford, shut the door, or go with them.</p>
-        <div className="bb-leaf-foot">{l.ready > 0 && <MoreBelow box={box} find=".bb-landing">How many hide is settled below</MoreBelow>}<div className="bb-row">
+        <div className="bb-leaf-foot">{l.ready > 0 && <MoreBelow box={box} find=".bb-landing-sum > :last-child">Who hides, and who would stand, is below</MoreBelow>}<div className="bb-row">
           <Button tone="primary" onClick={() => act({ type: 'LANDING', hide })} data-testid="landing-go">{hide ? `Send ${many(hide, 'man', 'men')} up` : 'Hide nothing'}</Button>
           <Button tone="quiet" onClick={fold} data-testid="fold">Look at the dale first</Button>
         </div></div>

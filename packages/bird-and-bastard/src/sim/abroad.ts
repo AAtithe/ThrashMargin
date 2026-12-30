@@ -24,16 +24,20 @@ export const copyField = (f: Field): Field => ({ ...f, parties: f.parties.map(p 
 
 /** A field as a save keeps it. */
 export const fieldShape = (f: Field): boolean => Array.isArray(f.companies) && Array.isArray(f.parties) && Array.isArray(f.said) && !!f.marks && Number.isInteger(f.tick) && Number.isInteger(f.rng);
-export const ownShape = (l: unknown): boolean => Array.isArray(l) && l.every(c => c && [c.id, c.manor, c.men, c.went, c.fed, c.forge, c.gate].every(Number.isInteger) && c.men >= 0 && c.men <= c.went && ['bill', 'bow', 'horse', 'arms'].includes(c.arm) && typeof c.name === 'string' && Array.isArray(c.from) && c.from.every((r: unknown) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger)));
+const whole = (...n: unknown[]): boolean => n.every(Number.isSafeInteger);
+const count = (...n: unknown[]): boolean => n.every(x => Number.isSafeInteger(x) && (x as number) >= 0);
+/** Men by the cottage they are of: a cottage that is there, or was once (one may be burnt or pulled down while they are away), and at least one man of each. */
+export const rowsShape = (s: GameState, l: unknown): boolean => Array.isArray(l) && l.every((r: unknown) => Array.isArray(r) && r.length === 2 && whole(r[0], r[1]) && r[0] > 0 && r[0] < s.nextId && r[1] > 0);
+export const ownShape = (s: GameState, l: unknown): boolean => Array.isArray(l) && l.every(c => c && whole(c.id, c.fed, c.forge, c.gate) && count(c.manor, c.men, c.went) && c.manor < (s.realm?.owner.length ?? 0) && c.men <= c.went && ['bill', 'bow', 'horse', 'arms'].includes(c.arm) && typeof c.name === 'string' && rowsShape(s, c.from) && c.from.reduce((n: number, r: number[]) => n + r[1], 0) <= c.went);
 const has = (o: object, k: unknown): boolean => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
-export const marchShape = (m: March): boolean => ownShape(m.companies) && Array.isArray(m.said) && Array.isArray(m.paces) && [m.day, m.miles, m.bread, m.ponies, m.strayed, m.feet, m.heart].every(Number.isInteger) && m.day >= 0 && m.day <= MARCH_DAYS && m.paces.every(p => has(PACES, p));
+export const marchShape = (s: GameState, m: March): boolean => ownShape(s, m.companies) && Array.isArray(m.said) && Array.isArray(m.paces) && whole(m.miles) && count(m.day, m.bread, m.ponies, m.strayed, m.feet, m.heart) && m.day <= MARCH_DAYS && m.paces.every(p => has(PACES, p));
 /** What the saga keeps of men away, as a save has it. */
 export function awayShape(s: GameState): boolean {
   const g = s.saga!;
-  if (g.host !== undefined && !ownShape(g.host)) return false;
-  if (g.fields !== undefined && !(Array.isArray(g.fields) && g.fields.every(f => f && [f.year, f.went, f.dead].every(Number.isInteger) && f.dead <= f.went))) return false;
-  if (g.homeward !== undefined && !(Array.isArray(g.homeward) && g.homeward.every(h => h && [h.at, h.kept, h.arms, h.timber, h.bread, h.ponies, h.lost].every(Number.isInteger) && Array.isArray(h.from)))) return false;
-  if (g.ending !== undefined && !(g.ending && has(GIVEN, g.ending.key) && ownShape(g.ending.companies) && Array.isArray(g.ending.land) && Number.isInteger(g.ending.pence))) return false;
+  if (g.host !== undefined && !ownShape(s, g.host)) return false;
+  if (g.fields !== undefined && !(Array.isArray(g.fields) && g.fields.every(f => f && count(f.year, f.went, f.dead) && f.dead <= f.went))) return false;
+  if (g.homeward !== undefined && !(Array.isArray(g.homeward) && g.homeward.every(h => h && count(h.at, h.kept, h.arms, h.timber, h.bread, h.ponies, h.lost) && rowsShape(s, h.from)))) return false;
+  if (g.ending !== undefined && !(g.ending && has(GIVEN, g.ending.key) && ownShape(s, g.ending.companies) && Array.isArray(g.ending.land) && g.ending.land.every(x => count(x) && x < s.realm!.owner.length) && count(g.ending.pence))) return false;
   return !s.field || (s.field.id === 'bosworth' ? !!s.march : !!g.host);
 }
 
