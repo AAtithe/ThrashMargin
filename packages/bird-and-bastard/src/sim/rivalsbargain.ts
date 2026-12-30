@@ -314,9 +314,9 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   const wants = Math.ceil((sum(out) * MARGIN[s.setup.difficulty]) / 100);
   const told = (says: string): Price => ({ has, out, wants, takes: false, says });
   if (t.asks.lease >= 0) return no(`${Me} pays rent to nobody.`);
+  if (t.gives.manor >= 0 && s.tick > endsAt(s) - KEEPS_LAND) return no(`${Me} will part with no land so near the end. Silver wins nothing.`);
   if (ahead && (years || t.gives.manor >= 0 || t.gives.lease >= 0)) return no(`${Me} will part with no land to whoever is ahead, and swear nothing to him.`);
   if ((years || t.gives.lease >= 0) && standingWith(s, other) < WORD_NEEDS) return no(`${Me} does not take the word of a house that stands at ${standingWith(s, other)} with Percy. It would have to be ${WORD_NEEDS}.`);
-  if (t.gives.manor >= 0 && s.tick > endsAt(s) - KEEPS_LAND) return no(`${Me} will part with no land so near the end. Silver wins nothing.`);
   if (t.gives.manor >= 0 && d.holds!.length <= 2) return no(`${Me} has too little land to part with any.`);
   if (t.gives.lease >= 0 && t.gives.rent * LET_AT < landWorth(s, t.gives.lease)) return no(`${Me} would want ${money(Math.ceil(landWorth(s, t.gives.lease) / LET_AT))} a year for ${l[t.gives.lease].name}.`);
   for (const [g] of t.gives.goods) if (FOOD.includes(g) && inStore(d, g) - (t.gives.goods.find(q => q[0] === g)![1]) < homesIn(d)) return no(`${Me} has none to spare of ${GOOD_NAME[g]}.`);
