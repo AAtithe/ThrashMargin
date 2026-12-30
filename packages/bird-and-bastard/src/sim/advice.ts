@@ -109,6 +109,9 @@ const yearly = (b: Pick<Building, 'kind' | 'level'>): number => ((RECIPES[b.kind
 /** Whose hands are let go first when there are not enough. Never those that feed or warm the dale. */
 const LESSER: readonly Kind[] = ['stable', 'tannery', 'fulling', 'weaver', 'smithy', 'bloomery', 'ironpit', 'charcoal', 'sheepfold', 'brewhouse', 'malthouse', 'slate', 'quarry', 'coppice', 'sawpit', 'woodcutter'];
 
+/** Those that make what everything is built of: begun again on advice, they are not stopped again within the year, whatever else is short. */
+const BUILT_OF: readonly Kind[] = ['woodcutter', 'sawpit', 'quarry'];
+
 /** Good plots already looked for. Everything that decides one is in its key, so remembering it changes no result. */
 const plots = new Map<string, number | number[] | null>();
 const TREES_NEAR = 5;
@@ -455,7 +458,7 @@ function cases(l: Look): Case[] {
       const spare = s.buildings.filter(b => b.up && b.on && b.staff > 0 && (LESSER.includes(b.kind) || (bare && b.kind === 'peat' && peatOver(b))) && enough(l, b, bare || !!unmanned) && (!['woodcutter', 'sawpit', 'quarry'].includes(b.kind) || hungry > 0 || s.buildings.some(x => x !== b && x.kind === b.kind && x.up && x.on))).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
       if (spare) {
         const g = RULES[spare.kind].gives;
-        add({ id: `stop:${spare.id}`, turned: hungry > 0, grade: bare || (gap > 0 && lasts < SEASON * 2) ? 'danger' : 'held', title: `Stop work at the ${nameOf(spare.kind)}`, cause: unmanned ? `The ${nameOf(unmanned.kind)} waits for what lies on a path with nobody to carry it, and every one of the ${totalHands(s)} hands is busy.` : cause, called: 'hands at work that can wait', brings: `${many(spare.staff, 'hand')} for work that cannot wait.${g ? ` ${there(l.has(g), g)} in store.` : ''}`, worth: worth * (room ? 0.6 : 0.9), want: { how: 'order', order: { type: 'WORK', id: spare.id, on: false }, label: 'Stop work there', cost: `No more ${g ? GOOD_NAME[g] : 'from it'} until you start it again.` }, more: at(spare) });
+        add({ id: `stop:${spare.id}`, turned: hungry > 0 && !BUILT_OF.includes(spare.kind), grade: bare || (gap > 0 && lasts < SEASON * 2) ? 'danger' : 'held', title: `Stop work at the ${nameOf(spare.kind)}`, cause: unmanned ? `The ${nameOf(unmanned.kind)} waits for what lies on a path with nobody to carry it, and every one of the ${totalHands(s)} hands is busy.` : cause, called: 'hands at work that can wait', brings: `${many(spare.staff, 'hand')} for work that cannot wait.${g ? ` ${there(l.has(g), g)} in store.` : ''}`, worth: worth * (room ? 0.6 : 0.9), want: { how: 'order', order: { type: 'WORK', id: spare.id, on: false }, label: 'Stop work there', cost: `No more ${g ? GOOD_NAME[g] : 'from it'} until you start it again.` }, more: at(spare) });
       }
     }
     // Where the plague has left few hands and many farms, the farms may have them all, with more corn cut than anybody can carry in.
@@ -543,7 +546,7 @@ function cases(l: Look): Case[] {
       if (r.track && !r.pony && !l.count('stable') && s.ponies < s.roads.length) build('stable', { ...c, grade: 'held', title: 'Breed ponies for the paths', brings: 'A pony on an overworked path carries a second load at every trip. It wants hay in the winter, and leather for its harness.' });
       if (by && holds.length < 2 + h / 8) build('store', { ...c, grade: 'held', brings: `What is made on the far side of it need come no farther. Set it down by the ${nameOf(by.kind)}.`, more: at(by), at: beside(by) });
       const b = ways > 0 || still > h / 25 + (corn ? 4 : 0) ? undefined : s.buildings.filter(x => x.up && x.on && x.staff > 0 && (LESSER.includes(x.kind) || (x.kind === 'peat' && peatOver(x) && l.has('peat') > hearths)) && enough(l, x, corn) && l.net.next(x.flag, s.buildings[0].flag) !== null && leads(l, x.flag, r)).sort((p, q) => LESSER.indexOf(p.kind) - LESSER.indexOf(q.kind) || q.id - p.id)[0];
-      if (b) add({ ...c, id: `stop:${b.id}`, turned: corn && hungry > 0, title: `Stop work at the ${nameOf(b.kind)}`, brings: `Room on the path for what is wanted more. ${there(l.has(RULES[b.kind].gives ?? 'timber'), RULES[b.kind].gives ?? 'timber')} in store.`, want: { how: 'order', order: { type: 'WORK', id: b.id, on: false }, label: 'Stop work there', cost: 'No more from it until you start it again.' }, more: { type: 'building', id: b.id } });
+      if (b) add({ ...c, id: `stop:${b.id}`, turned: corn && hungry > 0 && !BUILT_OF.includes(b.kind), title: `Stop work at the ${nameOf(b.kind)}`, brings: `Room on the path for what is wanted more. ${there(l.has(RULES[b.kind].gives ?? 'timber'), RULES[b.kind].gives ?? 'timber')} in store.`, want: { how: 'order', order: { type: 'WORK', id: b.id, on: false }, label: 'Stop work there', cost: 'No more from it until you start it again.' }, more: { type: 'building', id: b.id } });
       else if (!by) continue;
     }
     if (++ways > (s.setup.growth ? 2 : 0)) break;
@@ -648,6 +651,8 @@ function enough(l: Look, b: Building, bare = false): boolean {
   // Ponies are what a path wants that is stoned already and still cannot keep up.
   if (b.kind === 'stable') return !s.roads.some(r => r.track && !r.pony && r.w0 * 100 > SEASON * 85);
   if (!g) return true;
+  // One woodcutter of three can be spared, and not all three one after another.
+  if (BUILT_OF.includes(b.kind) && s.setup.growth && s.buildings.some(x => x !== b && x.kind === b.kind && x.up && !x.on)) return false;
   if (g === 'peat') return true;
   // With nothing to eat, everything else can wait that there is any of.
   if (g === 'boards' || g === 'timber' || g === 'stone') return l.spare(g) > (bare ? 6 : 14);
@@ -1018,7 +1023,7 @@ function waitedFor(s: GameState): string {
   const net = network(s);
   const sites = s.buildings.filter(b => !b.up);
   const b = sites.slice().sort((p, q) => q.done - p.done || p.id - q.id)[0];
-  const up = sites.length ? `${cap(list([...new Set(sites.map(x => a(x.kind)))]))} ${sites.length === 1 ? 'is' : 'are'} going up. ` : '';
+  const up = sites.length ? `${cap(list([...new Set(sites.map(x => x.kind))].map(k => { const n = sites.filter(x => x.kind === k).length; return n > 1 ? many(n, nameOf(k)) : a(k); })))} ${sites.length === 1 ? 'is' : 'are'} going up. ` : '';
   const why = b && whyBuilding(s, b, net);
   const held = why && why.tone !== 'good' ? `${sites.length > 1 ? `The ${nameOf(b.kind)} comes first. ` : ''}${why.text} ` : '';
   const all = totalHands(s);

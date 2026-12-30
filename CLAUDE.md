@@ -551,7 +551,9 @@ asserts it, so a newly added rule cannot leak into a faithful game by omission.
   in `kit.ts` (one projection, one sun, shadows on their own layer), and anything on or beside a path asks `ways.ts` where it runs, never `Ground.at`. A building's body, site, live parts and
   worker's place come from one plan (`buildings/plans.ts`). Look at a change with `node scripts/look/look.cjs game s_sum out.png` (its header has the options; `--fps` times a frame; the
   gallery pages beside it show every building, tree and person).
-  **The one decision** (`src/sim/advice.ts`) is pure and must only offer orders the rules take; its button goes through `act` like any other. The year's review is `review.ts`. Both are held by `drive-advice.ts` and `drive-review.ts` (inside
+  **The one decision** (`src/sim/advice.ts`) is pure and must only offer orders the rules take; its button goes through `act` like any other. What has been
+  ordered on it goes through `given`, or a gift is asked for twice; a plot it offers is one `goodPlot` (`suggest.ts`) has found a way to with the building already standing; and every aim of every chapter has a way or a true word on what
+  comes first in `aims.ts`: a new aim needs both, and `drive-advice.ts` fails without. The year's review is `review.ts`. Both are held by `drive-advice.ts` and `drive-review.ts` (inside
   `drive:bird`). The planner's `inWant` stops a hungry dale buying or building what does not feed it; valleys at peace keep the old planner on purpose (`PEACE` in `drive.ts`). The picture is painted by workers (`hands.ts`, `work.ts`,
   `picture.ts`): paint through them, never on the main thread, and measure with `scripts/look/perf.cjs`. Sound (`sound.ts`) is made by the browser, off by default, and must never throw into the game.
   **The first load has a budget** (`scripts/size.mjs`, in `npm run check`: 400 KB compressed to the first screen of play, 75 for the lobby). The lobby imports nothing of `src/sim` but `rules.ts`

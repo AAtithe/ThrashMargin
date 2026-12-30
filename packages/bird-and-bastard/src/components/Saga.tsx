@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDialog } from './dialog';
 import { nameIn } from './familywords';
 import { Vignette } from './Vignette';
-import { OldWords } from './OldWords';
+import { OldWords } from './parts';
 import { Button } from '../lib/Kit';
 import { answerRefusal, chapterOf, closesAt, openingOf, questionOf } from '../sim/chapters';
 import { POLICIES } from '../sim/between';

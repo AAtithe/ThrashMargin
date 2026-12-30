@@ -33,6 +33,7 @@ const SHAPES: [RegExp, string][] = [
   [/\ban? (?:archery )?butts\b/i, 'Build an archery butts'],
   [/\b[Aa] (?:honour|[aeio][a-z]+)\b/, 'A honour of 278 households'],
   [/(?<![\d£.,/])\b1 (?:man|woman|hand|cottage|household|load|building|job) (?:stand|are|have|want|wait|lie|need|come|go)\b/, '1 man stand under arms, and'],
+  [/^An? [a-z ]+(?<! and [a-z ]*) are going up/, 'A cottage are going up. The cottage comes first.'],
   [/\b(?:Next|next) (?:Next|next)\b/, 'Next Next, a sheepfold'],
   [/next worst thing is (?:the next aim|becoming)/, 'The next worst thing is the next aim.'],
   [/\b(?!had\b|that\b)([a-z]{2,}) \1\b/, 'and and'],

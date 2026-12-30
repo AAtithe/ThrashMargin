@@ -30,6 +30,7 @@ export const MusterPage = later(() => road().then(m => m.MusterPage), 'over', 'C
 export const MarchPage = later(() => road().then(m => m.MarchPage), 'over', 'Taking the road');
 export const EndingPage = later(() => road().then(m => m.EndingPage), 'over', 'Waiting for word');
 export const FieldScreen = later(() => import('./FieldScreen').then(m => m.default), 'window', 'Coming to the field');
+export const OldWords = later(() => import('./OldWords').then(m => m.OldWords), 'nowhere', '');
 export const Sound = later(() => import('./Sound').then(m => m.Sound), 'nowhere', '');
 
 /** Chapters from which a field may be fought, and from which the road to Bosworth may be taken. */
@@ -43,6 +44,7 @@ export function ahead(s: GameState): (() => Promise<unknown>)[] {
     ...(s.setup.manor ? [ManorPanel.fetch] : []),
     ...(s.realm ? [ValleyPanel.fetch] : []),
     ...(s.setup.conflict ? [WarStrip.fetch, Reckoning.fetch, fetchHosts, GuardPanel.fetch, WarTour.fetch] : []),
+    OldWords.fetch,
     Sound.fetch,
     ...(s.saga ? [ChapterClose.fetch] : []),
     ...(s.family && chapter > 1 ? [Succession.fetch] : []),
