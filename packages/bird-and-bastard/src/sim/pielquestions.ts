@@ -161,7 +161,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'again', chapter: 9, at: on(1487, 1, 200), by: on(1487, 1, 400), when: s => hungry(s) && (coda(s).then.corn ?? 0) * 2 < (coda(s).then.Households ?? 0), title: plain('Hungry in August'),
+    id: 'again', chapter: 9, at: on(1487, 1, 200), by: on(1487, 1, 400), when: hungry, title: plain('Hungry in August'),
     text: s => `It is five weeks to the corn, and there ${cornIn(s) === 1 ? 'is 1 load' : `are ${cornIn(s) || 'no'} loads`} of food in the barn for ${homesIn(s)} households. Half the north says the same this summer, and has an army to blame for it.\n\nThere is still corn at Lathom. The Earl is said to be keeping a list.`,
     choices: s => lent(s),
   },

@@ -52,10 +52,10 @@ export const SPEAKS = 60;
  * Loads of corn and food asked for at the close: so many for every hundred households there were when it opened, and never less than so much in a hundred of what was in the barn. Of a
  * house that began hungry (`hungry`, pielbase.ts) as many as it may hope for. The house of the lone start has a figure of its own.
  */
-export const LASTS: By = { gentle: 74, fair: 80, hard: 84 };
-export const KEEPS: By = { gentle: 50, fair: 55, hard: 60 };
+export const LASTS: By = { gentle: 80, fair: 100, hard: 130 };
+export const KEEPS: By = { gentle: 40, fair: 42, hard: 44 };
 export const HUNGRY: By = { gentle: 50, fair: 50, hard: 60 };
-export const ALONE: By = { gentle: 135, fair: 140, hard: 145 };
+export const ALONE: By = { gentle: 140, fair: 165, hard: 272 };
 /** A house with less than half a load to a household is a hungry one. The Earl can spare it a load for each, and thinks so much the worse of it. */
 export const LENDS_MOST = 220;
 export const BEGGED = 10;
@@ -63,6 +63,6 @@ export const BEGGED = 10;
 export const SMELTS: By = { gentle: 8, fair: 10, hard: 12 };
 /** The aims: loads of arms, and how many more than there were at the opening; the king's opinion once word of Stoke has come; and silver while the corn is cut. */
 export const ARMS = 16;
-export const MORE_ARMS: By = { gentle: 2, fair: 3, hard: 3 };
+export const MORE_ARMS: By = { gentle: 1, fair: 3, hard: 3 };
 export const KING_AT = 60;
 export const PURSE = 1440;

@@ -14,13 +14,14 @@ import { fromPiel } from '../src/sim/eve';
 import { homesIn } from '../src/sim/growth';
 import { lastAccount } from '../src/sim/lastaccount';
 import { lordOf } from '../src/sim/lords';
+import { draftRealm } from '../src/sim/realm';
 import { FREEHOLD } from '../src/sim/land';
 import { inStore } from '../src/sim/logistics';
 import { openingSilver, priceOf } from '../src/sim/manor';
 import { money } from '../src/sim/money';
 import { processAction as act, refusal } from '../src/sim/orders';
 import { packState } from '../src/sim/pack';
-import { askedFor, atFord, cornIn, foes, hiding, landingOf, sendWith, wanted } from '../src/sim/piel';
+import { askedFor, atFord, cornIn, foes, hiding, landingOf, pielCourt, sendWith, wanted } from '../src/sim/piel';
 import { pielAccount } from '../src/sim/pielaccount';
 import { ASKS, ACT, BOUND, COMES, LANDED, LAST_CALL, OPENS, EATS, PIEL, STORY, TOLD, TOLD_LAST, cornFor, codaRefusal, landing } from '../src/sim/pielbase';
 import { QUESTIONS } from '../src/sim/pielquestions';
@@ -357,6 +358,14 @@ export function drivePiel(section: Section, check: Check, invariants: (s: GameSt
       }
       check(asked.stoke === TOLD_LAST && asked.barn > asked.stoke && asked.progress === QUESTIONS.find(q => q.id === 'progress')!.by && asked.progress < BOUND, `${plan}: with riders out all summer, Stoke is told, and the rest is asked, before Michaelmas (${JSON.stringify(asked)})`);
       check(s.saga!.coda!.end === plan, `${plan}: and it ends as it was meant to (${s.saga!.coda!.end})`);
+    }
+    // And by itself: parliament waits for the answer, whatever day it is.
+    for (const put of [false, true]) {
+      const d = draft(heard('fair', 'home'));
+      d.tick = ACT + 50; d.saga!.coda!.did = 'went'; d.realm = draftRealm(d.realm!);
+      if (put) d.saga!.marks['put:progress'] = 1;
+      pielCourt(d);
+      check(!!d.saga!.marks.act === put, `parliament ${put ? 'sits when he has been asked' : 'does not sit until he has been asked'}`);
     }
     // The dates themselves: each before whatever it could be overtaken by.
     const by = (id: string) => QUESTIONS.find(q => q.id === id)!.by!;
