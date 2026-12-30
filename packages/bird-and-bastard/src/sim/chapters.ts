@@ -12,7 +12,6 @@ import { comeHome } from './company';
 import { cloneOwn, copyEnding, copyHomeward } from './abroad';
 import { wing } from './wings';
 import { LORDS, lordName, lordOf, lordsYear, newLords, pleased } from './lords';
-import { QUESTIONS } from './questions';
 import { PAGES } from './chaptertext';
 import { deed, draftRealm, priceOf } from './realm';
 import { DIFFICULTY, FIRST_YEAR, HAVENS_MOST, HAVEN_LOADS, HAVEN_PRICE, SEASON, YEAR, yearOf } from './rules';
@@ -22,7 +21,7 @@ import { canCall, underArms } from './warmen';
 import { MEN_A_LOAD, WAR_TIER, newGuard, newWar } from './warrules';
 import { INDENTURE } from './warrules';
 import type { Objective } from './objectives';
-import type { Difficulty, GameAction, GameState, Kind, Result, Saga } from './types';
+import type { Difficulty, GameAction, GameState, Kind, Policy, Result, Saga } from './types';
 
 export interface Choice {
   id: string;
@@ -75,6 +74,8 @@ export function openingOf(s: GameState): string {
   const gone = s.realm?.houses.map(h => h.failed) ?? [];
   return p.without.reduce((t, [house, say, instead]) => (gone[house - 1] ? t.replace(say, instead) : t), p.opening).replace(/ {2,}/g, ' ').trim();
 }
+/** What may be put first in the years between. What each does is in between.ts. */
+export const POLICY_IDS: readonly Policy[] = ['plant', 'save', 'arm'];
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
   ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
@@ -325,13 +326,13 @@ export function whyJudged(s: GameState): string {
 
 /** What is put to the head of the house, as the screen shows it. */
 export function questionOf(s: GameState): Question | null {
-  const q = s.saga?.ask && QUESTIONS.find(x => x.id === s.saga!.ask!.id);
+  const q = s.saga?.ask && wing('story').QUESTIONS.find(x => x.id === s.saga!.ask!.id);
   return q ? { title: q.title(s), text: q.text(s), choices: q.choices(s).map(({ id, label, does }) => ({ id, label, does })) } : null;
 }
 /** Why an answer cannot be given, or null. There is always one that can. */
 export function answerRefusal(s: GameState, ask: string, choice: string): string | null {
   if (!s.saga?.ask) return 'Nothing is asked of you.';
-  const q = QUESTIONS.find(x => x.id === s.saga!.ask!.id);
+  const q = wing('story').QUESTIONS.find(x => x.id === s.saga!.ask!.id);
   const c = s.saga.ask.id === ask && q ? q.choices(s).find(x => x.id === choice) : undefined;
   if (!c) return 'That is not what is asked.';
   if (c.cost && c.cost > s.silver) return `It would cost ${money(c.cost)}, and the strongbox holds ${money(s.silver)}.`;
@@ -340,7 +341,7 @@ export function answerRefusal(s: GameState, ask: string, choice: string): string
 /** An answer that has not been refused, on a draft. */
 export function answer(s: GameState, choice: string): void {
   const g = s.saga!;
-  const c = QUESTIONS.find(x => x.id === g.ask!.id)!.choices(s).find(x => x.id === choice)!;
+  const c = wing('story').QUESTIONS.find(x => x.id === g.ask!.id)!.choices(s).find(x => x.id === choice)!;
   g.answers.push([g.ask!.id, choice]);
   g.ask = null;
   if (s.realm) s.realm = draftRealm(s.realm);
@@ -368,7 +369,7 @@ export function chapterTick(s: GameState): void {
   if (g.chapter === 3 && s.tick === endOf(c) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
   if (g.done || g.ask || s.tick >= endOf(c) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
-  const q = QUESTIONS.find(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
+  const q = wing('story').QUESTIONS.find(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
   if (!q || !quiet(s)) return;
   g.marks[`put:${q.id}`] = 1;
   g.ask = { id: q.id, at: s.tick };

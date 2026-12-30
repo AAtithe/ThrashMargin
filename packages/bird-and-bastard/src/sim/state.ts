@@ -19,7 +19,7 @@ import { newGuard } from './warrules';
 import { CHAPTERS, newSaga, openChapter } from './chapters';
 import { CALLED } from './roadrules';
 import { LORDS } from './lords';
-import { QUESTIONS } from './questions';
+import { ASKED } from './asked';
 import { newFamily } from './family';
 import { DIFFICULTY, FIRST_GOODS, GOODS, MAP_DIMS, PRESETS, SEASON } from './rules';
 import { seedFromString } from './rng';
@@ -175,7 +175,7 @@ function storyShape(s: GameState): boolean {
   if (g && !awayShape(s)) return false;
   if (g) {
     if (!whole(g.chapter) || g.chapter < 1 || g.chapter > CHAPTERS.length || typeof g.done !== 'boolean') return false;
-    if (g.ask !== null && !(g.ask && whole(g.ask.at) && QUESTIONS.some(q => q.id === g.ask!.id && q.chapter === g.chapter))) return false;
+    if (g.ask !== null && !(g.ask && whole(g.ask.at) && ASKED.some(q => q.id === g.ask!.id && q.chapter === g.chapter))) return false;
     if (!Array.isArray(g.answers) || !g.answers.every(a => Array.isArray(a) && a.length === 2 && a.every(x => typeof x === 'string'))) return false;
     if (!g.marks || typeof g.marks !== 'object' || Array.isArray(g.marks) || !Object.values(g.marks).every(whole)) return false;
     if (!Array.isArray(g.past) || !g.past.every(c => c && whole(c.chapter) && c.chapter >= 1 && c.chapter <= CHAPTERS.length && Array.isArray(c.met))) return false;
@@ -256,7 +256,7 @@ function wentOn(old: Old): Old {
     s.saga!.done = false;
     openChapter(s, CHAPTERS.length);
     s.saga!.tale = null;
-    for (const q of QUESTIONS) if (q.chapter === CHAPTERS.length && !q.road && q.at < s.tick - 100) s.saga!.marks[`put:${q.id}`] = 1;
+    for (const q of ASKED) if (q.chapter === CHAPTERS.length && !q.road && q.at < s.tick - 100) s.saga!.marks[`put:${q.id}`] = 1;
     word('There is an eighth chapter now, and this dale is in time for it: Bosworth, to Michaelmas 1485.');
   } else word('There is an eighth chapter now, Bosworth, but it is fought in August 1485 and this dale has gone by that without it. It can be played by itself, from Lady Day 1484: it is in the list of games to begin, as Bosworth, 1484.');
   return s as unknown as Old;

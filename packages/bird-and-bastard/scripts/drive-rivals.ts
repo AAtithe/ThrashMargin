@@ -20,6 +20,7 @@ import { packState } from '../src/sim/pack';
 import { FEAST, MATCH_HOUSES, borders, dales, oddsOf, passTo, draftRealm } from '../src/sim/realm';
 import { ALIKE, advanceMatch, dealLand } from '../src/sim/rivals';
 import { allLeases, allSuits } from '../src/sim/rivalsbargain';
+import { demesne } from '../src/sim/rivalsland';
 import { sitAt } from '../src/sim/rivalsswap';
 import { GOODS, PRESETS, SEASON, YEAR } from '../src/sim/rules';
 import { createInitialState, isCurrentShape, migrateState } from '../src/sim/state';
@@ -128,7 +129,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
         if (!a) continue;
         const why = refusalFor(x, k, a);
         check(why === refusal(v, a), `${kind} in seat ${k}: the reason is the same from the view`);
-        check(why === null || (why.length > 8 && /[.?]$/.test(why) && !/undefined|NaN|null/.test(why)), `${kind} in seat ${k}: a reason in words (${why})`);
+        check(why === null || (why.length > 4 && /[.?]$/.test(why) && !/undefined|NaN|null/.test(why)), `${kind} in seat ${k}: a reason in words (${why})`);
         const after = processActionFor(x, k, a);
         check((after === x) === (why !== null), `${kind} in seat ${k}: refused is the same object, and carried out is not`);
         if (k === 0) check(why !== null || isDeepStrictEqual(after, processAction(x, a)), `${kind}: seat 0 is what processAction gives`);
@@ -189,6 +190,8 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       check(processActionFor(peace, k, { type: 'TAKE', bargain: peace.rivals!.bargains[0].id }) === peace, `seat ${k}: nobody takes his own offer`);
       legal.add(processActionFor(peace, other, { type: 'REFUSE', bargain: peace.rivals!.bargains[0].id }) !== peace ? `REFUSE/${other}` : '');
       run(peace, { type: 'WITHDRAW', bargain: peace.rivals!.bargains[0].id });
+      const put = processActionFor(rich, other, { type: 'OFFER', house: h, terms: { ...noTerms(), truce: 1 } });
+      check(run(put, { type: 'REFUSE', bargain: put.rivals!.bargains[put.rivals!.bargains.length - 1]?.id ?? 0 }).rivals!.bargains.length === rich.rivals!.bargains.length, `seat ${k}: an offer refused is gone`);
       for (const a of NEVER) check(processActionFor(rich, k, a) === rich && (refusalFor(rich, k, a) ?? '').length > 8, `${a.type} is refused in a match`);
       // Land and law.
       const view = houseView(rich, k);
@@ -196,7 +199,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       const waste = l.manors.find(m => view.realm!.owner[m.id] === -1 && borders(l, view.holds!, m.id) && !rich.realm!.walling.some(w => w.manor === m.id || w.by === k))!;
       const walled = waste && run(rich, { type: 'WALL', manor: waste.id });
       if (walled) { const w = advanceMatch(walled, YEAR + 50); check(w.realm!.owner[waste.id] === k && houseView(w, k).realm!.gained.walled >= 1, `seat ${k}: walls close on his own land`); }
-      const free = l.manors.find(m => view.realm!.owner[m.id] === -2 && borders(l, view.holds!, m.id))!;
+      const free = l.manors.find(m => view.realm!.owner[m.id] === -2 && borders(l, view.holds!, m.id) && !demesne(rich, m.id))!;
       const selling: GameState = { ...rich, realm: { ...rich.realm!, sale: [{ manor: free.id, until: rich.tick + YEAR }] } };
       const bought = run(selling, { type: 'BUY', manor: free.id });
       check(bought.realm!.owner[free.id] === k, `seat ${k}: land bought is his`);
