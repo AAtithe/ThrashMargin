@@ -95,10 +95,12 @@ export function OnlineTables() {
               {mine.map(m => {
                 const others = m.players.filter((p, i) => p && i !== m.seat);
                 const where = m.status === 'lobby' ? (m.players.some(p => !p) ? 'Waiting for people to sit down' : 'Ready to begin') : m.status === 'active' ? (m.retired ? 'Going on without you' : 'Being played') : 'Over';
+                // With no relay nobody can sit down, at this table or any other: what has ended can still be read.
+                const kept = open === false && (m.status === 'lobby' || (m.status === 'active' && !m.retired));
                 return (
                   <li key={m.id}>
                     <div><b>{others.length ? `With ${others.join(', ')}` : 'A table of your own'}</b><small>{where} · {new Date(m.updatedAt).toLocaleString()}</small></div>
-                    <Button size="small" tone={m.status === 'active' && !m.retired ? 'primary' : undefined} onClick={() => navigate(`/online/${encodeURIComponent(m.id)}`)}>{m.status === 'active' && !m.retired ? 'Sit down' : 'Open'}</Button>
+                    {kept ? <span className="bb-soft" data-testid="online-kept">Kept until there is playing with friends</span> : <Button size="small" tone={m.status === 'active' && !m.retired ? 'primary' : undefined} onClick={() => navigate(`/online/${encodeURIComponent(m.id)}`)}>{m.status === 'active' && !m.retired ? 'Sit down' : 'Open'}</Button>}
                   </li>
                 );
               })}

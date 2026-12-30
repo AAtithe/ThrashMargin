@@ -47,16 +47,17 @@ export function TableBar({ link, sitters, note, called, pace }: { link: TableLin
 }
 
 /** The way out, and how each of them is taken. */
-export function LeaveSheet({ pauses, over, back, rise, leave }: { /** Pauses you have left. */ pauses: number; /** You have nothing more to lose by it. */ over: boolean; back: () => void; rise: () => void; leave: () => void }) {
+export function LeaveSheet({ pauses, over, back, rise, leave }: { /** Pauses you have left. */ pauses: number; /** You have nothing more to lose by it: the match is over, or your house is gone and the match is not. */ over: 'match' | 'house' | null; back: () => void; rise: () => void; leave: () => void }) {
   const box = useDialog<HTMLElement>();
   const [sure, setSure] = useState(false);
   return (
     <div className="bb-over">
       <section ref={box} className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="table-out" data-testid="table-out">
         <h2 id="table-out">The table</h2>
+        {over === 'match' ? <p>The match is over. This browser’s word on how it ended goes to the portal, whether this page is open or not, and how it was settled is told here.</p> : over === 'house' ? <p>Your house is gone from the match, and the others play on without waiting for you. You may go and come back as you like, to look on, and how it ends is told at this table. Nothing is given up by going.</p> : <>
         <p>The clock does not stop for this page: the others play on. Pause stops it for everybody, for a minute at the most. You have {pauses === 0 ? 'no pauses' : pauses === 1 ? 'one pause' : `${pauses} pauses`} left.</p>
         <p><b>To stop for the day</b>, all go together. The match is kept every half year of play, and goes on from there when you are all back.</p>
-        <p><b>If the others play on</b>, your seat is kept for five minutes while they wait. After that the computer has your house, and you cannot win.</p>
+        <p><b>If the others play on</b>, your seat is kept for five minutes while they wait. After that the computer has your house, and you cannot win.</p></>}
         {sure ? (
           <div className="bb-callout" data-bad="">
             <p>Leave for good? The computer has your house from this moment, and it cannot win.</p>
@@ -64,9 +65,27 @@ export function LeaveSheet({ pauses, over, back, rise, leave }: { /** Pauses you
           </div>
         ) : null}
         <div className="bb-card-foot">
-          <Button tone="primary" onClick={back} data-testid="table-back">Back to the match</Button>
-          <Button onClick={rise} data-testid="table-rise">Go to your dales, and come back</Button>
+          <Button tone="primary" onClick={back} data-testid="table-back">{over ? 'Stay and look' : 'Back to the match'}</Button>
+          <Button onClick={rise} data-testid="table-rise">{over === 'match' ? 'Back to your dales' : 'Go to your dales, and come back'}</Button>
           {!over && !sure && <Button tone="quiet" onClick={() => setSure(true)} data-testid="table-leave">Leave for good</Button>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Another browser says that the match has ended, and this one does not agree with it: his word is never taken for this seat's without being asked. */
+export function WordSheet({ who, won, mine, agree, stay }: { who: string; /** What it says, as a sentence's end: "that Ann has won". */ won: string; /** What this browser makes of it, or null while the match goes on here. */ mine: string | null; agree: () => void; stay: () => void }) {
+  const box = useDialog<HTMLElement>();
+  return (
+    <div className="bb-over">
+      <section ref={box} className="bb-card bb-panel" role="dialog" aria-modal="true" aria-labelledby="table-word-title" data-testid="table-differs">
+        <h2 id="table-word-title">{who}’s browser says that the match is over</h2>
+        <p>It says {won}. {mine ? `This browser has it ${mine}.` : 'Here it is still being played, and nobody waits for that seat any more.'}</p>
+        <p>The result stands when every browser still playing says the same. If they differ, nobody is credited.</p>
+        <div className="bb-card-foot">
+          <Button tone="primary" onClick={stay} data-testid="table-differ">{mine ? 'Say what this browser has' : 'Play on'}</Button>
+          <Button onClick={agree} data-testid="table-agree">Agree with {who}</Button>
         </div>
       </section>
     </div>
