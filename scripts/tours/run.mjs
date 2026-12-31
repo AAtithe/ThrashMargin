@@ -11,6 +11,8 @@
  *   npm run tours -- bird-levy         # The Bird and The Bastard's guided first levy
  *   npm run tours -- bird-saga         # Its seven chapters: every page, question, close and panel, at their longest
  *   npm run tours -- bird-bosworth     # Its first field with the guided run, the muster, the road, Bosworth and the last account
+ *   npm run tours -- bird-rivals       # Its first match explained
+ *   npm run tours -- bird-piel         # Its ninth chapter: the offer, the landing, the ford, and the last page by every ending
  *
  * War for the Planet's guided first turn (fireline-planet.cjs) was retired with new wars on
  * 2026-11-28: Grand War replaced the mode, so no war can be begun to play it (fireline-grand-war-design.md).
@@ -50,6 +52,8 @@ const GAMES = {
   'bird-levy':      { dir: 'packages/bird-and-bastard',     port: 5312 },
   'bird-saga':      { dir: 'packages/bird-and-bastard',     port: 5313 },
   'bird-bosworth':  { dir: 'packages/bird-and-bastard',     port: 5314 },
+  'bird-piel':      { dir: 'packages/bird-and-bastard',     port: 5315 },
+  'bird-rivals':    { dir: 'packages/bird-and-bastard',     port: 5316 },
   'mahjong':        { dir: 'packages/mahjong',              port: 5310 },
 };
 

@@ -16,8 +16,8 @@ export type Drill = 'guard' | 'brace' | 'loose' | 'hold' | 'strike' | 'reel' | '
 export const DRILLS: ReadonlySet<string> = new Set<Drill>(['guard', 'brace', 'loose', 'hold', 'strike', 'reel', 'fall', 'lie', 'kneel', 'cheer', 'flee', 'torch', 'bucket', 'ram', 'warm', 'shade', 'charge']);
 /** `house` is 0 for yours, 1 to 3 for a neighbour's, 4 for the border clans, and past that the companies of a field battle (field/dress.ts). */
 export interface Armed {
-  /** `arms` is a man at arms in his harness, and `gun` one of a gun's crew, who has only a rammer or a match. */
-  arm: Arm | 'arms' | 'gun';
+  /** `pike` is a hired man with one, `arms` a man at arms in his harness, and `gun` one of a gun's crew, who has only a rammer or a match. */
+  arm: Arm | 'arms' | 'gun' | 'pike';
   house: number;
   /** He carries the banner, and nothing else. The cloth is drawn by whoever knows the wind. */
   lead?: boolean;
@@ -51,7 +51,7 @@ export function harness(l: Look, id: number, a: Armed): Look {
     // A year in the rain takes something out of any dye.
     coat: mix(COAT[a.house], wild ? '#4a3a2c' : '#8b7f6c', q() * (wild ? 0.7 : 0.16)), hood: wild ? mix('#7a6a4e', '#54483c', q()) : mix(COAT[a.house], '#3c352c', 0.42),
     hose: iron ? PLATE : wild || a.arm === 'horse' ? '#4b3726' : l.hose, jack: true, sash: SASH[a.house] || undefined, bag: a.arm === 'bow', plate: iron,
-    cap: iron || (a.late && steel < (a.arm === 'bill' ? 0.8 : a.arm === 'horse' ? 1 : 0.5)) ? 'sallet' : a.arm === 'horse' ? 'steel' : a.lead ? 'kettle' : a.arm === 'bill' ? (steel < 0.72 ? 'kettle' : steel < 0.86 ? 'hood' : 'hair') : steel < 0.3 ? 'kettle' : steel < 0.8 ? 'hood' : 'hair',
+    cap: iron || (a.late && steel < (a.arm === 'bill' || a.arm === 'pike' ? 0.8 : a.arm === 'horse' ? 1 : 0.5)) ? 'sallet' : a.arm === 'horse' ? 'steel' : a.lead ? 'kettle' : a.arm === 'bill' ? (steel < 0.72 ? 'kettle' : steel < 0.86 ? 'hood' : 'hair') : steel < 0.3 ? 'kettle' : steel < 0.8 ? 'hood' : 'hair',
     beard: q() < (wild ? 0.9 : 0.5), stout: l.stout * 1.07, size: 0.99 + q() * 0.06, off: l.off,
   };
 }
@@ -85,7 +85,14 @@ function poleaxe(g: Ctx, P: Put, s: At, butt: number, head: number, side: P3): v
   seg(g, [e(h + 0.8, 0), e(h + 4.4, 0)], '#c5cdd1', 0.65);
 }
 /** Whatever a man on foot holds in both hands: a bill, a poleaxe, or the sponge of a gun. */
-function pole(a: Armed): typeof bill { return a.arm === 'arms' || (a.plate && a.foot) ? poleaxe : a.arm === 'gun' ? sponge : bill; }
+function pole(a: Armed): typeof bill { return a.arm === 'arms' || (a.plate && a.foot) ? poleaxe : a.arm === 'gun' ? sponge : a.arm === 'pike' ? pike : bill; }
+/** A pike: three times as long as the man, and drawn at less, or nobody could see past it. */
+function pike(g: Ctx, P: Put, s: At, butt: number, head: number): void {
+  const at = to2(P);
+  const n = head + 13;
+  seg(g, [at(s(butt - 1)), at(s(n))], '#3f3122', 1); seg(g, [at(s(butt - 1)), at(s(n))], L(WOOD, 1.22), 0.55);
+  seg(g, [at(s(n)), at(s(n + 2.6))], '#5b646a', 1); seg(g, [at(s(n + 0.4)), at(s(n + 2.6))], '#dfe5e7', 0.5);
+}
 /** A rammer: a staff with a head of wet sheepskin. */
 function sponge(g: Ctx, P: Put, s: At, butt: number, head: number): void {
   const at = to2(P);

@@ -22,7 +22,7 @@ import { turnEmailUnsubscribeUrl } from './turnNudges';
  */
 export const CALL_AGAIN_MINUTES = 30;
 /** The games a table can call for: the real-time ones, played through the relay. */
-export const TABLE_GAMES = ['fireline', 'house-of-niccolo'] as const;
+export const TABLE_GAMES = ['fireline', 'house-of-niccolo', 'bird-and-bastard'] as const;
 
 export interface CallRow {
   game: string;
@@ -47,9 +47,11 @@ export function callEmail(r: CallRow, portal: string): OutgoingEmail {
     '',
     `${r.caller} is at the table in ${what}, waiting for you.`,
     '',
-    house
-      ? 'Join within five minutes, or the table plays on without you and your house is handed on, as if you had left.'
-      : 'Join within five minutes, or the battle goes on without you and counts as your surrender.',
+    r.game === 'bird_bastard'
+      ? 'Join within five minutes, or the match goes on without you. The computer has your house from then on, and it cannot win.'
+      : house
+        ? 'Join within five minutes, or the table plays on without you and your house is handed on, as if you had left.'
+        : 'Join within five minutes, or the battle goes on without you and counts as your surrender.',
     '',
     `[[button:Join the game|${url}]]`,
   ].join('\n');

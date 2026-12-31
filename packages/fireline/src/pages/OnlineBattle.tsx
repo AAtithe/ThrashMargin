@@ -242,6 +242,8 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
   if (!link) return <LoadingScreen motif="territories" caption="Connecting to the battle…" error={null} />;
   // Surrender in the battle first (every browser applies it at one tick), then leave the match.
   const leave = async () => {
+    // Won or lost already: a surrender now would take back the word on who has won.
+    if (link.status === 'ended') return;
     if (!link.surrender()) link.close();
     setSurrendered(true);
     await api.leave(match.id);
@@ -268,7 +270,7 @@ function Playing({ match, onSettled }: { match: MatchView<FireOnline>; onSettled
                   ? 'Catching up\u2026'
                   : `Online against ${them}`}
       </span>
-      {!surrendered && (
+      {!surrendered && link.status !== 'ended' && (
         <Button tone="quiet" data-testid="fl-online-concede" onClick={() => void leave()}>
           Surrender
         </Button>

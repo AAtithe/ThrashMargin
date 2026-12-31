@@ -5,6 +5,8 @@ import { requireUser } from '../_lib/auth';
 import { handleCors } from '../_lib/cors';
 import { queryParam } from '../_lib/query';
 import { cleanName, createGame, isGameId, saveState, sendGameLimit, sendSaveResult } from '../_lib/saves';
+// The rules of a match are fetched apart in a browser (src/sim/wings.ts); here they are all at hand, and must be before one is made.
+import '../../src/sim/allwings';
 import { createInitialState, setupFrom } from '../../src/sim/state';
 import { yearOf } from '../../src/sim/rules';
 

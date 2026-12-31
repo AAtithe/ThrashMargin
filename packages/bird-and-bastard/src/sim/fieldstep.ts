@@ -8,12 +8,12 @@ import { RANGE, REACH, SHOCK_FOR, against, homeOf, mark, shoots, up } from './fi
 import type { Company, CompanyState, Field } from './types';
 
 /** Paces a tick in 640ths: a walk, and a run. A company never goes at more than its breath allows. */
-const WALK = { bill: 128, bow: 134, arms: 116, horse: 196, gun: 40 };
-const RUN = { bill: 216, bow: 226, arms: 186, horse: 420, gun: 60 };
+const WALK = { bill: 128, bow: 134, arms: 116, horse: 196, gun: 40, pike: 108 };
+const RUN = { bill: 216, bow: 226, arms: 186, horse: 420, gun: 60, pike: 176 };
 /** From here a charge is run. */
-const DASH = { bill: 450, bow: 350, arms: 400, horse: 1100, gun: 0 };
+const DASH = { bill: 450, bow: 350, arms: 400, horse: 1100, gun: 0, pike: 320 };
 /** Ticks for a sixteenth of a turn. */
-const WHEEL = { bill: 4, bow: 4, arms: 5, horse: 3, gun: 9 };
+const WHEEL = { bill: 4, bow: 4, arms: 5, horse: 3, gun: 9, pike: 8 };
 export const BLOWN = 22;
 /** Far enough from its own edge to stand when it falls back. */
 export const BRINK = 300;
@@ -95,7 +95,8 @@ export function meant(f: Field, i: number, bodies: Body[]): Meant {
   let run = false;
   let back = false;
   if (o.do === 'go') {
-    if (farFrom(c.x, c.y, o.x, o.y) > 14) { to = [o.x, o.y]; if (o.fast) { if (c.wind >= BLOWN) run = true; else out.why = 'They are blown, and go at a walk.'; } }
+    // At the Esk, where a dozen companies want the same yards of bank, whoever has got there and is jostled out of it by a pace does not set off again for that.
+    if (farFrom(c.x, c.y, o.x, o.y) > (f.id === 'esk' && c.state === 'stand' ? 30 : 14)) { to = [o.x, o.y]; if (o.fast) { if (c.wind >= BLOWN) run = true; else out.why = 'They are blown, and go at a walk.'; } }
   } else if (o.do === 'back') {
     const h = homeOf(f, c);
     const off = mark(f, `off${c.id}`);

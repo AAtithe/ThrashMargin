@@ -3,6 +3,7 @@
  * the muster as it is called, the field before its first tick, the field when it is over, and Michaelmas.
  *   npx tsx scripts/look/make-bosworth.ts
  */
+import '../../src/sim/allwings';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';

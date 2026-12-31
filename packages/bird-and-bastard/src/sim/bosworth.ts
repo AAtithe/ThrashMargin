@@ -2,16 +2,18 @@
  * From the dale to the field and home again (dalegarth-design.md, D9): the two smaller fields, the muster, the march, and
  * the endings. Who goes, what they carry and how they come home is host.ts; the letters on the road are questions like any other (questions.ts).
  */
-import { copyField, fight, giveOrder, newField, orderRefusal } from './battle';
+import { FIGHT_MOST, cloneOwn, copyField, copyHomeward, mustering, type AwayOrder } from './abroad';
+import { fight, giveOrder, newField } from './battle';
 import { THRIVES_AT, landOpen } from './chapters';
 import { homesIn } from './growth';
 import {
-  MOST as MOST_MEN, LEAST, beasts, bringBack, cloneOwn, companiesOf, copyHomeward, dead, drawn, lose, lostGear, menIn, missedFor, reach, rowsOf, sentRefusal, setOut, takeOut, type Sent,
+  MOST as MOST_MEN, LEAST, beasts, bringBack, companiesOf, dead, drawn, lose, lostGear, menIn, missedFor, reach, rowsOf, sentRefusal, setOut, takeOut, type Sent,
 } from './host';
 import { FREEHOLD, WASTE, manorsOf } from './land';
 import { inStore } from './logistics';
 import { lordOf, pleased } from './lords';
 import { meanHeart, pay, priceOf } from './manor';
+import { wing } from './wings';
 import { money } from './money';
 import { advanceAll, borders, deed, draftRealm, passTo } from './realm';
 import { roll } from './rng';
@@ -20,45 +22,13 @@ import { QUERN, yearOf } from './rules';
 import { foodInStore, tell } from './tick';
 import type { Ending, EndingKey, Field, FieldId, GameAction, GameState, Good, Homeward, March, Own, Pace, Tone } from './types';
 
-export type AwayOrder = Extract<GameAction, { type: 'MUSTER' | 'MARCH' | 'FIELD' | 'FIGHT' | 'HAND_OVER' | 'LEAVE' }>;
-const ORDERS: readonly string[] = ['MUSTER', 'MARCH', 'FIELD', 'FIGHT', 'HAND_OVER', 'LEAVE'];
-export const isFieldOrder = (a: GameAction): a is AwayOrder => ORDERS.includes(a.type);
-export const FIGHT_MOST = 600;
 
 /** The last place they have come to, with so many miles still to go. */
 export const placeAt = (miles: number): string => WAYPOINTS.reduce((at, w) => (MILES - miles >= w[0] ? w[1] : at), 'Eskdale');
 
-/** The muster has been called, and waits for an answer. */
-export const mustering = (s: GameState): boolean => (s.saga?.marks.muster ?? 0) === 1;
-/** The dale's clock waits: on the muster, on the road, or on a field. */
-export const away = (s: GameState): boolean => !!s.field || !!s.march || mustering(s);
-export const copyMarch = (m: March): March => ({ ...m, companies: cloneOwn(m.companies), paces: m.paces.slice(), said: m.said.slice() });
-const ownShape = (l: unknown): boolean => Array.isArray(l) && l.every(c => c && [c.id, c.manor, c.men, c.went, c.fed, c.forge, c.gate].every(Number.isInteger) && c.men >= 0 && c.men <= c.went && ['bill', 'bow', 'horse', 'arms'].includes(c.arm) && typeof c.name === 'string' && Array.isArray(c.from) && c.from.every((r: unknown) => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger)));
-const has = (o: object, k: unknown): boolean => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
-export const marchShape = (m: March): boolean => ownShape(m.companies) && Array.isArray(m.said) && Array.isArray(m.paces) && [m.day, m.miles, m.bread, m.ponies, m.strayed, m.feet, m.heart].every(Number.isInteger) && m.day >= 0 && m.day <= MARCH_DAYS && m.paces.every(p => has(PACES, p));
-/** What the saga keeps of men away, as a save has it. */
-export function awayShape(s: GameState): boolean {
-  const g = s.saga!;
-  if (g.host !== undefined && !ownShape(g.host)) return false;
-  if (g.fields !== undefined && !(Array.isArray(g.fields) && g.fields.every(f => f && [f.year, f.went, f.dead].every(Number.isInteger) && f.dead <= f.went))) return false;
-  if (g.homeward !== undefined && !(Array.isArray(g.homeward) && g.homeward.every(h => h && [h.at, h.kept, h.arms, h.timber, h.bread, h.ponies, h.lost].every(Number.isInteger) && Array.isArray(h.from)))) return false;
-  if (g.ending !== undefined && !(g.ending && has(ENDINGS, g.ending.key) && ownShape(g.ending.companies) && Array.isArray(g.ending.land) && Number.isInteger(g.ending.pence))) return false;
-  return !s.field || (s.field.id === 'bosworth' ? !!s.march : !!g.host);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Orders.
 
-export function fieldRefusal(s: GameState, a: AwayOrder): string | null {
-  if (a.type === 'MUSTER') return !mustering(s) ? 'Nobody has been called.' : a.send === null ? null : sentRefusal(s, a.send);
-  if (a.type === 'MARCH') return !s.march || s.field ? 'You are not on the road.' : has(PACES, a.pace) ? null : 'That is not a pace.';
-  if (!s.field) return 'There is no field.';
-  if (a.type === 'FIELD') return orderRefusal(s.field, a.order);
-  if (a.type === 'LEAVE') return s.field.won === null ? 'It is not over.' : null;
-  if (s.field.won !== null) return 'It is over.';
-  if (a.type === 'HAND_OVER') return s.field.handed ? 'Your captain has the field.' : null;
-  return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= FIGHT_MOST ? null : 'Not a length of time.';
-}
 /** An order that has not been refused, on a draft. */
 export function fieldOrder(s: GameState, a: AwayOrder): void {
   switch (a.type) {
@@ -95,14 +65,20 @@ function pass(s: GameState, ticks: number): void {
 export function partyFor(s: GameState, id: SmallField, led: boolean): Sent[] | null {
   const want = SMALL[id];
   const r = reach(s);
-  const rows = r.townships.map(x => ({ ...x }));
+  const rows = r.townships;
   const whole = want.bill + want.bow + want.horse;
   const n = Math.min(r.men, led ? whole : whole >> 1);
   if (n < (led ? want.least : want.least >> 1)) return null;
   const part = (k: number) => { const x = Math.floor((k * n) / whole); return x >= LEAST ? x : 0; };
   const horse = part(want.horse) <= s.ponies ? part(want.horse) : 0;
+  const out = spread(rows, [['bill', n - horse - part(want.bow)], ['bow', part(want.bow)], ['horse', horse]]);
+  return out && sentRefusal(s, out, true) === null ? out : null;
+}
+/** So many of each arm out of the townships that can spare most, or null when they cannot. */
+export function spread(townships: readonly { manor: number; men: number }[], want: readonly (readonly [Own['arm'], number])[]): Sent[] | null {
+  const rows = townships.map(x => ({ ...x }));
   const out: Sent[] = [];
-  for (const [arm, men] of [['bill', n - horse - part(want.bow)], ['bow', part(want.bow)], ['horse', horse]] as const) for (let left = men; left > 0;) {
+  for (const [arm, men] of want) for (let left = men; left > 0;) {
     const x = rows.reduce((p, q) => (q.men > p.men ? q : p));
     if (x.men < 1) return null;
     const k = Math.min(left, x.men, MOST_MEN);
@@ -110,8 +86,10 @@ export function partyFor(s: GameState, id: SmallField, led: boolean): Sent[] | n
     x.men -= k;
     left -= k;
   }
-  return sentRefusal(s, out, true) === null ? out : null;
+  return out;
 }
+/** Your indentured men, who are at the hall. */
+export const thrownIn = (s: GameState): Sent[] => rowsOf(s).filter(r => r.arm === 'arms').map(r => ({ manor: r.manor, arm: r.arm, men: r.most }));
 /** On a small field the companies are small ones, so that there are three or four of them to order about. */
 export const SMALL_MOST = 20;
 export const countOf = (l: readonly { men: number }[]): number => l.reduce((n, x) => n + x.men, 0);
@@ -120,7 +98,7 @@ export const cottagesOf = (l: readonly Own[]): number => new Set(l.flatMap(c => 
 /** The most of them who can be lost where you lead them. */
 export const lostMost = (men: number): number => Math.floor(men / 3);
 const HELD = ['host:arms', 'host:timber', 'host:ponies'] as const;
-const hold = (s: GameState, x: { arms: number; timber: number; ponies: number }) => { Object.assign(s.saga!.marks, { 'host:arms': x.arms, 'host:timber': x.timber, 'host:ponies': x.ponies }); };
+export const hold = (s: GameState, x: { arms: number; timber: number; ponies: number }) => { Object.assign(s.saga!.marks, { 'host:arms': x.arms, 'host:timber': x.timber, 'host:ponies': x.ponies }); };
 const letGo = (s: GameState): { arms: number; timber: number; ponies: number } => { const m = s.saga!.marks; const out = { arms: m['host:arms'] ?? 0, timber: m['host:timber'] ?? 0, ponies: m['host:ponies'] ?? 0 }; for (const k of HELD) delete m[k]; return out; };
 
 /** You lead them yourself: the field opens. On a draft. */
@@ -133,7 +111,7 @@ export function openSmall(s: GameState, id: SmallField): void {
 }
 const seedOf = (s: GameState): number => dice(s, 1 << 30);
 /** The heart men set out with: half of it is what their households make of you. */
-const heartOut = (s: GameState): number => clamp(42 + (meanHeart(s) >> 1));
+export const heartOut = (s: GameState): number => clamp(42 + (meanHeart(s) >> 1));
 /** They go under somebody else, and nothing is seen of it until they are home. On a draft. */
 export function sendSmall(s: GameState, id: SmallField): void {
   const own = companiesOf(s, partyFor(s, id, false)!, SMALL_MOST);
@@ -144,9 +122,9 @@ export function sendSmall(s: GameState, id: SmallField): void {
 }
 type Armed = Pick<Own, 'arm' | 'men'>;
 /** The year of each as people count it now. The valley's own year turns on Lady Day, and by that February 1466 is still 1465. */
-const FOUGHT: Record<FieldId, number> = { millom: 1466, solway: 1482, bosworth: 1485 };
+const FOUGHT: Record<FieldId | 'stoke', number> = { millom: 1466, solway: 1482, bosworth: 1485, esk: 1487, stoke: 1487 };
 /** They turn for home. What the dead carried is lost with them; `live` is everybody else who set out, for a man who left the road took his bill with him. */
-function goHome(s: GameState, of: Homeward['of'], own: readonly Own[], live: readonly Armed[], took: { arms: number; timber: number }, lost: number, at: number, bread: number, ponies: number): void {
+export function goHome(s: GameState, of: Homeward['of'], own: readonly Own[], live: readonly Armed[], took: { arms: number; timber: number }, lost: number, at: number, bread: number, ponies: number): void {
   const back = bringBack(live, took);
   lostGear(s, took, back);
   if (of !== 'road') (s.saga!.fields ??= []).push({ of, year: FOUGHT[of], went: menIn(own) + lost, dead: lost });
@@ -429,6 +407,7 @@ function leave(s: GameState): void {
   const took = letGo(s);
   if (f.id !== 'bosworth') {
     delete g.host;
+    if (f.id === 'esk') { goHome(s, 'esk', own, live, took, lost, s.tick + 10, 0, riders(live, took.ponies)); wing('piel').fordEnds(s, f.won); return; }
     goHome(s, f.id, own, live, took, lost, s.tick + SMALL[f.id].home, 0, riders(live, took.ponies));
     smallEnds(s, f.id, f.won);
     return;
@@ -527,17 +506,26 @@ export function reckoning(s: GameState): void {
     e.pence = 0 - paid;
     tell(s, `The king’s pardon to the northern counties covers you. To have it in writing is ${money(fine)}${paid === fine ? ', and it is paid.' : `. You had ${paid ? money(paid) : 'nothing'}, and are covered all the same.`}`, 'bad');
   } else if (e.key === 'attainted') {
-    e.pence = 0 - s.silver;
-    pay(s, 'law', s.silver);
-    // Nobody can be found to turn out whoever lives on the land. What nobody lives or works on is easier.
-    const used = new Set([...s.buildings, ...s.flags].map(b => l.of[b.node]));
-    for (const r of s.roads) for (const n of r.path) used.add(l.of[n]);
-    for (const x of s.saplings) used.add(l.of[x[0]]);
-    e.land = s.holds!.filter(id => !used.has(id) && l.manors[id].seat < 0 && !s.realm!.leases.some(q => q.manor === id) && !s.realm!.suits.some(q => q.manor === id));
-    for (const id of e.land) s.realm!.owner[id] = FREEHOLD;
-    s.holds = s.holds!.filter(id => !e.land.includes(id));
+    const x = forfeits(s);
+    e.pence = 0 - x.pence;
+    e.land = x.land;
     tell(s, `You are excepted from the pardon, by name. ${e.pence ? `The king’s men have had ${money(-e.pence)} out of the strongbox.` : 'The king’s men have opened the strongbox, and shut it again.'}${e.land.length ? ` ${e.land.length === 1 ? 'One manor is' : `${e.land.length} manors are`} in the king’s hand, where nobody was living to object.` : ''}`, 'bad');
   }
+}
+
+/** What the king has of a house that is in his bad books by name: the strongbox, and whatever land it is easy to have. On a draft, with the realm one too. */
+export function forfeits(s: GameState): { pence: number; land: number[] } {
+  const l = manorsOf(s);
+  const pence = s.silver;
+  pay(s, 'law', pence);
+  // Nobody can be found to turn out whoever lives on the land. What nobody lives or works on is easier.
+  const used = new Set([...s.buildings, ...s.flags].map(b => l.of[b.node]));
+  for (const r of s.roads) for (const n of r.path) used.add(l.of[n]);
+  for (const x of s.saplings) used.add(l.of[x[0]]);
+  const land = s.holds!.filter(id => !used.has(id) && l.manors[id].seat < 0 && !s.realm!.leases.some(q => q.manor === id) && !s.realm!.suits.some(q => q.manor === id));
+  for (const id of land) s.realm!.owner[id] = FREEHOLD;
+  s.holds = s.holds!.filter(id => !land.includes(id));
+  return { pence, land };
 }
 
 /** Written against whoever is king: {king}, {fell} for the other, and {dead} for what became of him. `endingText` fills them in. */
@@ -587,8 +575,7 @@ function sums(went: number, e: Ending): string {
   ].filter(Boolean).join(' ');
 }
 export const endingOf = (s: GameState): Ending | null => s.saga?.ending ?? null;
-export const copyEnding = (e: Ending): Ending => ({ ...e, companies: cloneOwn(e.companies), land: e.land.slice() });
-export { copyField, copyHomeward, cloneOwn };
+export { FIGHT_MOST, copyField, copyHomeward, cloneOwn, mustering };
 export type { FieldId };
 export { MARCH_DAYS, CALLED, CALLED_LAST, OUT, STAGE, THE_DAY, HOME, KNOWN, dayOf, MILES, PACES, WET, HALF_BREAD, NO_BREAD, EATS, PACK, READY_MILES, WAYPOINTS, SMALL, SMALL_BRINGS, GIVEN, KEPT_WORD } from './roadrules';
 export type { SmallField } from './roadrules';

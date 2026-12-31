@@ -19,6 +19,7 @@
  *   begun anew Snapshot, accounts, idle, the year's book, news and reports, and a planner's memo, which is of plots that failed two years ago at most.
  */
 import { CHAPTERS, openChapter, overlord, straightOn } from './chapters';
+import { STORY } from './pielbase';
 import { snapshot } from './account';
 import { cropOf } from './farm';
 import { familyYear } from './family';
@@ -144,7 +145,7 @@ function materials(d: GameState, cost: Partial<Stock>): boolean {
 }
 const less = (cost: Partial<Stock>, has: Stock): Partial<Stock> => Object.fromEntries(GOODS.map(g => [g, Math.max(0, (cost[g] ?? 0) - has[g])]));
 export function fitOf(year: number): number {
-  const at = CHAPTERS.flatMap((c, i): [number, number][] => [[c.from, RATES.fit[i][0]], [c.to, RATES.fit[i][1]]]);
+  const at = CHAPTERS.slice(0, STORY).flatMap((c, i): [number, number][] => [[c.from, RATES.fit[i][0]], [c.to, RATES.fit[i][1]]]);
   if (year <= at[0][0]) return at[0][1];
   for (let i = 1; i < at.length; i++) if (year <= at[i][0]) { const [y0, n0] = at[i - 1]; const [y1, n1] = at[i]; return n0 + Math.floor(((n1 - n0) * (year - y0)) / (y1 - y0)); }
   return at[at.length - 1][1];

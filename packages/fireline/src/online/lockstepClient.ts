@@ -34,7 +34,7 @@ export interface LinkOptions {
   /** Most ticks one pump may run: a replay after joining spreads over several frames. */
   maxTicksPerPump?: number;
   /**
-   * Called when the relay closes a seat out (away too long while the others waited): its signed word, which
+   * Called when a seat is out, closed out by the relay (away too long while the others waited) or gone: its signed word, which
    * the screen passes to the portal so the seat is retired there too (op=closeout).
    */
   onClosedOut?: (seat: number, proof: string) => void;
@@ -60,6 +60,9 @@ export class LockstepLink {
   readonly seat: number;
   private orders: LockOrder[] = [];
   private seen = new Set<string>();
+  /** Which room of the relay this is, and the tick up to which an earlier one had the last word. */
+  private begun = '';
+  private final = 0;
   private ws: WebSocket | null = null;
   private closedByUs = false;
   private ended = false;
@@ -108,7 +111,8 @@ export class LockstepLink {
 
   private keep(o: LockOrder): void {
     const key = `${o.side}.${o.seq}`;
-    if (this.seen.has(key)) return;
+    // An order of the new room for a time the old one had already told: late for whoever played it, and so for all.
+    if (o.tick < this.final || this.seen.has(key)) return;
     this.seen.add(key);
     this.orders.push(o);
   }
@@ -117,6 +121,13 @@ export class LockstepLink {
     switch (m.t) {
       case 'welcome':
         this.retry = 0;
+        // The welcome carries every order its room has. A relay begun afresh knows none of those before it and numbers
+        // its own from the beginning again. What was stamped before the old relay's last frame is final, for whoever
+        // has not played it yet as for the others, and stays; what was stamped after it is lost to everybody.
+        if (this.begun !== '' && this.begun !== m.begun) this.final = this.upTo;
+        this.begun = m.begun ?? '';
+        this.orders = this.orders.filter(o => o.tick < this.final);
+        this.seen.clear();
         for (const o of m.orders as LockOrder[]) this.keep(o);
         this.upTo = Math.max(this.upTo, m.upTo);
         if (m.desyncAt !== null && m.desyncAt !== undefined) {
@@ -142,7 +153,7 @@ export class LockstepLink {
         if (this.status !== 'desync' && this.status !== 'ended') this.status = 'waiting';
         break;
       case 'closed':
-        if (Number.isInteger(m.seat) && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
+        if (Number.isInteger(m.seat) && m.why !== 'left' && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
         if (typeof m.proof === 'string') this.opts.onClosedOut?.(m.seat, m.proof);
         break;
       case 'desync':

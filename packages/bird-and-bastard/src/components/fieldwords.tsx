@@ -5,7 +5,7 @@ import { doing as doingNow, heartOf, whyNot, windOf } from '../sim/battle';
 import { against } from '../sim/fieldfight';
 import type { Company, Field, FieldArm, FieldSide } from '../sim/types';
 
-const ARM: Record<FieldArm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['horseman', 'horse'], arms: ['man at arms', 'men at arms'], gun: ['gunner', 'gunners'] };
+const ARM: Record<FieldArm, [string, string]> = { bill: ['billman', 'billmen'], bow: ['archer', 'archers'], horse: ['horseman', 'horse'], arms: ['man at arms', 'men at arms'], gun: ['gunner', 'gunners'], pike: ['pikeman', 'pikemen'] };
 export const armMen = (a: FieldArm, n: number) => many(n, ...ARM[a]);
 export const armName = (a: FieldArm) => ARM[a][1];
 
@@ -30,10 +30,10 @@ export function spoken(f: Field, c: Company): string {
 }
 
 export function FieldArmIcon({ arm, size = 22 }: { arm: FieldArm; size?: number }) {
-  if (arm !== 'arms' && arm !== 'gun') return <ArmIcon arm={arm} size={size} />;
+  if (arm !== 'arms' && arm !== 'gun' && arm !== 'pike') return <ArmIcon arm={arm} size={size} />;
   return (
     <svg className="bb-arm" viewBox="0 0 26 26" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {arm === 'arms' ? <><path d="M13 2.500v15M9 17.500h8M13 17.500v5" /><path d="M11 5l2-3 2 3" fill="currentColor" /><path d="M11.500 23h3" /></> : <><path d="M3 11h16l3-1.500v7L19 15H3z" fill="currentColor" /><circle cx="9" cy="19" r="4" /></>}
+      {arm === 'arms' ? <><path d="M13 2.500v15M9 17.500h8M13 17.500v5" /><path d="M11 5l2-3 2 3" fill="currentColor" /><path d="M11.500 23h3" /></> : arm === 'pike' ? <><path d="M5 24 9.500 5M11.500 24l3-19M18 24 19.500 5" /><path d="M8.500 6.500 10 1.500l1 5zM13.500 6.500 15 1.500l1 5zM18.500 6.500 20 1.500l1 5z" fill="currentColor" /></> : <><path d="M3 11h16l3-1.500v7L19 15H3z" fill="currentColor" /><circle cx="9" cy="19" r="4" /></>}
     </svg>
   );
 }

@@ -70,7 +70,7 @@ export interface HouseLinkOptions {
   /** Most days one pump may run. */
   maxDaysPerPump?: number;
   /**
-   * Called when the relay closes a seat out (away too long while the others waited): its signed word, which
+   * Called when a seat is out, closed out by the relay (away too long while the others waited) or gone: its signed word, which
    * the screen passes to the portal so the seat is retired there too (op=closeout).
    */
   onClosedOut?: (seat: number, proof: string) => void;
@@ -100,6 +100,9 @@ export class HouseLink {
   readonly house: HouseId;
   private orders: HouseOrder[] = [];
   private seen = new Set<string>();
+  /** Which room of the relay this is, and the tick up to which an earlier one had the last word. */
+  private begun = '';
+  private final = 0;
   /** This seat's orders sent and not yet come back from the relay. */
   private unsent = 0;
   private ws: WebSocket | null = null;
@@ -159,7 +162,8 @@ export class HouseLink {
 
   private keep(o: RelayOrder): void {
     const key = `${o.side}.${o.seq}`;
-    if (this.seen.has(key)) return;
+    // An order of the new room for a time the old one had already told: late for whoever played it, and so for all.
+    if (o.tick < this.final || this.seen.has(key)) return;
     this.seen.add(key);
     if (o.side === this.seat && this.unsent > 0) this.unsent--;
     const house = this.opts.houses[o.side];
@@ -176,6 +180,13 @@ export class HouseLink {
       case 'welcome':
         this.retry = 0;
         this.unsent = 0;
+        // The welcome carries every order its room has. A relay begun afresh knows none of those before it and numbers
+        // its own from the beginning again. What was stamped before the old relay's last frame is final, for whoever
+        // has not played it yet as for the others, and stays; what was stamped after it is lost to everybody.
+        if (this.begun !== '' && this.begun !== m.begun) this.final = this.upTo;
+        this.begun = m.begun ?? '';
+        this.orders = this.orders.filter(o => o.day < this.opts.openingDay + this.final);
+        this.seen.clear();
         for (const o of m.orders as RelayOrder[]) this.keep(o);
         this.upTo = Math.max(this.upTo, m.upTo);
         this.takeClock(m);
@@ -208,7 +219,7 @@ export class HouseLink {
         if (typeof m.reason === 'string') this.opts.onDropped?.(m.reason);
         break;
       case 'closed':
-        if (Number.isInteger(m.seat) && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
+        if (Number.isInteger(m.seat) && m.why !== 'left' && !this.closedOut.includes(m.seat)) this.closedOut.push(m.seat);
         if (typeof m.proof === 'string') this.opts.onClosedOut?.(m.seat, m.proof);
         break;
       case 'desync':
@@ -314,6 +325,8 @@ export class HouseLink {
    * The screen tells the portal too (the seat concedes).
    */
   leave(): void {
+    // Over already: there is nothing left to leave, and to say so would take back the word on who has won.
+    if (this.ended) { this.close(); return; }
     if (this.status === 'playing' || this.status === 'waiting') this.send({ t: 'order', action: { type: LEAVE_TABLE } satisfies LockAction });
     this.send({ t: 'leave' });
     this.close();

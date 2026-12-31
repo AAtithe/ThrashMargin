@@ -14,6 +14,7 @@ import { money } from './money';
 import { The, the } from './realm';
 import { an, yearOf } from './rules';
 import { tell } from './tick';
+import { wing } from './wings';
 import { bowmen, callUp, callable, canCall, sendHome, sheltered, shutUp, towers, wouldDraw } from './warmen';
 import { afield, callOff, goHome, postOf, sendBand, takings, turnOf } from './warfare';
 import { judgedAt, settleUp, shake } from './warpeace';
@@ -116,7 +117,8 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
     case 'RAID': {
       if (!Number.isInteger(a.house) || a.house < 1 || a.house > r.houses.length) return 'There is no such house.';
       const h = r.houses[a.house - 1];
-      if (s.tick < WAR_FROM) return `Nobody rides out against a neighbour before Lady Day ${yearOf(WAR_FROM)}. The dead of the pestilence are hardly in the ground.`;
+      if (s.rivals) { const no = wing('rivals').strikeRefusal(s, a.house); if (no) return no; }
+      else if (s.tick < WAR_FROM) return `Nobody rides out against a neighbour before Lady Day ${yearOf(WAR_FROM)}. The dead of the pestilence are hardly in the ground.`;
       if (s.tier < WAR_TIER) return 'A hamlet does not ride against anybody. Be a township first.';
       if (h.failed) return 'There is nobody left of that house.';
       if (h.dale.tier < WAR_TIER) return `${The(s, a.house)} has a hamlet and nothing in it. Nobody would follow you.`;
@@ -161,6 +163,7 @@ export function warRefusal(s: GameState, a: WarOrder): string | null {
       return b.stage === 'fight' ? 'They are hand to hand. Nobody can be called off until it is settled.' : null;
     }
     case 'SETTLE': {
+      if (s.rivals) return 'Peace is made by a bargain here. Offer them a truce.';
       const t = Number.isInteger(a.house) ? termsOf(s, a.house) : null;
       if (!t) return 'There is no feud with them to settle.';
       if (feudWith(s, a.house)!.judged > s.tick) return 'It is before Percy, and he will say what is to be paid.';
@@ -220,6 +223,7 @@ export function warOrder(s: GameState, a: WarOrder): void {
       const f = t.w.feuds.find(x => x.house === a.house)!;
       pay(s, 'law', PERCY_FEE);
       f.judged = judgedAt(s.tick);
+      if (s.rivals) wing('rivals').broughtToPercy(s, f);
       // He will have no blows struck while he thinks about it.
       f.truce = Math.max(f.truce, f.judged);
       callOff(s, a.house);

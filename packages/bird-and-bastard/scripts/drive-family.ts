@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { snapshot } from '../src/sim/account';
 import { POLICIES, RATES, goBy, moveClock } from '../src/sim/between';
 import { CHAPTERS, landOpen, newSaga } from '../src/sim/chapters';
-import { COUSIN_COSTS, MARRIES, OF_AGE, SCHOOLS, SCHOOL_FROM, SCHOOL_TO, STORY, TRAITS, WARD_TAKES, familyYear, headGives, headOf, heirOf, matchOf, newFamily, schoolRefusal, traitOf } from '../src/sim/family';
+import { copyFamily, COUSIN_COSTS, MARRIES, OF_AGE, SCHOOLS, SCHOOL_FROM, SCHOOL_TO, STORY, TRAITS, WARD_TAKES, familyYear, headGives, headOf, heirOf, matchOf, newFamily, schoolRefusal, traitOf } from '../src/sim/family';
 import { homesIn } from '../src/sim/growth';
 import { michaelmasDues, priceOf, reasons, rentOf } from '../src/sim/manor';
 import { processAction, refusal, toolsFor } from '../src/sim/orders';
@@ -112,8 +112,11 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
         const was = s.family!.head;
         const standing = s.realm.standing;
         const had = heirOf(s);
+        const before = copyFamily(s.family!);
         familyYear(s);
         const f = s.family!;
+        // Births come before deaths at Lady Day: a son born that morning is before his sister, though she was heir the night before.
+        const by = heirOf({ ...s, family: { ...before, people: [...before.people, ...f.people.filter(p => p.born === 1345 + y && !before.people.some(q => q.id === p.id)).map(p => ({ ...p, died: 0 }))] } });
         const h = headOf(s)!;
         const at = `family ${i}, ${1345 + y}`;
         check(h && !h.died && f.heads[f.heads.length - 1].id === f.head && f.heads[f.heads.length - 1].to === 0, `${at}: somebody is head, and living`);
@@ -127,7 +130,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
           if (y < 12) early++;
           if (f.ward) wards++;
           if (s.news.some(q => /house passes to a cousin/.test(q.text))) { cousins++; check(bare > 0 && 1345 + y - bare >= 1, `${at}: a cousin comes only when it was told a year before`); check(s.realm!.standing === Math.max(0, standing - COUSIN_COSTS), `${at}: and standing is lost`); }
-          else check(h.id === had?.id || had?.died || had === null, `${at}: whoever was heir succeeds`);
+          else check(h.id === by?.id || f.people.find(p => p.id === by?.id)?.died || !f.people.some(p => p.id === by?.id), `${at}: whoever was heir succeeds, or a brother born that same Lady Day (${had?.name}, ${by?.name}, ${h.name})`);
         } else check(s.realm!.standing === standing, `${at}: nothing is lost in a quiet year`);
         check(s.news.every(q => /[.]$/.test(q.text) && !/undefined|NaN|null/.test(q.text)), `${at}: the news makes sense`);
         bare = f.bare;
@@ -201,7 +204,7 @@ export function driveFamily(section: Section, check: Check, invariants: (s: Game
         familyYear(s);
         for (const q of s.news) { says.push(`${1345 + y} ${q.text}`); check(/[.]$/.test(q.text) && !/undefined|NaN|null/.test(q.text), `the story makes sense: ${q.text}`); }
         check(!s.news.some(q => /house passes to a cousin/.test(q.text)), 'the line does not fail in the story');
-        for (const c of CHAPTERS) if (1345 + y === c.from + 1) check(headOf(s)!.name === (c.no === 4 || c.no > 5 ? 'Thomas' : 'Nicholas'), `chapter ${c.no}: ${headOf(s)!.name} is head`);
+        for (const c of CHAPTERS.slice(0, 8)) if (1345 + y === c.from + 1) check(headOf(s)!.name === (c.no === 4 || c.no > 5 ? 'Thomas' : 'Nicholas'), `chapter ${c.no}: ${headOf(s)!.name} is head`);
       }
       check(says.some(t => /You made no match/.test(t)) !== made && s.family!.people.find(p => p.id === 6)!.wed!.to === 'Anne Hudleston' && s.realm!.houses[1].wed > 0, 'Thomas marries Anne Hudleston, by your order or by his kin');
       check(s.family!.heads.map(h => h.id).join() === '1,2,3,6' && heirOf(s)!.name === 'William', `the heads are who they were (${s.family!.heads.map(h => h.id)})`);

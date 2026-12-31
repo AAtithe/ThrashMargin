@@ -1,4 +1,5 @@
 /** What the scripted player makes of a dale, year by year. `npx tsx scripts/probe.ts [seeds] [difficulty] [mode]` */
+import '../src/sim/allwings';
 import { createInitialState } from '../src/sim/state';
 import { busyHands, totalHands } from '../src/sim/logistics';
 import { GOODS, YEAR } from '../src/sim/rules';

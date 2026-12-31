@@ -8,7 +8,7 @@ import { readJson, serverFailure } from '../lib/apiReply';
 import { getToken } from '../lib/portalAuth';
 import { SAVE_MESSAGES } from '../lib/saveQueue';
 import { INDEX_KEY, newId, readIndex, stateKey, type SaveMeta } from './dalelist';
-import { HOUSE_LOST, houseFor, rowFor, seedOf } from './eveHouse';
+import { HOUSE_LOST, houseFor, rowFor, seedOf, type Lone } from './eveHouse';
 import { mend } from './fetched';
 import { letGo } from './unsaved';
 import type { Setup } from '../sim/types';
@@ -24,7 +24,7 @@ export interface Dales {
   lost: false | 'line' | 'access';
   again: () => void;
   error: string | null;
-  createGame: (name: string, setup: Setup, seed?: string, /** Bosworth by itself: the house of 1484, and not a dale of 1345. */ eve?: boolean) => Promise<string | null>;
+  createGame: (name: string, setup: Setup, seed?: string, /** A chapter by itself, with its house ready made, and not a dale of 1345. */ lone?: Lone) => Promise<string | null>;
   deleteGame: (gameId: string) => void | Promise<void>;
 }
 
@@ -60,13 +60,13 @@ function useAccount(on: boolean): Dales {
   }, [on, fetchSaves]);
 
   const createGame = useCallback<Dales['createGame']>(
-    async (name, setup, seed, eve) => {
+    async (name, setup, seed, lone) => {
       setError(null);
       try {
         // The house is in hand before anything is asked of the server, so that a file that will not come leaves nothing behind it.
-        const put = eve ? await Promise.all([import('./house'), import('../sim/eve').then(m => m.loadEve())]).then(([m]) => m.putHouse, () => null) : null;
-        if (eve && !put) { if (!(await mend())) setError(HOUSE_LOST); return null; }
-        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ setup, ...(eve ? rowFor(name, seed ?? '') : { name, seed }) }) });
+        const put = lone ? await Promise.all([import('./house'), import('../sim/eve').then(m => (lone === 'piel' ? m.loadPiel() : m.loadEve()))]).then(([m]) => m.putHouse, () => null) : null;
+        if (lone && !put) { if (!(await mend())) setError(HOUSE_LOST); return null; }
+        const res = await fetch(ENDPOINT, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ setup, ...(lone ? rowFor(name, seed ?? '', lone) : { name, seed }) }) });
         if (res.status === 401) {
           setError(SESSION_EXPIRED);
           return null;
@@ -79,13 +79,13 @@ function useAccount(on: boolean): Dales {
         }
         if (put) {
           // Nobody goes to the dale before the house is in it (eveHouse.ts).
-          const s = await houseFor({ id: data.gameId, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt: Date.now() });
+          const s = await houseFor({ id: data.gameId, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt: Date.now() }, lone!);
           const { how } = await put(ENDPOINT, s, data.version);
           // Opened on another device meanwhile, it was given it there.
           if (how !== 'saved' && how !== 'conflict') {
             await fetch(`${ENDPOINT}?id=${encodeURIComponent(data.gameId)}`, { method: 'DELETE', headers: authHeaders() }).catch(() => {});
             await fetchSaves();
-            setError(how === 'expired' ? SESSION_EXPIRED : how === 'full' ? SAVE_MESSAGES.full : 'The house of 1484 could not be put on your account, so nothing was begun. Check your connection, and try again.');
+            setError(how === 'expired' ? SESSION_EXPIRED : how === 'full' ? SAVE_MESSAGES.full : 'The house could not be put on your account, so nothing was begun. Check your connection, and try again.');
             return null;
           }
         }
@@ -118,16 +118,17 @@ function useBrowser(): Dales {
   const [saves, setSaves] = useState<SaveMeta[]>(readIndex);
   const [error, setError] = useState<string | null>(null);
 
-  const createGame = useCallback<Dales['createGame']>(async (name, setup, seed, eve) => {
+  const createGame = useCallback<Dales['createGame']>(async (name, setup, seed, lone) => {
     setError(null);
     const id = newId();
     const createdAt = Date.now();
     try {
-      const { createInitialState, writeSave } = await import('./store');
-      const s = eve ? await houseFor({ id, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt }) : createInitialState(id, name, { setup, seed, createdAt });
+      const { createInitialState, writeSave, fitFor } = await import('./store');
+      await fitFor(setup);
+      const s = lone ? await houseFor({ id, name, seed: seedOf(seed ?? ''), difficulty: setup.difficulty, open: setup.open, createdAt }, lone) : createInitialState(id, name, { setup, seed, createdAt });
       if (!writeSave(s)) { setError('This browser will not take the save, so nothing was begun.'); return null; }
     } catch {
-      if (!(await mend())) setError(eve ? HOUSE_LOST : RULES_LOST);
+      if (!(await mend())) setError(lone ? HOUSE_LOST : RULES_LOST);
       return null;
     }
     setSaves(readIndex());
@@ -147,9 +148,10 @@ function useBrowser(): Dales {
   return { saves, savesLoaded: true, lost: false, again: () => setSaves(readIndex()), error, createGame, deleteGame };
 }
 
-export function useDales(): Dales {
+/** `list` false: for a screen that begins a dale and shows none. */
+export function useDales(list = true): Dales {
   // Both hooks always run (hooks cannot be conditional) and one is used.
-  const account = useAccount(!!getToken());
+  const account = useAccount(list && !!getToken());
   const browser = useBrowser();
   return getToken() ? account : browser;
 }

@@ -10,10 +10,10 @@ const X = [1024, 946, 724, 392, 0, -392, -724, -946, -1024, -946, -724, -392, 0,
 export const DX: readonly number[] = X;
 export const DY: readonly number[] = X.map((_, i) => X[(i + 12) % 16]);
 /** Ground a man takes in the rank, and from the rank behind, in tenths of a pace. */
-export const FILE: Record<FieldArm, number> = { bill: 20, bow: 22, arms: 20, horse: 28, gun: 40 };
-export const RANK: Record<FieldArm, number> = { bill: 20, bow: 26, arms: 20, horse: 40, gun: 30 };
+export const FILE: Record<FieldArm, number> = { bill: 20, bow: 22, arms: 20, horse: 28, gun: 40, pike: 18 };
+export const RANK: Record<FieldArm, number> = { bill: 20, bow: 26, arms: 20, horse: 40, gun: 30, pike: 20 };
 /** Ranks a company stands in when nothing makes it do otherwise. */
-export const RANKS: Record<FieldArm, number> = { bill: 3, bow: 2, arms: 3, horse: 3, gun: 2 };
+export const RANKS: Record<FieldArm, number> = { bill: 3, bow: 2, arms: 3, horse: 3, gun: 2, pike: 4 };
 export const NARROW = 4;
 /** A big company stands a rank deeper, or its line is a wall and not a company. */
 export const filesFor = (arm: FieldArm, men: number): number => Math.max(Math.min(men, 4), Math.ceil(men / (RANKS[arm] + (men > 36 ? 1 : 0))));

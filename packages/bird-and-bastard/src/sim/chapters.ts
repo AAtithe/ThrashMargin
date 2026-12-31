@@ -9,10 +9,10 @@ import { inStore } from './logistics';
 import { billsAhead, meanHeart, pay, priceOf as goodPrice } from './manor';
 import { money } from './money';
 import { comeHome } from './company';
-import { copyEnding, onTheRoad, year1485 } from './bosworth';
-import { cloneOwn, comeIn, copyHomeward } from './host';
+import { cloneOwn, copyEnding, copyHomeward } from './abroad';
+import { wing } from './wings';
 import { LORDS, lordName, lordOf, lordsYear, newLords, pleased } from './lords';
-import { QUESTIONS } from './questions';
+import type { Put } from './questions';
 import { PAGES } from './chaptertext';
 import { deed, draftRealm, priceOf } from './realm';
 import { DIFFICULTY, FIRST_YEAR, HAVENS_MOST, HAVEN_LOADS, HAVEN_PRICE, SEASON, YEAR, yearOf } from './rules';
@@ -21,8 +21,9 @@ import { draft, foodInStore, tell } from './tick';
 import { canCall, underArms } from './warmen';
 import { MEN_A_LOAD, WAR_TIER, newGuard, newWar } from './warrules';
 import { INDENTURE } from './warrules';
+import { PIEL, STORY, copyCoda } from './pielbase';
 import type { Objective } from './objectives';
-import type { Difficulty, GameAction, GameState, Kind, Result, Saga } from './types';
+import type { Difficulty, GameAction, GameState, Kind, Policy, Result, Saga } from './types';
 
 export interface Choice {
   id: string;
@@ -38,11 +39,12 @@ export interface Question {
 export interface Chapter {
   no: number;
   title: string;
-  /** Lady Day of the first year, and of the year it closes. */
+  /** The year it opens, on Lady Day but for the ninth, and the year it closes. */
   from: number;
   to: number;
-  /** The quarter day of that year on which it closes: Lady Day, or for the last of them Michaelmas. */
-  closes: 'Lady Day' | 'Michaelmas';
+  /** The quarter days it opens and closes on: Lady Day, but that the eighth closes at Michaelmas and the ninth opens there, and closes at Christmas. */
+  begins: 'Lady Day' | 'Michaelmas';
+  closes: 'Lady Day' | 'Michaelmas' | 'Christmas';
   /** The page a chapter opens with: where the family stands and what the trouble is. Paragraphs are split by a blank line. */
   opening: string;
   /** What it opens, in a line each. */
@@ -56,13 +58,17 @@ export interface Chapter {
 const DATES: readonly [string, number, number][] = [
   ['The Heiress', 1345, 1351], ['Empty Tofts', 1362, 1370], ['Ponsonby', 1386, 1394], ['The Sea Gate', 1415, 1423], ['Dalegarth', 1452, 1460], ['The King on the Fell', 1461, 1467], ['Gloucester’s North', 1478, 1484], ['Bosworth', 1484, 1485],
 ];
-export const CHAPTERS: readonly Chapter[] = DATES.map(([title, from, to], i) => ({ no: i + 1, title, from, to, closes: i === 7 ? 'Michaelmas' : 'Lady Day', opening: PAGES[i].opening, opens: PAGES[i].opens, aim: PAGES[i].aim, note: PAGES[i].note }));
+/** The words of the ninth come with its rules (pielwing.ts), and are asked for only in it. */
+const CODA: Chapter = { no: PIEL, title: 'Piel', from: 1485, to: 1487, begins: 'Michaelmas', closes: 'Christmas', get opening() { return wing('piel').PAGE.opening; }, get opens() { return wing('piel').PAGE.opens; }, get aim() { return wing('piel').PAGE.aim; }, get note() { return wing('piel').PAGE.note; } };
+export const CHAPTERS: readonly Chapter[] = [...DATES.map(([title, from, to], i): Chapter => ({ no: i + 1, title, from, to, begins: 'Lady Day', closes: i === 7 ? 'Michaelmas' : 'Lady Day', opening: PAGES[i].opening, opens: PAGES[i].opens, aim: PAGES[i].aim, note: PAGES[i].note })), CODA];
 export const tickOf = (year: number) => (year - FIRST_YEAR) * YEAR;
-/** The tick a chapter closes on, and how the day is named. */
-export const endOf = (c: Chapter): number => tickOf(c.to) + (c.closes === 'Michaelmas' ? 2 * SEASON : 0);
+const QUARTER = { 'Lady Day': 0, Michaelmas: 2 * SEASON, Christmas: 3 * SEASON };
+/** The ticks a chapter opens and closes on, and how the day is named. */
+export const startOf = (c: Chapter): number => tickOf(c.from) + QUARTER[c.begins];
+export const endOf = (c: Chapter): number => tickOf(c.to) + QUARTER[c.closes];
 export const closesAt = (c: Chapter): string => `${c.closes}, ${c.to}`;
 /** The next chapter begins on the day this one closes: no years between, and nothing to choose. */
-export const straightOn = (s: GameState): boolean => !!s.saga && CHAPTERS[s.saga.chapter]?.from === CHAPTERS[s.saga.chapter - 1].to;
+export const straightOn = (s: GameState): boolean => !!s.saga && s.saga.chapter < STORY && CHAPTERS[s.saga.chapter]?.from === CHAPTERS[s.saga.chapter - 1].to;
 export const chapterOf = (s: GameState): Chapter | null => (s.saga ? CHAPTERS[s.saga.chapter - 1] : null);
 /** The chapter a day of the story belongs to: for the neighbours, who have no saga of their own. */
 const chapterAt = (tick: number): number => { let n = 1; for (const [i, d] of DATES.entries()) if (tick >= tickOf(d[1])) n = i + 1; return n; };
@@ -71,13 +77,16 @@ const chapterAt = (tick: number): number => { let n = 1; for (const [i, d] of DA
 export function openingOf(s: GameState): string {
   const c = chapterOf(s);
   if (!c) return '';
+  if (c.no === PIEL) return wing('piel').openingFor(s);
   const p = PAGES[c.no - 1];
   const gone = s.realm?.houses.map(h => h.failed) ?? [];
   return p.without.reduce((t, [house, say, instead]) => (gone[house - 1] ? t.replace(say, instead) : t), p.opening).replace(/ {2,}/g, ' ').trim();
 }
+/** What may be put first in the years between. What each does is in between.ts. */
+export const POLICY_IDS: readonly Policy[] = ['plant', 'save', 'arm'];
 export const newSaga = (): Saga => ({ chapter: 1, ask: null, answers: [], marks: {}, past: [], tale: null, lords: null, done: false });
 export const copySaga = (g: Saga): Saga => ({
-  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
+  ...g, ...(g.host ? { host: cloneOwn(g.host) } : {}), ...(g.fields ? { fields: g.fields.map(f => ({ ...f })) } : {}), ...(g.homeward ? { homeward: copyHomeward(g.homeward) } : {}), ...(g.ending ? { ending: copyEnding(g.ending) } : {}), ...(g.coda ? { coda: copyCoda(g.coda) } : {}), answers: g.answers.slice(), marks: { ...g.marks }, past: g.past.slice(), lords: g.lords && g.lords.map(l => ({ ...l, deeds: l.deeds.slice() })),
 });
 const mark = (s: GameState, k: string): number => s.saga?.marks[k] ?? 0;
 
@@ -217,10 +226,10 @@ export function wayTo(s: GameState, aim: string): { build: Kind } | { raise: Kin
   if (no === 3) return aim === 'watch' ? { build: 'watch' } : aim === 'pele' ? { build: 'pele' } : aim === 'church' ? { raise: 'chapel' } : null;
   if (no === 4) return aim === 'market' ? { build: 'market' } : aim === 'haven' && promised(s) >= 0 ? { order: { type: 'BUY', manor: promised(s) }, label: `Buy ${nameOfPromised(s)}`, cost: `${money(priceOf(s, promised(s)))}.` } : null;
   if (no === 5) return aim === 'hall' ? { raise: 'hall' } : null;
-  if ((no === 6 || no === 7) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
+  if ((no === 6 || no === 7 || no === PIEL) && aim === 'bows' && !s.buildings.some(b => b.kind === 'butts')) return { build: 'butts' };
   if (no === 8 && aim === 'arms') return { order: { type: 'TRADE', good: 'arms', sell: 60, buy: s.saga?.marks.asks ? ALONE_ARMS : ARMS_WANTED }, label: 'Buy arms of the packmen', cost: `${money(goodPrice(s, 'arms').ask)} a load, for as many as there is silver for.` };
   if (no === 8 && aim === 'ponies' && !s.buildings.some(b => b.kind === 'stable')) return { build: 'stable' };
-  if ((no === 6 && (aim === 'lord' || aim === 'last')) || (no === 7 && aim === 'two')) return courting(s, aim);
+  if ((no === 6 && (aim === 'lord' || aim === 'last')) || (no === 7 && aim === 'two') || (no === PIEL && aim === 'crown')) return courting(s, aim);
   if (no === 7 && aim === 'kept') { const n = s.guard?.kept?.men ?? 0; return { order: { type: 'RETAIN', men: 6 }, label: 'Seal with 6 men', cost: `${money((6 - n) * INDENTURE)} now, and ${money(6 * INDENTURE)} each Michaelmas.` }; }
   return null;
 }
@@ -235,7 +244,7 @@ function courting(s: GameState, aim: string): ReturnType<typeof wayTo> {
   const last = s.tick >= endOf(CHAPTERS[s.saga.chapter - 1]) - 2 * SEASON;
   const all = [{ house: -1, name: 'Percy', favour: s.realm.standing }, ...LORDS.map((k, i) => ({ house: -2 - i, name: lordName(s, k), favour: lordOf(s, k)!.favour }))];
   const want = aim === 'last' ? lastOf(s).want[s.setup.difficulty] + 1 : aim === 'lord' ? 60 : 50;
-  const best = aim === 'two' ? all.filter(x => x.house === -2 || x.house === -3) : all.sort((p, q) => q.favour - p.favour || q.house - p.house).slice(0, aim === 'lord' ? 1 : 2);
+  const best = aim === 'crown' ? all.filter(x => x.house === -4) : aim === 'two' ? all.filter(x => x.house === -2 || x.house === -3) : all.sort((p, q) => q.favour - p.favour || q.house - p.house).slice(0, aim === 'lord' ? 1 : 2);
   const to = best.filter(x => x.favour < want && (x.house !== -1 || last || x.favour < 70)).sort((p, q) => p.favour - q.favour || q.house - p.house)[0];
   if (!to) return null;
   const most = Math.min(5, to.house === -1 && !last ? 70 - to.favour : 5, want - to.favour, Math.floor((s.silver - billsAhead(s)) / A_POINT));
@@ -244,10 +253,10 @@ function courting(s: GameState, aim: string): ReturnType<typeof wayTo> {
   return { order: { type: 'GIFT', house: to.house, good: null, n }, label: `Send ${money(n)} to ${to.name.replace(/^The /, 'the ')}`, cost: `${money(n)}, of the ${money(s.silver)} in the strongbox. He thinks ${to.favour} of you, and it is worth ${most} more.` };
 }
 /** The aims of the chapter in hand. In the first they are the first chapter's own (objectives.ts). */
-export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga?.marks.asks && s.saga.chapter === 8 ? ALONE : s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
+export const aimsOf = (s: GameState): readonly Objective[] | null => (s.saga?.chapter === PIEL ? wing('piel').aims(s) : s.saga?.marks.asks && s.saga.chapter === 8 ? ALONE : s.saga && s.saga.chapter > 1 ? AIMS[s.saga.chapter - 1] : null);
 
 /** The last aim: the figure it asks for at each difficulty, the figure as it stands, and how much of it is enough to have held. */
-interface Last {
+export interface Last {
   want: Record<Difficulty, number>;
   at: (s: GameState) => number;
   held: (n: number, want: number) => boolean;
@@ -298,9 +307,9 @@ const LAST: readonly Last[] = [
     told: (n, w, s) => (s.saga?.ending?.key === 'attainted' ? 'The king has your name on a list, and it is not a list of his friends. No number of households makes up for that.' : `There were ${Math.abs(n)} households, against the ${w} you set out to have, and the king had ${n > 0 ? '' : 'not '}thanked you.`),
   },
 ];
-const lastOf = (s: GameState): Last => LAST[(s.saga?.chapter ?? 1) - 1];
+const lastOf = (s: GameState, no = s.saga?.chapter ?? 1): Last => (no === PIEL ? wing('piel').LAST : LAST[no - 1]);
 /** The lone start asks a figure of its own, by the house it opens with (eve.ts). */
-const wantOf = (s: GameState): number => (s.saga?.chapter === 8 && s.saga.marks.asks) || lastOf(s).want[s.setup.difficulty];
+const wantOf = (s: GameState, no = s.saga?.chapter ?? 1): number => (no === PIEL ? wing('piel').wanted(s) : (no === 8 && s.saga!.marks.asks) || lastOf(s, no).want[s.setup.difficulty]);
 /** The last aim with its figure, as the list of aims shows it, and how it stands today. */
 export const aimText = (s: GameState): string => lastOf(s).text(wantOf(s), chapterOf(s)!.to);
 export const lastAim = (s: GameState): [number, number] => { const n = lastOf(s).at(s); return [Math.min(n < 0 ? wantOf(s) - 1 : wantOf(s), Math.abs(n)), wantOf(s)]; };
@@ -316,22 +325,23 @@ export function judge(s: GameState): Result {
 export function whyJudged(s: GameState): string {
   const c = s.saga?.past[s.saga.past.length - 1];
   if (!c) return '';
-  const l = LAST[c.chapter - 1];
-  return l.told(c.reached ?? 0, (c.chapter === 8 && s.saga!.marks.asks) || l.want[s.setup.difficulty], s);
+  return lastOf(s, c.chapter).told(c.reached ?? 0, wantOf(s, c.chapter), s);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Questions.
 
+/** Everything that may be put to him in this chapter and those before it. The ninth has its own. */
+const putsOf = (s: GameState): readonly Put[] => (s.saga?.chapter === PIEL ? wing('piel').QUESTIONS : wing('story').QUESTIONS);
 /** What is put to the head of the house, as the screen shows it. */
 export function questionOf(s: GameState): Question | null {
-  const q = s.saga?.ask && QUESTIONS.find(x => x.id === s.saga!.ask!.id);
+  const q = s.saga?.ask && putsOf(s).find(x => x.id === s.saga!.ask!.id);
   return q ? { title: q.title(s), text: q.text(s), choices: q.choices(s).map(({ id, label, does }) => ({ id, label, does })) } : null;
 }
 /** Why an answer cannot be given, or null. There is always one that can. */
 export function answerRefusal(s: GameState, ask: string, choice: string): string | null {
   if (!s.saga?.ask) return 'Nothing is asked of you.';
-  const q = QUESTIONS.find(x => x.id === s.saga!.ask!.id);
+  const q = putsOf(s).find(x => x.id === s.saga!.ask!.id);
   const c = s.saga.ask.id === ask && q ? q.choices(s).find(x => x.id === choice) : undefined;
   if (!c) return 'That is not what is asked.';
   if (c.cost && c.cost > s.silver) return `It would cost ${money(c.cost)}, and the strongbox holds ${money(s.silver)}.`;
@@ -340,16 +350,16 @@ export function answerRefusal(s: GameState, ask: string, choice: string): string
 /** An answer that has not been refused, on a draft. */
 export function answer(s: GameState, choice: string): void {
   const g = s.saga!;
-  const c = QUESTIONS.find(x => x.id === g.ask!.id)!.choices(s).find(x => x.id === choice)!;
+  const c = putsOf(s).find(x => x.id === g.ask!.id)!.choices(s).find(x => x.id === choice)!;
   g.answers.push([g.ask!.id, choice]);
   g.ask = null;
   if (s.realm) s.realm = draftRealm(s.realm);
   c.act(s);
-  onTheRoad(s);
+  if (s.march) wing('field').onTheRoad(s);
 }
 
 /** Nobody is at the door, or on the way to it: orders are refused while a question waits, and that is no time for one. */
-const quiet = (s: GameState): boolean => !s.war || (!s.war.bands.some(b => b.against === 0 && b.stage !== 'home') && !s.war.sieges.some(x => x.against === 0));
+export const quiet = (s: GameState): boolean => !s.war || (!s.war.bands.some(b => b.against === 0 && b.stage !== 'home') && !s.war.sieges.some(x => x.against === 0));
 
 /**
  * Called for every tick of a dale with chapters, after everything else: events fall due here, and questions are put. It
@@ -362,14 +372,17 @@ export function chapterTick(s: GameState): void {
   if (g.marks['had:sales'] === undefined && g.chapter > 1) { for (const k of ['wool', 'ale', 'cloth', 'iron', 'arms'] as const) g.marks[`had:${k}`] = s.book[k].made; g.marks['had:sales'] = s.purse.sales; }
   if (s.tick % 10 || g.chapter < 2) return;
   if (g.marks.gone && s.tick >= g.marks.back) comeHome(s);
-  comeIn(s);
-  year1485(s);
+  if (g.homeward) wing('field').comeIn(s);
+  if (g.chapter === STORY && !g.done) wing('field').year1485(s);
+  if (g.chapter === PIEL && !g.done) wing('piel').pielTick(s);
   if (s.tick === CROWNED && g.lords) crowned(s);
   if (g.chapter === 3 && s.tick === endOf(c) && mark(s, 'paid') && !s.holds?.includes(promised(s))) tell(s, `The rest of the price of ${nameOfPromised(s)} was not found, and the earnest of ${money(mark(s, 'paid'))} is lost.`, 'bad');
   if (s.tick % YEAR === 2 * SEASON) { lordsYear(s); payIndentures(s); }
-  if (g.done || g.ask || s.tick >= endOf(c) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
-  const q = QUESTIONS.find(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
-  if (!q || !quiet(s)) return;
+  if (g.done || g.ask || s.field || g.marks.landing === 1 || s.tick >= endOf(c) - 50 || (s.chapter.stage === 'warned' && s.chapter.choice === null)) return;
+  const due = putsOf(s).filter(x => x.chapter === g.chapter && !x.road && !g.marks[`put:${x.id}`] && s.tick >= x.at && (!x.when || x.when(s)));
+  // With riders at the door it waits for them to go, but never so long that what it asks about has happened.
+  const q = !due.length || quiet(s) ? due[0] : due.find(x => x.by !== undefined && s.tick >= x.by);
+  if (!q) return;
   g.marks[`put:${q.id}`] = 1;
   g.ask = { id: q.id, at: s.tick };
 }
@@ -470,5 +483,5 @@ export const closesOn = (s: GameState): number => chapterOf(s)!.to;
 /** The chapter a story has reached, in the words the list of dales uses. */
 export const chapterWord = (s: GameState): string | null => {
   const c = chapterOf(s);
-  return !c ? null : s.saga!.done ? 'All eight chapters' : `Chapter ${c.no}, ${c.title}`;
+  return !c ? null : s.saga!.done ? (c.no === PIEL ? 'All nine chapters' : 'All eight chapters') : `Chapter ${c.no}, ${c.title}`;
 };

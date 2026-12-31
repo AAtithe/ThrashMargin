@@ -180,7 +180,7 @@ function harvestDays(s: GameState, x: Siege): number {
   return days(t - s.tick);
 }
 
-export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look & { /** Open the levy. */ call: () => void; /** Bring the clock down to Normal if it runs faster, and say whether it did. */ slow: () => boolean; /** Stop the clock while the first alarm is explained. */ hold: (on: boolean) => void }) {
+export function WarStrip({ state: s, act, look, call, slow, hold, shared = false }: Order & Look & { /** The clock is not yours to stop: the first alarm is not explained over it. */ shared?: boolean; /** Open the levy. */ call: () => void; /** Bring the clock down to Normal if it runs faster, and say whether it did. */ slow: () => boolean; /** Stop the clock while the first alarm is explained. */ hold: (on: boolean) => void }) {
   const list = useAlarms(s);
   const war = s.war!;
   // How long each was away when first seen: what its bar began at.
@@ -196,7 +196,7 @@ export function WarStrip({ state: s, act, look, call, slow, hold }: Order & Look
     for (const id of fresh.split(',')) heard.current.add(Number(id));
     setSlowed(slow());
     // Only before a blow is struck: nobody is made to read over a fight that has begun.
-    if (!told() && !war.fights.length && coming.some(a => a.band.stage === 'out')) { setFirst(true); hold(true); }
+    if (!shared && !told() && !war.fights.length && coming.some(a => a.band.stage === 'out')) { setFirst(true); hold(true); }
   }, [fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const learnt = () => { if (!first) return; setFirst(false); hold(false); try { localStorage.setItem(TOLD, '1'); } catch { /* it will be told again */ } };
   useEffect(() => { if (first && !coming.length) learnt(); }, [coming.length]); // eslint-disable-line react-hooks/exhaustive-deps

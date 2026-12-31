@@ -29,7 +29,7 @@ export interface FieldMapHandle {
 /** Everybody who is still there, and the places that matter: a ford nobody stands at is as much a part of the field. */
 export const everybody = (f: Field): { x: number; y: number }[] => [...f.companies.filter(c => c.men > 0 && c.state !== 'gone'), ...Object.values(FIELDS[f.id].posts).map(([x, y]) => ({ x, y }))];
 /** What the brief speaks of by name and the ground does not say for itself. */
-const NAMED: Record<Field['id'], [string, string][]> = { millom: [['hill', 'The hill']], solway: [['upper', 'Upper ford'], ['lower', 'Lower ford']], bosworth: [] };
+const NAMED: Record<Field['id'], [string, string][]> = { millom: [['hill', 'The hill']], solway: [['upper', 'Upper ford'], ['lower', 'Lower ford']], bosworth: [], esk: [['ford', 'The ford'], ['stones', 'Stepping stones']] };
 const NEAREST = 9;
 const SLIP = 6;
 interface Cam { x: number; y: number; z: number; set: boolean }

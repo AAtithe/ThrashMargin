@@ -140,6 +140,70 @@ async function firstLook(page, sel) {
   return () => page.waitForFunction(() => window.__looked, null, { timeout: 6000 }).then(() => page.evaluate(() => window.__early), () => null);
 }
 
+/** Playing with others, for a check that is not about it: no tables, and no relay. True when the request was one of those. */
+function noTables(route) {
+  const op = new URL(route.request().url()).searchParams.get('op');
+  if (op === null) return false;
+  void route.fulfill(op === 'list' ? { status: 200, json: { matches: [] } } : { status: 503, json: { code: 'no_relay', message: 'x' } });
+  return true;
+}
+/** A table of people (The Bird and The Bastard's Rivals): waited for, not to be had, out of session, and while there is no relay. */
+async function checkTable(browser, g, base, track) {
+  const T0 = '2027-01-02T19:00:00.000Z';
+  const match = { id: 't1', game: 'bird_bastard', status: 'active', hostId: 'local-dev', seat: 0, seats: [{ seat: 0, userId: 'local-dev', username: 'local-dev', retired: null }, { seat: 1, userId: 'b', username: 'partner', retired: null }], config: { years: 8, difficulty: 'fair' }, state: { kind: 'bird-online', name: 'Rivals', seed: 'load', years: 8, difficulty: 'fair', names: ['local-dev', 'partner'], reports: [null, null], gone: [false, false], status: 'playing', winner: null }, version: 1, inviteCode: null, createdAt: T0, updatedAt: T0, name: 'Rivals', turnHours: null, turnSeat: null, turnSeats: [], turnSince: null, serverTime: T0 };
+  const open = async (at, answer) => {
+    const c = await context(browser, { signedIn: true });
+    const p = await c.newPage();
+    track(p);
+    await p.route('**/api/play/**', async r => { const op = new URL(r.request().url()).searchParams.get('op'); const a = await answer(op, r); return a === undefined ? r.fulfill({ status: 200, json: { saves: [], matches: [] } }) : a === null ? undefined : a === 'cut' ? r.abort() : r.fulfill(a); });
+    await p.goto(`${base}/${at}`);
+    return [c, p];
+  };
+  const text = (p, sel, ms = 15000) => p.locator(sel).first().waitFor({ timeout: ms }).then(() => p.locator(sel).first().innerText(), () => '');
+  {
+    let down = true;
+    const [c, p] = await open('online/t1', op => (op === 'get' && down ? 'cut' : op === 'get' ? { status: 200, json: { match } } : op === 'checkpoint' ? { status: 200, json: { tick: 0, hash: null, state: null } } : op === 'ticket' ? { status: 503, json: { code: 'no_relay', message: 'x' } } : undefined));
+    ok(g.key, 'a table: a lost line is said at once, with Try again', /Network error/.test(await text(p, '[role=alert]')));
+    down = false;
+    await p.getByRole('button', { name: 'Try again' }).click();
+    const said = await text(p, '[data-testid=table-stop]', 40000);
+    ok(g.key, 'a table: Try again finds it, and with no relay it says that this is not open yet', /not open yet/.test(said), said.replace(/\s+/g, ' ').slice(0, 90));
+    await p.locator('[data-testid=table-stop-leave]').click();
+    ok(g.key, 'a table: and there is a way back', await p.locator('[data-testid=new-game]').waitFor({ timeout: 8000 }).then(() => true, () => false));
+    ok(g.key, 'a table: the lobby says so too, and offers nothing that would not work', /not open yet/.test(await text(p, '[data-testid=online-shut]')) && (await p.locator('[data-testid=online-new]').count()) === 0);
+    await c.close();
+  }
+  {
+    const [c, p] = await open('online/t1', op => (op === 'get' ? null : undefined));
+    ok(g.key, 'a table that is slow to come: the loader', await p.locator('[data-testid=loading-screen]').waitFor({ timeout: 8000 }).then(() => true, () => false));
+    await c.close();
+  }
+  {
+    const [c, p] = await open('online/t1', op => (op === 'get' ? { status: 401, json: {} } : undefined));
+    ok(g.key, 'a table with the sign-in run out: Sign in again', await p.getByRole('button', { name: 'Sign in again' }).waitFor({ timeout: 15000 }).then(() => true, () => false));
+    await c.close();
+  }
+  {
+    const [c, p] = await open('online/none', op => (op === 'get' ? { status: 404, json: { code: 'not_found', message: 'Match not found.' } } : undefined));
+    ok(g.key, 'a table that is not there, or not yours: said in words', /no seat at it/.test(await text(p, '[role=alert]')));
+    await c.close();
+  }
+  {
+    const [c, p] = await open('online/t1', op => (op === 'get' ? { status: 200, json: { match } } : op === 'checkpoint' ? 'cut' : undefined));
+    ok(g.key, 'a table whose save point will not come: said, with Try again', /Network error/.test(await text(p, '[role=alert]', 30000)));
+    await c.close();
+  }
+  {
+    // Signed out, by the address of a table: the gate, and nothing of the table.
+    const c = await context(browser, {});
+    const p = await c.newPage();
+    track(p);
+    await p.addInitScript(() => localStorage.removeItem('tm_user'));
+    await p.goto(`${base}/online/t1`);
+    ok(g.key, 'a table, signed out: the gate, and it leads back to the table', await p.getByRole('button', { name: 'Sign in / Register' }).waitFor({ timeout: 15000 }).then(() => p.evaluate(() => sessionStorage.getItem('bird_wanted') === 'online/t1'), () => false));
+    await c.close();
+  }
+}
 async function checkEve(browser, g, base, track) {
   for (const mode of ['slow', 'failed', 'failed and not deleted', 'left in between']) {
     const c = await context(browser, { signedIn: true });
@@ -150,6 +214,7 @@ async function checkEve(browser, g, base, track) {
     const serveRow = async page => {
       await page.route('**/api/play/**', async route => {
         const req = route.request();
+        if (noTables(route)) return;
         const at = new URL(req.url()).searchParams.get('id');
         const m = req.method();
         if (m === 'POST') {
@@ -223,6 +288,7 @@ async function checkKeeping(browser, g, base, track) {
   const account = state => ({ row: { state, version: 4 }, mode: 'well', puts: 0 });
   const serveIt = (page, first, second) => page.route('**/api/play/**', async route => {
     const req = route.request();
+    if (noTables(route)) return;
     const asked = new URL(req.url()).searchParams.get('id');
     const a = second && asked === second.row.state.id ? second : first;
     if (a.mode === 'denied') return route.fulfill({ status: 403, json: { message: 'no', code: 'no_game_access' } });
@@ -667,6 +733,7 @@ async function checkGame(browser, g) {
   // Rise of The Bird and The Bastard: Bosworth by itself is begun as a row of 1345 and given its house after (src/hooks/eveHouse.ts). However
   // slow that is, and wherever it is cut off, nobody is ever shown the dale of 1345.
   if (g.key === 'bird-and-bastard') await checkEve(browser, g, base, track);
+  if (g.key === 'bird-and-bastard') await checkTable(browser, g, base, track);
   if (g.key === 'bird-and-bastard') await checkKeeping(browser, g, base, p => p.on('pageerror', e => { if (!/made to fall over/.test(String(e))) pageErrors.push(String(e)); }));
 
   // Banco di Niccolò loads in two stages (code chunk, then save): one fade-in, no blink between.

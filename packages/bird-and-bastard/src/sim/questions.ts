@@ -8,7 +8,7 @@ import { manorsOf } from './land';
 import { courts, lordName, pleased } from './lords';
 import { pay, rentOf } from './manor';
 import { money } from './money';
-import { FIRST_YEAR, SEASON, YEAR, yearOf } from './rules';
+import { SEASON, yearOf } from './rules';
 import { deed, wedHouses, oddsOf, passTo, takePayment } from './realm';
 import { roll } from './rng';
 import { tell } from './tick';
@@ -16,16 +16,19 @@ import { handsOf } from './manor';
 import { menOut } from './warmen';
 import { joinHouses, matchOf } from './family';
 import { RANSOM } from './warrules';
-import { breadFor, buyBread, cottagesOf, countOf, loafCan, loafCosts, loafWants, lostMost, openSmall, partyFor, roadPrice, sendSmall, tideTakes } from './bosworth';
+import { ASKED, on, type Asked } from './asked';
+import { wing } from './wings';
 import { HALF_BREAD, KEPT_WORD, NO_BREAD, OUT, READY_MILES, SMALL, SMALL_BRINGS, type SmallField } from './roadrules';
-import { companiesOf, menIn } from './host';
 import { noted } from './warrules';
 import type { Building, GameState, Tone } from './types';
 
 export interface Answer { id: string; label: string; does: string; /** Silver it takes at once. */ cost?: number; /** Why it cannot be given today, whatever there is in the box. */ no?: string | null; act: (s: GameState) => void }
-export interface Put { id: string; chapter: number; at: number; /** Put on the road to Bosworth, when its stage is walked, and not by the calendar (bosworth.ts). */ road?: true; when?: (s: GameState) => boolean; title: (s: GameState) => string; text: (s: GameState) => string; choices: (s: GameState) => Answer[] }
+/** The words of a question and what comes of it. Its chapter and its day are in asked.ts, which a save is read by. */
+type Words = { id: string; when?: (s: GameState) => boolean; title: (s: GameState) => string; text: (s: GameState) => string; choices: (s: GameState) => Answer[] };
+export type Put = Asked & Words;
 
-const on = (year: number, season: number, tick = 50) => (year - FIRST_YEAR) * YEAR + season * SEASON + tick;
+/** The rules of men sent away to fight are a wing (wings.ts): only questions of the sixth chapter and after ask anything of them. */
+const field = () => wing('field');
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 const hearts = (s: GameState, by: number) => { for (const b of s.buildings) if (b.kind === 'cottage' && b.homes > 0) b.heart = clamp(b.heart + by); };
 const percy = (s: GameState, by: number) => { s.realm!.standing = clamp(s.realm!.standing + by); };
@@ -73,21 +76,21 @@ const spirits = (s: GameState, by: number) => { s.march!.heart = clamp(s.march!.
 
 /** A field of your own to lead, with what it brings; and the same men, half as many, under somebody else. */
 function lead(s: GameState, id: SmallField, won: string): Answer {
-  const party = partyFor(s, id, true);
-  const n = party ? countOf(party) : 0;
+  const party = field().partyFor(s, id, true);
+  const n = party ? field().countOf(party) : 0;
   const b = SMALL_BRINGS[id];
   return {
-    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages. At most ${lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won} ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
-    no: party ? null : FEW, act: d => { openSmall(d, id); tell(d, `${n} men are gone with you ${id === 'millom' ? 'to Millom' : 'over the Solway'}.`); },
+    id: 'lead', label: 'Lead them yourself', does: `${n} men, from ${party ? field().cottagesOf(field().companiesOf(s, party)) : 0} cottages. At most ${field().lostMost(n)} are lost, and your archers are ${SMALL[id].practice} the better for it. Win, and ${won} ${money(b.silver)}. Lose, and Hudleston thinks ${-b.lost} the worse.`,
+    no: party ? null : FEW, act: d => { field().openSmall(d, id); tell(d, `${n} men are gone with you ${id === 'millom' ? 'to Millom' : 'over the Solway'}.`); },
   };
 }
 const FEW = 'There are not the men to spare for it.';
 function sent(s: GameState, id: SmallField, brings: string, act: (d: GameState) => void): Answer {
-  const party = partyFor(s, id, false);
-  const n = party ? countOf(party) : 0;
+  const party = field().partyFor(s, id, false);
+  const n = party ? field().countOf(party) : 0;
   return {
-    id: 'sent', label: 'Send them under another', does: `${n} men, from ${party ? cottagesOf(companiesOf(s, party)) : 0} cottages, under one of Hudleston’s. About one in ${NUMBER[SMALL[id].oneIn]} will not come back. ${brings}`, no: party ? null : FEW,
-    act: d => { sendSmall(d, id); act(d); tell(d, `${n} men are gone ${id === 'millom' ? 'to Millom' : 'over the Solway'}, under one of Hudleston’s.`); },
+    id: 'sent', label: 'Send them under another', does: `${n} men, from ${party ? field().cottagesOf(field().companiesOf(s, party)) : 0} cottages, under one of Hudleston’s. About one in ${NUMBER[SMALL[id].oneIn]} will not come back. ${brings}`, no: party ? null : FEW,
+    act: d => { field().sendSmall(d, id); act(d); tell(d, `${n} men are gone ${id === 'millom' ? 'to Millom' : 'over the Solway'}, under one of Hudleston’s.`); },
   };
 }
 const NUMBER: Record<number, string> = { 6: 'six', 8: 'eight', 10: 'ten' };
@@ -104,10 +107,10 @@ function france(s: GameState, which: 0 | 1, home: number): Answer[] {
   ];
 }
 
-export const QUESTIONS: readonly Put[] = [
+const SAID: readonly Words[] = [
   // ---- 2. Empty Tofts. ----
   {
-    id: 'tofts', chapter: 2, at: on(1362, 0), when: s => lyingEmpty(s).length > 0 && (s.silver >= TOFT * 2 || s.tick >= on(1364, 3)),
+    id: 'tofts', when: s => lyingEmpty(s).length > 0 && (s.silver >= TOFT * 2 || s.tick >= on(1364, 3)),
     title: s => (lyingEmpty(s).length > 1 ? 'Land for the asking' : `${lyingEmpty(s)[0].name} lies empty`),
     text: s => `The people of ${lyingEmpty(s).map(x => x.name).join(' and ')} are dead, or gone where wages are better, and rushes grow in the ploughland. The steward of Egremont, whose lord has them now, would sooner have a fine from you than nettles from them. What will you take up?`,
     choices: s => {
@@ -121,7 +124,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'terms', chapter: 2, at: on(1363, 1), title: plain('They ask for lighter terms'),
+    id: 'terms', title: plain('They ask for lighter terms'),
     text: plain('There is more land than there are people to plough it, and your tenants know what they are worth. They have come to the hall together, caps in hand, to ask that their rents and services be eased.'),
     choices: s => {
       const who = mayHold(s);
@@ -135,7 +138,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'sheep', chapter: 2, at: on(1365, 0), title: plain('Plough or sheep'),
+    id: 'sheep', title: plain('Plough or sheep'),
     text: plain('Six men can plough a field that one boy and a dog can graze. The clothiers are asking for wool, and your overlord’s steward for corn. Each will give you something for your word.'),
     choices: () => [
       { id: 'sheep', label: 'Promise the clothiers wool', does: `The packmen give ${CLOTHIERS}d a load more for wool until 1370.`, act: d => { mark(d, 'clothiers', CLOTHIERS); tell(d, `The clothiers will give ${CLOTHIERS}d a load more for your wool until 1370.`, 'good'); } },
@@ -143,7 +146,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'wage', chapter: 2, at: on(1367, 2), title: plain('The wage the law allows'),
+    id: 'wage', title: plain('The wage the law allows'),
     text: plain('The Statute says that nobody may ask or be paid more than was usual before the pestilence. Your people ask for twice that, and somebody in Furness is paying it. The justices will want to know what you do.'),
     choices: () => [
       { id: 'asked', label: 'Pay what they ask', does: `Good wages, 2d a hand a quarter, until you change them. The justices fine you 5s. Every heart rises 6.`, cost: 60, act: d => { pay(d, 'law', 60); d.terms.wage = 'good'; hearts(d, 6); tell(d, 'You pay what they ask, and the justices have had their fine.', 'good'); } },
@@ -152,7 +155,7 @@ export const QUESTIONS: readonly Put[] = [
   },
   // ---- 3. Ponsonby. ----
   {
-    id: 'ponsonby', chapter: 3, at: on(1386, 2), when: s => promised(s) >= 0 && s.realm!.owner[promised(s)] < 0,
+    id: 'ponsonby', when: s => promised(s) >= 0 && s.realm!.owner[promised(s)] < 0,
     title: s => `${nameOfPromised(s)} is offered`,
     text: s => `Adam de Eskdale means to sell ${nameOfPromised(s)}, and has come to you first. He asks ${money(PONSONBY[s.setup.difficulty])}, and will wait until Lady Day 1394 for it. He would like something in his hand today.`,
     choices: () => {
@@ -164,7 +167,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'fellwatch', chapter: 3, at: on(1388, 1, 200), when: s => yearOf(s.tick) === 1388 && s.tick < tickOf(1388) + 2 * SEASON + 100, title: plain('Who stands watch'),
+    id: 'fellwatch', when: s => yearOf(s.tick) === 1388 && s.tick < tickOf(1388) + 2 * SEASON + 100, title: plain('Who stands watch'),
     text: plain('The Scots are out this summer in greater numbers than anybody has seen, and nobody knows on which side of the country they will come down. Cockermouth is looking to its walls. You have a fell, and whoever happens to be on it.'),
     choices: s => [
       { id: 'lookout', label: 'Set six men to watch the fell', does: 'Six men leave their work, harvest and all, until winter. Riders are seen while they are still on the fell, as from a beacon.', no: menToSpare(s) < LOOKOUTS ? 'There are not six men in the dale who could go and leave somebody at home.' : null, act: d => { mark(d, 'fellwatch', 2); sendAway(d, LOOKOUTS, on(1388, 3), 0, 0); tell(d, 'Six men are gone up to watch the fell until winter.'); } },
@@ -173,7 +176,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'ransom', chapter: 3, at: on(1389, 0), when: s => !!robbed(s), title: plain('A man is taken'),
+    id: 'ransom', when: s => !!robbed(s), title: plain('A man is taken'),
     text: plain('One of your tenants went over the fell after a strayed cow and did not come home. A friar brings word that he is alive, in a barn in Liddesdale, and that those who have him would sooner have silver.'),
     choices: () => {
       const lose = (d: GameState) => { robbed(d)!.adults--; };
@@ -187,12 +190,12 @@ export const QUESTIONS: readonly Put[] = [
   },
   // ---- 4. The Sea Gate. ----
   {
-    id: 'france', chapter: 4, at: on(1415, 0, 150), title: plain('Archers for France'),
+    id: 'france', title: plain('Archers for France'),
     text: s => `The king takes ship for France this summer${alive(s, 2) ? ', and Hudleston is going with him' : ''}. He pays an archer 6d a day. Somebody has been asking who in Eskdale can draw a bow, and has written a number against your name: six.`,
     choices: s => france(s, 0, 1416),
   },
   {
-    id: 'dues', chapter: 4, at: on(1417, 0), when: s => alive(s, 1) && (havens(s) > 0 || s.buildings.some(b => b.kind === 'quay' && b.up)), title: plain('Whose water is it'),
+    id: 'dues', when: s => alive(s, 1) && (havens(s) > 0 || s.buildings.some(b => b.kind === 'quay' && b.up)), title: plain('Whose water is it'),
     text: s => `${s.buildings.some(b => b.kind === 'quay' && b.up) ? 'Your goods go out by boat now' : 'Boats come in to your haven now'}, and there is one good channel, which runs under Muncaster. ${s.holds!.some(id => manorsOf(s).manors[id].name === 'Ravenglass') ? 'You may have bought the town, says Pennington’s steward, but nobody has bought the water.' : 'Pennington has had the watching of it longer than your family has had anything.'} He asks what is to be paid.`,
     choices: () => [
       { id: 'share', label: 'Share the dues', does: `${money(DUES)} to Muncaster each Michaelmas until 1423. Pennington thinks 15 better of you.`, act: d => { mark(d, 'dues', 1); deed(d, 1, 15, 'You agreed to share the dues of the haven'); tell(d, 'The dues of the haven are shared with Muncaster.', 'good'); } },
@@ -201,13 +204,13 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'france2', chapter: 4, at: on(1420, 0, 150), title: plain('Archers again'),
+    id: 'france2', title: plain('Archers again'),
     text: plain('Normandy is won, and has to be held. They have come back with the same book and the same number. This time it is garrison work: longer, better paid, and less healthy.'),
     choices: s => france(s, 1, 1422),
   },
   // ---- 5. Dalegarth. ----
   {
-    id: 'egremont', chapter: 5, at: on(1453, 1), when: s => alive(s, 2) && s.tick < tickOf(1455), title: plain('Lord Egremont’s friends'),
+    id: 'egremont', when: s => alive(s, 2) && s.tick < tickOf(1455), title: plain('Lord Egremont’s friends'),
     text: plain('Percy’s second son has the use of a castle and a great many men in good boots. He asks what you will give toward their keep. Hudleston is thick with the Nevilles, and asks what you will say.'),
     choices: () => [
       { id: 'egremont', label: 'Give to Egremont', does: `${money(EGREMONT)}. Raids on you are half as likely until 1456. Percy thinks 8 better of you, and Hudleston 8 the worse.`, cost: EGREMONT, act: d => { pay(d, 'war', EGREMONT); mark(d, 'unrest', 50); percy(d, 8); deed(d, 2, -8, 'You gave silver to Lord Egremont'); tell(d, 'Lord Egremont’s friends have your silver, and will drink your health.'); } },
@@ -216,7 +219,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'abbey', chapter: 5, at: on(1454, 2), when: s => alive(s, 3) && pasture(s) >= 0, title: plain('The abbey’s charter'),
+    id: 'abbey', when: s => alive(s, 3) && pasture(s) >= 0, title: plain('The abbey’s charter'),
     text: s => `The monks of Furness have found a charter. It says that the grazing of ${manorsOf(s).manors[pasture(s)].name} was theirs before your family had a name. It may even be true. The case will be heard at four quarter days, and whoever wins has the manor.`,
     choices: s => [
       { id: 'serjeant', label: 'Retain a serjeant', does: `${money(FIGHT)} each quarter day for a year. About ${100 - oddsOf(s, claim(s, true))} chances in a hundred that you keep the manor.`, act: d => { d.realm!.suits.push({ ...claim(d, true), heard: 0 }); tell(d, 'Your serjeant has the case.'); } },
@@ -225,7 +228,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'guests', chapter: 5, at: on(1456, 2), title: plain('Guests at Dalegarth'),
+    id: 'guests', title: plain('Guests at Dalegarth'),
     text: plain('A new hall is a thing people ride a long way to look at. Eleven came last week, and stayed until the ale was gone. Your steward asks what the custom of the house is to be.'),
     choices: () => [
       { id: 'open', label: 'Keep an open door', does: `${money(300)} this year. Every heart rises 6, and Percy thinks 6 better of you.`, cost: 300, act: d => { pay(d, 'gifts', 300); hearts(d, 6); percy(d, 6); tell(d, 'The door of the hall stands open to all comers.', 'good'); } },
@@ -234,7 +237,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'match', chapter: 5, at: on(1459, 2), when: s => alive(s, 2) && (!s.family || !!matchOf(s)) && !s.realm!.houses[1].wed && !s.realm!.suits.some(x => x.by === 2 || x.against === 2), title: plain('A bride from Millom'),
+    id: 'match', when: s => alive(s, 2) && (!s.family || !!matchOf(s)) && !s.realm!.houses[1].wed && !s.realm!.suits.some(x => x.by === 2 || x.against === 2), title: plain('A bride from Millom'),
     text: plain('John Hudleston has a daughter, Anne, and thinks that Thomas Stanley would do. He has ridden over from Millom to say so, and looked at your roof on his way in. The wedding would be before Lady Day.'),
     choices: s => {
       const gives = (n: number) => Math.min(n, s.realm!.houses[1].dale.silver);
@@ -247,7 +250,7 @@ export const QUESTIONS: readonly Put[] = [
   },
   // ---- 6. The King on the Fell. ----
   {
-    id: 'badge', chapter: 6, at: on(1461, 1), title: plain('Whose badge your men wear'),
+    id: 'badge', title: plain('Whose badge your men wear'),
     text: s => `Towton is fought, and Percy lies dead on the losing side. Warwick has the keeping of the north${alive(s, 2) ? ', and Hudleston is his man already' : ''}. Your men have nothing on their jackets, and people have begun to ask why.`,
     choices: s => [
       { id: 'warwick', label: 'Warwick’s ragged staff', does: 'Warwick thinks 15 better of you, and the king 5. Percy’s people think 10 the worse of you.', act: d => { courts(d, 'gloucester', 15, 'Your men put on his badge'); pleased(d, 'crown', 5, 'You came in to the new king’s side', yearOf(d.tick)); percy(d, -10); tell(d, `Your men wear ${lordName(s, 'gloucester')}’s badge.`); } },
@@ -256,7 +259,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'henry', chapter: 6, at: on(1464, 1), title: plain('A knock after dark'),
+    id: 'henry', title: plain('A knock after dark'),
     text: plain('A shepherd has found a man on the fell, tired, courteous and badly shod. He says his name is Henry. There are those who say that he is a king, and that it is worth a great deal to know where he slept.'),
     choices: () => [
       { id: 'shelter', label: 'Give him a bed', does: 'He is gone by morning. Percy’s people think 12 better of you. One chance in three that it is told: then the king thinks 20 the worse of you.',
@@ -266,7 +269,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'millom', chapter: 6, at: on(1465, 3, 300), when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!partyFor(s, 'millom', true), title: plain('A rising near Millom'),
+    id: 'millom', when: s => alive(s, 2) && s.tick < on(1465, 3, 500) && !!field().partyFor(s, 'millom', true), title: plain('A rising near Millom'),
     text: s => `Men are up near Millom: Roland Kirkby, and two Penningtons with him. Sir John Hudleston means to have them down again before anybody gives it a name. ${alive(s, 1) ? 'He has not asked Pennington. ' : ''}He writes that yours are the nearest men he would trust, and that he would like them this week.`,
     choices: s => [
       lead(s, 'millom', `Hudleston thinks ${SMALL_BRINGS.millom.house} better of you, and the king ${SMALL_BRINGS.millom.lord}${alive(s, 1) ? `; Pennington thinks ${-SMALL_BRINGS.millom.other} the worse` : ''}; and there is`),
@@ -276,7 +279,7 @@ export const QUESTIONS: readonly Put[] = [
   },
   // ---- 7. Gloucester's North. ----
   {
-    id: 'fee', chapter: 7, at: on(1478, 1), title: plain('Gloucester’s fee'),
+    id: 'fee', title: plain('Gloucester’s fee'),
     text: plain('Gloucester’s receiver has come from Penrith for the rents, and has a second errand. The duke would like to have you in his book, for a fee. Your cousin at Lathom has been at odds with the duke for eight years.'),
     choices: () => [
       { id: 'take', label: 'Take it', does: `${money(480)} now. Gloucester thinks 18 better of you, and Lord Stanley 9 the worse.`, act: d => { pay(d, 'received', 480); courts(d, 'gloucester', 18, 'You took his fee'); tell(d, 'You are Gloucester’s man, for a fee.'); } },
@@ -285,7 +288,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'berwick', chapter: 7, at: on(1482, 0, 150), title: plain('Men for Berwick'),
+    id: 'berwick', title: plain('Men for Berwick'),
     text: plain('Gloucester marches on Scotland this summer, and Lord Stanley with him: for once they want the same thing, which is Berwick, and more men. They will be home by winter, those who are.'),
     choices: s => {
       const have = menToSpare(s);
@@ -301,7 +304,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'solway', chapter: 7, at: on(1482, 0, 330), when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!partyFor(s, 'solway', true), title: plain('Over the Solway'),
+    id: 'solway', when: s => alive(s, 2) && s.tick < on(1482, 0, 460) && !!field().partyFor(s, 'solway', true), title: plain('Over the Solway'),
     text: plain('Gloucester’s men are to be over the Solway this week, to burn Dumfries. Hudleston goes with them, and asks you to go beside him. The way there is across a mile of wet sand, between two tides, behind a guide. The way back is the same, supposing that nobody is standing on it.'),
     choices: s => [
       lead(s, 'solway', `Hudleston thinks ${SMALL_BRINGS.solway.house} better of you, and Gloucester ${SMALL_BRINGS.solway.lord}, and there is`),
@@ -310,7 +313,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'lathom', chapter: 7, at: on(1483, 1, 200), title: plain('What is written to Lathom'),
+    id: 'lathom', title: plain('What is written to Lathom'),
     text: plain('King Edward is dead, and Gloucester was crowned three weeks ago, with Lord Stanley walking in the procession. Now Lord Stanley writes to ask how many men there are in Eskdale, and who would lead them. He does not say why he wants to know.'),
     choices: () => [
       { id: 'tell', label: 'Tell him all of it', does: 'Lord Stanley thinks 14 better of you. Gloucester, who is king now, thinks 7 the worse.', act: d => { courts(d, 'stanley', 14, 'You wrote to him plainly'); tell(d, 'The letter to Lathom is gone, with every man in it.'); } },
@@ -320,7 +323,7 @@ export const QUESTIONS: readonly Put[] = [
   },
   // ---- 8. Bosworth. ----
   {
-    id: 'array', chapter: 8, at: on(1484, 2, 500), title: plain('Every man’s name'),
+    id: 'array', title: plain('Every man’s name'),
     text: plain('The king has had Cumberland arrayed again. The commissioners want the name of every man in Eskdale who can stand, and what he has to fight with. The lawful answer is a list. Lord Stanley has written to say that he hopes you are well, and that lists are easily lost.'),
     choices: () => [
       { id: 'list', label: 'Send every name', does: 'The king thinks 8 better of you, and Lord Stanley 4 the worse.', act: d => { pleased(d, 'crown', 8, 'You sent the commissioners every name', yearOf(d.tick)); pleased(d, 'stanley', -4, 'You sent the king every name', yearOf(d.tick)); tell(d, 'The list is gone to the commissioners, with every name in it.'); } },
@@ -329,7 +332,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'loan', chapter: 8, at: on(1484, 3, 250), title: plain('Not a tax'),
+    id: 'loan', title: plain('Not a tax'),
     text: plain('The king is short of money, and has sent men round to ask for it. It is not a tax, because nobody has voted one. They ask with prayers at first. There is a letter with a blank in it where the sum goes, and they will wait while you think.'),
     choices: () => [
       { id: 'whole', label: 'Write in a good sum', does: `${money(LOAN)}. The king thinks 10 better of you.`, cost: LOAN, act: d => { pay(d, 'tax', LOAN); pleased(d, 'crown', 10, 'You lent him what he asked', yearOf(d.tick)); tell(d, `The king has ${money(LOAN)} of yours. It is called a loan.`); } },
@@ -338,7 +341,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'ready', chapter: 8, at: on(1485, 0, 580), when: s => s.tick < OUT - 80, title: plain('At an hour’s warning'),
+    id: 'ready', when: s => s.tick < OUT - 80, title: plain('At an hour’s warning'),
     text: plain('A proclamation has been read against one Henry Tydder, who is said to be a bastard on both sides and to have sold himself to the French. Every man is to be ready for the king at an hour’s warning. It is June, and the hay is down.'),
     choices: () => [
       { id: 'ready', label: 'Keep them ready', does: `Every heart falls 4. Whoever is called out this summer has ${READY_MILES} miles behind him on the first morning. The king thinks 2 better of you.`, act: d => { hearts(d, -4); mark(d, 'ready', 1); pleased(d, 'crown', 2, 'Your men were ready at an hour’s warning', yearOf(d.tick)); tell(d, 'The men of Eskdale are ready at an hour’s warning, and say so every hour.'); } },
@@ -347,10 +350,10 @@ export const QUESTIONS: readonly Put[] = [
   },
   // On the road. What each does to feet and hearts is on the page they are asked on.
   {
-    id: 'sands', chapter: 8, at: OUT, road: true, title: plain('The sands'),
+    id: 'sands', title: plain('The sands'),
     text: plain('The road from Furness to Lancaster goes over the sands of Leven and Kent, when the sea is not on it. The priories keep guides, who know where the river was yesterday. Or there is the road round by Kendal, which is dry, and ten miles longer.'),
     choices: s => {
-      const n = Math.min(tideTakes(countOf(s.march?.companies ?? [])), s.march?.bread ?? 0);
+      const n = Math.min(field().tideTakes(field().countOf(s.march?.companies ?? [])), s.march?.bread ?? 0);
       return [
         { id: 'sands', label: 'Cross behind the guide', does: `One chance in five that the tide is early. Then ${n ? `${n} ${n === 1 ? 'load' : 'loads'} of bread ${n === 1 ? 'goes' : 'go'} out to sea, and ` : ''}hearts on the road fall 6. Nobody is drowned.`,
           act: d => { if (dice(d, 5)) road(d, 'The sands were crossed at low water, behind a guide who did not look round.', 'plain'); else { d.march!.bread -= n; noted(d, 'lost', 'bread', n); spirits(d, -6); road(d, `The tide was early. Everybody is across, and most of them are wet.${n ? ' The bread is on its way to Ireland.' : ''}`, 'bad'); } } },
@@ -359,7 +362,7 @@ export const QUESTIONS: readonly Put[] = [
     },
   },
   {
-    id: 'king', chapter: 8, at: OUT, road: true, title: plain('A letter from the king'),
+    id: 'king', title: plain('A letter from the king'),
     text: plain('The king’s messenger has found you on the road. Henry Tudor has landed in Wales. Every man who holds land is to come to King Richard, armed and in all haste, or lose it. You were arrayed for him in December. He is the king, and this is the law.'),
     choices: () => [
       { id: 'word', label: 'Give him your word', does: `The king thinks 10 better of you, and Lord Stanley 5 the worse. Fight for him and win, and there is ${money(KEPT_WORD)} more. If Henry wins, nobody will speak for you.`, act: d => { mark(d, 'word:richard', 1); pleased(d, 'crown', 10, 'You gave him your word on the road', 1485); pleased(d, 'stanley', -5, 'You gave the king your word', 1485); road(d, 'The king has your word that you are coming to him.', 'plain'); } },
@@ -368,7 +371,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'cousin', chapter: 8, at: OUT, road: true, title: plain('A letter from Lord Stanley'),
+    id: 'cousin', title: plain('A letter from Lord Stanley'),
     text: plain('Lord Stanley writes from Atherstone. His son Strange is in the king’s hands, and answers for him with his head. He does not say whose side he is on. You are to stand with his brother Sir William, whom the king calls a traitor, and do nothing in a hurry. You are to burn this.'),
     choices: s => [
       { id: 'stand', label: 'Do as he asks', does: 'Lord Stanley thinks 8 better of you, and Sir William is the likelier to listen. Hearts on the road fall 3: it is against the law, and they know it.', act: d => { pleased(d, 'stanley', 8, 'You came when he wrote', 1485); spirits(d, -3); road(d, 'The letter from Lord Stanley is burnt.', 'plain'); } },
@@ -377,7 +380,7 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'tudor', chapter: 8, at: OUT, road: true, title: plain('A letter signed with an H'),
+    id: 'tudor', title: plain('A letter signed with an H'),
     text: s => `It is signed with an H and nothing else, as if there were only one of them. Henry Tudor writes that he is king by right, and will remember who came to him. ${sworn(s) ? 'You gave King Richard your word four days ago, and your men were there when you did it.' : 'By the law as it stands this week it is treason to answer.'}`,
     choices: s => [
       sworn(s)
@@ -388,19 +391,21 @@ export const QUESTIONS: readonly Put[] = [
     ],
   },
   {
-    id: 'loaf', chapter: 8, at: OUT, road: true, title: plain('The bread is nearly gone'),
+    id: 'loaf', title: plain('The bread is nearly gone'),
     text: plain('There is not enough bread for the next two days. Several other people’s men have come this way already this week, and the country knows to a farthing what a loaf is worth.'),
     choices: s => {
-      const [want, can] = [loafWants(s), loafCan(s)];
-      const each = Math.max(1, breadFor(menIn(s.march?.companies ?? [])));
+      const [want, can] = [field().loafWants(s), field().loafCan(s)];
+      const each = Math.max(1, field().breadFor(field().menIn(s.march?.companies ?? [])));
       const load = (n: number) => `${n} ${n === 1 ? 'load' : 'loads'}`;
       const does = Math.floor(((s.march?.bread ?? 0) + can) / each);
       return [
-      { id: 'buy', label: 'Buy what is wanted', does: `${money(loafCosts(s))} for ${load(want)}, which is whole bread to the end of the road.`, cost: loafCosts(s), act: d => { const k = loafWants(d); buyBread(d); road(d, `${load(k)} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
+      { id: 'buy', label: 'Buy what is wanted', does: `${money(field().loafCosts(s))} for ${load(want)}, which is whole bread to the end of the road.`, cost: field().loafCosts(s), act: d => { const k = field().loafWants(d); field().buyBread(d); road(d, `${load(k)} of bread bought on the road, at a price nobody at home will believe.`, 'plain'); } },
       // What there is silver for is better than nothing, and nobody is turned away from a baker's door for not wanting enough.
-      ...(can > 0 && can < want ? [{ id: 'some', label: 'Buy what there is silver for', does: `${money(roadPrice(s, can))} for ${load(can)} of the ${want}. ${does ? `With what they have, that is whole bread for ${does * 2} days.` : 'It is not enough for two days of whole bread, so it is half from here on.'}`, cost: roadPrice(s, can), act: (d: GameState) => { const k = loafCan(d); buyBread(d, k); road(d, `${load(k)} of bread bought on the road, which was all the silver there was.`, 'plain'); if (d.march!.bread < breadFor(menIn(d.march!.companies))) { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } } }] : []),
+      ...(can > 0 && can < want ? [{ id: 'some', label: 'Buy what there is silver for', does: `${money(field().roadPrice(s, can))} for ${load(can)} of the ${want}. ${does ? `With what they have, that is whole bread for ${does * 2} days.` : 'It is not enough for two days of whole bread, so it is half from here on.'}`, cost: field().roadPrice(s, can), act: (d: GameState) => { const k = field().loafCan(d); field().buyBread(d, k); road(d, `${load(k)} of bread bought on the road, which was all the silver there was.`, 'plain'); if (d.march!.bread < field().breadFor(field().menIn(d.march!.companies))) { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } } }] : []),
       { id: 'half', label: 'Give out half', does: `Half bread from here on. Hearts fall ${HALF_BREAD} at every stage of it, or ${NO_BREAD} when there is not even that, and more men go home.`, act: d => { d.march!.half = true; road(d, 'It is half bread from here on.', 'bad'); } },
       ];
     },
   },
 ];
+/** Every question there is, in the order in which two that fall due together are put. */
+export const QUESTIONS: readonly Put[] = SAID.map(q => ({ ...ASKED.find(a => a.id === q.id)!, ...q }));

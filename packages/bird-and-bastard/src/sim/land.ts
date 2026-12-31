@@ -6,6 +6,7 @@ import { LAKE_MANORS } from './lakes';
 import { MAKERS, groundKey, makerName } from './makers';
 import { around, distance, step } from './lattice';
 import { mapOf, passable, slopeAt, type DaleMap } from './maps';
+import { matchLand } from './rivalsdeal';
 import { roll, seedFromString } from './rng';
 import type { GameState } from './types';
 
@@ -35,6 +36,8 @@ export interface Land {
   manors: readonly Manor[];
   /** The manor of each node. -1 out at sea, which is nobody's. */
   of: readonly number[];
+  /** In a match: who holds each at the start (rivalsdeal.ts). Missing where four houses could not be given land alike. */
+  dealt?: readonly number[];
 }
 
 /** Names of western Cumberland and Furness, set down at random: this is not a map of where they are. */
@@ -45,10 +48,12 @@ const WORTH = { g: 9, m: 12, i: 4, f: 1, s: 5, c: 1, w: 0, d: 0 } as const;
 const kept = new Map<string, Land>();
 /** The manors of a ground. Remembered: they depend on nothing but its seed and size. */
 export function manorsOf(s: Pick<GameState, 'seed' | 'setup'>): Land {
-  const key = groundKey(s);
+  const match = !!s.setup.rivals;
+  const key = `${groundKey(s)}${match ? '/match' : ''}`;
   let l = kept.get(key);
   if (!l) {
     l = MAKERS[makerName(s.setup)].land(mapOf(s), s.setup.size, seedFromString(`${s.seed}/manors`));
+    if (match) l = matchLand(l);
     if (kept.size > 6) kept.clear();
     kept.set(key, l);
   }

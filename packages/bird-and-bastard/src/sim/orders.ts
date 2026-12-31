@@ -9,14 +9,16 @@ import { doorOf, fieldsFor, siteProblem } from './build';
 import { flagProblem, occupied, pathTicks, roadCanEnd, roadCanPass } from './route';
 import { inStore, isStore } from './logistics';
 import { draft, tell, waits } from './tick';
-import { CHAPTERS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
-import { POLICIES, passYears } from './between';
-import { isFieldOrder, fieldOrder, fieldRefusal, mustering, onField } from './bosworth';
+import { POLICY_IDS, answer, answerRefusal, kindSoon, tickOf, tooSoon } from './chapters';
+import { fieldRefusal, isFieldOrder, mustering } from './abroad';
+import { wing } from './wings';
 import { schoolRefusal, sendToSchool, withHead } from './family';
 import { advanceAll, isLandOrder, landOrder, landRefusal } from './realm';
 import { hasMenOut } from './warmen';
+import { isBargainOrder, matchOrder } from './rivalsseat';
 import { isWarOrder, warOrder, warRefusal } from './war';
 import { keepBook, ordered } from './review';
+import { STORY, codaRefusal, cornIn, landing } from './pielbase';
 import { money } from './money';
 import { TENURE_IDS, pay } from './manor';
 import { an, BUILDABLE, FLAG_CAP, GOODS, MAX_LEVEL, OPEN_GIFT, RENTS, RULES, TERMS_STAND, TOOLS, TRACK_STEPS, TRACK_TIER, WAGES, WAR_BUILDINGS, noStock } from './rules';
@@ -39,24 +41,28 @@ export function closed(s: GameState, k: Kind): string | null {
 }
 
 export function refusal(s: GameState, a: GameAction): string | null {
-  if (a.type === 'TURN') return !s.saga || s.status !== 'ended' || s.result === 'lost' || s.saga.done || s.saga.chapter >= CHAPTERS.length ? 'There is no chapter to turn to.' : Object.prototype.hasOwnProperty.call(POLICIES, a.policy) ? null : 'Choose one of the three.';
+  if (a.type === 'TURN') return !s.saga || s.status !== 'ended' || s.result === 'lost' || s.saga.done || s.saga.chapter >= STORY ? 'There is no chapter to turn to.' : POLICY_IDS.includes(a.policy) ? null : 'Choose one of the three.';
+  if (s.rivals && !matchOrder(a)) return 'There is no such thing to be said in a match.';
+  if (a.type === 'CODA') return codaRefusal(s);
   if (a.type === 'CONTINUE' && s.saga && !s.saga.done) return 'The next chapter comes first.';
   if (a.type === 'CONTINUE') return s.status === 'ended' && s.result !== 'lost' ? null : 'There is nothing to carry on from.';
-  if (s.status !== 'active') return 'This chapter is over.';
+  if (s.status !== 'active') return !s.rivals ? 'This chapter is over.' : s.rivals.over ? 'The match is over.' : 'There is nobody left of your house to order.';
   const waiting = s.chapter.stage === 'warned' && s.chapter.choice === null;
   if (a.type === 'CHOOSE') return !waiting ? 'There is no choice to make.' : a.choice === 'shut' || a.choice === 'open' ? null : 'Choose one or the other.';
   if (waiting) return 'The dale is waiting on your word about the road.';
   if (a.type === 'ANSWER') return answerRefusal(s, a.ask, a.choice);
   if (s.saga?.ask) return 'An answer is waited for.';
+  if (a.type === 'LANDING') return landing(s) ? wing('piel').landingRefusal(s, a.hide) : 'Nobody has landed that you have heard of.';
   if (isFieldOrder(a)) return fieldRefusal(s, a);
   // Until somebody is chosen nobody has gone: the gates can be shut, and the standing order changed.
-  const called = mustering(s);
-  if (waits(s) && !(called && (a.type === 'SHUT' || a.type === 'POSTURE'))) return called ? 'Lathom is waiting for your answer: who is to go?' : 'You are away with your men.';
+  const called = mustering(s) || landing(s);
+  if (waits(s) && !(called && (a.type === 'SHUT' || a.type === 'POSTURE'))) return landing(s) ? 'There is an army in Furness. Say first who hides and who stands.' : called ? 'Lathom is waiting for your answer: who is to go?' : 'You are away with your men.';
   if (a.type === 'SCHOOL') return s.family ? schoolRefusal(s, a.person, a.school) : 'There is no family in this game.';
   if (a.type === 'ADVANCE') return Number.isInteger(a.ticks) && a.ticks >= 1 && a.ticks <= MAX_ADVANCE ? null : 'Not a length of time.';
   const soon = tooSoon(s, a);
   if (soon) return soon;
   if (isLandOrder(a)) return landRefusal(s, a);
+  if (isBargainOrder(a)) return s.rivals ? wing('rivals').bargainRefusal(s, a) : 'Nobody strikes such bargains in this dale.';
   if (isWarOrder(a)) return warRefusal(s, a);
   const m = landOf(s);
   const node = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < m.w * m.h;
@@ -185,12 +191,12 @@ export function roadProblem(s: GameState, m: DaleMap, p: readonly number[]): str
 export function processAction(s: GameState, a: GameAction): GameState {
   if (refusal(s, a) !== null) return s;
   if (a.type === 'ADVANCE') return advanceAll(s, a.ticks);
-  const f = onField(s, a);
-  if (f) return f;
+  if (s.field && isFieldOrder(a)) { const f = wing('field').onField(s, a); if (f) return f; }
   const d = draft(s);
   keepBook(d);
   carryOut(d, a);
   ordered(s, d, a);
+  if (d.rivals?.post.length) wing('rivals').deliver(d);
   return d;
 }
 
@@ -199,11 +205,14 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
   const m = landOf(d);
   d.orders++;
   if (isLandOrder(a)) return landOrder(d, a);
+  if (isBargainOrder(a)) return wing('rivals').bargainOrder(d, a);
   if (isWarOrder(a)) return warOrder(d, a);
-  if (isFieldOrder(a)) return fieldOrder(d, a);
+  if (isFieldOrder(a)) return wing('field').fieldOrder(d, a);
   switch (a.type) {
     case 'ANSWER': answer(d, a.choice); break;
-    case 'TURN': passYears(d, a.policy); break;
+    case 'TURN': wing('story').passYears(d, a.policy); break;
+    case 'CODA': wing('piel').openCoda(d); break;
+    case 'LANDING': wing('piel').landed(d, a.hide); break;
     case 'SCHOOL': sendToSchool(d, a.person, a.school); break;
     case 'PLACE':
       if (ownTools(d, a.kind)) { d.buildings.find(b => isStore(b) && b.stock.tools > 0)!.stock.tools--; d.book.tools.used++; } else pay(d, 'tools', toolsFor(d, a.kind));
@@ -246,6 +255,8 @@ function carryOut(d: GameState, a: Exclude<GameAction, { type: 'ADVANCE' }>): vo
     }
     case 'CONTINUE':
       d.status = 'active';
+      // What there was in the barn when the story closed, for whoever goes on to Piel from a later day.
+      if (d.saga?.done && d.saga.chapter === STORY) d.saga.marks['last:corn'] = cornIn(d);
       // The first chapter teaches with twelve buildings; past it, a dale with its manor may grow.
       if (d.setup.manor && !d.setup.growth) { d.setup = { ...d.setup, growth: true }; tell(d, 'The dale goes on, and may grow: there is a chapel to build, and sheep for the fell.', 'good'); } else tell(d, 'The dale goes on.');
       break;

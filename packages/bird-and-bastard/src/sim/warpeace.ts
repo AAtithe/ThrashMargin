@@ -10,6 +10,7 @@ import { FOOD, SEASON, YEAR, seasonOf, yearOf } from './rules';
 import { mostMen, underArms } from './warmen';
 import { callOff, die, passBySword, prizes, report, sendBand, sendRiders, type Turn } from './warfare';
 import { pickMen } from './warmind';
+import { wing } from './wings';
 import { callUp } from './warmen';
 import { doorAt, wayFor } from './warroad';
 import { kept, raidIsYours, unrest } from './chapters';
@@ -18,8 +19,8 @@ import type { BandAim, Feud, GameState, Side, Tally } from './types';
 
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 export type Wrong = 'lift' | 'burn' | 'dead' | 'siege' | 'taken';
-const none = (): Tally => ({ dead: 0, burnt: 0, lifted: 0 });
-const WRONG: Record<Wrong, { you: (p: string) => string; they: (p: string) => string }> = {
+export const none = (): Tally => ({ dead: 0, burnt: 0, lifted: 0 });
+export const WRONG: Record<Wrong, { you: (p: string) => string; they: (p: string) => string }> = {
   lift: { you: p => `You lifted their stock at ${p}`, they: p => `They lifted your stock at ${p}` },
   burn: { you: p => `You burnt them out at ${p}`, they: p => `They burnt you out at ${p}` },
   dead: { you: p => `You killed their people at ${p}`, they: p => `They killed your people at ${p}` },
@@ -29,6 +30,7 @@ const WRONG: Record<Wrong, { you: (p: string) => string; they: (p: string) => st
 
 /** A wrong done by one house to another. `driven` is what was taken away from a place before it was burnt. Only what touches yours is remembered: riders have no house to be at feud with. */
 export function wrong(t: Turn, by: Side, to: Side, what: Wrong, n: number, place: string, driven = 0, more = false): void {
+  if (t.s.rivals) { wing('rivals').wrongDone(t, by, to, what, n, place, driven, more); return; }
   const { s, w } = t;
   const house = by === 0 ? to : to === 0 ? by : -1;
   if (house < 1) return;
@@ -110,6 +112,7 @@ function orderBack(t: Turn, x: { manor: number; by: Side; from: Side; at: number
 // The court's looks.
 
 export function peaceTurn(t: Turn): void {
+  if (t.s.rivals) { wing('rivals').rivalsPeace(t); return; }
   const { s, w } = t;
   if (s.tick % SEASON === 0) quarter(t);
   if (s.tick >= WAR_FROM && s.tick % TROUBLE === 150) trouble(t);
@@ -196,7 +199,7 @@ function trouble(t: Turn): void {
 /** Never more than a dale of its size could answer, had it prepared. */
 export const raidSize = (d: GameState, by: number): number => Math.min(BIGGEST, Math.max(4, Math.floor(((4 + Math.floor(homesIn(d) / 5)) * by) / 100)));
 
-function riders(t: Turn, to: Side, by: number): void {
+export function riders(t: Turn, to: Side, by: number): void {
   const d = t.peek(to);
   const n = raidSize(d, by);
   // They pick what is worth the taking, and some of them fire the thatch behind them.

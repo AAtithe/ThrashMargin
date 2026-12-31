@@ -3,6 +3,7 @@
  *   npm run ladder:bird -- [seeds] [difficulty] [plan]     (150 seeds or more before believing a comparison:
  *   CLAUDE.md; name a difficulty or a plan to run the parts side by side)
  */
+import '../src/sim/allwings';
 import { createInitialState } from '../src/sim/state';
 import { meanHeart } from '../src/sim/manor';
 import { money } from '../src/sim/money';

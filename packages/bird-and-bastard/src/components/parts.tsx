@@ -6,6 +6,8 @@
 import type { GameState } from '../sim/types';
 import { soundChoice } from '../game/soundchoice';
 import { fetchHosts } from '../game/hosted';
+import { fetchWing } from '../hooks/wings';
+import { mayNeed } from '../sim/wings';
 import { later } from './later';
 
 const manor = () => import('./Manor');
@@ -27,6 +29,10 @@ export const GuidedTour = later(() => import('./GuidedTour').then(m => m.GuidedT
 export const WarTour = later(() => import('./WarTour').then(m => m.WarTour), 'nowhere', '');
 export const Succession = later(() => import('./Succession').then(m => m.Succession), 'over', 'There is news from the hall');
 export const LastAccountPage = later(() => import('./LastAccount').then(m => m.LastAccountPage), 'over', 'Making up the last account');
+const piel = () => import('./Piel');
+export const LandingPage = later(() => piel().then(m => m.LandingPage), 'over', 'There is news from Furness');
+export const PielAccountPage = later(() => piel().then(m => m.PielAccountPage), 'over', 'Making up the last account');
+export const PielOffer = later(() => import('./PielOffer').then(m => m.PielOffer), 'nowhere', '');
 export const MusterPage = later(() => road().then(m => m.MusterPage), 'over', 'Calling the muster');
 export const MarchPage = later(() => road().then(m => m.MarchPage), 'over', 'Taking the road');
 export const EndingPage = later(() => road().then(m => m.EndingPage), 'over', 'Waiting for word');
@@ -37,6 +43,14 @@ export const ChapterQuestion = later(() => asking().then(m => m.ChapterQuestion)
 export const Waiting = later(() => asking().then(m => m.Waiting), 'nowhere', '');
 export const YearsBetween = later(() => import('./YearsBetween').then(m => m.YearsBetween), 'page', 'Reading what was written down');
 export const OldWords = later(() => import('./OldWords').then(m => m.OldWords), 'nowhere', '');
+const match = () => import('./Match');
+export const StandingBox = later(() => match().then(m => m.StandingBox), 'nowhere', '');
+export const MatchWhen = later(() => match().then(m => m.MatchWhen), 'nowhere', '');
+export const MatchPanel = later(() => match().then(m => m.MatchPanel), 'panel', 'Reckoning up the valley');
+export const MatchEnd = later(() => match().then(m => m.MatchEnd), 'over', 'Reckoning up the valley');
+export const MatchValley = later(() => import('./MatchLand').then(m => m.MatchValley), 'panel', 'Looking over the valley');
+export const MatchHolding = later(() => import('./MatchLand').then(m => m.MatchHolding), 'panel', 'Asking whose land it is');
+export const MatchTour = later(() => import('./MatchTour').then(m => m.MatchTour), 'nowhere', '');
 export const Sound = later(() => import('./Sound').then(m => m.Sound), 'nowhere', '');
 
 /** Chapters from which a field may be fought, and from which the road to Bosworth may be taken. */
@@ -46,16 +60,20 @@ const ROAD_FROM = 7;
 export function ahead(s: GameState): (() => Promise<unknown>)[] {
   const chapter = s.saga?.chapter ?? 0;
   return [
+    // Rules before pages: a dale whose rules are late stands still (hooks/wings.ts).
+    ...mayNeed(s).map(n => () => fetchWing(n)),
     QuestionCard.fetch, ChapterQuestion.fetch, Waiting.fetch,
     ...(soundChoice().on ? [Sound.fetch] : []),
     ...(s.setup.manor ? [ManorPanel.fetch] : []),
-    ...(s.realm ? [ValleyPanel.fetch] : []),
+    ...(s.rivals ? [StandingBox.fetch, MatchWhen.fetch, MatchPanel.fetch, MatchValley.fetch, MatchHolding.fetch, MatchEnd.fetch, MatchTour.fetch] : s.realm ? [ValleyPanel.fetch] : []),
     ...(s.setup.conflict ? [WarStrip.fetch, Reckoning.fetch, fetchHosts, GuardPanel.fetch, WarTour.fetch] : []),
     OldWords.fetch,
     Sound.fetch,
     ...(s.saga ? [ChapterClose.fetch, YearsBetween.fetch] : []),
     ...(s.family && chapter > 1 ? [Succession.fetch] : []),
     ...(chapter >= FIELDS_FROM ? [FieldScreen.fetch] : []),
+    ...(chapter > ROAD_FROM ? [PielOffer.fetch] : []),
+    ...(s.saga?.coda ? [LandingPage.fetch] : []),
     ...(chapter >= ROAD_FROM ? [MusterPage.fetch, LastAccountPage.fetch] : []),
   ];
 }

@@ -35,7 +35,7 @@ export interface Host {
 /** Once it is decided it goes on so long, for whoever is running and whoever is after them. */
 export const AFTER = 200;
 const HARD = { gentle: 0, fair: 1, hard: 2 };
-const WITH = { arms: 4, bill: 3, horse: 2, bow: 1, gun: 0 };
+const WITH = { arms: 4, bill: 3, horse: 2, bow: 1, gun: 0, pike: 5 };
 const fresh = (id: number, party: number, name: string, arm: Company['arm'], men: number, heart: number, wind: number, x: number, y: number, face: number): Company =>
   ({ id, party, name, arm, men, began: men, heart, wind, x: Math.round(x), y: Math.round(y), face, files: filesFor(arm, men), order: { do: 'hold' }, state: 'stand', foe: -1, shafts: SHAFTS[arm], since: 0, turned: false });
 
@@ -50,9 +50,10 @@ export function newField(id: FieldId, h: Host): Field {
     companies: [],
   };
   const at = START[id];
-  // Yours stand in a line, in the order they came, and in a second behind it when there are many.
+  // Yours stand in a line, in the order they came, and in a second behind it when there are many. To the ford they come down the lane, one after another, and have it to do.
   const half = Math.ceil(h.own.length / 2);
-  const rows = h.own.length > 6 ? [h.own.slice(0, half), h.own.slice(half)] : [h.own];
+  const lane = id === 'esk';
+  const rows = lane ? h.own.map(o => [o]) : h.own.length > 6 ? [h.own.slice(0, half), h.own.slice(half)] : [h.own];
   const [fx, fy] = at.face === 0 ? [1, 0] : [0, -1];
   const late = h.late ? (id === 'bosworth' ? 500 : 350) : 0;
   rows.forEach((row, r) => {
@@ -61,7 +62,7 @@ export function newField(id: FieldId, h: Host): Field {
     row.forEach((o, k) => {
       const side = along + Math.floor(wide[k] / 2);
       along += wide[k];
-      const back = r * 260 + late;
+      const back = r * (lane ? 220 : 260) + late;
       const heart = 42 + Math.round((h.heart * 38) / 100) + (o.arm === 'arms' ? 6 : 0);
       f.companies.push(fresh(o.id, 0, o.name, o.arm, o.men, heart, Math.max(25, Math.min(100, h.wind)), at.x - fx * back - fy * side, at.y - fy * back + fx * side, at.face));
     });
@@ -75,7 +76,6 @@ export function newField(id: FieldId, h: Host): Field {
   if (dice(f, 100) < plan.rain) { f.marks.rain = 1; say(f, 'It is raining, and the bowstrings are wet. Arrows will do less today.', 'plain'); }
   return f;
 }
-export const copyField = (f: Field): Field => ({ ...f, parties: f.parties.map(p => ({ ...p, captain: p.captain && { ...p.captain } })), companies: f.companies.map(c => ({ ...c })), said: f.said.slice(), marks: { ...f.marks } });
 
 /** Why a company cannot be told a thing, or null. The captains' orders are held to it as well as yours. */
 export function companyRefusal(f: Field, c: Company | undefined, o: CompanyOrder): string | null {
@@ -283,12 +283,23 @@ function ends(f: Field): void {
   // A side with less than a third of it on its feet does not wait for the rest.
   for (const s of [0, 1]) if (left[s] && left[s] * 100 < came[s] * 34) { f.marks[`sunk${s}`] ??= f.tick; for (const c of f.companies) if (c.party && up(c) && sideOf(f, c) === s && c.state !== 'fight') breakUp(f, c, 'they saw the rest go'); }
   if (!left[0] || !left[1]) return decided(f, left[0] ? 0 : left[1] ? 1 : -1);
+  if (f.id === 'esk' && leftOpen(f)) return decided(f, 1);
   if (f.tick < FIELDS[f.id].limit) return;
   f.marks.dusk = f.tick;
   if (f.id === 'solway') { say(f, 'The tide is making. The host goes home the long way, with the ford unwon.', 'bad'); return decided(f, 1); }
   say(f, 'The light is going, and both sides draw off.', 'plain');
   decided(f, men[0] * 2 > men[1] * 3 ? 0 : men[1] * 2 > men[0] * 3 ? 1 : -1);
 }
+/** They came for what is behind the ford, and not for you. Whoever leaves it to them, and is at blows with nobody, has given it them: it is said, and then they have gone by. */
+function leftOpen(f: Field): boolean {
+  const [x, y] = FIELDS.esk.posts.bank;
+  const over = f.companies.some(c => c.party && up(c) && sideOf(f, c) === 1 && c.x < x + 340);
+  const met = f.companies.some(c => !c.party && up(c) && (c.state === 'fight' || farFrom(c.x, c.y, x - 260, y) < 1300));
+  if (!over || met) { delete f.marks.open; return false; }
+  if (!f.marks.open) { f.marks.open = f.tick; say(f, 'They are over, and there is nobody between them and the barn.', 'bad'); }
+  return f.tick - f.marks.open >= GONE_BY;
+}
+const GONE_BY = 400;
 /** The day is decided. What follows is running and riding after. */
 export function decided(f: Field, won: FieldSide): void {
   if (mark(f, 'turn')) return;
@@ -296,8 +307,7 @@ export function decided(f: Field, won: FieldSide): void {
   f.marks.day = won === 0 ? 1 : won === 1 ? 2 : 0;
   if (f.id !== 'bosworth') say(f, won === 0 ? 'The field is yours.' : won === 1 ? 'The field is theirs.' : 'Nobody has the field.', won === 0 ? 'good' : won === 1 ? 'bad' : 'plain');
 }
-/** A field as a save keeps it. */
-export const fieldShape = (f: Field): boolean => Array.isArray(f.companies) && Array.isArray(f.parties) && Array.isArray(f.said) && !!f.marks && Number.isInteger(f.tick) && Number.isInteger(f.rng);
+export { copyField, fieldShape } from './abroad';
 export { BRINK, heeds };
 export { watchWill } from './fieldhours';
 export { SURE } from './fieldstep';

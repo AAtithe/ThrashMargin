@@ -6,7 +6,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import { advise, wayOn } from '../src/sim/advice';
-import { CHAPTERS, DEARER, closesAt, endOf, EARNEST, PONSONBY, aimText, havenSays, havens, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
+import { CHAPTERS, DEARER, chapterTick, closesAt, endOf, EARNEST, PONSONBY, aimText, havenSays, havens, kept, lookouts, openingOf, woolOver, aimsOf, answerRefusal, judge, kindSoon, landOpen, landSoon, lastAim, lyingEmpty, openChapter, overlord, promised, promisedPrice, questionOf, tickOf, tooSoon, whyJudged } from '../src/sim/chapters';
 import { CALLED, loafCosts, musterOf } from '../src/sim/bosworth';
 import { menGone } from '../src/sim/company';
 import { WASTE, manorsOf } from '../src/sim/land';
@@ -22,11 +22,15 @@ import { createInitialState, isCurrentShape, migrateState } from '../src/sim/sta
 import { draft, waits } from '../src/sim/tick';
 import { INDENTURE, count, keepMost, noMen } from '../src/sim/war';
 import { sendRiders, turnOf } from '../src/sim/warfare';
-import type { GameAction, GameState, Kind } from '../src/sim/types';
+import { STORY } from '../src/sim/pielbase';
+import type { Band, GameAction, GameState, Kind } from '../src/sim/types';
 import { COUNSEL_COST, SUIT_COST, oddsOf } from '../src/sim/realm';
 import { goBy } from '../src/sim/between';
 import { money } from '../src/sim/money';
 import { loadsAVisit, priceOf as priceOfGood, rentOf } from '../src/sim/manor';
+import { heartsSaid, said, type Who } from './said';
+import { fitAll, fitOnly } from './drive-wings';
+import { needs } from '../src/sim/wings';
 import { SOUND, playChapter, playSaga, sagaTurn, type Chooser } from './saga';
 
 type Check = (ok: unknown, what: string) => void;
@@ -148,7 +152,7 @@ const ASKED = QUESTIONS.filter(q => q.id !== 'tofts' || lyingEmpty(opened(2)).le
 export function driveChapters(section: Section, check: Check, invariants: (s: GameState, at: string) => void, deep: boolean, part = 1, parts = 1): void {
   section('chapters: the words fit a phone', () => {
     const plain = (t: string, at: string) => check(t.trim().length > 0 && !/—|undefined|NaN|null|  |\btenant right\b/.test(t) && /[.?]$/.test(t.trim()), `${at} is badly put: ${t}`);
-    for (const c of CHAPTERS) {
+    for (const c of CHAPTERS.slice(0, STORY)) {
       check(words(c.opening) <= 90, `${c.title} opens in ninety words (${words(c.opening)})`);
       plain(c.opening, `the opening of ${c.title}`); plain(c.note, `the note of ${c.title}`);
       check(/Recorded:/.test(c.note) && /Disputed:|Invented:/.test(c.note) && /Invented:/.test(c.note), `${c.title} says what is recorded and what is invented`);
@@ -164,6 +168,26 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
       check(x.choices.length >= 2 && x.choices.length <= 3 && new Set(x.choices.map(c => c.id)).size === x.choices.length, `${q.id} has two or three answers`);
       for (const c of x.choices) { check(words(c.does) <= (c.id === 'lead' ? 56 : c.id === 'sent' ? 42 : 36) && c.label.length <= 34, `${q.id}/${c.id} says what it does in few words (${words(c.does)})`); plain(c.does, `${q.id}/${c.id}`); check(!(q.chapter < 3 && /Percy/.test(c.does)), `${q.id} does not know Percy`); }
     }
+  });
+
+  section('chapters: a question is not overtaken by what it asks about', () => {
+    let tried = 0;
+    for (const q of QUESTIONS) if (q.by !== undefined) {
+      check(q.by > q.at && q.by < endOf(CHAPTERS[q.chapter - 1]) - 60 && q.by % 10 === 0, `${q.id} has a last day in its own chapter`);
+      const s = opened(q.chapter);
+      for (const x of QUESTIONS) if (x.id !== q.id) s.saga!.marks[`put:${x.id}`] = 1;
+      s.saga!.marks.muster = 3;
+      const riders = { against: 0, stage: 'out' } as unknown as Band;
+      const tick = (at: number, bands: Band[]) => { const d = draft({ ...s, tick: at, war: { ...s.war!, bands: [] } }); d.war!.bands = bands; chapterTick(d); return d.saga!.ask?.id ?? null; };
+      // Men enough to be asked for, where men are asked for.
+      if (q.id === 'millom' || q.id === 'solway') crowd(s);
+      check(!q.when || q.when({ ...s, tick: q.by }), `${q.id} can still be asked on its last day`);
+      tried++;
+      check(tick(q.at, []) === q.id && tick(q.by - 10, [riders]) === null && tick(q.by, [riders]) === q.id, `${q.id} waits for riders to be gone, and is put by its last day whether they are or not`);
+    }
+    check(tried === QUESTIONS.filter(q => q.by !== undefined).length && tried >= 11, `${tried} were tried`);
+    const by = (id: string) => QUESTIONS.find(q => q.id === id)!.by!;
+    check(by('fellwatch') < tickOf(1388) + 2 * SEASON + 150 && by('ready') < CALLED && by('array') < by('loan') && by('loan') < by('ready') && by('france') < tickOf(1416) && by('france2') < tickOf(1421) && by('berwick') < QUESTIONS.find(q => q.id === 'solway')!.at, 'and that day is before the riders of 1388, the call from Lathom and the ships home');
   });
 
   section('chapters: every answer does what it says', () => {
@@ -187,6 +211,21 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
         by('standing', t.realm!.standing, s.realm!.standing, e.standing);
         t.realm!.houses.forEach((h, k) => by(`the favour of ${h.key}`, h.favour, s.realm!.houses[k].favour, e.favour?.[(k + 1) as 1]));
         if (q.id !== 'henry' || c.id !== 'shelter') for (const k of LORDS) by(k, lordOf(t, k)?.favour ?? 0, lordOf(s, k)?.favour ?? 0, e.lords?.[k]);
+        // And the words of it by themselves: the right man, the right way and the right figure, for everybody it moves and nobody else.
+        const words1 = said(c.does);
+        const moved: [Who, number][] = [['percy', t.realm!.standing - s.realm!.standing], ['pennington', t.realm!.houses[0].favour - s.realm!.houses[0].favour], ['hudleston', t.realm!.houses[1].favour - s.realm!.houses[1].favour], ['furness', t.realm!.houses[2].favour - s.realm!.houses[2].favour],
+          ['king', (lordOf(t, 'crown')?.favour ?? 0) - (lordOf(s, 'crown')?.favour ?? 0)], ['stanley', (lordOf(t, 'stanley')?.favour ?? 0) - (lordOf(s, 'stanley')?.favour ?? 0)], ['gloucester', (lordOf(t, 'gloucester')?.favour ?? 0) - (lordOf(s, 'gloucester')?.favour ?? 0)]];
+        // A field that is led: what it says of a win and of a loss, each against the field so ended.
+        if (c.id === 'lead') for (const won of [0, 1] as const) {
+          const clause = new RegExp(`${won ? 'Lose' : 'Win'}, and ([^.]*\\.)`).exec(c.does)![1];
+          const f = structuredClone(t); f.field!.won = won;
+          const u = act(f, { type: 'LEAVE' });
+          const then = said(clause);
+          const by3: [Who, number][] = [['percy', u.realm!.standing - t.realm!.standing], ['pennington', u.realm!.houses[0].favour - t.realm!.houses[0].favour], ['hudleston', u.realm!.houses[1].favour - t.realm!.houses[1].favour], ['king', lordOf(u, 'crown')!.favour - lordOf(t, 'crown')!.favour], ['gloucester', lordOf(u, 'gloucester')!.favour - lordOf(t, 'gloucester')!.favour], ['stanley', lordOf(u, 'stanley')!.favour - lordOf(t, 'stanley')!.favour]];
+          for (const [who, n] of by3) check((then.get(who) ?? 0) === n, `${at}, ${won ? 'lost' : 'won'}: ${who} moves by ${n}, and it says ${then.get(who) ?? 'nothing'}: ${clause}`);
+        }
+        for (const [who, n] of moved) check((words1.get(who) ?? 0) === n || (q.id === 'henry' && c.id === 'shelter' && who === 'king'), `${at}: ${who} moves by ${n}, and it says ${words1.get(who) ?? 'nothing'}: ${c.does}`);
+        check(heartsSaid(c.does) === (e.hearts ?? 0), `${at}: hearts move by ${e.hearts ?? 0}: ${c.does}`);
         const h = hearts(t); hearts(s).forEach((n, i) => check(h[i] - n === (e.hearts ?? 0), `${at}: every heart moves by ${e.hearts ?? 0}`));
         if (e.hearts) check(new RegExp(`\\b${Math.abs(e.hearts)}\\b`).test(c.does), `${at} says so of hearts`);
         check(e.also?.(s, t) ?? true, `${at}: and the rest of what it says`);
@@ -228,7 +267,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
       [{ type: 'POSTURE', posture: 'none' }, 3], [{ type: 'RAID', house: 1, target: 1, men: noMen(), aim: 'lift' }, 3], [{ type: 'GIFT', house: -1, good: null, n: 480 }, 3], [{ type: 'LEASE', manor: 1 }, 5], [{ type: 'SUE', manor: 1 }, 5], [{ type: 'MARRY', house: 1 }, 5],
       [{ type: 'GIFT', house: -2, good: null, n: 480 }, 6], [{ type: 'RETAIN', men: 2 }, 7],
     ];
-    for (const c of CHAPTERS) {
+    for (const c of CHAPTERS.slice(0, STORY)) {
       const s = opened(c.no);
       invariants(s, `${c.title} opened`);
       check(s.setup.growth === c.no > 1 && s.setup.conflict === c.no > 2 && (s.guard !== null) === c.no > 2 && dales(s).every(d => (d.guard !== null) === c.no > 2), `${c.title}: what is on is on for everybody`);
@@ -361,7 +400,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
   });
 
   section('chapters: what each is judged on', () => {
-    for (const c of CHAPTERS) {
+    for (const c of CHAPTERS.slice(0, STORY)) {
       const wants = (['gentle', 'fair', 'hard'] as const).map(d => { const s = opened(c.no, d); return lastAim(s)[1]; });
       check(wants[0] < wants[1] && wants[1] < wants[2], `${c.title}: the last aim is higher the harder the game (${wants.join()})`);
       const s = opened(c.no);
@@ -492,7 +531,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     check(/^8 cottar households/.test(questionOf(terms)!.choices.find(c => c.id === 'land')!.does) && questionOf(terms)!.choices.find(c => c.id === 'land')!.does.includes(money(rentOf(terms))), questionOf(terms)!.choices.find(c => c.id === 'land')!.does);
     // 11, 16, 19 and 22. The words.
     check(!/sickness/.test(CHAPTERS[0].opening) && /steward of Egremont/.test(questionOf(asked('tofts'))!.text) && /kinship with Lathom/.test(CHAPTERS[6].note), 'nobody hears of the pestilence in 1345, Egremont offers what is Egremont’s, and Lathom is disputed');
-    for (const c of CHAPTERS) for (const k of [0, 1, 2]) {
+    for (const c of CHAPTERS.slice(0, STORY)) for (const k of [0, 1, 2]) {
       const s = opened(c.no); s.realm!.houses[k].failed = true;
       const name = ['Pennington', 'Hudleston', 'Furness'][k];
       if (c.no > 1) check(!new RegExp(`${name}( of Millom)? (is|has|sits)`).test(openingOf(s)), `${c.title} does not speak of ${name} as living when he is not`);
@@ -551,7 +590,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
 
   section('chapters: advice that is never refused', () => {
     let given = 0;
-    for (const c of CHAPTERS) for (const silver of [0, 24000]) {
+    for (const c of CHAPTERS.slice(0, STORY)) for (const silver of [0, 24000]) {
       let s = opened(c.no, 'fair', silver);
       const memo = {};
       for (let k = 0; k < 14 && s.status === 'active'; k++) {
@@ -581,6 +620,8 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
     for (let i = part - 1; i < 4; i += parts) {
       let looks = 0;
       const { s, lines } = playSaga(`deep-${i}`, ['gentle', 'fair', 'hard'][i % 3], { ...SOUND, answers: all[i % 4] }, x => {
+        // With nothing fitted but the wings it said it would want: one asked for late stops the story (sim/wings.ts).
+        fitOnly(needs(x));
         if (++looks % 6) return;
         const l = manorsOf(x).manors;
         x.realm!.owner.forEach((o, id) => check(o === l[id].first || landOpen(x, id), `${l[id].name} is not anybody’s before its year`));
@@ -589,6 +630,7 @@ export function driveChapters(section: Section, check: Check, invariants: (s: Ga
         check(x.saga!.chapter > 2 || !x.war, 'no bands before 1386');
         if (looks % 60 === 0) invariants(x, `story ${i}, ${x.saga!.chapter}`);
       });
+      fitAll();
       check(s.saga!.done && s.result !== 'lost' && lines.length === 8, `story ${i} is finished (${s.result}, chapter ${s.saga!.chapter})`);
       for (const n of s.saga!.past) for (const id of n.met) (met.get(n.chapter) ?? met.set(n.chapter, new Set()).get(n.chapter)!).add(id);
       console.log(`     story ${i}: ${lines.map(x => `${x.result} ${x.households}`).join(', ')}`);

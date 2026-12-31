@@ -6,9 +6,12 @@ import { CHAPTERS, endOf, lastAim, promised, promisedPrice, wayTo } from './chap
 import { homesIn, levelCap, needsFor, raiseCost, tierName } from './growth';
 import { inStore, totalHands } from './logistics';
 import { billsAhead, meanHeart, priceOf, roadOpen, spentAhead, wageBill } from './manor';
+import { lordOf } from './lords';
+import { PIEL } from './pielbase';
+import { BOND } from './pielrules';
 import { money } from './money';
 import { objectives } from './objectives';
-import { closed, refusal, toolsFor } from './orders';
+import { closed, refusal, toolsFor, trackCost } from './orders';
 import { manorsOf } from './land';
 import { COURTED_MOST, FEAST, MARRY_FAVOUR, SUIT_COST, askingPrice, borders, giftBuys, oddsOf, priceOf as landPrice, the, wallFee } from './realm';
 import { FOOD, GOODS, GOOD_NAME, MAX_LEVEL, RECIPES, RULES, SEASON, an, makes, plagueOf, someOf } from './rules';
@@ -48,12 +51,12 @@ export function makersOf(g: Good, out: Kind[] = []): Kind[] {
 }
 
 /** So many more loads of a good as there is silver to spare for, brought by the packmen up to `most` in store; null when it would be fewer than one. */
-function bought(s: GameState, g: Good, most: number): Way {
+function bought(s: GameState, g: Good, most: number, /** Wages of the next quarter day are kept, and not of the two. */ near = false): Way {
   if (!s.setup.manor || !roadOpen(s)) return null;
   const has = inStore(s, g);
   const ask = priceOf(s, g).ask;
   const standing = Math.max(0, s.trade[g].buy - has) * ask;
-  const n = Math.min(most - has, Math.floor((toSpare(s) + standing) / ask));
+  const n = Math.min(most - has, Math.floor(((near ? s.silver - wageBill(s) - spentAhead(s) : toSpare(s)) + standing) / ask));
   if (n < 1 || s.trade[g].buy >= has + n) return null;
   const order: GameAction = { type: 'TRADE', good: g, sell: s.trade[g].sell < 0 ? -1 : Math.max(s.trade[g].sell, most), buy: has + n };
   return { order, label: `Buy up to ${someOfLoads(n)}`, cost: `${money(ask)} a load. The strongbox holds ${money(s.silver)}.` };
@@ -86,6 +89,8 @@ export function madeFor(s: GameState): ReadonlySet<Kind> {
     if (o.id === 'kin' && courted(s) && inStore(s, 'ale') < FEAST.ale) goods.push('ale');
     if (o.id === 'ponies') goods.push('hay', 'leather');
   }
+  // In the ninth the arms are part of what it is judged on, and whatever feeds the smith is wanted with him.
+  if (s.saga?.chapter === PIEL && !s.chapter.met.includes('arms')) goods.push('arms');
   const out = new Set<Kind>(goods.flatMap(g => makersOf(g)));
   if (goods.includes('leather')) out.add('stable');
   // Corn and fuel are for everybody, and are weighed by themselves.
@@ -97,7 +102,14 @@ export function leadTo(s: GameState, aim: string): Way {
   const no = s.saga?.chapter ?? 1;
   if (no < 2 || !s.setup.manor) return null;
   if (MADE.includes(aim)) return { make: aim as Good };
-  if (aim === 'arms') { const o = objectives(s).find(x => x.id === 'arms'); return o ? bought(s, 'arms', o.at(s)[1]) : null; }
+  if (aim === 'stones') {
+    // The path with most waiting at either end of it, of those there is stone for.
+    const waiting = (r: GameState['roads'][number]) => s.flags.reduce((n, f) => n + (f.id === r.a || f.id === r.b ? f.goods.length : 0), 0);
+    const can = s.roads.filter(r => refusal(s, { type: 'TRACK', road: r.id }) === null && inStore(s, 'stone') >= trackCost(r));
+    const r = can.sort((p, q) => waiting(q) - waiting(p) || trackCost(p) - trackCost(q) || p.id - q.id)[0];
+    return r ? { order: { type: 'TRACK', road: r.id }, label: 'Lay a path with stone', cost: `${someOf(trackCost(r), 'stone')}, of ${inStore(s, 'stone')} in store.` } : bought(s, 'stone', inStore(s, 'stone') + 6);
+  }
+  if (aim === 'arms') { const o = objectives(s).find(x => x.id === 'arms'); return o ? bought(s, 'arms', o.at(s)[1], no === PIEL) : null; }
   if (aim === 'food' || aim === 'road') {
     const o = objectives(s).find(x => x.id === aim)!;
     const [now, need] = o.at(s);
@@ -135,10 +147,12 @@ export function leadTo(s: GameState, aim: string): Way {
     if (inStore(s, 'leather') < 2) return bought(s, 'leather', 8) ?? { make: 'leather' };
     return { make: 'hay' };
   }
+  // Nothing goes to the king in the ninth while the arms it is judged on are still to be found the silver for.
+  if (no === PIEL && aim === 'crown' && !s.chapter.met.includes('arms')) return null;
   const w = wayTo(s, aim);
   if (w && 'order' in w && w.order.type === 'GIFT' && w.order.house < 0) {
-    // Nor with what the packmen are already to be paid.
-    const n = Math.min(w.order.n, Math.floor(toSpare(s) / A_POINT) * A_POINT);
+    // Nor with what the packmen are already to be paid; and in the ninth, which has a use for silver later, never more than a fifth of the box at once.
+    const n = Math.min(w.order.n, no === PIEL ? Math.max(1, Math.floor(s.silver / 5 / A_POINT)) * A_POINT : Infinity, Math.floor(toSpare(s) / A_POINT) * A_POINT);
     if (n < A_POINT) return null;
     return n === w.order.n ? w : { order: { ...w.order, n }, label: w.label.replace(money(w.order.n), money(n)), cost: `${money(n)}, of the ${money(s.silver)} in the strongbox, and it is worth ${n / A_POINT} more of his good opinion.` };
   }
@@ -216,12 +230,18 @@ export function comesFirst(s: GameState, aim: string): string {
     case 'kin': { const x = suitor(s); return !x ? 'There is no house left to marry into.' : atLaw(s, x.house) ? 'Nobody marries into a house he is at law with. The suit must end first.'
       : x.no ?? `A wedding costs ${money(FEAST.silver)}, and ${purse}. Of that ${money(billsAhead(s))} is kept back for the next two quarter days${spentAhead(s) ? `, and ${money(spentAhead(s))} for what the packmen have been told to bring` : ''}.`; }
     case 'law': return s.realm?.suits.some(x => x.by === 0 || x.against === 0) ? 'There is a suit of yours before the court. It sits at its own times.' : `A suit costs ${money(SUIT_COST)} each time the court sits. Bring one when there is silver to spare, or answer one when it is brought.`;
+    case 'stones': return `A path wants stone for every step of it, and there ${inStore(s, 'stone') === 1 ? 'is 1 load' : `are ${inStore(s, 'stone') || 'no'} loads`} in store. A quarry cuts it, and the packmen sell it.`;
     case 'arms': return `Arms are ${money(priceOf(s, 'arms').ask)} a load from the packmen, and ${purse}, with ${money(billsAhead(s))} of it wanted by the next two quarter days. ${s.buildings.some(b => b.kind === 'smithy' && b.up) ? 'The smith can make them from iron.' : 'A smithy with iron would make them.'}`;
     case 'bows': return s.buildings.some(b => b.kind === 'butts' && b.up) ? `They shoot at the butts every Sunday, and it goes up a little every season. It stands at ${s.guard?.practice ?? 0}.` : stepsFor(s, 'butts');
     case 'lord': case 'two': return `Favour is bought at ${money(A_POINT)} a point, or earned by an answer. The next two quarter days will want ${money(billsAhead(s))}, and ${purse}.`;
     case 'food': case 'road': return `More must be grown, baked and caught than is eaten. The dale has ${h} households and ${totalHands(s)} hands.`;
     case 'kept': { const n = (6 - (s.guard?.kept?.men ?? 0)) * INDENTURE; return `Six men want ${money(n)} at the sealing, and ${purse}.`; }
-    case 'purse': return `There is ${money(Math.max(0, 2400 - s.silver))} still to find: goods sold, and cottages let at a rent.`;
+    case 'purse': {
+      const o = objectives(s).find(x => x.id === 'purse');
+      if (no === PIEL && !s.saga!.marks.bound) return `It is counted from Michaelmas 1487. There is ${money(s.silver)} today.${s.saga!.marks.surety ? ` You are bound in ${money(BOND)} for Sir Thomas Broughton, and if he is out against the king it will be had at Michaelmas, or as much of it as there is.` : ''}`;
+      return `There is ${money(Math.max(0, (o ? o.at(s)[1] : 2400) - s.silver))} still to find: goods sold, and cottages let at a rent.`;
+    }
+    case 'crown': return `${s.saga!.marks.told ? 'He has heard, and thinks' : 'It is counted when word of the summer has come to him, in June 1487. Today he thinks'} ${lordOf(s, 'crown')?.favour ?? 0} of you. Favour is bought at ${money(A_POINT)} a point, or earned by an answer, and ${purse}.`;
     case 'men': return 'Men come of households: more cottages, and none away.';
     case 'ponies': return s.buildings.some(b => b.kind === 'stable' && b.up) ? 'The stable breeds them, one at a time, while it has hay and leather.' : stepsFor(s, 'stable');
     case 'last':
@@ -230,6 +250,7 @@ export function comesFirst(s: GameState, aim: string): string {
       if (no === 4) return 'Goods sold to the packmen and the boats are what counts: whatever there is over, put on sale.';
       if (no === 5) return s.buildings[0].level < MAX_LEVEL ? stepsFor(s, 'hall', s.buildings[0].level + 1) : comesFirst(s, 'homes');
       if (no === 6) return comesFirst(s, 'lord');
+      if (no === PIEL) { const [now, need] = objectives(s).find(x => x.id === 'arms')!.at(s); return now < need && !s.chapter.met.includes('arms') ? `There ${now === 1 ? 'is 1 load' : `are ${now || 'no'} loads`} of arms in store, of ${need}. ${comesFirst(s, 'arms')}` : 'What is in store on the day is what counts. The corn of 1487 is cut between Michaelmas and Christmas, by whoever is there to cut it.'; }
       if (no === 7) return 'Men, and something to put in their hands: households, arms in store, and timber for bows.';
       return comesFirst(s, 'homes');
   }

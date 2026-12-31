@@ -8,6 +8,7 @@
  *   hider:    ready, but shuts up in the tower once there is one, whoever is coming.
  *   raider:   ready, and rides out against a neighbour whenever the chance looks good.
  */
+import '../src/sim/allwings';
 import { growTurn } from '../src/sim/plan';
 import { homesIn } from '../src/sim/growth';
 import { processAction, refusal } from '../src/sim/orders';

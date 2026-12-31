@@ -1,7 +1,7 @@
 # RISE OF THE BIRD AND THE BASTARD
 ## Super scope: a settlement game of the Lake District Stanleys, 1345 to Bosworth
 
-Status (2026-12-30): D0 to D10 built and released. At D3 the owner chose to go on, and D11 waits to be asked for. This
+Status (2026-12-30): D0 to D11 built and released, online Rivals shut until the relay runs. At D3 the owner chose to go on. This
 file is the contract the build is held to. Every number in it is a starting value to be measured by the
 harness, unless marked fixed. Where code and this file disagree, this file wins until its build log says
 otherwise. The working title was "Dalegarth", which stays as the name of the place, the file and the study.
@@ -105,7 +105,7 @@ windows and passes over the years between.
 
 That is 52 played years, about three and a half hours of clock at Normal.
 With pauses a first run is expected to take six to eight hours over several sittings. A coda, "Piel, 1487", has
-Lambert Simnel's army landing on your doorstep; it is scoped as a later addition (§14, D11).
+Lambert Simnel's army landing on your doorstep; it was built last (D11).
 
 ### The years between
 
@@ -562,6 +562,47 @@ Until now the game has been seen by a few accounts who knew it was unfinished. A
 
 **Not in D10:** online play, the coda of 1487, and any new system (D11).
 
+### D11 as it is to be built: Rivals, and Piel 1487
+
+Two things, each whole by itself. The Lancashire campaign for the great Stanleys, which §14 names with them, is a third game's worth of map, lords and chapters: it is left out and scoped by itself if it is ever asked for.
+
+**Room first.** The first load stands at 399 KB of 400 and nothing here is wanted on a first evening. So the engine is divided: what a dale cannot need yet (the field and its captains, the coda, people in other houses) is a *wing* (`src/sim/wings.ts`), fetched before the dale that needs it goes on. A wing that is wanted and not there throws, loudly; it never answers as if there were nothing. The harness, the server and the workers fit every wing at the start. The results do not move: `GOLDEN`, `PEACE`, `GROUND`, `LATE`. Asked for: 370 KB before D11's own code, and never over 400 after it.
+
+#### Rivals
+
+Four houses, all alike, and a winner.
+
+- **Seats.** Always four: Austhwaite, Muncaster, Millom and Broughton. Each is a person or the computer. In Rivals the fourth seat is the Broughtons and not the abbey, so that nobody is a monk: no house has an advantage at law, in leases or in marriage. Every seat begins as a township of twelve households with the same buildings, goods and silver, and land of exactly the same worth; the ground is made as Four Houses' is, and the harness measures it.
+- **What it is played for.** Land. A match lasts 8, 14 or 20 years, chosen at the start (a year is four minutes at Normal). At the last Michaelmas whoever holds manors of the greatest worth wins; then households; then silver; then it is shared. Sooner: a house that has held more than half the worth of the valley for a whole year, or the last house left. Everybody can see the standing at any time, and what would decide it.
+- **Between people there is no favour to be earned.** One person's favour is not a number the other's gifts can move. So there is none between computer houses either: gifts, marriages, leases and settlements by order are not to be had, and each is a bargain. In its place a **bargain**: silver, goods, a manor, a lease, a marriage or a truce, offered by one and taken, refused or let lapse by the other, kept or broken in front of everybody. What a bargain moves goes through both books. A truce broken is told to the valley and costs standing. The computer's houses take and offer bargains too, by a price anybody can work out from what the screen says. They give half the packmen's price for goods, for three loads a season and only of what they are short of, and sell no land in the last two years.
+- **Everything else is the game as it stands**: walls, purchases, law, leases, raids, feuds, sieges, on the rules of Four Houses, but for these: raids open after two years; Percy's court hears one suit at a time against a house, and none for two years after; and the two broad manors at the ends of the valley are Percy's own, which he seldom sells. Family, chapters, lords and the pestilence are off; weather, growth, conflict, manor and silver are on (§12's table had tenure off; without the manor there is no silver to bargain with, so it is on).
+- **Alone** it is played against three computer houses at three difficulties, saved like any dale. It needs no other person and no relay, so it is a finished game the day it is released. Over 150 seeds a sound scripted player wins about half at Gentle (45 to 65 in 100), a third at Fair and a fifth at Hard, in that order; four computer houses alike win about a quarter each (18 to 32), whichever seat. Following the Next card and nothing else wins at least 35 at Gentle, and is last no oftener than one time in four at any difficulty.
+- **Online**, two to four people, by lockstep through the relay as Fireline and The House of Niccolò are (`multiplayer-scope.md`, `packages/relay/README.md`): the same record, tickets, save points, close-out and table's call, no new Vercel function and no new table. Orders carry their seat (`processActionFor(s, seat, action)`); a seat sees the game as its own house (`houseView`), so one screen serves every seat; what belongs to a person (accounts, news, review, guard) is kept by person. Leaving, or being closed out, gives the house to the computer, and it cannot win. Every browser holds the whole valley, as in Fireline; the screen shows a rival's land, buildings and what is seen of his men, never his stores or silver.
+- **Until the relay is running** the lobby says that online play is not open yet, as the other two do, and nothing public claims it is.
+
+#### Piel, 1487
+
+A ninth chapter, and the last: from Michaelmas 1485 to Michaelmas 1487. On 4 June 1487 an army of German and Irish soldiers landed at Piel in Furness for a boy they called King Edward the Sixth. Sir Thomas Broughton, your neighbour, joined it and lost everything.
+
+- **History first.** Nothing is written until `bird-and-bastard-history.md` has the two years against sources: who landed, when and where, how they went, who joined, what was forfeited and to whom, what is legend. Each figure on screen is recorded, or is said to be invented.
+- **Who may play it.** Any story that has come to its last account with people still on the land, from all six of Bosworth's endings, and what you did there is remembered: by the king, by Derby and by Broughton. It is offered on the last account and never begun unasked: a story that is finished stays finished. And by itself from the lobby, "Piel, 1487", on a house ready made.
+- **What it is about.** An army is coming through your own land and is hungry. What can be driven to the fell, hidden, sold or lost; whose friend you were; whether you go with Broughton, hold for the king, send to Derby or bar the door. Everything taken goes through the books. The harvest of 1487 is cut by whoever is left.
+- **One field**, at home: foragers of the army at your ford. It is invented, and says so. It uses the field engine as it stands, with hired pikemen as the one new thing to meet. Stoke is told and not fought; if men of yours were sent, the telling counts them.
+- **Endings** for every road, none of them empty, each reached by script at each difficulty: and a last page that sets 1485 beside 1487, and says what became of the Broughtons, of Dalegarth and of the boy.
+- It is short: 25 to 40 minutes at Normal. It has the same promises as every chapter: aims with a way told, advice that never sends you wrong, no field over twelve minutes, handing over within five points.
+
+**Corrected by the history check** (30 December 2026, `bird-and-bastard-history.md`), and in force over what is said above:
+
+- The army did not come through Eskdale. It landed on Monday 4 June, by its own act of attainder left the same day, went east by an unrecorded way, and was at Masham, 88 miles off, on Friday the 8th. What reaches the Esk is one company of it, with Broughton's men, sent to buy corn. It is invented, and says so.
+- It said it paid, and no robbery in Furness or Cumberland is recorded. So it asks first, and names a price. The fight at the ford comes of a refusal, and its hunger is a matter of three days and not weeks.
+- "Edward the Sixth" is the number York's clerk wrote over his copy of the boy's letter. The letter says "By the King", and the coins say Edward. The crown said he was the Earl of Warwick's counterfeit, ten years old.
+- Broughton was excepted from the pardon of 1485, lay in Furness Fells, was pardoned on 17 August 1486 and was a magistrate for Cumberland from March 1487. He is not an outlaw when he comes to ask. He lost his land; his life, very probably not: Scotland gave him a safe conduct in June 1488, and in May 1492 a man was had up at York for saying he had landed at Ravenglass.
+- Nothing of that is known at Michaelmas 1487. Parliament met on 9 November and Derby had the land on 25 February 1489. The last page keeps what came after apart, with its dates.
+- Derby's men met the king outside Nottingham on 14 June under Lord Strange. Men sent from Eskdale after the landing would have been late, so the call from Lathom comes in May, on the rumour out of Ireland. It is invented.
+- Close to home: Alan Copeland of Santon, four miles from Dalegarth, had a general pardon on 18 September 1487. What for is not said.
+
+**Held to**: the first load; the late tick; saves of every schema open, and an older game never overwrites a newer; `test:api` for every new server rule; both tours' conventions; every screen in both modes and at 375 wide; text for every refusal; nothing public that is not so.
+
 ## 11. Neighbours
 
 | House | Seat | Kind | Character |
@@ -588,15 +629,15 @@ well with both until chapter 7 makes that impossible.
 |---|---|---|---|---|
 | map | generated | the Western Lakes | generated or Lakes | generated |
 | chapters | off | on | off | off |
-| neighbours on the map | 0 | 3 | 0 to 3 | 1 to 3 |
+| neighbours on the map | 0 | 3 | 0 to 3 | 3 |
 | conflict | off | on | choice | on |
 | pestilence | off | on | choice | off |
 | family and heirs | off | on | on | off |
-| tenure and contentment | off | on | on | off |
+| tenure and contentment | off | on | on | on |
 | allegiance and lords | off | on | choice | off |
 | weather events | off | on | choice | on |
 | open history | off | off (switch) | on | off |
-| win | none, build | Bosworth and the last account | chosen goal | last house, or most land at a time |
+| win | none, build | Bosworth and the last account | chosen goal | most land at the last Michaelmas, more than half for a year, or the last house |
 
 Plain is the faithful ruleset invariant 3 requires: the classic settlement game with nothing added. Each preset states every key, and
 the harness compares the key sets.
@@ -684,8 +725,8 @@ The Mahjong package is the pattern: it touches `shared/games.ts`, `PortalNav.tsx
 - `npm run ladder:dalegarth`, not in check: 150 seeds or more per plan and difficulty, four scripted plans (sheep, plough, iron, raider).
 - Tours, `check:ui` and `check:loading` as every game.
 
-Balance targets: chapter 1 survived by 95 per cent of guided plans on Gentle; difficulty in order at 150 seeds; no plan of the four above 40
-per cent of Rivals wins; the pestilence recoverable within eight played years in 90 per cent of runs.
+Balance targets: chapter 1 survived by 95 per cent of guided plans on Gentle; difficulty in order at 150 seeds; Rivals
+within the figures of its contract (D11); the pestilence recoverable within eight played years in 90 per cent of runs.
 
 ## 14. Build order
 
@@ -705,7 +746,7 @@ rest does not save them, and the build stops there.
 | D8 Generations | Chapters 1 to 7, the years between, family, lords, allegiance | Scripted player finishes all seven at each difficulty |
 | D9 Battle and Bosworth | Field battle screen, the march, the field, six endings | Every ending reached; handed-over result within 5 points of a competent played one |
 | D10 Release | Balance, tours, sound, both colour modes, phone, landing card, public page, emails | Every check green; owner turns off opt-in |
-| D11 Later | Online Rivals, the 1487 coda, a Lancashire campaign for the great Stanleys | Scoped separately |
+| D11 Rivals and Piel | Rivals alone and online, the 1487 coda. A Lancashire campaign for the great Stanleys is left out, to be scoped by itself | Built |
 
 The first version worth showing to anyone is D3. The first complete small game is D5 (Plain and peaceful free play). D9 completes the brief.
 
@@ -774,7 +815,7 @@ Supported by the sources found:
 - The Eskdale Stanleys, Austhwaite, the Ponsonby purchase of 1388, the stags' heads on their arms.
 - Furness Abbey's vaccary at Brotherilkeld by 1292; medieval bloomeries in Eskdale, one dated to about 1275; corn and fulling mills at Muncaster by 1455; Ravenglass market charter of 1208.
 - Plague in the two counties from 1348 with later outbreaks in 1361-2 and 1369; Scottish damage in 1388.
-- Simnel's landing at Piel in June 1487, Broughton's forfeiture and the grant to Stanley.
+- The landing in Furness of 4 June 1487, Broughton's forfeiture that November and the grant to Lord Stanley, by then Earl of Derby, in February 1489.
 
 Disputed or uncertain:
 - Whether 1345 is the marriage or a deed; the exact descent. The marriage to Anne Hudleston was in 1459 or 1460: the pedigrees' 1437 misreads the 38th year of Henry VI. Chapter 5 was moved to 1452-60 to end on it.
@@ -1220,3 +1261,136 @@ Still weak:
 - With 1,900 ticks gone and the whole field in view, the slowed phone gives 14 frames a second.
 - A real phone, a real Safari and a real screen reader have still never been tried, and nobody has judged the sound by ear.
 - **Older engines are slower.** On the JavaScript engine of 2023 (Node 20) the same late tick takes 11 to 12 ms at p99 against 6, half of it in copying the buildings and roads. Every other way of copying tried was slower on the engines people have now. The harness therefore holds a tick to 8 ms, or, on a slow or busy machine, to 2.7 times that machine's own yardstick (`pace.ts`), where the code before D10 took over five everywhere. Every other timed check in the suite is stretched the same way (`yard.ts`): two had failed on GitHub's machine with nothing wrong in the game.
+
+### 2026-12-30: D11, Piel 1487
+
+The ninth chapter, a wing of the engine by itself (`src/sim/piel*.ts`). Saves are schema 8. A save of schema 7 opens as it was, and a finished story stays finished until the offer on its last account is taken.
+
+**What it is.** Michaelmas 1485 to Christmas 1487, half an hour at Normal (26 minutes by `howlong.ts`, 10 of them with the clock stopped). Broughton in the woods, Lord Lovell with no luggage, two knights with a box of pardons, a call from Lathom. On 5 June 1487 the landing is heard of: so many men, so many hours, and it is said who drives the ponies and corn to the fell and who stands. Two days after, a company is at the ford and asks to buy. Sell, hold, shut the door, or go with them. Then Stoke, told; Broughton in the barn; the king at Durham; the harvest; and parliament in November. Eight endings.
+
+**Balance**, as it stands after two reviews and a recheck (below). The last aim is so much corn at Christmas, arms laid in for a quiet year and again after Lady Day 1487, and no act of parliament. Played on seeds nobody had looked at (`scripts/piel-idle.ts`, prefix `verify`): by the advice card alone, and by somebody who orders arms on the first day, answers what he is asked and does nothing else. The six ways out of Bosworth by five plans in turn, and the lone start.
+
+| | Stories, by the advice | Lone start, by the advice | One order and nothing else |
+|---|---|---|---|
+| Gentle | 21 of 30 thrive | 10 of 10 | 0 of 40 |
+| Fair | 21 of 30 | 8 of 10 | 0 of 40 |
+| Hard | 5 of 30 | 4 of 10 | 0 of 40 |
+
+Hard was then eased a little, from 86 loads to every hundred households to 80, and played on 60 more stories nobody had looked at (prefix `fresher`): 21 of 60 by the advice, and 0 of 60 by one order and nothing else. The 5 of 30 was mostly luck: at 86 the set tuned on (`sixty`) would have given a third and more.
+
+The set before it (`stone`) gave 17, 18 and 10 of 24 for stories at a lower asking, and one order throve in 11 lone games of 30 and no story: a house may come by arms from raiders. Five houses are five houses, so one set may be ten in a hundred out either way. The figures are `LASTS`, `KEEPS`, `HUNGRY`, `ALONE`, `ARMS`, `MORE_ARMS`, `AGAIN` and `LAYS` (`pielrules.ts`).
+
+**The ford**, 450 seeds: a sound player wins 94, 83 and 59 in 100, and handing it over 96, 80 and 54. Six minutes at Normal. Whoever walks away from it loses it. The other three fields play as they did, seed for seed.
+
+By the one decision alone the lone house is through the chapter in all of nine tries, and no order was taken back for nothing.
+
+Departures from the contract, and why:
+- **It closes at Christmas and not at Michaelmas.** The corn of 1487 is cut after Michaelmas in this game, and parliament met on 9 November. A chapter about whether there is corn, and who is named, cannot end before either.
+- **It is not offered where Richard is king.** Nobody would have landed against him. The page says why, and that Piel can be played by itself.
+- **It can still be begun from a dale carried on**, until Lady Day 1487, from a box beside it.
+- **The company asks before it takes, and pays**: see the corrections in §10.
+
+What went wrong on the way, for whoever is next:
+- The scripted player who went with the rebels had nothing in the box in August, two times in three, and was named for being poor. So the king takes corn for a pardon as well.
+- `CHAPTERS.length` had meant the end of the story in a dozen places. It is `STORY` now.
+- The box with the offer in it stood under the last account as well as beside a dale that goes on, and the keyboard found it there first. Only the tour saw it.
+- "Faded" was written in the ink of dark mode on a page that is always light.
+
+**Two reviews by people who had not built it**, and what came of them:
+- **A pardon could be offered after the sentence.** A question waits for riders to leave the door, and the act of parliament did not. Every question that can be overtaken now has a last day (`by`, `asked.ts`), in the first eight chapters too, and parliament waits for the answer.
+- **The dale could be ignored.** Answering and nothing else throve in three lone starts of four. The harvest aim is gone and arms are part of the last aim. That was not enough: one order for arms on the first day, and the Earl's corn, still throve. So from Lady Day 1487 more arms are asked for than were enough for a quiet year, and the Earl lends only what is short of half a load to a household, or of a whole one to a house that came to the chapter hungry.
+- **The harness read the size of a change and not whose it was, or which way.** `scripts/said.ts` reads who, which way and how much out of the words, for every answer of every chapter. No wrong sentence was found in the first eight. Twelve rules broken on purpose are now each caught.
+- **One order to fall back beat the captain.** A ford left open for forty seconds is lost.
+- **An aim for iron was met by a dale left to itself**, and could not be set above it: the advice smelts no more than the bloomery does of its own accord. Paths laid with stone are asked for instead, which nobody does unless he is told to: 0 idle games of 120, and all 120 played by the advice.
+- **The lone start opened on a row of things to stop or start.** Its house is run by the advice for the year and a half before it opens, and in this chapter the advice never stops a work that the arms or the iron want, and sends nothing to the king while there are arms to find the silver for.
+- **A hungry house was hungry whatever it did.** The offer says what is in the barn and what will be asked, and the Earl has corn for whoever asks him, twice. Of the six story houses that had faded, the two emptiest end held by every one of four plans, and the other four in 11 games of 12.
+- **Words that were untrue of one house in six**: a man attainted in 1485, a man bound for Broughton, a dale begun late. Each has its own now.
+- Between the oath and the call from Lathom two true things were put: a priest's evidence of 17 February 1487, and Broughton on the bench for Cumberland from 24 March.
+
+Still weak:
+- Two orders for arms, one of them after Lady Day 1487, and nothing else, would still do in most houses at Fair and in the lone start, whose corn holds up by itself.
+- The lone start is one house, and its games are much alike.
+- The attainted seldom stand well with the king by the end, whatever they do.
+
+### 2026-12-30: D11, Rivals, the rules
+
+Four houses alike and a winner: the engine's side of it, a wing by itself (`src/sim/rivals*.ts`, with `online.ts`, `lockstep.ts` and `onlineMatch.ts`). The screens and the portal have an entry of their own. No schema was raised for it: `Setup.rivals` and `GameState.rivals` are missing from an older save, and `migrateState` puts nought.
+
+**What it is.** The preset `rivals`, of 8, 14 or 20 years, which end at the Michaelmas of the last. Seats are Stanley, Pennington, Hudleston and Broughton. A match is won by the worth of land held at the last Michaelmas, then households, then silver, and then it is shared; or sooner by more than half the valley for a year, or by being the last house left.
+
+- **Any seat, by one swap** (`rivalsswap.ts`). The rules are written for house 0. `sitAt(s, k)` puts house k in its place and names everything anew, and doing it twice gives back the very valley. So no order, refusal or reader had to be taught a seat, and house 0's game is what `processAction` gives. What passes between two houses that are neither of them house 0 lies in `s.rivals`, in lists beside the ones there always were.
+- **News goes to whoever it is for** (`sayTo`, `rivalsseat.ts`). `warfare.ts` and `warmind.ts` had said "if this is house 0" in three dozen places. They ask `played(s, side)` now. In every other game that is the same question, and `GOLDEN`, `PEACE`, `GROUND` and `LATE` did not move.
+- **Bargains** (`rivalsbargain.ts`). Nothing is set aside when one is offered. Both sides are looked at again when it is taken, and it is carried out whole or not at all. The computer goes by `reckon` and nothing else, which the screen shows line by line. A lease counts as the landlord's land.
+- **Lockstep.** Orders are read field by field first (`rivalsclean.ts`), because they come from another person's browser. The harness plays two and four people in copies of their own, one of them from a save point with its keys shuffled, and one match in a program that shares nothing with the rest.
+
+**The ladder**, wins in 100, 14 years, `scripts/rivals-ladder.ts`:
+
+| | Asked for | Gentle | Fair | Hard | Seeds, each |
+|---|---|---|---|---|---|
+| A sound script | 45 to 65, a third, a fifth | 55 | 31 | 21 | 150 |
+| The Next card and nothing else | 35 at Gentle | 77 | 58 | 41 | 150 |
+| The same, last of the four | 25 at most | 0 | 8 | 18 | 150 |
+| Four computer houses, by seat | 18 to 32 each | 32 20 29 19 | 24 23 30 24 | 24 22 26 28 | 150, Fair 200 |
+
+*Selling.* The sound script that also sells every house its spare goods won 58 at Gentle against 55 without, over the same 240 seeds; 5 more is what is allowed. At Fair and Hard it was measured only under an easier rule for goods than the one that stands: 35 and 19. So were a script that takes land for its goods first (55, 30 and 9) and one that turns goods and land over and asks silver for nothing (30 at Fair and 14 at Hard, 50 seeds each).
+
+*Other lengths*, 30 seeds each, where the noise is about 9 either way: at 8 years the sound script wins 53, 40 and 20, and the card 70, 40 and 13; at 20 years 77, 40 and 23, and 80, 50 and 23. The card's figures at these lengths are from before it walled the richest waste first and stopped keeping silver for bills that fall after the end. At 14 years that took it from 74, 45 and 28 to what the table says.
+
+A tick after 18 years at Hard took 6 ms at p99, with other work on the machine. A save point is about 110 KB by then.
+
+**Departures from the contract, and why:**
+- **Each house begins as a township** of 12 households with its mill, oven and chapel. In the valley tried first, one house of the four was a township after eight years and two after twelve, and there is no levy, law suit or marriage worth the name before it.
+- **Raids open after two years** and not after six, or a match of eight years would have had two with any war in it.
+- **Favour is gone altogether**, between computer houses as well, and gifts, `SETTLE`, `MARRY` and `LEASE` with it. One rule for four seats was simpler to say than two.
+- **One suit at a time against a house, and none for two years after.** A house with a neighbour on either hand was at law with both at once.
+- **Percy holds the two broad manors at the ends**, and sells one year in eight where a freeholder sells one in four.
+- **A computer's house sells no land in the last two years.** Silver wins nothing, and whoever bought at the last could not lose by it.
+- **The same land to each, to the penny**, and not to within 5 in 100. The manors are dealt to within 5, and the hall's own manor is then put at the difference. The ground is not touched. About half of all seeds go on to the ground after their own, or a later one, where that can be done.
+
+**What went wrong on the way, for whoever is next:**
+- **Whose turn comes just after the packmen decided matches.** The seats looked at their dales in a fixed order, and the one that looked last won 7 in 100. The order goes round with the seasons and the years now. Going round with the seasons alone was not enough, for land always came up in the same one.
+- **What evens the seats at one difficulty can tip them at another.** Percy never selling was even at Hard and gave the two in the middle two wins in three at Fair. Count all three.
+- **Sixty seeds said the third seat won 35 in 100.** A hundred and fifty said 27.
+- **The card lost.** Whoever did what it said and nothing else came last in nine matches of nine, Gentle included, because it asked for a fifty-household village in a game that is won by land. No harness had followed it.
+- **A computer's house bought anything at the packmen's price.** Selling it spare goods took the sound script from 29 to 83 in 100 at Hard. It now gives half that price, for three loads a season, of what it is short of.
+- **Rents are the strongest lever there is.** Four households in nine paying silver, or half of them, is the difference between the card winning 28 and 46 at Hard (150 seeds and 50). A change to either wants the ladder again.
+- **One mended fault moves the whole balance.** When the houses stopped wasting their court fees and the starting lands were made alike, the sound script went from 57 to 78 at Gentle.
+- **The deep suite was run last and found six things.** Two of the grounds left a seat no room for a quarry, and are passed over. At the Esk men were jostled out of a crowded bank and set off again, over and over; they now keep their place. One check was wrong about a son born the same Lady Day. One bar was lowered: at Bosworth one game in twenty-four may have your men in it for under 60 in 100 of the time, and none under 50, because one in 120 always did.
+- **The match ended a tick late or never.** Alone, with the clock given a tick at a time, the last household could go between two looks, and then nobody had won. It is settled on that very tick.
+
+Still weak:
+- Computer houses seldom ride against each other: two or three feuds in a match among the four at Hard. When they rode oftener it was they who won less.
+- At Gentle and Fair the two seats in the middle keep a small edge, 61 and 54 in 100 between them.
+- At 20 years on Gentle the sound script wins 77, over the band, and at 8 years on Hard the card is last 27 in 100. Both are of 30 seeds.
+- The card wins more than the sound script at every difficulty, so the script is no longer the best plan there is, only a fixed one.
+- Nobody has played a whole match by hand to see whether the bargains are any fun.
+
+### 2026-12-30: D11, Rivals: the screens and online play
+
+**What it is.** Two to four accounts at one table, a house each, and the computer in the rest. The browsers play in lockstep through the relay: ten ticks a second at Normal, orders stamped three ticks ahead, prints compared every 200 ticks, a save point every 1,200 (half a year). The portal never runs the match. It keeps the record, the save points and the tickets. The screen is the game's own, seen from the seat's house (`houseView`), so a match alone and one between people have the same panels, bargains and last page.
+
+- A save point is kept only when every seat still played has sent the same match, compared by SHA-256.
+- Each browser says who won. If all agree, it stands; if not, nobody is credited.
+- Silence wins nothing. After a week a result stands only if the last page all had agreed to says the same. Otherwise the table is closed unfinished.
+- Leaving loses, whatever was said first. Away five minutes while the others wait, the computer has the house.
+- Whoever's house is gone may go, come back and look on. Nobody waits for him.
+- A relay begun afresh goes back to the last save point. A browser that cannot sit down where the others are tries five times more, each after twice as long, and then says so.
+- Until there is a relay the lobby says that playing with friends is not open yet, and offers no seat.
+
+**Checked by** 211 relay tests, 2,109 server tests, and real browsers against the real server code, a real database and the real relay (`scripts/table-check.ts`: two, end, four, close, last, stuck). First load 358 KB of 400, lobby 67 of 75.
+
+What went wrong on the way, for whoever is next:
+- The print folded numbers to 32 bits, so silver with 2^32 more in it had the same one, and the portal took the first match sent under a print.
+- One browser's word that it was over stopped everybody, and a winner who had put his page away could be closed out and lose.
+- Orders were cleared at a relay restart that the others had already played.
+- A week of silence once settled a match on whoever had spoken: a false word half a year in would have won it.
+- The dot for a waiting offer had no width, and only a newcomer saw that it was missing.
+- The guard on sitting down again never counted past one, and only a browser with a false relay showed it.
+
+Still weak:
+- A false word followed by a closed tab makes a dispute, so the true winner is not credited.
+- An unfinished table lets a silent loser off.
+- A cheat can stop save points being kept by never agreeing.
+- The last player at a table is believed.
+- After a relay restart, two Fireline or House browsers that heard different last frames can part.
+- Not tried on real phones or over a real network.

@@ -267,7 +267,8 @@ const Dale = forwardRef<DaleHandle, {
       }
       if (!cam.current.set) {
         cam.current.z = w < 600 ? 0.85 : 1.15;
-        look(s.map.hall);
+        // His own hall: in a match between people it need not be the first of the four.
+        look(live.current.state.buildings.find(b => b.kind === 'hall')?.node ?? s.map.hall);
         cam.current.set = true;
       }
       drift(now, dt);

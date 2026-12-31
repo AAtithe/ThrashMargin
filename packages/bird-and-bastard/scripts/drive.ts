@@ -8,6 +8,7 @@
  * or lost but by work or use, whatever is done to the roads; a game replays exactly, through a save as well;
  * and a dale that has stopped always says why.
  */
+import '../src/sim/allwings';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -45,11 +46,14 @@ import { driveReview } from './drive-review';
 import { driveWords } from './drive-words';
 import { driveChapters } from './drive-chapters';
 import { driveBosworth } from './drive-bosworth';
+import { drivePiel } from './drive-piel';
 import { driveFamily } from './drive-family';
 import { driveBattle } from './drive-battle';
 import { lakesSections } from './drive-lakes';
 import { driveMakers } from './drive-makers';
 import { driveRelease } from './drive-release';
+import { driveRivals } from './drive-rivals';
+import { driveWings } from './drive-wings';
 import { handsOf } from '../src/sim/manor';
 import { RIDERS, WAR_LOOK, alarms, count, larderOf, levyForecast, loadsOf, mostMen, noMen, nodeOf, raidForecast, raidTargets, sheltered, sight, termsOf } from '../src/sim/war';
 import type { Band, BandAim, Feud, Men } from '../src/sim/types';
@@ -1607,6 +1611,7 @@ driveWords(section, check);
 adviceSections(section, check, deep);
 driveChapters(section, check, invariants, deep, part, parts);
 driveBosworth(section, check, invariants, deep, part, parts, shuffle);
+drivePiel(section, check, invariants, deep, part, parts, shuffle);
 lakesSections(section, check, deep, part, parts);
 driveBattle(section, check, shuffle, deep, part, parts);
 
@@ -1786,6 +1791,8 @@ section('the clock is quick', () => {
 driveFamily(section, check, invariants, shuffle, deep);
 driveMakers(section, check, HOUSES);
 driveRelease(section, check);
+driveRivals(section, check, one, shuffle, deep);
+driveWings(section, check);
 
 
 console.log(`\n${assertions.toLocaleString('en-GB')} assertions, ${failures} failed`);

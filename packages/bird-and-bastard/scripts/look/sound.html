@@ -96,7 +96,7 @@
   const counted = m => { const real = m.play.bind(m); m.play = (k, ...a) => { const yes = real(k, ...a); if (yes) count[k] = (count[k] ?? 0) + 1; return yes; }; };
   /** `save` played for so many seconds at `pace`, with the view about the hall, `wide` pixels of the ground across. */
   window.renderPlay = async (save, { long = 120, pace = 1, wide = 1100, volume = 0.6, bare = false } = {}) => {
-    const [{ migrateState }, { processAction }, { listen, whence, Tidings }, { groundFor }] = await Promise.all([import('/src/sim/state.ts'), import('/src/sim/orders.ts'), import('/src/game/hearing.ts'), import('/src/game/ground.ts')]);
+    const [{ migrateState }, { processAction }, { listen, whence, Tidings }, { groundFor }] = await Promise.all([import('/src/sim/state.ts'), import('/src/sim/orders.ts'), import('/src/game/hearing.ts'), import('/src/game/ground.ts'), import('/src/sim/allwings.ts')]);
     let s = migrateState(save); const G = groundFor(s.seed, s.setup.size); const [hx, hy] = G.at(s.buildings[0].node);
     const v = { w: wide / G.w, h: (wide * 0.62) / G.h, x: (hx - wide / 2) / G.w, y: (hy - wide * 0.31) / G.h };
     const news = new Tidings(); news.ask(s); for (const k of Object.keys(count)) delete count[k];

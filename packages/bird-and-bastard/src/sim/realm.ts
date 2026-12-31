@@ -11,6 +11,7 @@ import { pay } from './manor';
 import { money } from './money';
 import { takeUp } from './orders';
 import { growTurn } from './plan';
+import { sayTo } from './rivalsseat';
 import { roll } from './rng';
 import { GOODS, GOOD_NAME, PRICE, SEASON, YEAR, noStock, seasonOf, yearOf } from './rules';
 import { settleDale } from './state';
@@ -18,7 +19,7 @@ import { askedOnce, chapterCourt, landMoves, landOpen, landSoon, lawSits, promis
 import { LORDS, courts, lordName, wordInCourt } from './lords';
 import { WAR_FROM, WAR_LOOK, newWar } from './warrules';
 import { abroad, afield, callOff, landPasses, warTurn } from './warfare';
-import { reckoning } from './bosworth';
+import { wing } from './wings';
 import { seedFromString } from './rng';
 import { MARRIES, headGives, joinHouses, matchOf, nextMatch } from './family';
 import { draft, foodInStore, run, tell, waits } from './tick';
@@ -45,10 +46,17 @@ export const WED_PEACE = 10 * YEAR;
 /** Manors each house begins with. */
 export const FIRST_MANORS = 3;
 
-export const houseName = (s: GameState, i: number) => (i === 0 ? 'your house' : HOUSES.find(h => h.key === s.realm!.houses[i - 1].key)!.name);
-export const the = (s: GameState, i: number) => (s.realm!.houses[i - 1].key === 'furness' ? 'the abbey' : houseName(s, i));
-export const The = (s: GameState, i: number) => { const t = the(s, i); return t.charAt(0).toUpperCase() + t.slice(1); };
-const ofHouse = (s: GameState, i: number) => HOUSES.find(h => h.key === s.realm!.houses[i - 1].key)!;
+/** The two houses of Rivals that are nobody's neighbour elsewhere. In Rivals all four are laymen: the abbey is not among them. */
+export const MATCH_HOUSES: typeof HOUSES = [
+  { key: 'stanley', name: 'Stanley', seat: 'Austhwaite', says: 'A Cheshire name, come here by marriage.', lay: true }, HOUSES[0], HOUSES[1],
+  { key: 'broughton', name: 'Broughton', seat: 'Broughton', says: 'An old house in Furness, and nobody’s man.', lay: true },
+];
+export const houseOf = (key: HouseKey) => (HOUSES.find(h => h.key === key) ?? MATCH_HOUSES.find(h => h.key === key))!;
+/** `eye` is whoever is being spoken to: his own house is his, and in Rivals yours has a name to everybody else. */
+export const houseName = (s: GameState, i: number, eye = 0) => (i === eye ? 'your house' : i === 0 ? MATCH_HOUSES[s.seat].name : houseOf(s.realm!.houses[i - 1].key).name);
+export const the = (s: GameState, i: number, eye = 0) => (i > 0 && s.realm!.houses[i - 1].key === 'furness' ? 'the abbey' : houseName(s, i, eye));
+export const The = (s: GameState, i: number, eye = 0) => { const t = the(s, i, eye); return t.charAt(0).toUpperCase() + t.slice(1); };
+const ofHouse = (s: GameState, i: number) => houseOf(s.realm!.houses[i - 1].key);
 export const dales = (s: GameState): GameState[] => [s, ...(s.realm?.houses.map(h => h.dale) ?? [])];
 /** The manor a node lies in, by name. */
 export const placeName = (s: GameState, node: number): string => manorsOf(s).manors[manorsOf(s).of[node]].name;
@@ -139,6 +147,7 @@ const spoken = (s: GameState, x: Partial<Suit>): number => (!s.saga ? (x.counsel
 /** The chance in a hundred that whoever sues will win. */
 export function oddsOf(s: GameState, x: Pick<Suit, 'manor' | 'by' | 'against' | 'counsel'> & Partial<Suit>): number {
   const r = s.realm!;
+  if (s.rivals) return wing('rivals').matchOdds(s, x);
   const abbey = (i: number) => i > 0 && r.houses[i - 1].key === 'furness';
   const yours = Math.floor((r.standing - 40) / 2) + spoken(s, x) + wordInCourt(s) + headGives(s, 'law');
   return clamp(30 + manorsOf(s).manors[x.manor].doubt + (x.by === 0 ? yours : -yours) + (abbey(x.by) ? 8 : 0) - (abbey(x.against) ? 8 : 0), 5, 90);
@@ -165,6 +174,8 @@ export function landRefusal(s: GameState, a: LandOrder): string | null {
   const r = s.realm;
   if (!r || !s.holds) return 'There are no neighbours in this dale, and all the land is yours.';
   const l = manorsOf(s);
+  const other = s.rivals && wing('rivals').matchLandRefusal(s, a);
+  if (other) return other;
   if (a.type === 'GIFT' && s.saga?.lords && a.house < -1) {
     const key = LORDS[-a.house - 2];
     if (!key) return 'There is no such lord.';
@@ -268,7 +279,7 @@ export function deed(s: GameState, i: number, by: number, text: string): void {
   if (h.deeds.length > 8) h.deeds.shift();
 }
 /** Loads out of a house's stores and into another's, through both books. */
-function send(from: GameState, to: GameState | null, g: Good, n: number): void {
+export function send(from: GameState, to: GameState | null, g: Good, n: number): void {
   let left = n;
   for (const b of from.buildings) if (isStore(b)) { const k = Math.min(left, b.stock[g]); b.stock[g] -= k; left -= k; }
   if (!to) { from.book[g].used += n; return; }
@@ -277,7 +288,7 @@ function send(from: GameState, to: GameState | null, g: Good, n: number): void {
   to.book[g].in += n;
 }
 /** A dale that may be changed: yours is the draft itself, a neighbour's is copied the first time it is touched. */
-function open(s: GameState, i: number): GameState {
+export function open(s: GameState, i: number): GameState {
   if (i === 0) return s;
   const h = s.realm!.houses[i - 1];
   h.dale = draft(h.dale);
@@ -312,6 +323,7 @@ export function landOrder(s: GameState, a: LandOrder): void {
   s.realm = draftRealm(s.realm!);
   const r = s.realm;
   const l = manorsOf(s);
+  if (s.rivals && wing('rivals').matchLandOrder(s, a)) return;
   switch (a.type) {
     case 'WALL': beginWalling(s, 0, a.manor); return;
     case 'BUY': {
@@ -391,12 +403,13 @@ export function landOrder(s: GameState, a: LandOrder): void {
   }
 }
 
-function beginWalling(s: GameState, by: number, id: number): void {
+export function beginWalling(s: GameState, by: number, id: number): void {
   const d = open(s, by);
   pay(d, 'land', wallFee(s, id, by));
   send(d, null, 'stone', WALL_STONE);
   s.realm!.walling.push({ manor: id, by, until: s.tick + YEAR });
-  if (by === 0) tell(s, `Wallers go up to ${manorOf(s, id)!.name}. It will be yours in a year.`);
+  if (s.rivals) sayTo(s, by, `Wallers go up to ${manorOf(s, id)!.name}. It will be yours in a year.`);
+  if (by === 0 && !s.rivals) tell(s, `Wallers go up to ${manorOf(s, id)!.name}. It will be yours in a year.`);
 }
 
 /** Land comes to you, with all that stands on it. */
@@ -480,6 +493,7 @@ export function handOver(from: GameState, to: GameState, l: Land, id: number): v
 /** The whole valley `ticks` later. The looks fall on fixed ticks, so any number at once is the same as one by one. */
 export function advanceAll(before: GameState, ticks: number): GameState {
   if (!before.realm) return run(before, ticks);
+  if (before.rivals) return wing('rivals').advanceMatch(before, ticks);
   let s = before;
   for (let left = ticks; left > 0 && s.status === 'active'; ) {
     // With bands abroad the valley is looked at five times as often; with none, only at the court's looks.
@@ -519,7 +533,8 @@ function court(s: GameState): void {
     }
   });
   wallsClose(s);
-  reckoning(s);
+  if (s.saga?.ending) wing('field').reckoning(s);
+  if (s.saga?.coda && !s.saga.done) wing('piel').pielCourt(s);
   if (s.tick % SEASON !== 0) return;
   chapterCourt(s, seasonOf(s.tick) === 2);
   hear(s);

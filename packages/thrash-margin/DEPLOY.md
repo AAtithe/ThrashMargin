@@ -97,10 +97,10 @@ On first run, `vercel dev` will ask you to link to your Vercel project.
 
 ## 5. The relay on Render (the real-time online games)
 
-Fireline's online battles and The House of Niccolò's online fortunes are carried by the relay
-(`packages/relay`), a small service that holds WebSockets open, which a Vercel function cannot. Until it
-runs, both games' online sections say online play is not open yet; every other game's online play needs
-nothing more. The turn-based games run on the portal alone.
+Fireline's online battles, The House of Niccolò's online fortunes and Rivals in Rise of The Bird and The
+Bastard are carried by the relay (`packages/relay`), a small service that holds WebSockets open, which a
+Vercel function cannot. Until it runs, all three say that online play is not open yet; every other game's
+online play needs nothing more. The turn-based games run on the portal alone.
 
 1. **Make the secret.** `openssl rand -base64 32`. Keep it to paste twice. Never the same as `JWT_SECRET`.
 2. **Render: New, Blueprint**, and pick this repository. Render reads `render.yaml` (one web service,
@@ -114,13 +114,16 @@ nothing more. The turn-based games run on the portal alone.
 3. **Vercel: Settings, Environment Variables** (Production): `RELAY_SECRET` (the same secret) and
    `RELAY_URL` = `wss://three-stag-relay.onrender.com`. Redeploy production.
 4. **Check it.** In Fireline's lobby, Online battles, open a battle, join it from a second account and
-   start: both should reach the battle. The House's lobby, Online fortunes, the same.
+   start: both should reach the battle. The House's lobby, Online fortunes, the same. In
+   Rise of The Bird and The Bastard's lobby, Playing with friends: open a table, sit down at it from a second
+   account with the code, and begin.
 
 If Render gives the service another address (the name was taken), or you put it on a custom domain, put
 that address in `render.yaml`'s comment and in `vercel.json`'s `connect-src`, and set `RELAY_URL` to it:
 the build refuses a `RELAY_URL` the policy does not allow, so a mistake here stops the deploy rather than
-breaking the games. A relay redeploy ends every game in play (rooms live in memory): the House's games
-start again from their last save point, a Fireline battle does not.
+breaking the games. A relay redeploy ends every room (they live in memory). The House's games and Rivals
+start again from their last save point; a Fireline battle does not. A change under `packages/relay` redeploys
+it by itself, so merge one when nobody is playing.
 
 ---
 
@@ -171,7 +174,7 @@ OUTREACH_REPLY_TO=
 PORTAL_URL=https://games.yourdomain.co.uk
 CRON_SECRET=<32+ char random string>
 OUTREACH_MASTHEAD=
-# Optional: the real-time online games (Fireline, The House of Niccolò), once the relay runs (section 5)
+# Optional: the real-time online games (Fireline, The House of Niccolò, Rivals), once the relay runs (section 5)
 RELAY_SECRET=<32+ char random string, the relay's too>
 RELAY_URL=wss://three-stag-relay.onrender.com
 ```
