@@ -148,9 +148,10 @@ function useBrowser(): Dales {
   return { saves, savesLoaded: true, lost: false, again: () => setSaves(readIndex()), error, createGame, deleteGame };
 }
 
-export function useDales(): Dales {
+/** `list` false: for a screen that begins a dale and shows none. */
+export function useDales(list = true): Dales {
   // Both hooks always run (hooks cannot be conditional) and one is used.
-  const account = useAccount(!!getToken());
+  const account = useAccount(list && !!getToken());
   const browser = useBrowser();
   return getToken() ? account : browser;
 }

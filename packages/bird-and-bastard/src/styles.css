@@ -972,6 +972,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
 .bb-note p { max-width: 70ch; }
 .bb-leaf-foot { position: sticky; bottom: calc(-1 * var(--over) - var(--sb)); margin: 16px calc(-1 * var(--leaf-pad)) 0; padding: 10px var(--leaf-pad) calc(12px + var(--sb)); background: var(--paper); border-top: 1px solid var(--paper-rule); z-index: 1; }
 .bb-leaf-foot .kit-btn { min-height: 44px; }
+@media (max-width: 520px) { .bb-leaf-foot .bb-again { display: grid; grid-template-columns: 1fr 1fr; } .bb-again > :first-child { grid-column: 1 / -1; } }
 
 /* The years between: what happened on the left, what it came to on the right. */
 .bb-tale-leaf { width: 1040px; }
@@ -1532,6 +1533,7 @@ html:has(.bb-game), body:has(.bb-game) { overscroll-behavior: none; }
   .bb-paper.bb-matchend tr > :first-child { width: 21%; }
   .bb-paper.bb-matchend td, .bb-paper.bb-matchend th { padding-left: 3px; }
   .bb-paper.bb-matchend tr > :first-child { padding-left: 0; white-space: normal; }
+  .bb-paper.bb-matchend thead b { font-size: 0.9em; letter-spacing: -0.02em; }
   .bb-paper.bb-matchend thead .bb-sidemark { display: block; margin: 0 0 2px auto; }
 }
 

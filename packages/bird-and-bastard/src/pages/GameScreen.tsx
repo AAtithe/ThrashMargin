@@ -108,11 +108,11 @@ export default function GameScreen() {
     );
   }
   shown.current = state.id;
-  return <Game key={state.id} state={state} dispatch={dispatch} saveError={error} save={flush} leave={() => navigate('/')} />;
+  return <Game key={state.id} state={state} dispatch={dispatch} saveError={error} save={flush} leave={() => navigate('/')} rematch={next => navigate(`/game/${next}`)} />;
 }
 
 /** The dale on the screen. `table`: it is a seat in a match between people, and the clock is everybody's (online/table.ts). */
-export function Game({ state, dispatch, saveError, save, leave, table }: { state: GameState; dispatch: (a: GameAction) => void; saveError: string | null; save: () => void; leave: () => void; table?: Table }) {
+export function Game({ state, dispatch, saveError, save, leave, rematch, table }: { state: GameState; dispatch: (a: GameAction) => void; saveError: string | null; save: () => void; leave: () => void; /** To another dale begun from this one: only for whoever plays by himself. */ rematch?: (id: string) => void; table?: Table }) {
   // Pausing keeps the pace chosen, as Fireline's does: resume, and the clock goes on as fast as it was. A dale opened again waits for you.
   const [pace1, setPace1] = useState(1);
   const speed = table ? table.speed : pace1;
@@ -745,7 +745,7 @@ export function Game({ state, dispatch, saveError, save, leave, table }: { state
       {front === 'march' && <MarchPage key={state.march!.day} state={state} act={act} />}
       {front === 'ending' && <EndingPage state={state} close={() => { readEnding(state.id); setToldEnd(true); }} />}
       {front === 'table' && table!.sheet}
-      {front === 'match' && <MatchEnd state={state} close={() => setClosed(true)} leave={leave} foot={table?.foot} />}
+      {front === 'match' && <MatchEnd state={state} close={() => setClosed(true)} leave={leave} foot={table?.foot} again={rematch} />}
       {front === 'account' && <AccountSheet state={state} close={() => setAccount(false)} show={r => { setAccount(false); setView('load'); choose({ type: 'road', id: r }, true); }} />}
 
       {front === 'close' && full && <ChapterClose key={saga!.chapter} state={state} turn={policy => { setAccount(false); setFolded(null); setPanel(null); setPicked(null); act({ type: 'TURN', policy }); }} fold={() => setFolded(waitingOn)} />}

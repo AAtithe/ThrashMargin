@@ -110,7 +110,7 @@ function Reckoned({ s, house, p }: { s: GameState; house: number; p: Price }) {
         <tbody>
           {p.has.map((x, i) => <tr key={`h${i}`}><th scope="row">{x.text}</th><td>{money(x.pence)}</td></tr>)}
           {p.has.length > 1 && <tr className="t"><th scope="row">It would have</th><td>{money(has)}</td></tr>}
-          {p.out.map((x, i) => <tr key={`o${i}`}><th scope="row">{x.text}</th><td>−{money(x.pence)}</td></tr>)}
+          {p.out.map((x, i) => <tr key={`o${i}`}><th scope="row">{x.text}</th><td>{x.pence ? '−' : ''}{money(x.pence)}</td></tr>)}
           {p.wants > out && <tr><th scope="row">Something over, for its trouble</th><td>−{money(p.wants - out)}</td></tr>}
         </tbody>
       </table>
