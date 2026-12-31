@@ -1355,6 +1355,7 @@ A tick after 18 years at Hard took 6 ms at p99, with other work on the machine. 
 - **A computer's house bought anything at the packmen's price.** Selling it spare goods took the sound script from 29 to 83 in 100 at Hard. It now gives half that price, for three loads a season, of what it is short of.
 - **Rents are the strongest lever there is.** Four households in nine paying silver, or half of them, is the difference between the card winning 28 and 46 at Hard (150 seeds and 50). A change to either wants the ladder again.
 - **One mended fault moves the whole balance.** When the houses stopped wasting their court fees and the starting lands were made alike, the sound script went from 57 to 78 at Gentle.
+- **The deep suite was run last and found six things.** Two of the grounds left a seat no room for a quarry, and are passed over. At the Esk men were jostled out of a crowded bank and set off again, over and over; they now keep their place. One check was wrong about a son born the same Lady Day. One bar was lowered: at Bosworth one game in twenty-four may have your men in it for under 60 in 100 of the time, and none under 50, because one in 120 always did.
 - **The match ended a tick late or never.** Alone, with the clock given a tick at a time, the last household could go between two looks, and then nobody had won. It is settled on that very tick.
 
 Still weak:
