@@ -14,7 +14,7 @@ import type { GameAction, GameState } from './types';
 
 /** A manor to be had, and by what way. */
 export interface Wanted { manor: number; name: string; order: GameAction; pence: number; worth: number }
-/** Every manor beside your land that is to be had for silver as things stand, the best of them first: the most land for a penny, stone and all, of what there is or soon will be silver for. */
+/** Every manor beside your land that is to be had for silver as things stand, the richest first. */
 function toBeHad(s: GameState, over: number): Wanted[] {
   const l = manorsOf(s);
   const r = s.realm!;
@@ -29,13 +29,17 @@ function toBeHad(s: GameState, over: number): Wanted[] {
   const open = out.filter(x => x.order.type !== 'WALL' || s.tick + YEAR < endsAt(s.setup.rivals!));
   // The broad manors are what a match is won by: one that is half saved for is not let go for a strip of fell.
   const great = (x: Wanted) => (x.order.type === 'BUY' && over * 2 >= x.pence ? x.worth : 0);
-  return open.sort((p, q) => great(q) - great(p) || q.worth * p.pence - p.worth * q.pence || p.manor - q.manor);
+  // Then the richest: only one wall goes up at a time, a year to each, and all waste takes the same stone.
+  return open.sort((p, q) => great(q) - great(p) || q.worth - p.worth || p.manor - q.manor);
 }
 /** What silver is to be put by for: the best land to be had that there is not the silver for yet, but half of it. `kept` is what the box must hold in any case. */
-export function landSaved(s: GameState, kept: number): Wanted | null {
-  const x = toBeHad(s, s.silver - kept)[0];
-  return x && x.order.type === 'BUY' && x.pence > s.silver - kept && (s.silver - kept) * 2 >= x.pence ? x : null;
+export function landSaved(s: GameState, kept: number): (Wanted & { /** What has still to be found for it, over all that must stay in the box: the one figure there is of it, wherever it is said. */ still: number }) | null {
+  const over = s.silver - kept - feesDue(s, 0);
+  const x = toBeHad(s, over)[0];
+  return x && x.order.type === 'BUY' && x.pence > over && over * 2 >= x.pence ? { ...x, still: x.pence - over } : null;
 }
+/** Quarter days whose wages must be found, two at the most: the last of a match is the day it ends on, and nothing is kept for that or for any after it. */
+export const daysToPay = (s: GameState): number => Math.max(0, Math.min(2, Math.ceil((endsAt(s.setup.rivals!) - s.tick) / SEASON) - 1));
 const PLACES = ['first', 'second', 'third', 'last'] as const;
 /** Where you stand, in a few words. */
 export function placeSays(s: GameState): string {
@@ -51,11 +55,10 @@ export interface MatchCase { id: string; title: string; cause: string; brings: s
 /** What could be ordered today that wins land, and what would soonest make it possible. */
 export function matchCases(s: GameState, kept: number): MatchCase[] {
   const out: MatchCase[] = [];
-  const fees = feesDue(s, 0);
-  const over = s.silver - kept - fees;
+  const over = s.silver - kept - feesDue(s, 0);
   const all = toBeHad(s, over);
   const place = placeSays(s);
-  const saved = landSaved(s, kept + fees);
+  const saved = landSaved(s, kept);
   const x = all.find(q => q.pence <= over && refusal(s, q.order) === null && !(saved && q.order.type === 'WALL'));
   if (x) {
     const wall = x.order.type === 'WALL';
@@ -84,7 +87,7 @@ export function matchCases(s: GameState, kept: number): MatchCase[] {
 }
 /** What to say of the match when there is nothing to advise. */
 export function matchAim(s: GameState, kept: number): string {
-  const x = landSaved(s, kept + feesDue(s, 0));
-  const still = x ? ` ${x.name} is for sale at ${money(x.pence)}, and there is ${money(x.pence - (s.silver - kept - feesDue(s, 0)))} still to find for it.` : '';
+  const x = landSaved(s, kept);
+  const still = x ? ` ${x.name} is for sale at ${money(x.pence)}, and there is ${money(x.still)} still to find for it.` : '';
   return `${placeSays(s)}${still} The most land at Michaelmas ${yearOf(endsAt(s.setup.rivals!))} wins.`;
 }

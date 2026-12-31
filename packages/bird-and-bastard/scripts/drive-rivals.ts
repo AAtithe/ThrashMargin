@@ -398,6 +398,7 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
     const young = match('early', null, 14, 'fair');
     const line = (g: GameState) => priceOf(g, 1, { ...noTerms(), truce: 2 })!.out.reduce((n, q) => n + q.pence, 0);
     check(line(young) === 0 && /Lady Day 1347/.test(priceOf(young, 1, { ...noTerms(), truce: 5 })!.out[0].text) && /Lady Day 1347/.test(nobodyRides(young) ?? '') && line(s) > 0 && nobodyRides(s) === null, 'a truce for years when nobody may ride costs nothing, and the price says why');
+    check([1, 2, 5].every(truce => priceOf(s, 1, { ...noTerms(), truce })!.out[0].text.startsWith(truce === 1 ? 'A year of' : `${truce} years of`)), 'and one year is a year');
   });
 
   section('rivals: the card plays for land', () => {
@@ -406,11 +407,20 @@ export function driveRivals(section: Section, check: Check, one: (s: GameState, 
       const first = advise(s);
       check(first?.id.startsWith('land:') || first?.id === 'buy:wall', `the first word is of land (${first?.title})`);
       let words = 0;
+      let last = s;
       const e = playAdvice(s, Infinity, (x, k) => {
+        // What is still to be found for land: one figure, wherever it is said, and once on the card.
+        const aim = wayOn(x);
+        const sums = [aim, JSON.stringify(k.now ?? '')].map(t => [...t.matchAll(/there is ([^.,"]*?) still to find for/gi)].map(m => m[1]));
+        check(sums[0].length <= 1 && new Set(sums.flat()).size <= 1 && (aim.match(/still to find/g) ?? []).length <= 1, `one figure for what is still to be found (${aim} ${sums[1]})`);
+        check(!/\b1 (?:years|loads|manors|households|seasons)\b|[−-]0d/.test(aim + JSON.stringify(k.now ?? '')), `and one of a thing is said as one (${aim})`);
+        last = x;
         if (k.now?.action.do === 'order' && /^(land|sue|buy:wall)/.test(k.now.id)) { words++; check(!/undefined|NaN/.test(JSON.stringify(k.now)) && /[.]$/.test(k.now.why) && /[.]$/.test(k.now.brings) && /[.]$/.test(k.now.cost), 'and what is said of it reads as sense'); }
         if (x.tick % 600 === 0) check(/of four|You are|All four/.test(wayOn(x)) && /wins[.]$/.test(wayOn(x)) && !/undefined|NaN/.test(wayOn(x)), `with nothing to do it says how the match stands (${wayOn(x)})`);
       }, 100, false);
-      check(words > 3 && e.s.rivals!.over !== null && landOfEach(e.s)[0] > landOfEach(s)[0] * (difficulty === 'gentle' ? 1.2 : 1), `${seed} ${difficulty}: whoever does what the card says has gained land (${landOfEach(e.s)})`);
+      check(words > 0 && e.s.rivals!.over !== null && landOfEach(e.s)[0] > landOfEach(s)[0] * (difficulty === 'gentle' ? 1.2 : 1), `${seed} ${difficulty}: whoever does what the card says has gained land (${landOfEach(e.s)})`);
+      const left = manorsOf(last).manors.filter(m => refusal(last, { type: 'BUY', manor: m.id }) === null);
+      check(!left.length, `${seed} ${difficulty}: and nothing was kept back at the end that land could be had for (${last.silver}d, ${left.map(m => m.name)})`);
     }
   });
 

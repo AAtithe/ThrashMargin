@@ -76,15 +76,16 @@ function raiseTownship(s: GameState): void {
 }
 
 /** A match. The seed's own ground, or the first after it where four houses can be given land alike. */
-export function foundMatch(id: string, name: string, o: NewGameOptions & { setup: Setup }): GameState {
+export function foundMatch(id: string, name: string, o: NewGameOptions & { setup: Setup }, /** Which of the seed's grounds to begin looking at. */ first = 0): GameState {
   const setup: Setup = { ...o.setup, maker: o.maker ?? NEWEST };
   const asked = (o.seed ?? '').trim().slice(0, 56) || id.slice(0, 56);
   let seed = asked;
   let owner: readonly number[] | null = null;
-  for (let i = 1; ; i++) {
+  let at = first;
+  for (; ; at++) {
+    seed = at ? `${asked}~${at}` : asked;
     owner = manorsOf({ seed, setup }).dealt ?? null;
-    if (owner || i > 60) break;
-    seed = `${asked}~${i}`;
+    if (owner || at >= 60) break;
   }
   const l = manorsOf({ seed, setup });
   const holders = (owner ?? l.manors.map(x => x.first)).map((x, m) => (x < 0 && demesne({ seed, setup }, m) ? FREEHOLD : x));
@@ -106,6 +107,8 @@ export function foundMatch(id: string, name: string, o: NewGameOptions & { setup
     return d;
   };
   const all = [0, 1, 2, 3].map(house);
+  // One in seventy or so has a seat with nowhere in reach for one of them, a quarry as a rule. That is not four alike, and the next ground is tried.
+  if (at < 60 && all.some(d => d.buildings.length !== all[0].buildings.length)) return foundMatch(id, name, o, at + 1);
   const s: GameState = { ...all[0], setup };
   const none = () => ({ walled: 0, bought: 0, leased: 0, married: 0, won: 0, taken: 0 });
   s.realm = {

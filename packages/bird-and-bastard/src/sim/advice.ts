@@ -600,19 +600,21 @@ function cases(l: Look): Case[] {
     if (needless && s.silver < bill * 3 + 60 && s.silver < keptBy(s)) add({ id: `end:${needless}`, turned: s.terms.unpaid || s.silver * 2 < bill, grade: 'held', title: `Buy no more ${GOOD_NAME[needless]}`, cause: `The strongbox holds ${money(s.silver)}, wages take ${money(bill)} a quarter, and ${needless === 'peat' && l.has('peat') < hearths ? 'there is time to cut enough peat before the winter' : `there ${FOOD.includes(needless) ? 'is enough food' : `${are(needless)} enough ${GOOD_NAME[needless]}`} without buying`}.`, called: 'silver going out', brings: `Up to ${money(Math.max(1, s.trade[needless].buy - l.has(needless)) * priceOf(s, needless).ask)} saved at each visit.`, worth: 130, want: { how: 'order', order: { type: 'TRADE', good: needless, sell: s.trade[needless].sell, buy: 0 }, label: 'Stop buying it', cost: 'Nothing. You can order it again.' } });
     // A grown dale that has nothing by it at a quarter day does not pay its people, and one bad harvest or one lost suit is then a disaster. What is being bought and could wait is said first.
     const ahead = billsAhead(s);
-    if (s.setup.growth && (s.tier > 0 || s.terms.unpaid) && s.silver < ahead && !needless) {
+    if (s.setup.growth && (s.tier > 0 || s.terms.unpaid) && s.silver < ahead && !needless && !(s.rivals && wing('rivals').daysToPay(s) < 2)) {
       const g = buying.filter(x => (FOOD.includes(x) ? gap <= 0 : x !== 'peat' || cold <= 0)).sort((p, q) => (s.trade[q].buy - l.has(q)) * priceOf(s, q).ask - (s.trade[p].buy - l.has(p)) * priceOf(s, p).ask || GOODS.indexOf(p) - GOODS.indexOf(q))[0];
       if (g) add({ id: `keep:${g}`, turned: s.terms.unpaid || s.silver * 2 < bill, grade: 'held', title: `Buy no ${GOOD_NAME[g]} until there is silver by`, cause: `The strongbox holds ${money(s.silver)}, and the next two quarter days will want ${money(ahead)}.`, called: 'having nothing laid by', brings: `Up to ${money((s.trade[g].buy - l.has(g)) * priceOf(s, g).ask)} kept at each visit of the packmen. Wages that are not paid cost more goodwill than they are worth.`, worth: 140, want: { how: 'order', order: { type: 'TRADE', good: g, sell: s.trade[g].sell, buy: 0 }, label: 'Buy no more of it', cost: `No ${GOOD_NAME[g]} but what the dale makes.` } });
     }
     const rented = s.buildings.reduce((n, b) => n + (b.tenure === 'customary' ? b.homes : 0), 0);
     // Before there is trade to speak of, rent is all that ever comes in: a small dale is told of it while there is still a year's wages and tax in the box.
     const saving = savingFor(s);
-    if (s.silver < bill * 4 + 24 + saving + (s.setup.growth ? 0 : h * 5) && (l.free > 1 || (s.terms.unpaid && (rented * 4 < h || s.silver < bill)) || saving > s.silver || (!s.setup.growth && s.silver < bill * 3)) && rented * (saving > s.silver || (s.terms.unpaid && s.silver < bill) ? 2 : s.setup.growth ? 3 : 4) < h) {
+    // What is paid at the last Michaelmas of a match buys nothing in it.
+    const rents = !s.rivals || s.tick + YEAR < wing('rivals').endsAt(s.setup.rivals!);
+    if (rents && s.silver < bill * 4 + 24 + saving + (s.setup.growth ? 0 : h * 5) && (l.free > 1 || (s.terms.unpaid && (rented * 4 < h || s.silver < bill)) || saving > s.silver || (!s.setup.growth && s.silver < bill * 3)) && rented * (saving > s.silver || (s.terms.unpaid && s.silver < bill) ? 2 : s.setup.growth ? 3 : 4) < h) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
-      if (t) add({ id: 'tenant', turned: s.terms.unpaid && s.silver < bill, grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and ${saving > s.silver ? `there is ${money(saving - s.silver)} still to find for ${savedName(s)}` : `wages take ${money(bill)} every quarter day`}.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}. ${own(t.homes)} The terms stand for a year.` }, more: at(t) });
+      if (t) add({ id: 'tenant', turned: s.terms.unpaid && s.silver < bill, grade: 'held', title: 'Let a cottage at a rent', cause: `The strongbox holds ${money(s.silver)}, and ${saving > s.silver ? `there is ${money(stillFor(s))} still to find for ${savedName(s)}` : `wages take ${money(bill)} every quarter day`}.`, called: 'an empty strongbox', brings: `${cap(money(60 * t.homes))} every Michaelmas, and a tenant who is glad to hold his land by right.`, worth: 95 * t.homes + (s.terms.unpaid ? 80 : 0), want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}. ${own(t.homes)} The terms stand for a year.` }, more: at(t) });
     }
     // In a match land is bought with rents, and there is no such thing as silver enough: four households in nine pay one, from the first.
-    if (s.rivals && !out.some(c => c.id === 'tenant') && rented * 9 < h * 4) {
+    if (s.rivals && rents && !out.some(c => c.id === 'tenant') && rented * 9 < h * 4) {
       const t = s.buildings.filter(b => b.kind === 'cottage' && b.homes && b.tenure === 'cottar' && b.adults >= 3 && b.homes >= Math.min(b.level, 2) && refusal(s, { type: 'TENURE', id: b.id, tenure: 'customary' }) === null).sort((p, q) => q.adults - p.adults || p.id - q.id)[0];
       if (t) add({ id: 'tenant', grade: 'held', title: 'Let a cottage at a rent', cause: `Land is bought with silver, and ${rented ? `only ${many(rented, 'household')} of ${h} pay${rented === 1 ? 's' : ''} any` : 'nobody here pays any'} rent.`, called: 'too little rent coming in', brings: `${cap(money(60 * t.homes))} every Michaelmas toward the next manor, and a tenant who is glad to hold his land by right.`, worth: 150 + 95 * t.homes, want: { how: 'order', order: { type: 'TENURE', id: t.id, tenure: 'customary' }, label: 'Give him the tenancy', cost: `${cap(many(t.homes, 'hand'))}${l.free > 1 ? ` of ${l.free} free` : ', taken from other work'}. ${own(t.homes)} The terms stand for a year.` }, more: at(t) });
     }
@@ -901,14 +903,16 @@ function makeRoom(l: Look, c: Case, open: Case[]): Advice | null {
 /** What nobody can do without, whatever is in the box. */
 const FIRST_NEEDS: readonly Kind[] = ['mill', 'bakehouse', 'farm', 'fishery', 'woodcutter', 'sawpit'];
 /** What the box must meet before long, and no advice spends: two quarter days of wages, and the king's tax at Michaelmas. */
-const fallsDue = (s: GameState): number => (s.setup.manor ? wageBill(s) * 2 + homesIn(s) * TAX_EACH : 0);
+const fallsDue = (s: GameState): number => (s.rivals ? wing('rivals').daysToPay(s) * (wageBill(s) + 30) : s.setup.manor ? wageBill(s) * 2 + homesIn(s) * TAX_EACH : 0);
 /** What must be kept by before any silver is spent on what could be done without: what falls due, and a little over. */
 const savedName = (s: GameState): string => (s.rivals ? wing('rivals').landSaved(s, mustKeep(s))?.name ?? 'land' : manorsOf(s).manors[promised(s)].name);
-/** In a match silver is land: two quarter days of wages, and the king is paid out of the rents that come in on the same day. */
-const mustKeep = (s: GameState): number => (s.rivals ? wageBill(s) * 2 : Math.max(fallsDue(s), billsAhead(s))) + 60;
+/** In a match silver is land: the wages of the next two quarter days there are before it ends, and a little over. The king is paid out of the rents that come in on the same day. */
+const mustKeep = (s: GameState): number => (s.rivals ? fallsDue(s) : Math.max(fallsDue(s), billsAhead(s)) + 60);
 const keptBy = (s: GameState): number => mustKeep(s) + savingFor(s);
 /** What is still to be found for the manor the third chapter is about: until it is bought, silver is for that. */
 const savingFor = (s: GameState): number => (s.rivals ? wing('rivals').landSaved(s, mustKeep(s))?.pence ?? 0 : s.saga?.chapter === 3 && promised(s) >= 0 && !s.holds!.includes(promised(s)) ? promisedPrice(s, promised(s)) : 0);
+/** What is still to be found for it. In a match what must stay in the box is not counted toward it (rivalsadvice.ts), so the sum is the same wherever it is said. */
+const stillFor = (s: GameState): number => (s.rivals ? wing('rivals').landSaved(s, mustKeep(s))?.still ?? 0 : savingFor(s) - s.silver);
 /** The action itself, when it can be done at this moment; 'dear' when only the stores stand in the way, and 'busy' when only the building already in hand does. */
 function settle(l: Look, c: Case, kept?: Partial<Stock>): { action: AdviceAction; cost: string } | 'dear' | 'busy' | 'nowhere' | null {
   const { s } = l;
@@ -1061,7 +1065,8 @@ function waitedFor(s: GameState): string {
   const all = totalHands(s);
   const on = s.roads.filter(r => r.c).length;
   const busy = !held && all > 0 && busyHands(s) >= all ? `Every one of the ${all} hands has work, ${on} of them carrying, and whoever comes free goes to what waits. ` : '';
-  const still = savingFor(s) - s.silver;
+  // In a match it is said with where you stand (matchAim), and once is enough.
+  const still = s.rivals ? 0 : stillFor(s);
   const poor = s.terms.unpaid ? `Wages went unpaid at the last quarter day. ${s.silver < wageBill(s) ? `${lettable(s)}Silver comes with the packmen and at Michaelmas. ` : 'They can be paid at the next. '}` : still > 0 ? `There is ${money(still)} still to find for ${savedName(s)}. ` : '';
   // Hands to spare and something still stands: say which, and why.
   const stuck = held || busy || poor ? '' : bottlenecks(s)[0]?.text;

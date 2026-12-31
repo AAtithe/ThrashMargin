@@ -5,6 +5,8 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Button } from '../lib/Kit';
+import { BusyLabel } from '../lib/Loading';
+import { useDales } from '../hooks/useDales';
 import { useDialog } from './dialog';
 import { Tabs } from './Family';
 import { Bargains, type Deal } from './Bargain';
@@ -93,11 +95,37 @@ function verdict(s: GameState): string {
   if (e.winner > 0) return `${known(s, e.winner).split(',')[0]} has won`;
   return e.shared.includes(0) ? 'The match is shared, and you have a share in it' : e.shared.length ? 'The match is shared' : 'Nobody has won';
 }
+/** The foot of the last sheet for whoever plays by himself: another match on the same terms and other ground, and the ways out. */
+function PlayAgain({ state: s, go, children }: { state: GameState; go: (id: string) => void; children: ReactNode }) {
+  const { createGame, error } = useDales(false);
+  const [busy, setBusy] = useState(false);
+  const begin = async () => {
+    setBusy(true);
+    // No seed is given, so it has one of its own.
+    const id = await createGame(s.name, s.setup);
+    if (id) go(id); else setBusy(false);
+  };
+  return (
+    <div className="bb-leaf-foot">
+      {error && !busy && <p role="alert" className="bb-error">{error}</p>}
+      <div className="bb-row bb-again">
+        <Button tone="primary" onClick={begin} disabled={busy} data-testid="match-again">{busy ? <BusyLabel>Settling</BusyLabel> : error ? 'Try again' : 'Play again'}</Button>
+        {children}
+      </div>
+    </div>
+  );
+}
 /** Who won, by what, and the four houses side by side. */
-export function MatchEnd({ state: s, close, leave, foot, look = 'Look at the valley' }: { look?: string; state: GameState; /** Look at the valley as it was left. */ close: () => void; leave: () => void; /** What else is to be said, at a table of people. */ foot?: ReactNode }) {
+export function MatchEnd({ state: s, close, leave, foot, again, look = 'Look at the valley' }: { look?: string; /** Goes to a match begun after this one. Left out at a table of people, where another match is for all of them to agree on. */ again?: (id: string) => void; state: GameState; /** Look at the valley as it was left. */ close: () => void; leave: () => void; /** What else is to be said, at a table of people. */ foot?: ReactNode }) {
   const box = useDialog<HTMLElement>();
   const rows = standingOf(s);
   const v = s.rivals!;
+  const ways = (
+    <>
+      <Button tone={again ? undefined : 'primary'} onClick={leave} data-testid="match-leave">Back to your dales</Button>
+      <Button onClick={close} data-testid="match-look">{look}</Button>
+    </>
+  );
   const gained = (i: number) => (i ? v.seats[i].own!.gained : s.realm!.gained);
   const any = WAYS.filter(w => rows.some(r => gained(r.house)[w]));
   return (
@@ -123,10 +151,7 @@ export function MatchEnd({ state: s, close, leave, foot, look = 'Look at the val
           <details className="bb-note"><summary><span>What was said in the valley</span></summary><ul className="bb-lines">{v.told.slice().reverse().map((x, i) => <li key={i}>{x.text} <span className="bb-soft">{when(x.tick)}</span></li>)}</ul></details>
         )}
         {foot}
-        <div className="bb-leaf-foot"><div className="bb-row">
-          <Button tone="primary" onClick={leave} data-testid="match-leave">Back to your dales</Button>
-          <Button onClick={close} data-testid="match-look">{look}</Button>
-        </div></div>
+        {again ? <PlayAgain state={s} go={again}>{ways}</PlayAgain> : <div className="bb-leaf-foot"><div className="bb-row">{ways}</div></div>}
       </article>
     </div>
   );

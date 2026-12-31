@@ -211,6 +211,18 @@ async function screens(browser) {
     const mine = await page.locator('[data-testid="ranking"] [data-mine] .bb-stand-at').innerText();
     say(bar === mine && /^(Equal )?\d/.test(bar), `the place is in the same words on the date and in the standing ("${bar}", "${mine}")`);
   });
+  /** Play again, pressed: another match on the same terms, at its beginning, and the old one as it was. */
+  const another = async (page, press) => {
+    const read = () => page.evaluate(() => { const id = location.pathname.split('/game/')[1]; const s = JSON.parse(localStorage.getItem(`bird_save_${id}`)); return s && { id, tick: s.tick, seed: s.seed, name: s.name, years: s.setup.rivals, difficulty: s.setup.difficulty, over: !!s.rivals.over }; });
+    const was = await read();
+    await page.focus('[data-testid="match-again"]');
+    await press();
+    await page.waitForFunction(id => !location.pathname.endsWith(id), was.id, { timeout: 60000 });
+    await page.waitForSelector('[data-testid="when"]', { timeout: 60000 });
+    const now = await read();
+    say(was.over && !now.over && now.tick === 0 && now.seed !== was.seed && now.name.split(' (')[0] === was.name.split(' (')[0] && ['years', 'difficulty'].every(k => now[k] === was[k]), `Play again begins another match on the same terms and other ground (${JSON.stringify([was, now])})`);
+    say(await page.evaluate(id => !!JSON.parse(localStorage.getItem(`bird_save_${id}`)).rivals.over, was.id) && !(await page.locator('[data-testid="match-end"]').count()), 'the one that is over is kept, and its last page is gone');
+  };
   await at('match_end', upright, async page => {
     await page.click('[data-testid="match-look"]');
     say(!(await page.locator('[data-testid="pause"], [data-testid="speed"], [data-testid="rail-timber"], [data-testid="build-open"]').count()), 'when the match is over nothing is left to stop, hurry or build');
@@ -218,6 +230,13 @@ async function screens(browser) {
     say(!(await page.locator('[data-testid="paused"]').count()), 'by a key either');
     await page.click('[data-testid="match-over"]');
     say(await page.locator('[data-testid="match-end"]').count() === 1, 'and what stands in its place opens the last page again');
+    await another(page, () => page.keyboard.press('Enter'));
+  });
+  await at('match_end', { width: 375, height: 667 }, async page => {
+    const g = await page.evaluate(() => { const p = document.querySelector('[data-testid="match-end"]').getBoundingClientRect(); return { panel: [p.left, p.right], wide: document.documentElement.scrollWidth, ways: ['again', 'leave', 'look'].map(x => { const r = document.querySelector(`[data-testid="match-${x}"]`).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }) }; });
+    say(g.wide <= 375 && g.ways.every(([l, t, r, b]) => l >= g.panel[0] && r <= g.panel[1] && b <= 667 && b - t >= 40), `on a small phone the three ways on from the last page are whole and big enough to press (${JSON.stringify(g.ways)})`);
+    await page.screenshot({ path: path.join(OUT, 'screens-end.png') });
+    await another(page, () => page.click('[data-testid="match-again"]'));
   });
   await at('match_mid', { width: 839, height: 412 }, async page => {
     await page.click('[data-testid="when"]');

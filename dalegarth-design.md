@@ -1328,13 +1328,13 @@ Four houses alike and a winner: the engine's side of it, a wing by itself (`src/
 | | Asked for | Gentle | Fair | Hard | Seeds, each |
 |---|---|---|---|---|---|
 | A sound script | 45 to 65, a third, a fifth | 55 | 31 | 21 | 150 |
-| The Next card and nothing else | 35 at Gentle | 74 | 45 | 28 | 150 |
-| The same, last of the four | 25 at most | 1 | 11 | 23 | 150 |
+| The Next card and nothing else | 35 at Gentle | 77 | 58 | 41 | 150 |
+| The same, last of the four | 25 at most | 0 | 8 | 18 | 150 |
 | Four computer houses, by seat | 18 to 32 each | 32 20 29 19 | 24 23 30 24 | 24 22 26 28 | 150, Fair 200 |
 
 *Selling.* The sound script that also sells every house its spare goods won 58 at Gentle against 55 without, over the same 240 seeds; 5 more is what is allowed. At Fair and Hard it was measured only under an easier rule for goods than the one that stands: 35 and 19. So were a script that takes land for its goods first (55, 30 and 9) and one that turns goods and land over and asks silver for nothing (30 at Fair and 14 at Hard, 50 seeds each).
 
-*Other lengths*, 30 seeds each, where the noise is about 9 either way: at 8 years the sound script wins 53, 40 and 20, and the card 70, 40 and 13; at 20 years 77, 40 and 23, and 80, 50 and 23.
+*Other lengths*, 30 seeds each, where the noise is about 9 either way: at 8 years the sound script wins 53, 40 and 20, and the card 70, 40 and 13; at 20 years 77, 40 and 23, and 80, 50 and 23. The card's figures at these lengths are from before it walled the richest waste first and stopped keeping silver for bills that fall after the end. At 14 years that took it from 74, 45 and 28 to what the table says.
 
 A tick after 18 years at Hard took 6 ms at p99, with other work on the machine. A save point is about 110 KB by then.
 

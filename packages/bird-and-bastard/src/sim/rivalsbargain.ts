@@ -308,7 +308,7 @@ export function reckon(s: GameState, me: number, other: number, t: Terms, ahead:
   if (years) {
     // Years in which nobody may ride are not peace that anybody has to be paid for.
     const paid = Math.max(0, years * YEAR - Math.max(0, MATCH_WAR_FROM - s.tick));
-    out.push({ text: `${years} years of peace with you${s.tick < MATCH_WAR_FROM ? `, counted from Lady Day ${yearOf(MATCH_WAR_FROM)}, since nobody may ride before` : ''}, at ${money(greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)} a year to a house with ${greater ? 'no more' : 'more'} people than its own`, pence: Math.ceil((paid * (greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)) / YEAR) });
+    out.push({ text: `${years === 1 ? 'A year' : `${years} years`} of peace with you${s.tick < MATCH_WAR_FROM ? `, counted from Lady Day ${yearOf(MATCH_WAR_FROM)}, since nobody may ride before` : ''}, at ${money(greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)} a year to a house with ${greater ? 'no more' : 'more'} people than its own`, pence: Math.ceil((paid * (greater ? PEACE_YEAR.greater : PEACE_YEAR.lesser)) / YEAR) });
     if (owed > 0) out.push({ text: 'What you have done to it, over what it has done to you', pence: owed });
   }
   const sum = (x: PriceLine[]) => x.reduce((n, q) => n + q.pence, 0);
